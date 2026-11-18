@@ -24,9 +24,13 @@ OpenAI Codex CLI 를 indiebizOS 의 provider 로 노출. `claude_code` 와 같�
 config 예시 (data/system_ai_config.json 등):
   {
     "provider": "codex",
-    "model": "gpt-5.6-sol:high", // `슬러그` 또는 `슬러그:추론강도` — _model_and_effort 참조
+    "model": "sol:high",         // `계열 별칭` 또는 `슬러그`, 뒤에 선택적 `:추론강도` — _model_and_effort 참조
     "apiKey": ""                 // 비우면 ChatGPT 구독 로그인(~/.codex/auth.json) 사용
   }
+
+계열 별칭(`sol`·`astra` 처럼 버전 없는 이름)은 호출할 때마다 카탈로그에서 그 계열의 가장 앞선
+모델로 풀린다(list_model_families) — 새 판이 나와도 설정을 고칠 필요가 없다. 특정 판에 묶어
+두려면 슬러그(`gpt-5.6-sol`)를 그대로 적는다.
 
 모델 슬러그와 지원 추론강도의 **정본은 우리가 아니라 Codex** 다 —
 `~/.codex/models_cache.json`(원격에서 갱신되는 캐시)에 산다. 여기에 목록을 베껴 두면
@@ -55,40 +59,82 @@ def _codex_home() -> Path:
     return Path(os.environ.get("CODEX_HOME") or (Path.home() / ".codex"))
 
 
-def list_available_models() -> list[dict]:
-    """Codex 캐시의 공개 모델·지원 강도만 설정 화면에 제공한다."""
+# 마지막으로 온전히 읽힌 카탈로그 (경로별). 캐시 파일은 Codex 프로세스가 통째로 다시 쓰므로
+# 그 순간에 읽으면 깨진 JSON 이 온다 — 그때 계열 별칭이 "없는 모델"로 흘러 턴이 죽지 않게 한다.
+_LAST_GOOD_CATALOG: Dict[str, list] = {}
+
+
+def _catalog_entries() -> list[dict]:
+    """Codex 캐시의 모델 항목 원본(숨김 포함). 한 번도 못 읽었으면 빈 목록."""
+    path = _codex_home() / "models_cache.json"
     try:
-        cache = json.loads((_codex_home() / "models_cache.json").read_text(encoding="utf-8"))
+        cache = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return []
+        return _LAST_GOOD_CATALOG.get(str(path), [])
     entries = cache.get("models", []) if isinstance(cache, dict) else []
-    if not isinstance(entries, list):
-        return []
-    models = []
-    for entry in entries:
-        if not isinstance(entry, dict) or entry.get("visibility") != "list":
-            continue
-        slug = entry.get("slug")
-        if not isinstance(slug, str) or not slug:
+    entries = [entry for entry in entries if isinstance(entry, dict)
+               and isinstance(entry.get("slug"), str) and entry["slug"]] if isinstance(entries, list) else []
+    _LAST_GOOD_CATALOG[str(path)] = entries
+    return entries
+
+
+def list_available_models() -> list[dict]:
+    """Codex 캐시의 공개 모델·지원 강도만 설정 화면에 제공한다. 순서 = Codex 가 세운 순서(priority)."""
+    ranked = []
+    for index, entry in enumerate(_catalog_entries()):
+        if entry.get("visibility") != "list":
             continue
         levels = entry.get("supported_reasoning_levels") or []
         efforts = [level["effort"] for level in levels if isinstance(level, dict)
                    and level.get("effort") in CodexProvider.REASONING_EFFORTS] if isinstance(levels, list) else []
-        models.append({
-            "slug": slug,
-            "display_name": entry.get("display_name") or slug,
+        priority = entry.get("priority")
+        known = isinstance(priority, (int, float)) and not isinstance(priority, bool)
+        ranked.append(((0, priority, index) if known else (1, 0, index), {
+            "slug": entry["slug"],
+            "display_name": entry.get("display_name") or entry["slug"],
             "reasoning_efforts": efforts,
-        })
-    return models
+        }))
+    return [model for _, model in sorted(ranked, key=lambda pair: pair[0])]
+
+
+def list_model_families() -> list[dict]:
+    """계열 별칭 → 지금 그 계열에서 Codex 가 가장 앞에 세운 공개 모델.
+
+    claude_code 의 `opus` 와 같은 자리다 — 설정에 `astra` 라고 적어 두면 새 판이 나왔을 때
+    손대지 않아도 따라간다. Codex CLI 자체에는 별칭이 없어(`-m` 은 정확한 슬러그만 받는다)
+    여기서 푼다. 계열 이름 목록을 코드에 두지 않는다: 슬러그의 마지막 토막이 글자뿐이면
+    그것이 계열이고(`gpt-6.2-astra` → `astra`), 무엇이 최신인지는 버전 숫자를 우리가 해석하지
+    않고 Codex 의 `priority`(공급자가 세운 순서)를 따른다.
+    """
+    families: Dict[str, dict] = {}
+    for model in list_available_models():
+        _, hyphen, tail = model["slug"].rpartition("-")
+        alias = tail.casefold()
+        if hyphen and alias.isalpha() and alias not in families:
+            families[alias] = {"alias": alias, **model}
+    return list(families.values())
 
 
 def canonical_model_slug(value: str) -> str:
-    """표시명·대소문자 변형을 Codex 카탈로그의 실제 ID로 해소한다."""
+    """표시명·대소문자 변형·계열 별칭을 Codex 카탈로그의 실제 ID로 해소한다."""
     value = value.strip()
     for model in list_available_models():
         if value.casefold() in (model["slug"].casefold(), model["display_name"].casefold()):  # vj-ok: Codex 모델 식별자·표시명 해소
             return model["slug"]
+    for family in list_model_families():
+        if value.casefold() == family["alias"]:  # vj-ok: Codex 계열 별칭 해소
+            return family["slug"]
     return value  # 사용자 지정 ID는 카탈로그에 없다는 이유로 바꾸지 않는다.
+
+
+def model_input_modalities(selector: str) -> Optional[list]:
+    """선택자가 가리키는 모델의 입력 종류(Codex 카탈로그 공시). 목록에 없는 모델은 None."""
+    slug, _ = parse_model_selector(selector)
+    for entry in _catalog_entries():
+        if entry["slug"].casefold() == slug.casefold():  # vj-ok: Codex 모델 식별자 대조
+            modalities = entry.get("input_modalities")
+            return list(modalities) if isinstance(modalities, list) else None
+    return None
 
 
 def parse_model_selector(value: str) -> tuple:
@@ -509,7 +555,7 @@ class CodexProvider(CliSubprocessProvider):
     def _model_and_effort(self) -> tuple:
         """설정의 `model` 을 (슬러그, 추론강도|None) 로 가른다.
 
-        표기: `gpt-5.6-sol` 또는 `gpt-5.6-sol:high`.
+        표기: `sol`(계열 별칭 — 항상 그 계열의 최신) 또는 `gpt-5.6-sol`(판 고정), 뒤에 선택적 `:high`.
 
         ★왜 별도 설정 칸이 아니라 `model` 한 칸에 싣는가:
         ①**프로바이더 캐시 키가 `bucket|provider|model|keyhash`** 다

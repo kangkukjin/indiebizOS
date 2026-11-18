@@ -42,7 +42,7 @@ providers:
     login_markers:
       - "~/.codex/auth.json"
       - "$CODEX_HOME/auth.json"
-    default_model: gpt-5.6-sol
+    default_model: sol          # 계열 별칭 — Codex 목록에서 그 계열의 최신으로 풀린다(판 이름을 적으면 낡는다)
   - name: google
     aliases: [gemini]
     label: Google Gemini API

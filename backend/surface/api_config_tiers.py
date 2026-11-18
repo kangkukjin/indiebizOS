@@ -33,9 +33,9 @@ _MODEL_PROVIDERS = ("google", "anthropic", "openai", "openrouter", "deepseek", "
 
 @router.get("/codex/models")
 async def get_codex_models():
-    """설치된 Codex가 공개한 모델 목록. 캐시가 없어도 직접 입력은 가능하다."""
-    from providers.codex import list_available_models
-    return {"items": list_available_models()}
+    """설치된 Codex가 공개한 모델 목록과 계열 별칭(항상 최신). 캐시가 없어도 직접 입력은 가능하다."""
+    from providers.codex import list_available_models, list_model_families
+    return {"items": list_available_models(), "families": list_model_families()}
 
 
 def _with_provider_memory(config: dict) -> dict:

@@ -742,7 +742,12 @@ def image_input_support(descriptor: dict) -> Optional[bool]:
         return "image" in modalities
     model = str(descriptor.get("model") or "").lower()
     if provider in {"codex", "codex_cli", "codex-cli"}:
-        from providers.codex import parse_model_selector
+        # Codex 구독 모델의 입력 종류는 Codex 카탈로그가 공시한다 — 계열 별칭이 새 판으로
+        # 넘어가도 아래 관측표를 손으로 늘릴 필요가 없다. 카탈로그에 없는 모델만 관측표로 간다.
+        from providers.codex import parse_model_selector, model_input_modalities
+        published = model_input_modalities(model)
+        if published is not None:
+            return "image" in published
         model, _ = parse_model_selector(model)
         model = model.lower()
     for entry in catalog.get("rules", []):

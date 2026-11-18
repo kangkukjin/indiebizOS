@@ -13,11 +13,11 @@ export function isCliProvider(provider?: string | null): boolean {
 }
 
 // 모델 칸의 예시 문구. CLI 프로바이더는 full 모델 ID 가 아니라 **그 CLI 의 모델 선택자**를
-// 받는다 — claude_code 는 별칭(`opus`), codex 는 슬러그(+선택적 `:추론강도`).
-// ★모델 목록을 여기 나열하지 않는다(은퇴하면 낡는다) — 예시 하나만 둔다.
+// 받는다 — claude_code 는 별칭(`opus`), codex 는 계열 별칭 또는 슬러그(+선택적 `:추론강도`).
+// ★모델 목록을 여기 나열하지 않는다(은퇴하면 낡는다) — 예시 하나만, 그것도 버전 없는 별칭으로 둔다.
 export function modelPlaceholder(provider?: string | null, fallback = ''): string {
   if (provider === 'exaone') return 'k-exaone_v2.5';
-  if (provider === 'codex') return 'gpt-6-astra:high';
+  if (provider === 'codex') return 'astra:high';
   if (provider === 'claude_code') return 'opus';
   return fallback;
 }
@@ -26,7 +26,9 @@ export function modelPlaceholder(provider?: string | null, fallback = ''): strin
 // 쓸 수 없는 프로바이더에만 뜬다(빈 문자열이면 표시하지 않는다).
 export function modelFieldHint(provider?: string | null): string {
   if (provider === 'codex') {
-    return '모델 뒤에 `:추론강도` 를 붙여 강도까지 지정합니다 — low · medium · high · xhigh · max · ultra '
+    return '버전 없는 계열 이름(`astra` · `sol` 등)을 적으면 새 모델이 나올 때 자동으로 따라가고, '
+      + '전체 이름(`gpt-6-astra`)을 적으면 그 판에 고정됩니다. '
+      + '모델 뒤에 `:추론강도` 를 붙여 강도까지 지정합니다 — low · medium · high · xhigh · max · ultra '
       + '(모델마다 지원 범위가 다릅니다). 생략하면 Codex 앱의 설정을 따릅니다.';
   }
   if (provider === 'claude_code') {

@@ -2,6 +2,7 @@
 # 새 모델은 이 표 또는 티어/핀 설정의 input_modalities: [text, image]로 선언한다.
 # 모르는 모델을 시험 호출하거나 이미지 없이 채점하지 않고, 명시된 비전 슬롯으로 보완한다.
 # 2026-09-10: 현재 사용 모델의 문서·로컬 이미지 경로를 확인했다.
+# Codex 구독 모델은 Codex 자신의 모델 목록(input_modalities)이 먼저다 — 거기 없는 모델만 이 표로 온다.
 image_transport_disabled: [deepseek_http, deepseek-http]
 rules:
   - providers: [exaone]

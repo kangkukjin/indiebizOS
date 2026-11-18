@@ -2,7 +2,7 @@
 title: 통신·연동
 scope: 채널 추상화, Gmail/Nostr, 자동응답 V3, 에이전트 위임 체인(구 delegation.md)
 owner_code: channel_engine.py, channel_poller.py, auto_response.py, indienet.py, gmail.py, agent_communication.py, agent_runner.py, calendar_manager.py, chat_streams.py, chat_runs.py, execution_workers.py, vocabulary_state.py, vocabulary_lifecycle.py
-last_updated: 2026-11-04
+last_updated: 2026-11-19
 see_also: [architecture.md, scheduler_guide.md, technical.md]
 ---
 
@@ -221,7 +221,7 @@ Nostr 키는 IndieNet identity와 연동 가능:
 
 ### 등록 손발 — PC 헬퍼와 Android 폰
 
-- **PC**: 휴대 헬퍼는 `[self:limb]`로 발급한다. 상주 PC는 조종실의 공용 USB 폴더에서 등록하고 장치별 실행 자격을 받는다. 이후 USB 없이 사용자 로그인 범위에서 실행하며 중앙에서 화면 공유·헬퍼 교체·등록 해제를 관리한다.
+- **PC**: 휴대 헬퍼는 `[self:limb]`로 발급한다. 상주 PC는 조종실의 공용 USB 폴더에서 등록하고 장치별 실행 자격을 받는다. 이후 USB 없이 사용자 로그인 범위에서 실행한다. 사용자 세션 헬퍼가 로컬 IndieBiz OS의 응답을 신고하면 허브는 판본을 명시한 IBL 문장을 보내고 해당 PC가 실행한다. 응답이 불명확하면 같은 문장을 재전송하지 않는다. 파일 전송·화면 공유·설치·기동은 헬퍼가 제공하는 수단을 쓴다. [PC 실행 경로](../../helper/README.md)
 - **폰**: `phone-companion/scripts/setup_phone.sh --limb <이름>`으로 USB 최초 등록한다. `adapter:indiebiz-v1`은 폰의 IBL 엔진에 `op:ibl`을 전달한다. 계약1을 신고한 새 폰은 shell/Python·transfer도 지원한다. 앱 UID의 별도 프로세스로 실행하며 주인만 접수한다. read/write 봉투는 PC 전용이다.
 - **허가와 연결**: 허브가 만든 등록 자격과 USB 물리 접근으로 연결한다. 상주 기기는 허브로 아웃바운드 연결하고 기기별 방화벽 포트 개방을 요구하지 않는다. 일반 이웃의 자연어 부탁·회원 로컬 승인·등록 손발은 각자의 권한 경계를 유지한다.
 - **작업 수명**: 긴 작업은 접수증으로 조회·대기·결과를 회수한다. 재기동 뒤 전달 여부·실행 불명·늦은 결과를 구분하며 이미 전달한 부작용을 자동 반복하지 않는다. 폰 IBL은 전달 전 취소만 지원한다.

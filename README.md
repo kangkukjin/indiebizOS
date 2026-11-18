@@ -85,7 +85,7 @@ You say what you want. *How* you say it depends only on how often you do it:
 
 One system, one person, from a one-off question to a superapp you authored just by using it. It starts minimal and grows only what you ask for; an AI agent is the blacksmith who keeps forging it to fit you.
 
-**New here?** → [What it actually is](#the-one-idea) · [See it on a phone](#it-arrives-as-a-link-and-installs-anywhere) · [Install in 3 lines](#getting-started-recommended)
+**New here?** → [What it actually is](#the-one-idea) · [See it on a phone](#it-arrives-as-a-link-and-installs-anywhere) · [Install in 3 lines](#getting-started-recommended) · [System documentation (Korean)](data/system_docs/anatomy.md)
 
 ---
 
@@ -157,6 +157,7 @@ The closest existing thing — Apple Shortcuts, Tasker — proves the demand is 
 Every capability — a web search, a file write, a phone notification, a chart — composes into a program in one language, **IBL (IndieBiz Logic)**:
 
 ```ibl
+#!ibl edition=2
 $news = [sense:search]{query:"AI news"}
 [self:write]{path:"result.json",content:json($news)}
 ```
@@ -213,7 +214,7 @@ Persistent questions carry provisional answers, supporting and contradicting evi
 
 Each topic conversation also keeps a **research plan**. Consciousness reads the current plan and decides whether to keep it or revise its purpose, scope, or method. Keeping it reuses the current plan without another plan-writing call or a new version; the executor receives that plan together with this turn's scope. Explanation and discussion do not automatically trigger more research. → [Research plan continuity](docs/RESEARCH_PROJECT_DESIGN_2026_10_10.md#25-지속-연구계획--같은-주제-대화의-계획-계승-2026-10-29)
 
-Research reports carry source passages and question revisions into final review. Missing detail can be retrieved from the preserved version; changing a question or its read evidence invalidates the earlier review snapshot. Ordinary project conversations marked for deep research also use a source library tied to their execution identity. Automatic library attachment remains unsupported for system-AI and member conversations. These checks establish what was read and reviewed; they do not certify a conclusion or a general cost reduction. → [Research evidence and supported surfaces](docs/RESEARCH_ABILITY_REPAIR_2026_11_04.md)
+When writing a report, the executor can reopen the source version and paragraph behind each research question. Ordinary project chats also get a source library for deep research. System AI and member chats use their existing file and execution records. [Research evidence and supported chats](docs/RESEARCH_ABILITY_REPAIR_2026_11_04.md)
 
 ### → Share the embedded browser's tabs with your AI
 
@@ -226,6 +227,7 @@ AI tabs and login popups start in the background, leaving your selected tab and 
 The `table` node carries domain-agnostic transformers — filter / sort / take / select / compute / dedup / groupby / join / union / merge / **rename** / **flatten**. Lists and records flow as explicit values, and emitters (chart / spreadsheet / document / structure) turn those values into artifacts. Any search result can therefore compose through `>>` without glue code:
 
 ```ibl
+#!ibl edition=2
 $rows = [{id:"a",score:3},{id:"b",score:7},{id:"c",score:5}]
 $rows >> [table:filter]{where:($row)=>$row.score>=5} >> [table:sort]{by:"score",descending:true} >> [table:select]{columns:["id","score"]}
 ```
@@ -301,6 +303,8 @@ The seam also splits memory cleanly: your world-data (contacts, business, calend
 
 A **resident PC helper** registered over USB stays connected after the USB drive is removed and starts at user login. The cockpit can update the helper and share the current Mac, Windows, or Linux desktop; the AI can address work to the registered PC by name. Minimal connectivity is separate from optional media installation, and long jobs return receipts for retrieving progress and results. A finished job is reported over the helper's own HTTP path the moment it completes, not on the next command poll. Updating a helper is one central deployment path whether you press the cockpit button or ask the AI (`[self:limb]{op:"update"}`): running jobs drain and desktop windows close before the install, the previous execution state is restored afterwards, and `[self:limb]{op:"list"}` reports whether each PC is on the current signed build (macOS helpers have been signed with the owner's certificate since 2026-10-25). → [Helper guide and OS requirements](helper/README.md)
 
+When a registered PC reports a running IndieBiz OS, the hub sends a versioned IBL program through its helper and the PC executes it locally. The helper also handles file transfers and installation or startup of the remote body. [Remote PC execution](data/system_docs/remote_access.md)
+
 An **Android phone** can also register over USB once and then connect remotely as an extension. It receives programs for its own IBL engine instead of PC shell commands. Standalone YouTube search and music playback paths run without a PC proxy; opening a YouTube video in an external app is distinct from confirming playback. Fixed control code already installed on the phone runs without spawning a separate Python process when its fingerprint matches, and results are pushed back over a reused connection; arbitrary code stays isolated (measured on one phone: the on-device part of a single control call went from about 2.6 s to under 0.1 s). → [Remote phones](data/guides/remote_phone.md) · [Standalone playback](data/guides/youtube_relay.md)
 
 **Media sessions** connect accepted voice/video calls and registered devices' cameras, microphones, speakers, and playback through a shared session layer. The existing registered script `미디어세션` controls them. Phone video playback is successful only after the display and first frame are observed. Remaining device, external-network, TURN deployment, and long-duration acceptance checks are documented in the [media implementation status](docs/MEDIA_COMMUNICATION_DESIGN_2026_10_13.md).
@@ -323,36 +327,19 @@ Device introductions contain identity, environment, purpose, and a driver refere
 
 ## The split mind — define the problem, then execute it
 
-Most systems plan and act as a single agent. IndieBiz OS separates problem framing, execution, supervision, and evaluation into **distinct roles**:
+The role that frames a request and the role that acts on it have different jobs. The first decides what problem the user is asking to solve. The second chooses tools, tests an approach, and brings back what it found.
 
-```
-User message
-   ↓ association: hippocampus + deep memory
-   ↓ classifier: EXECUTE or THINK (or an explicit user tag)
-   ├─ EXECUTE → existing full context → finish
-   └─ THINK → consciousness defines the problem and achievement criteria
-                    ↓
-                 executor
-                    ↔ consciousness supervises only when needed
-                    ↓
-        tool-free final evaluation → at most one minimal repair
-                    ↓
-     after delivery, select durable execution/relational/spatial memory
-```
+A lookup such as “Find these announcements and summarize them here” runs in the current **EXECUTE** session, even when it takes several searches. When results from one step determine the next, a **THINK** turn starts with consciousness framing the current request. It does this again for follow-up and scheduled THINK turns. A research conversation can still keep its plan and sources across turns.
 
-The execution paths do not validate in the same way. Only `THINK` has achievement criteria authored by consciousness, and the final evaluator judges only those criteria. If they are unmet, all identified defects are handed back together for **at most one** repair, followed by evaluation against the same criteria. `EXECUTE` without consciousness-authored criteria skips supervision and final evaluation. A `NULL` episode evaluation therefore means “not evaluated,” not failure; `UNKNOWN` means the criteria could not be decided from the available evidence.
+During **deep execution**, the executor brings back its first substantive result. Consciousness uses what the executor learned to decide whether to continue, change direction, or finish. An ordinary THINK turn has one checkpoint by default. You can ask for a number explicitly, for example “Use three deep-execution checkpoints.” Deep research uses its research plan by default. A user-requested self-repair can use checkpoints while work is still in the repair copy. [Deep execution](docs/DEEP_EXECUTION_DESIGN_2026_11_15.md)
 
-Two verdicts are kept apart (since 2026-10-26): **review approval** — did the response pass the stated criteria — and **goal outcome** — was the user's original goal actually reached. A well-written failure report can be approved while the goal stays unmet, and only a goal that was actually achieved lets a later identical request inherit the earlier framing instead of waking consciousness again; older records that carry only an approval count as goal-undetermined. When the criteria include a rendered image, the evaluator looks at the actual image together with its purpose and render diagnostics; a missing or undecodable file is reported as *could not review*, never scored as a bad picture. Supervision counts **repetition by observation, not by rule**: the same tool input producing the same actual result inside one run is what gets flagged (alternating calls included, up to an eight-call cycle), real progress or a new result closes the issue so stale instructions stop being repeated, and nothing is auto-retried or rewritten on the executor's behalf.
+The executor checks its work before answering. Consciousness can select an **independent review** when you ask for one or when a costly mistake would be hard to spot, such as in a proposal you plan to submit against a specification. The reviewer compares your request and explicit corrections with the final answer and its deliverables once. The episode records whether the review ran and whether the goal was achieved. [Final review](docs/FINAL_GOAL_RESULT_COMPARISON_2026_11_07.md)
 
-**Ordinary execution retains its working context.** Simple requests use the existing EXECUTE session, model gear, common prompt, vocabulary, and recalled material. Historical results from separate executions are delivered to the same conversation and actor when still unacknowledged. → [Context policy](docs/MODEL_CONTEXT_POLICY.md)
+If a tool fails, the executor keeps its receipt and can try another approach within the current run. A later successful lookup leaves the original failure visible until there is evidence that it was resolved. [Failure recovery](docs/FAILURE_RECOVERY_REPAIR_DESIGN_2026_11_04.md)
 
-The consciousness agent reframes the raw request into a well-defined problem *before* the executor ever sees it. Because the two are different subjects, the executor solves an *already-framed* problem: the off-target or unsafe paths a single plan-then-act agent would have to *consider and reject* are largely kept out of its frame from the start. This is **containment, not alignment** — safety dissolved into the goal rather than bolted on as a rule. And it's a property a single agent *cannot* have, because it cannot un-ask its own question — which is exactly why a more capable reasoning model doesn't absorb it.
+You can send a correction while work is running in the system AI, app-maker, or ordinary project chat. The executor receives it at the next tool-result or final-response boundary. In system AI and project agent chats, **voice conversation** also lets you give an instruction, ask about progress, and hear a summary. The full reply stays in the chat, and accepted work continues after you close the voice session. [Chat steering](docs/CONVERSATION_SESSIONS_2026_10_15.md) · [Voice setup](data/system_docs/remote_access.md)
 
-**Keep working through a failure, or steer the current task.** Unresolved tool failures and uncertain effects remain visible even after a different lookup succeeds. Within the existing budget, the executor can take one follow-up pass using the original request and receipts. This does not add a final evaluator to ordinary execution. The system-AI, app-maker, and ordinary project React chats also accept text instructions while work is running; they reach the same turn at its next tool-result or final-response boundary. Acceptance is recorded separately from completion, and already completed external effects are not undone. → [Failure recovery](docs/FAILURE_RECOVERY_REPAIR_DESIGN_2026_11_04.md) · [Chat steering and supported screens](docs/CONVERSATION_SESSIONS_2026_10_15.md#작업-중-추가-지시-2026-11-03)
-
-**Review can retrieve missing evidence.** The harness prioritizes requested source ranges, submitted artifacts, then other evidence within the evaluator's input budget. New ranges from the same verified version can be retrieved in succession; repeated ranges, cancellation, and budget limits stop the recovery. Retrieving existing evidence is separate from the one pass allowed to correct actual defects. → [Evaluation input and recovery](docs/LANGUAGE_BOUNDARY_REPAIR_DESIGN_2026_11_02.md#2026-11-04--평가-입력과-연속-근거-회수-수리)
-
-Three model tiers serve this cheaply — **lightweight**, **midtier**, **full** — but which tier each cognitive role uses isn't hardwired. An **automatic transmission** (the unconscious classifier) already picks a tier per task; on top of it sits a **manual gear lever** (`Save / Balance / Max`) that shifts the whole system at once, the way a car's gearbox does. The four cognitive axes — *classify, evaluate, execute, consciousness* — each map to a tier through the chosen gear, so one lever rebalances cost vs. quality across the entire mind without restarting. (Models — and their API keys — flow from the gear, not from any per-agent setting.)
+The cockpit’s **Save / Balance / Max** lever selects model tiers for classification, execution, consciousness, and supporting tasks such as evaluation. You can change gear without restarting. [Model settings](data/system_docs/technical.md)
 
 ---
 
@@ -360,8 +347,8 @@ Three model tiers serve this cheaply — **lightweight**, **midtier**, **full** 
 
 Several memories learn from you automatically and keep themselves clean:
 
-- **Hippocampus (procedural)** — a fine-tuned 768-dim embedding model maps your natural language to past IBL code (retrained locally on Apple Silicon whenever the corpus grows; the current generation's Top-5 scores and corpus size live in the hippocampus table of `data/system_docs/memory.md`). Successful runs distill into reusable examples, so the system gets faster at *your* recurring tasks. A closed loop records whether a recalled example actually worked, so proven patterns rise and bad ones sink.
-- **Deep memory (relational)** — after each conversation a lightweight pass extracts durable facts about you (preferences, decisions, key dates) and recalls them, with their last-seen date, when relevant. Auto-recall is conservative: only items above a relevance floor are injected (at most three per turn, two inside the current topic branch and one outside), and an empty slot stays empty rather than being filled with the next-best candidate.
+- **Hippocampus (procedural)** — retrieves past IBL examples for the current request. Each recalled example used in a call receives that call’s outcome. Recall can show when the example was learned, when it last worked, and what the user corrected along the way. [Memory architecture](data/system_docs/memory.md)
+- **Deep memory (relational)** — after the answer is delivered, the same distillation pass selects durable preferences, decisions, and dates from your words. Recall shows relevant facts with the date they were last seen.
 - **Foraging memory (spatial)** — remembers where material lives and how to interpret it: what a table row represents, a column’s units, or the conditions for joining two sources. Meanings stay attached to their file or location, with evidence and scope preserved in editable documents that can rebuild the database index. Recall returns the location’s memories and reports whether their source evidence changed, is missing, is unchanged within the checked scope, or remains unknown. Metadata checks do not certify identical content; an explicit content check compares the recorded scope. Facts about you belong in deep memory; the foraging browser searches without personalized memory. → [Memory contracts and limits](data/system_docs/memory.md#포식-의미와-관측-판본-2026-10-18)
 
 A periodic consolidation pass (part of the immune patrol below) merges near-duplicates, prunes stale or proven-bad entries, and resolves contradictions, so memory stays sharp instead of bloating. Long-term writes happen **after the final response is delivered**, in one pass that selects durable value from the user's original words and actual tool observations; saving nothing is a normal outcome. Foraging memory distinguishes source statements, user declarations, and AI interpretations; repeated wording alone adds no evidence. Distillation no longer pre-judges candidates by surface form (politeness, question form, conjunctions, length): the full original goes to the distiller with each unit's position and hash, and the distiller decides authorship, adoption and durability.
@@ -499,7 +486,7 @@ This is the same substrate/superstructure seam that separates the standard gramm
 
 - **Backend**: Python FastAPI (port 8765)
 - **Frontend**: Electron + React (TypeScript)
-- **AI Providers**: Anthropic (Claude), Google (Gemini), OpenAI (GPT), DeepSeek, OpenRouter, Ollama (local) — plus two subscription-login CLI harnesses, **Claude Code** and **Codex**, that need no API key (Codex's model and reasoning effort are picked from the installed Codex's own model catalog, so new models appear without a code change)
+- **AI providers** include Anthropic, Google, OpenAI, DeepSeek, EXAONE, OpenRouter, local Ollama models, and the Claude Code and Codex subscription CLIs. For Codex, choose a version to pin it or a family such as `astra` or `sol` to follow the installed catalog’s preferred model in that family. [Provider settings](data/system_docs/technical.md)
 - **Database**: SQLite
 - **Document engines (optional)**: ONLYOFFICE Docs (a local container, published on this PC's loopback only) for original-format office documents and spreadsheets · RHWP for HWP/HWPX · Tesseract for OCR. The system starts without them; only those editing features are off.
 - **Deployment**: Local-first, optional Cloudflare Tunnel for remote access

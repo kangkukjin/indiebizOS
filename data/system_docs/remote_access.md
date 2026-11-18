@@ -2,7 +2,7 @@
 title: 원격 접속
 scope: Cloudflare Tunnel, 원격 Finder/런처, 세션 인증, 상주 PC·폰 손발, 미디어 연결, NAS 연동
 owner_code: api_tunnel.py, api_nas.py, api_launcher_web.py, launcher_surface_remote.py, launcher_react.py, nas_*.py
-last_updated: 2026-10-31
+last_updated: 2026-11-19
 see_also: [architecture.md, technical.md, ibl.md]
 ---
 
@@ -85,6 +85,8 @@ Android UI는 `ui_contract:1` APK·접근성 권한·전면 동작의 화면 문
 | 원격 런처/Finder | 허브 PC | 브라우저에서 소유자 세션 로그인 |
 | 상주 PC 손발 | 등록 PC의 사용자 세션 | 조종실에서 준비한 USB 폴더로 헬퍼 최초 설치·등록 |
 | Android 손발 | 폰의 자체 IBL 엔진 | `phone-companion/scripts/setup_phone.sh --limb <이름>`으로 USB 최초 등록 |
+
+Windows에서 사용자 세션 헬퍼와 무인 관리 서비스를 같은 PC의 통로로 연결하면 조종실에 손발 하나로 표시된다. 화면·오디오는 사용자 세션이 맡고, 권한 상승을 요청한 배경 셸은 연결된 관리 서비스를 쓸 수 있다. 작업 접수증에 실행 통로와 계정이 남는다. [헬퍼 설치와 통로 연결](../../helper/README.md)
 
 상주 PC의 완료 사건은 디스크에 기록한 뒤 명령 수신과 독립적인 HTTP 경로로 보고한다. 구형 허브는 기존 sync 보고를 유지한다. 등록된 Samsung TV는 검증된 설치 드라이버의 전경 호출에서 허브가 연결을 재사용하며, 매 호출·키 전송 전에 등록·권한·취소를 확인한다. 연결 수명과 배포 상태는 [하드웨어 연결 개선 기록](../../docs/HARDWARE_CONNECTION_LATENCY_DESIGN_2026_10_25.md#9-구현-기록-2026-10-25)을 따른다.
 

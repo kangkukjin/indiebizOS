@@ -2,7 +2,7 @@
 title: 기술 참조
 scope: API 엔드포인트, 설정 파일 위치, AI 프로바이더, 프롬프트 XML 구조, 감각 전처리
 owner_code: api_*.py, providers/, ibl_engine.py
-last_updated: 2026-11-04
+last_updated: 2026-11-19
 see_also: [architecture.md, ibl.md]
 ---
 
@@ -266,17 +266,15 @@ IBL 쪽은 `self:document`·`self:sheet` 의 세션 op 가 같은 서비스를 �
 - 연구계획 출력의 정정은 같은 후보에 변경 필드만 병합하며 생략한 계획·규정을 보존한다. 본문 부분 수정은 기존 `research_plan_patch`를 쓴다. 가이드 이름의 산문 언급은 거절하지 않고 교재 전달은 `guide_files`가 담당한다. 출력 검증과 파일 게시를 분리해 취소·판본 충돌·저장 실패가 계획 재생성을 유발하지 않는다.
 - `supervision_bus`는 agent+task로 구분한 실제 도구 경계다. 의식의 직접 실행은 실행자가 멈춘 경계에서 동일한 기존 도구·권한으로 수행한다. MCP 연결은 `/ibl/supervision`, Claude Code 네이티브는 `supervision_hook.py`를 사용한다. Codex 네이티브의 개입은 다음 MCP IBL 경계까지 지연될 수 있다.
 - 중간 관찰의 모델 잠금은 실행을 막지 않는다. 시작 예고는 진척이 아니며, 확정된 지시만 실행 경계에서 전달한다. Claude Code의 응답 ID별 중간 usage로 예산을 갱신한다. `state`는 변경분, `evidence id=ibl:node:action`은 현재 액션 계약이다. 턴 전체 비용은 작업대 `cost.json`, 응답 이후 기억 후처리는 `postprocess.json`이다.
-- 후보는 `data/spill/supervision/<turn-id>/`에 저장한다. 전체 본문 검수·버전·해시가 맞으면 그대로 전송한다. 보완은 `patch`의 유일한 문자열 치환(`old_string/new_string`, 같은 블록은 `replacements`)이나 블록 교체로 원자적으로 적용한다. 빈 판정/API 오류/누락된 본문은 `UNKNOWN`이며 통과시키지 않는다.
-- `episode_summary.evaluation_result`: 승인 `ACHIEVED`, 보완 미달 `NOT_ACHIEVED`, 검수 불명 `UNKNOWN`, 검수 미실행 `NULL`. 2026-10-26부터 검수 승인(`review_status`)과 원 목표 달성(`goal_status`, 같은 평가 호출의 `GOAL_OUTCOME`)을 따로 보존하며 `ACHIEVED` 표시는 검수 승인이다. 실제 행동·근거·판정은 `supervision.*`와 `validation.completed` 사건으로 연결한다.
-- 설정은 `world_pulse_config.json`의 `conscious_supervisor` 객체. `budget_mode=soft`가 기본이며 계획·중간 점검 몫을 분리하고 소프트 초과는 추가 탐색을 막되 진행 중 판정을 버리지 않는다. 최종 검수·보완 횟수와 호출 시간은 계속 제한한다. 명시적 `hard` 모드는 구형 엄격 배분을 유지한다. 기본값의 정본은 `conscious_supervisor.DEFAULTS`다.
-- 전체 작업의 실제 제한은 선택 설정 `agent_resource_limits.{hard_token_limit,deadline_s}`다. 기본은 둘 다 미설정이며 실행·의식·내부 원샷의 공통 원장으로 집계한다. 캐시를 포함한 input+output 관측량이며 금액이 아니다. 보완 전에 재검수 예상량도 점검한다. CLI 내부의 사용량 보고 지연 때문에 개별 API 요청 직전의 정확한 한도 보장은 아니다.
+- 검토할 응답·제출물·공개 대기 초안은 `data/spill/supervision/<turn-id>/`의 작업대에서 판본과 지문을 확인한다. 입력 초과·읽기 실패·평가 중 변경은 미완료로 기록한다.
+- `episode_summary.evaluation_result`: 승인 `ACHIEVED`, 검토 미달 `NOT_ACHIEVED`, 검수 불명 `UNKNOWN`, 검수 미실행 `NULL`. 2026-10-26부터 검수 승인(`review_status`)과 원 목표 달성(`goal_status`, 같은 평가 호출의 `GOAL_OUTCOME`)을 따로 보존하며 `ACHIEVED` 표시는 검수 승인이다. 실제 행동·근거·판정은 `supervision.*`와 `validation.completed` 사건으로 연결한다.
+- 설정은 `world_pulse_config.json`의 `conscious_supervisor` 객체. `budget_mode=soft`가 기본이며 계획·중간 점검 몫을 분리하고 소프트 초과는 추가 탐색을 막되 진행 중 판정을 버리지 않는다. 선택된 최종 검토는 한 번 수행하며 호출 시간 한도를 적용한다. 명시적 `hard` 모드는 구형 엄격 배분을 유지한다. 기본값의 정본은 `conscious_supervisor.DEFAULTS`다.
+- 전체 작업의 실제 제한은 선택 설정 `agent_resource_limits.{hard_token_limit,deadline_s}`다. 기본은 둘 다 미설정이며 실행·의식·내부 원샷의 공통 원장으로 집계한다. 캐시를 포함한 input+output 관측량이며 금액이 아니다. CLI 내부의 사용량 보고 지연 때문에 개별 API 요청 직전의 정확한 한도 보장은 아니다.
 - 일반 업무에서 요청한 한정 구현 수리는 `agent_resource_limits.task_repair`의 `seconds`(90), `tokens`(500000), `return_fraction`(0.25), `return_seconds`(10)를 첫 접수 때 고정한다. 같은 부모의 수리 사용량을 누적하고 전체 한도에서 업무 복귀 여유를 남긴다. 몫 소진은 부모의 취소가 아니며 후보·근거를 보존하고 남은 업무로 복귀한다. 직접 요청한 수리 전체나 관용구 관리 연산에 일률 적용하지 않는다. 초기값·관측 지연·게시 중 만료의 한계는 [설계](../../docs/BOUNDED_TASK_REPAIR_DESIGN_2026_11_10.md)를 따른다.
 - 감독은 대상 오류·목표·작업의 유효 조건으로 지시 신선도를 판단한다. 무관한 크롤링 진척은 기존 지시를 무효화하지 않는다. 반복은 최근 24회 안의 최대 8호출 순환 비교와 실행 수명 안의 동일 입력·실제 결과 관측으로 세며, 실제 진행·새 결과가 이슈 세대를 닫는다(2026-10-24·26). `supervision_checkpoint`를 반환한 제작 사전 검사에서는 실행 경계가 잠시 멈추고 읽기 검수가 가능하다. 재사용 검수는 파일·의존 입력·명시한 검사기 파일·기준 지문과 범위를 대조하며 최종 승인을 대신하지 않는다.
-- 범위가 한정된 보완은 캐시 재개 입력과 새 입력의 휴리스틱 비교로 문맥을 선택한다. 원문·작업 ID·변수는 유지하고 긴 인계는 증거 참조로 넘긴다. 비교는 벤더 가격이나 지연시간 예측이 아니다. 구현·검증 기록은 `docs/AGENT_EFFICIENCY_REPAIRS_2026_09_11.md`다. GoalEval 호환 경로도 의식의 명시적 기준이 있을 때만 사용한다. 기준 없는 자기반성 우회 호출은 없다.
+- 감독 없는 GoalEval 경로도 의식이 선택한 독립 검토에 같은 평가 입력을 사용한다.
 
-평가 입력의 예산은 `evaluation_input`이 소유하며 Codex에서는 CLI와 같은 `context_limits`를 읽는다. 요청한 원문 구간 → 명시 제출물 → 기타 근거 순서로 선택하고, 원본 snapshot의 판본·역할을 보존한다. 같은 판본의 새 구간은 이어서 회수하되 구간 반복·취소·hard 예산·입력 초과에서 종료한다. 실제 평가 사용량과 회수 상태는 감독 체크포인트로 이어진다. 이 원문 회수와 결함 수정의 1회 보완은 별개다. [계약과 검증](../../docs/LANGUAGE_BOUNDARY_REPAIR_DESIGN_2026_11_02.md#2026-11-04--평가-입력과-연속-근거-회수-수리).
-
-산출물 수집은 `supervisor_content`가 실행 반환의 공통 출력 영수증(`output_path`·`output_file`·`artifact`·`artifacts`)을 읽어 실제 본문과 판본을 고정한다. Codex의 완료된 `file_change` 추가·수정도 프로바이더가 이 형식으로 변환한다. 실패·거절·삭제는 출력 후보가 아니며 읽기·검색의 단순 `path`와 응답 링크만으로 입력 파일을 산출물로 바꾸지 않는다. 응답의 링크는 관측된 출력 중 제출물을 선택하고 나머지는 보조 근거로 전달한다. 같은 고정 본문이 첫 평가와 원문 회수에 쓰인다.
+`final_evaluator.prepare`는 사용자 목표·명시 정정과 최종 답변, 답변이 가리키는 로컬 제출물 및 공개 대기 초안·알림을 고정한다. `supervisor_content.discover`는 셸·IBL·네이티브 편집기 등 어떤 경로로 만들었든 답변에 명시된 파일을 직접 읽는다. 실행 기록과 인용 원문의 검증은 작업 중 실행자가 맡는다. 평가자는 전달될 내용 전체를 한 번 비교하며, 판정과 그 사유를 남긴다. [최종 목표·결과 비교 계약](../../docs/FINAL_GOAL_RESULT_COMPARISON_2026_11_07.md)
 
 ## IBL 도구 — execute_ibl
 

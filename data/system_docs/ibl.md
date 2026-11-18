@@ -13,6 +13,8 @@ IBL의 현재 문법은 명시 값·함수·반복·실패를 한 구조로 다�
 다른 경계다. [원격폰 결과·파일 왕복](../guides/remote_phone.md),
 [원격 PC 인용·검증](../../docs/REMOTE_PC_SETUP_VERIFICATION.md)을 따른다.
 
+등록 PC에서 IBL을 실행하려면 사용자 세션 헬퍼가 그 PC의 IndieBiz OS 능력을 신고해야 한다. 허브는 판본이 있는 문장을 로컬 엔진에 한 번 전달한다. `no_indiebiz_body` 응답을 받으면 해당 PC의 IndieBiz OS가 실행 중인지 확인한다. [원격 PC 실행](../guides/remote_pc_execution.md)
+
 ## 조합 연산자
 
 <!-- GRAMMAR_OPERATORS:START -->

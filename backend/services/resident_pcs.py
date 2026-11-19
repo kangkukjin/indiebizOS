@@ -309,12 +309,21 @@ def attribution():
     return out
 
 
-def _require_ibl_code(command):
+def _ibl_envelope(command):
+    """하달 문장의 접수 검사와 판본 명시.
+
+    문장은 중앙이 지금 판본으로 쓴 것이고, 받는 몸(폰 설치본·PC 의 IndieBiz OS)의 /ibl/execute 는 판본 없는
+    원문을 거절한다(EDITION_REQUIRED). 그래서 어느 몸으로 가든 봉투가 다 지나는 여기서 판본을 밝힌다 —
+    문장을 쓰는 쪽이 문자열 안에 머리를 넣었는지에 실행이 달려 있지 않다. 지원하지 않는 판본 머리는 그 몸까지
+    가지 않고 여기서 거절된다(2026-11-19: PC 몸에만 걸려 있던 명시를 폰까지 넓혀 이 관문으로 옮겼다)."""
     code = command.get("ibl")
     if not isinstance(code, str) or not code.strip():
         raise ValueError("ibl_code_required")
+    import ibl_edition
+    code = ibl_edition.pin_source(code)
     if len(code.encode("utf-8")) > 64 * 1024:
         raise ValueError("ibl_code_too_large")
+    return {**command, "ibl": code}
 
 
 def submit(target, command, request_id=None, *, allow_update=False, allow_terminal=False, allow_desktop=False,
@@ -371,13 +380,13 @@ def submit(target, command, request_id=None, *, allow_update=False, allow_termin
                 raise ValueError('control_request_id_mismatch')
             request_id = inner_id
         if op == "ibl":
-            _require_ibl_code(command)
+            command = _ibl_envelope(command)
     elif op == "ibl":
         # 헬퍼가 설치된 PC 에 IndieBiz OS 가 응답하면(헬퍼의 신고) 문장을 그 몸에 건넨다. 신고가 없으면
         # 그 PC 에는 문장을 받을 몸이 없다 — 셸로 바꿔 실행하지 않고 명시 거절한다.
         if not limb_keys.has_ibl_body(rec["registration"]):
             raise ValueError("no_indiebiz_body")
-        _require_ibl_code(command)
+        command = _ibl_envelope(command)
     elif op not in allowed:
         raise ValueError("unsupported_resident_operation")
     if op in {"screen", "click", "move", "type", "key", "scroll", "drag"} and command.get("mode") != "interactive":

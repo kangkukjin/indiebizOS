@@ -544,14 +544,7 @@ def _op_ibl(tool_input: dict) -> dict:
         return {"success": False, "error_type": "capability",
                 "error": f"'{alias}' 은(는) 응답하는 IndieBiz OS 를 신고하지 않았습니다(IndieBiz OS 가 없거나 꺼져 있음, "
                          "또는 그 PC 의 헬퍼가 이 신고를 하기 전 판). 지금은 헬퍼 조작(shell 등)만 받습니다."}
-    # PC 의 IndieBiz OS 는 판본 표식이 있는 문장만 받는다(EDITION_REQUIRED). 하달 문장은 중앙이 지금 판본으로 쓴
-    # 것이므로 전송 경계에서 판본을 명시한다. 폰 설치본은 머리 없는 문장을 그대로 받으므로 건드리지 않는다.
-    if reg.get("adapter") != "indiebiz-v1":
-        import ibl_edition
-        try:
-            code = ibl_edition.pin_source(code)
-        except ValueError as exc:
-            return {"success": False, "error": str(exc)}
+    # 판본 명시는 허브 관문(resident_pcs.submit)이 폰·PC 가리지 않고 한다 — 여기서 따로 붙이지 않는다.
     to = tool_input.get("timeout")
     try:
         to = int(to) if to else 300

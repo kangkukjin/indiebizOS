@@ -63,7 +63,7 @@ def test_phone_registration_runs_ibl_and_reports_result(hub, phone_env):
     receipt = pcs.submit(rec['device_id'], {'op': 'ibl', 'ibl': "[limbs:phone]{op:'vibrate'}", 'timeout': 30}, 'req-1')
     assert receipt['state'] == 'queued'
     c.step(inline=True, wait=0)          # 작업 수신 + inline 실행 → 사건 spool
-    assert seen == [("[limbs:phone]{op:'vibrate'}", 'limb', 30.0)]
+    assert seen == [("#!ibl edition=2\n[limbs:phone]{op:'vibrate'}", 'limb', 30.0)]   # 판본은 허브 관문이 밝힌다
     c.step(inline=True, wait=0)          # 사건 상행 → 허브 원장 반영
     result = resident_store.wait_result(receipt['job_id'], timeout=0)
     assert result['items'] == [{'ok': True}]
@@ -73,6 +73,35 @@ def test_phone_registration_runs_ibl_and_reports_result(hub, phone_env):
     # 허브가 신고받은 capabilities 로 몸을 안다
     reg = limb_keys.get_by_device(rec['device_id'])['registration']
     assert reg['capabilities']['adapter'] == 'indiebiz-v1' and reg['capabilities']['shell'] is False
+
+
+def test_hub_declares_the_edition_of_ibl_sent_to_any_body(hub, phone_env):
+    """허브가 하달하는 문장은 폰이든 PC든 판본을 밝혀 나간다 — 받는 몸의 /ibl/execute 는 판본 없는 원문을 거절한다.
+
+    2026-11-19: 판본 명시가 PC 몸에만 걸려 있어, 폰에 보낸 머리 없는 문장이 그 자리에서(에피소드 6239), 예약은
+    발동 시각에(evt_6c1d49a6711f, 등록 30분 뒤) EDITION_REQUIRED 로 실패했다. 관문은 봉투가 다 지나는 submit 이다."""
+    import phone_jobs
+
+    def sent(receipt):
+        with phone_jobs._db() as db:
+            return json.loads(db.execute("SELECT code FROM jobs WHERE id=?", (receipt['job_id'],)).fetchone()["code"])["ibl"]
+
+    phone = _enroll_phone()
+    inv = limb_keys.resident_invite('desk', 0)
+    pc = limb_keys.resident_enroll(inv['key'], 'd' * 32)
+    limb_keys.resident_update(pc['device_id'], capabilities={'os': 'linux', 'adapter': 'resident-v1', 'shell': True, 'ibl': True})
+    bare, declared = '[limbs:youtube]{op:"stop"}', '#!ibl edition=2\n[limbs:youtube]{op:"stop"}'
+    for n, body in enumerate((phone, pc)):
+        assert sent(pcs.submit(body['device_id'], {'op': 'ibl', 'ibl': bare}, f'bare-{n}')) == declared
+        assert sent(pcs.submit(body['device_id'], {'op': 'ibl', 'ibl': declared}, f'declared-{n}')) == declared
+        # 지원하지 않는 판본은 그 몸까지 가지 않고 접수에서 거절된다.
+        with pytest.raises(ValueError, match='EDITION_UNSUPPORTED'):
+            pcs.submit(body['device_id'], {'op': 'ibl', 'ibl': '#!ibl edition=1\nreturn 1'}, f'old-{n}')
+    # 폰 몸이 실제로 받는 원문도 같다.
+    seen = []
+    c = _client(hub, phone, lambda code, agent_id, timeout: seen.append(code) or {'success': True})
+    c.step(inline=True, wait=0)
+    assert seen and set(seen) == {declared}
 
 
 def test_phone_body_refuses_shell_and_helper_refuses_ibl(hub, phone_env):
@@ -301,7 +330,7 @@ def test_phone_ibl_preserves_isolated_origin_across_transport(hub, phone_env, mo
         receipt = pcs.submit(rec["device_id"], {"op": "ibl", "ibl": "return 3"})
     client.step(inline=True, wait=0)
     client.step(inline=True, wait=0)
-    assert sent == [{"code": "return 3", "agent_id": "limb", "origin": origin}]
+    assert sent == [{"code": "#!ibl edition=2\nreturn 3", "agent_id": "limb", "origin": origin}]
     assert get_task_origin() == before
     assert resident_store.history(job=receipt["job_id"])["tasks"][0]["state"] == "succeeded"
 

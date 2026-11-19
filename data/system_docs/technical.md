@@ -172,7 +172,7 @@ Tool Use 기반 단일 AI 호출로 판단/검색/발송 통합
 
 - 휴대 헬퍼: `POST /limb/connect` 등록 · `POST /limb/poll` 봉투 롱폴 · `POST /limb/result` 결과 회신. 휴대 발급·폐기는 `[self:limb]`, 실행은 `[limbs:guestpc]`를 사용한다.
 - 상주 PC: 공용 USB 등록 후 장치별 자격·설치 신원을 사용한다. 조종실은 화면 공유·헬퍼 교체·등록 해제를 제공한다. 사용자 로그인 범위로 실행하며 최소 연결과 미디어 구성요소 설치를 분리한다. [헬퍼 계약](../../helper/README.md).
-- Android: USB 최초 등록 뒤 `adapter:indiebiz-v1`의 `op:ibl`로 폰 실행기를 호출한다. `info`는 장치 정보, 판본 2 IBL의 동기 `.result.value`는 업무 값이다. `code` 문자열 안에도 `#!ibl edition=2`를 기록한다. [원격폰 교재](../guides/remote_phone.md).
+- Android: USB 최초 등록 뒤 `adapter:indiebiz-v1`의 `op:ibl`로 폰 실행기를 호출한다. `info`는 장치 정보, 판본 2 IBL의 동기 `.result.value`는 업무 값이다. 판본은 허브 관문(`resident_pcs.submit`)이 폰·PC 가리지 않고 밝히므로 `code` 문자열에 `#!ibl edition=2` 머리가 없어도 된다. [원격폰 교재](../guides/remote_phone.md).
 - 원격 장기 작업은 준비 결과의 device_id·workspace와 접수증을 이어 쓴다. 동기 실행도 실제 실패와 대기 종료를 구분한다. 대상 PC의 `scripts/remote_steps.py`는 argv 단계·검증·실패 원문·재개를 보존하고 `remote_install.py`는 IndieBiz 업데이트 계획을 만든다. 부팅은 `scripts/remote_boot.py`가 종료까지 소유하는 제한 시간 검사로 확인한다. [원격 실행](../../docs/REMOTE_EXECUTION_CONTINUITY_2026_10_13.md) · [설정 검증](../../docs/REMOTE_PC_SETUP_VERIFICATION.md).
 
 ### 조작면 제어 드라이버

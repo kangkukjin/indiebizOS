@@ -196,3 +196,5 @@ adb run-as 로 폰 `files/secrets/limb_client.json` → 앱 재시작. 초대는
 구현: `helper/local_body.go`(신고·전달), `resident_pcs.submit`(신고가 있는 PC 에만 `ibl` 허용, 없으면
 `no_indiebiz_body` — 셸로 바꿔 실행하지 않음), `limb_keys.has_ibl_body`(판정 단일 구현), `guest-helper` `_op_ibl`,
 `associative_recall._connected_limbs`(소개 행의 `body`). 폰(§4)과 봉투·어휘·접수증이 같다.
+
+판본 명시(2026-11-19): 받는 몸의 `/ibl/execute` 는 폰이든 PC 든 판본 없는 원문을 거절한다(`EDITION_REQUIRED`). 11-12 구현은 판본을 `guest-helper` `_op_ibl` 에서 PC 몸에만 붙였고 폰은 "머리 없는 문장을 그대로 받는다"고 적어 빼 두었는데, 사실이 아니었다 — 삼성1 에 보낸 머리 없는 문장이 그 자리에서(에피소드 6239), 예약은 등록 30분 뒤 발동 시각에(`evt_6c1d49a6711f`) 실패했다. 명시를 봉투가 다 지나는 `resident_pcs.submit`(`_ibl_envelope`)으로 옮겨 어느 몸이든, 어느 호출자든 같게 했다. 지원하지 않는 판본 머리는 접수에서 거절된다. 관문 = `test_limb_client.test_hub_declares_the_edition_of_ibl_sent_to_any_body`.

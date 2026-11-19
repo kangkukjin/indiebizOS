@@ -32,8 +32,8 @@ Android AudioManager·Vibrator API를 호출한다. 버튼 조작에는 AI 호�
   응답한 정보다. `.capabilities.media_session`에 지원·권한·준비 상태가 있다면 그 값을 사용한다.
   `camera:true`는 촬영 성공이 아니고 `speaker:true`는 TTS 음성 출력 성공이 아니다.
   신고에 없는 기능은 미확인으로 남긴다. 파일 경로·기능 지원과 실제 출력 확인을 구분한다.
-- **하달 판본과 결과**: `code`는 별도 프로그램이다. 현재 문법은 그 문자열 안에도
-  `#!ibl edition=2` 헤더를 넣는다. 바깥 프로그램의 판본이 문자열 안에 자동 적용되지는 않는다.
+- **하달 판본과 결과**: `code`는 그 몸에서 도는 별도 프로그램이다. 판본은 허브가 보낼 때
+  밝히므로 문자열 안에 `#!ibl edition=2` 헤더가 없어도 된다(있어도 된다).
   동기 guestpc 응답의 `.result`는 원격 실행 봉투, **`.result.value`가 판본 2의 업무 값**이다.
   `info` 결과에는 이 `.value` 층이 없다. 실행 실패는 `[try]…[catch]`의 오류이며 `$error.details.task_ref`에 작업 참조가 있다. `.ok` 필드는 없다.
 - **긴 일**: `background:true`로 접수하고 `[self:task]{op:"wait",ref:$ticket.task_ref}`로

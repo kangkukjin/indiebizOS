@@ -4,6 +4,7 @@
     "ibl_code": "#!ibl edition=2\n[def:미처리만고르기]($후보,$키,$처리됨) {\n  $고유 = [table:dedup]{items:$후보,by:$키}\n  [if:len($처리됨)==0] { return $고유.items }\n  $남음 = [table:join]{left:$고유.items,right:$처리됨,on:$키,how:\"anti\"}\n  return $남음.items\n}",
     "edition": 2,
     "alias": "미처리만고르기",
+    "always_on": true,
     "nodes": "table",
     "category": "phrase",
     "source": "manual_seed",

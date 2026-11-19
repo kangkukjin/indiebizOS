@@ -237,6 +237,7 @@
     "datastore/decision_ledger",
     "datastore/distill_ledger",
     "datastore/document_store",
+    "datastore/episode_recall",
     "datastore/execution_identity",
     "datastore/face_config",
     "datastore/file_index",
@@ -660,8 +661,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 649,
-    "engine": 617,
+    "total": 650,
+    "engine": 618,
     "blocklist": 32
   }
 }

@@ -11,7 +11,7 @@
 - log: 커밋 단위 이력 ("내가 뭘 했나")
 - file: 한 파일의 일생 — git --follow 로 생성·수정·이동(이름변경)을 관통 추적
 - trajectory: view=episodes로 종료 에피소드 목록 → episode_id로 view=trace → source_ref로 view=document.
-  예: [self:body]{op:"trajectory",view:"episodes",limit:10}. query 인자는 없고 목록에서 선택한다.
+  보존된 과거 요청은 [self:body]{op:"trajectory",view:"search",query:"대상이나 작업명"}으로 찾는다.
   view=events는 한 run의 요청·IBL·검증·부작용 핵심 사건(hash/ref)이다.
 - diff: 실제 바뀐 줄 — 미커밋 작업분(기본)·한 커밋·구간(ref..HEAD). 파일별 items + 본문
   (2026-08-21 추가: 7일간 Bash git 서브커맨드 1위가 `git diff` 95회 — 회상 통로가 "무엇이"
@@ -345,8 +345,18 @@ def _read_trajectory_view(params, root):
     from episode_logger import get_episode_journal
 
     view = params.get("view")
+    if view == "search":
+        if any(params.get(k) is not None for k in ("episode_id", "run_id", "task_id", "cursor", "source_ref", "offset")):
+            return _trace_failure("view: search는 query와 limit으로 보존된 요청문을 찾습니다.")
+        from episode_recall import search
+        result = search(root, params.get("query"), limit=params.get("limit", 5))
+        if result.get("success"):
+            from episode_logger import record_trajectory_event
+            record_trajectory_event("episode.searched", {
+                "episode_ids": [r["episode_id"] for r in result["items"]], "coverage": result["coverage"]})
+        return result
     if view not in {"episodes", "trace", "document"}:
-        return _trace_failure("view는 events(기본)·episodes(종료 목록)·trace(통합 기록)·document(원문)입니다.")
+        return _trace_failure("view는 events(기본)·episodes(종료 목록)·search(과거 요청 검색)·trace(통합 기록)·document(원문)입니다.")
     if params.get("run_id") or params.get("task_id"):
         return _trace_failure("이 view는 episode_id로 지정하세요. run_id/task_id 사건 조회는 view: events입니다.")
     if view == "episodes" and any(params.get(k) is not None for k in ("episode_id", "cursor", "source_ref", "offset")):
@@ -399,6 +409,10 @@ def _read_trajectory_view(params, root):
                       "chars": result.get("chars"), "offset": result.get("offset"),
                       "next_offset": result.get("next_offset")}] if "text" in result else []
         success = result.get("status") in {"ok", "empty"}
+        opened = (items or result.get("links", {}).get("documents")) if view == "trace" else result.get("text")
+        if result.get("status") == "ok" and opened:
+            from episode_logger import record_trajectory_event
+            record_trajectory_event("episode.opened", {"episode_id": episode_id, "view": view})
         return {**result, "success": success, "episode_id": episode_id, "items": items}
     except (OSError, ValueError, TypeError, KeyError, sqlite3.Error) as exc:
         return _trace_failure(f"실행 기록을 조회할 수 없습니다: {exc}")
@@ -407,10 +421,12 @@ def _read_trajectory_view(params, root):
 def op_trajectory(tool_input):
     """한 실행의 기계용 핵심 사건을 회상한다.
 
-    기본 events는 핵심 사건, episodes는 종료 목록, trace/document는 기존 통합 조회와
+    events는 핵심 사건, episodes는 종료 목록, search는 과거 요청 검색, trace/document는 통합 조회와
     원문 읽기다. 식별자가 없으면 최근 종료된 실사용 episode를 고른다.
     events의 data에는 hash/ref/길이와 부작용 경로만 있다.
     """
+    if "query" in tool_input and tool_input.get("view") != "search":
+        return _trace_failure('query는 op:"trajectory", view:"search"에서 사용하세요.')
     if tool_input.get("view", "events") != "events":
         # Trace owns user data, not the checkout containing this package.
         # Match the HTTP consumer even in a sealed generation / installed body.

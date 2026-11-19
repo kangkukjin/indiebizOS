@@ -60,13 +60,13 @@ def guarded(source, fn):
 
 
 @contextmanager
-def readonly(path):
+def readonly(path, *, seconds=SQL_SECONDS):
     path = Path(path)
     if not path.is_file():
         raise FileNotFoundError
     conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.1)
     conn.row_factory = sqlite3.Row
-    deadline = time.monotonic() + SQL_SECONDS
+    deadline = time.monotonic() + seconds
     conn.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
     try:
         conn.execute("PRAGMA query_only=ON")

@@ -240,6 +240,8 @@ def ensure_schema(conn, table):
         legacy INTEGER NOT NULL DEFAULT 0)""")
     conn.execute("CREATE INDEX IF NOT EXISTS session_owner ON conversation_sessions(owner, updated_at)")
     cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+    if "request_turn_id" not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN request_turn_id TEXT")
     if "session_id" not in cols:
         conn.execute(f"ALTER TABLE {table} ADD COLUMN session_id TEXT REFERENCES conversation_sessions(id)")
     conn.execute(f"CREATE INDEX IF NOT EXISTS {table}_session ON {table}(session_id, id)")
@@ -500,13 +502,42 @@ def record_event(payload):
                      (b.session_id, b.turn_id, now(), json.dumps(payload, ensure_ascii=False, default=str)))
 
 
+class HistoryMessage(dict):
+    """공급자에는 role/content만 직렬화하고 조립된 메시지의 출처는 내부에 둔다."""
+
+    def __init__(self, message, episode_ids):
+        super().__init__(message)
+        self.episode_ids = episode_ids
+
+
+def request_turn(sid):
+    binding = current()
+    return binding.turn_id if binding and binding.session_id == sid else None
+
+
+def history_episodes(conn, sid, turns):
+    turns = sorted({turn for turn in turns if turn})
+    if not turns or not conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='execution_identity'").fetchone():
+        return {}
+    marks = ",".join("?" for _ in turns)
+    rows = conn.execute(f"""SELECT l.turn_id,e.episode_id FROM conversation_task_links l
+        JOIN execution_identity e ON e.task_id=l.task_id
+        WHERE l.session_id=? AND l.turn_id IN ({marks}) AND substr(e.agent_key,-length(?))=?""",
+                        (sid, *turns, "@session:" + sid, "@session:" + sid))
+    by_turn = {}
+    for turn, episode in rows:
+        by_turn.setdefault(turn, []).append(episode)
+    return by_turn
+
+
 def bounded_history(history, max_chars=60000):
     """긴 최근 발화도 상한을 둔다. 원문은 DB에 보존하고 생략을 표시한다."""
     result, remaining = [], max_chars
     for row in reversed(history):
         if remaining <= 0:
             break
-        item = dict(row)
+        item = HistoryMessage(row, row.episode_ids) if isinstance(row, HistoryMessage) else dict(row)
         content = str(item.get("content", ""))
         if len(content) > min(16000, remaining):
             cap = min(16000, remaining)

@@ -284,3 +284,16 @@ def test_memory_encoder_is_not_the_retrained_hippocampus_model():
 if __name__ == '__main__':
     import sys, pytest
     sys.exit(pytest.main([__file__] + sys.argv[1:]))
+
+
+def test_pending_episode_delta_searches_retained_vectors_under_current_ids(TR, monkeypatch):
+    T = TR
+    store = _Store(T, [T.Item("old", (), "벽화 복원"), T.Item("removed", (), "포장")], [])
+    T.build_now(store)
+    # 편입·삭제로 행 위치가 변해도 보존된 텍스트에 대응하는 벡터만 쓴다.
+    store._i = [T.Item("new", (), "예산 보고"), T.Item("old", (), "벽화 복원")]
+    monkeypatch.setattr(T, "_sync_background", lambda _: None)
+    monkeypatch.setattr(store, "lexical", lambda *args: [])
+    result = T.search(store, "벽화 복원", wait=False, background_index=True, min_sim=0.9)
+    assert result["status"] == "indexing" and result["semantic_searched"]
+    assert result["ids"] == ["old"]

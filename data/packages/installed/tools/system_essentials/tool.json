@@ -938,6 +938,10 @@
             "type": "string",
             "description": "self:body 파라미터"
           },
+          "query": {
+            "type": "string",
+            "description": "self:body 파라미터"
+          },
           "source_ref": {
             "type": "string",
             "description": "self:body 파라미터"

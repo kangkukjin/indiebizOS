@@ -196,7 +196,7 @@ def _record_presented(recall: Recall) -> None:
 
 
 _LABELS = [("execution_memory", "실행기억"), ("memory_map", "기억지도"), ("recalled_memory", "선택기억"),
-           ("guide_map", "가이드목차"), ("forage_memory", "포식기억"), ("connected_limbs", "손발"), ("repair_outcome", "수리결말"),
+           ("episodic_memory", "일화기억"), ("guide_map", "가이드목차"), ("forage_memory", "포식기억"), ("connected_limbs", "손발"), ("repair_outcome", "수리결말"),
            ("decision_ledger", "결정원장")]
 
 
@@ -332,6 +332,35 @@ def note_outside_hit(store_key: str, user_message: str, r: dict) -> None:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
     except Exception:
         pass
+
+
+def _episodes(req: RecallRequest, recall: Recall) -> Block:
+    from xml.sax.saxutils import escape
+    from episode_logger import current_trajectory_identity
+    from episode_recall import QUERY_CHARS, search
+    from runtime_utils import get_base_path
+    budget = BUDGET["episodes"]
+    result = search(get_base_path(), req.message[:QUERY_CHARS], limit=budget["limit"], history=req.history)
+    rows = []
+    ids = []
+    opening, closing = "<episodic_memory>\n", "\n</episodic_memory>"
+    remaining = budget["chars"] - len(opening + closing)
+    for item in result.get("items", []):
+        who = escape((item["agent"] or "")[:32])
+        label = "당시 요청" if item.get("trace_args") else "당시 요청(요약만 남음)"
+        prefix = f'{item["started_at"][:10]} · {who} · #{item["episode_id"]} · {label} “'
+        excerpt = item["excerpt"]
+        while excerpt and len(prefix + escape(excerpt) + "…”\n") > remaining:
+            excerpt = excerpt[:-1]
+        if not excerpt:
+            break
+        line = prefix + escape(excerpt) + ("…" if excerpt != item["excerpt"] else "") + "”"
+        rows.append(line)
+        remaining -= len(line) + 1
+        ids.append(str(item["episode_id"]))
+    return Block("episodes", "episodic_memory", opening + "\n".join(rows) + closing if rows else "",
+                 status=result["status"], ids=ids, join={"episode_id": current_trajectory_identity()["episode_id"]},
+                 meta={"coverage": result.get("coverage"), "query_chars": min(len(req.message), QUERY_CHARS)})
 
 
 def _guide_map(req: RecallRequest, recall: Recall) -> Optional[Block]:
@@ -585,6 +614,14 @@ def _used_deep(ids, join, ev) -> Dict[str, Any]:
     return {"used": used, "evidence": "+".join(sorted(set(evidence))) or "none", "opened": opened[:5]}
 
 
+def _used_episodes(ids, join, ev):
+    from episode_recall import opened_candidates
+    from runtime_utils import get_base_path
+    opened = opened_candidates(get_base_path(), join.get("episode_id"), ids)
+    return {"used": [i for i in ids if i in opened], "evidence": "opened" if opened else "none",
+            "views": opened}
+
+
 def _used_capabilities(ids, join, ev):
     """자동주입 제거 전 제시 기록을 가진 재개 턴의 사용 증거를 해석한다."""
     import json
@@ -606,6 +643,7 @@ USAGE: Dict[str, Callable] = {
     "reusable_capabilities": _used_capabilities,
     "hippocampus": _used_hippocampus,
     "recalled_memory": _used_deep,
+    "episodes": _used_episodes,
 }
 
 
@@ -663,6 +701,7 @@ SOURCES = (
     Source("hippocampus", "execution_memory", 1, True, _hippocampus),
     Source("memory_map", "memory_map", 1, True, _memory_map, needs="deep"),
     Source("recalled_memory", "recalled_memory", 1, True, _recalled_memory, needs="deep"),
+    Source("episodes", "episodic_memory", 1, True, _episodes),
     Source("guide_map", "guide_map", 1, True, _guide_map),
     Source("forage_memory", "forage_memory", 1, True, None, auto=False),   # 어휘가 입구: [self:forage]{op:"recall"} 로만
     Source("connected_limbs", "connected_limbs", 1, True, _connected_limbs),
@@ -681,6 +720,7 @@ CHANNELS: Dict[str, Optional[Dict[str, set]]] = {
 
 # 후보 수 — 기억별 자동 주입 분량의 정책 값(2026-09-18 ③: 코드 상수에서 표로). 값은 종전 그대로.
 BUDGET: Dict[str, Dict[str, int]] = {
+    "episodes": {"limit": 3, "chars": 600},
     "hippocampus": {"top_k": 5, "phrase_k": 2},                  # 낱말 Top-5 · 관용구 Top-2
     "recalled_memory": {"n_branches": 2, "k_in": 2, "k_out": 1},  # 가지 2 → 안 2건 + 밖 1건
 }

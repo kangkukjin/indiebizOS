@@ -380,9 +380,9 @@ class ConversationDB:
             sid = None if contact_type in ('research', 'rehearsal') else sessions.resolve(
                 conn, self.db_path, sessions.pair_owner(from_agent_id, to_agent_id), "messages")
             cursor.execute("""
-                INSERT INTO messages (from_agent_id, to_agent_id, content, contact_type, session_id)
-                VALUES (?, ?, ?, ?, ?)
-            """, (from_agent_id, to_agent_id, content, contact_type, sid))
+                INSERT INTO messages (from_agent_id, to_agent_id, content, contact_type, session_id, request_turn_id)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (from_agent_id, to_agent_id, content, contact_type, sid, sessions.request_turn(sid)))
             if sid:
                 sessions.touch(conn, sid, content)
             conn.commit()
@@ -555,7 +555,7 @@ class ConversationDB:
             sid = None if rehearsal else sessions.resolve(conn, self.db_path, sessions.pair_owner(agent_id, user_id), "messages")
             conn.commit()
             cursor.execute("""
-                SELECT from_agent_id, content, message_time, images, id
+                SELECT from_agent_id, content, message_time, images, id, request_turn_id
                 FROM messages
                 WHERE ((from_agent_id = ? AND to_agent_id = ?)
                    OR (from_agent_id = ? AND to_agent_id = ?))
@@ -569,6 +569,7 @@ class ConversationDB:
 
             messages = []
             rows = cursor.fetchall()
+            episodes = sessions.history_episodes(conn, sid, [r[5] for r in rows])
             earlier = (self._earlier_rehearsal_excerpt(conn, agent_id, user_id, rows[-1][4])
                        if rehearsal and rows and limit > 0 else '')
 
@@ -596,6 +597,8 @@ class ConversationDB:
                     if loaded_images:
                         msg["images"] = loaded_images
 
+                if role == "user" and row[5] in episodes:
+                    msg = sessions.HistoryMessage(msg, episodes[row[5]])
                 messages.append(msg)
 
         history = list(reversed(messages))

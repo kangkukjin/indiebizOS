@@ -71,7 +71,7 @@ revision을 확보하고, 실제 검사를 끝낸 뒤 같은 값을 제출한다
 | `log` | **커밋 단위** 이력 — "무슨 일을 했나" | `days` · `path` · `limit` |
 | `file` | **한 파일의 일생** — 생성·수정·이동을 `--follow` 로 관통 | `path`(필수) · `limit` |
 | `writes` | **런타임 쓰기 원장** — git 밖 층(data/·outputs/)의 쓰기를 행위자(agent·task·출처)와 함께 | `days` · `path` · `limit` |
-| `trajectory` | **실행 기록** — 종료 목록·핵심 사건·통합 조회·원문 | `view` · `episode_id` · `limit` · `cursor` · `source_ref` · `offset` |
+| `trajectory` | **실행 기록** — 종료 목록·과거 요청 검색·핵심 사건·통합 조회·원문 | `query` · `view` · `episode_id` · `limit` · `cursor` · `source_ref` · `offset` |
 | `diff` | **실제 바뀐 줄** — 파일별 items(추가·삭제·diff 본문). 기본=미커밋 작업분(HEAD 대비) | `commit`(한 커밋) · `ref`(구간 ref..HEAD) · `path` · `lines`(파일당 본문 줄, 기본 200) · `limit`(파일 수, 기본 50) |
 | `commit` | **각인** — 지정한 경로의 현재 상태만 원장에 기록 (유일한 쓰기 굴절) | `message`(필수) · `paths`(필수, 1개 이상) |
 
@@ -108,6 +108,7 @@ DB 파일·스키마를 찾을 필요 없이 같은 `trajectory`에서 목록과
 
 ```ibl
 [self:body]{op:"trajectory",view:"episodes",limit:5}
+[self:body]{op:"trajectory",view:"search",query:"작업명 또는 대상",limit:5}
 [self:body]{op:"trajectory",view:"trace",episode_id:123,limit:5}
 ```
 
@@ -153,6 +154,7 @@ DB 파일·스키마를 찾을 필요 없이 같은 `trajectory`에서 목록과
 - 미커밋 행은 `상태: "미커밋"`, 시각·커밋 빈값 — 시각 정렬 시 유의.
 - **경계**: 시스템의 *현재 상태*(CPU·디스크)는 `[sense:host]`, 실행 기록과 파일 변화는 `[self:body]`다. trajectory의 events는 hash/ref 원장이고 trace/document는 기존 원문 저장소의 읽기 연결이다. 새 기억이나 별도 원장을 만들지 않는다. 파일 *내용*은 `[self:read]`, 파일 *찾기*는 `file_find`.
 
-에피소드 조회에는 `query` 인자가 없습니다. `view:"episodes"`의 목록에서 요청에 맞는
-에피소드를 고르고 반환된 `episode_id`로 `trace`를 읽습니다. 잘못된 인자 오류에도 이 호출
-예시가 포함됩니다. DB 파일명이나 열 이름은 이 조회를 위해 알 필요가 없습니다.
+검색은 보존된 실사용 요청 전체에서 찾는다. 회상 줄은 당시 요청의 발췌다.
+결과의 `trace_args`로 당시 기록을 열고, 작업 결과를 확인할 때는 그 기록의 원문 참조를 쓴다.
+‘요청 요약만 남음’이면 상세가 만료된 사건이다. `indexing`(벡터 준비 중)과 `partial`(의미 검색 장애)은
+낱말 검색을 계속 제공한다. `coverage`가 `lexical+partial_semantic`이면 이미 준비된 요청의 의미 검색 결과도 포함한다. `empty`는 검색 완료 후 일치가 0건이라는 뜻이다.

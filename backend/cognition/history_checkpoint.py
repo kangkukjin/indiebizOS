@@ -351,7 +351,8 @@ def inject_head(history: List[Dict], head: Optional[Dict]) -> List[Dict]:
     if not head or not history:
         return history
     if history[0].get("role") == "user":
-        first = dict(history[0])
+        from copy import copy
+        first = copy(history[0])
         first["content"] = head["content"] + "\n\n" + (first.get("content") or "")
         return [first] + history[1:]
     return [head] + history

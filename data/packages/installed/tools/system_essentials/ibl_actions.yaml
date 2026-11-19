@@ -140,7 +140,7 @@ nodes:
         lands_on: body
         limb_op: {op: read, path: $path}
         member_transform: member_documents:read_document
-        path_audited: {at: "2026-11-17", impl: "1810d7c8cf4a1759"}  # 셸 도구(run_command)의 끝난 명령 결과에 "함께 끝낸 하위 프로세스" 안내를 붙임(essentials_command.render_held) — 주인 전용 문의 결과 글자뿐이고 회원에게 열린 경로는 바뀌지 않음. 같은 날: HWP 문단 글자 해독에서 UTF-16 서로게이트 쌍을 합침(doc_read_extra._hwp_para_text) — 파일을 읽은 뒤의 글자 변환뿐이고 경로 해소·권한·파일 접근은 바뀌지 않음. 이전: 셸 도구(run_command)를 몸이 쥐는 실행으로 바꿈(essentials_command) — 주인 전용 문이고 회원은 프로세스가 뜨기 전에 거절됨(test_body_held_commands). 회원에게 열린 읽기·쓰기·스크립트 경로는 바뀌지 않음. 이전: 수리 조회·실행 경로 정렬, 복사 원본 읽기 분리. 소유자 그랜트·목적지 검사·회원 임시 변환/기기 실행 경계 유지.
+        path_audited: {at: "2026-11-19", impl: "558f67b72d4b8d96"}  # 주인 전용 body.trajectory에 과거 요청 검색 및 열람 사건을 추가. 회원 경로에는 진입점이 없다. 이전: 셸 도구(run_command)의 끝난 명령 결과에 "함께 끝낸 하위 프로세스" 안내를 붙임(essentials_command.render_held) — 주인 전용 문의 결과 글자뿐이고 회원에게 열린 경로는 바뀌지 않음. 같은 날: HWP 문단 글자 해독에서 UTF-16 서로게이트 쌍을 합침(doc_read_extra._hwp_para_text) — 파일을 읽은 뒤의 글자 변환뿐이고 경로 해소·권한·파일 접근은 바뀌지 않음. 이전: 셸 도구(run_command)를 몸이 쥐는 실행으로 바꿈(essentials_command) — 주인 전용 문이고 회원은 프로세스가 뜨기 전에 거절됨(test_body_held_commands). 회원에게 열린 읽기·쓰기·스크립트 경로는 바뀌지 않음. 이전: 수리 조회·실행 경로 정렬, 복사 원본 읽기 분리. 소유자 그랜트·목적지 검사·회원 임시 변환/기기 실행 경계 유지.
         target_key: path
         # start/end 흡수(2026-07-18): 모델이 ~30% 확률로 start/end 를 써 조용히 무시되고
         # 통파일이 오던 것(file_size_modularization 측정). start=offset 은 1:1 별칭,
@@ -153,7 +153,7 @@ nodes:
         lands_on: body
         limb_op: {op: document_fill, path: $path}
         member_transform: member_documents:fill_document
-        path_audited: {at: "2026-11-17", impl: "1810d7c8cf4a1759"}  # 셸 도구(run_command)의 끝난 명령 결과에 "함께 끝낸 하위 프로세스" 안내를 붙임(essentials_command.render_held) — 주인 전용 문의 결과 글자뿐이고 회원에게 열린 경로는 바뀌지 않음. 같은 날: HWP 문단 글자 해독에서 UTF-16 서로게이트 쌍을 합침(doc_read_extra._hwp_para_text) — 파일을 읽은 뒤의 글자 변환뿐이고 경로 해소·권한·파일 접근은 바뀌지 않음. 이전: 셸 도구(run_command)를 몸이 쥐는 실행으로 바꿈(essentials_command) — 주인 전용 문이고 회원은 프로세스가 뜨기 전에 거절됨(test_body_held_commands). 회원에게 열린 읽기·쓰기·스크립트 경로는 바뀌지 않음. 이전: 수리 조회·실행 경로 정렬, 복사 원본 읽기 분리. 소유자 그랜트·목적지 검사·회원 임시 변환/기기 실행 경계 유지.
+        path_audited: {at: "2026-11-19", impl: "558f67b72d4b8d96"}  # 주인 전용 body.trajectory에 과거 요청 검색 및 열람 사건을 추가. 회원 경로에는 진입점이 없다. 이전: 셸 도구(run_command)의 끝난 명령 결과에 "함께 끝낸 하위 프로세스" 안내를 붙임(essentials_command.render_held) — 주인 전용 문의 결과 글자뿐이고 회원에게 열린 경로는 바뀌지 않음. 같은 날: HWP 문단 글자 해독에서 UTF-16 서로게이트 쌍을 합침(doc_read_extra._hwp_para_text) — 파일을 읽은 뒤의 글자 변환뿐이고 경로 해소·권한·파일 접근은 바뀌지 않음. 이전: 셸 도구(run_command)를 몸이 쥐는 실행으로 바꿈(essentials_command) — 주인 전용 문이고 회원은 프로세스가 뜨기 전에 거절됨(test_body_held_commands). 회원에게 열린 읽기·쓰기·스크립트 경로는 바뀌지 않음. 이전: 수리 조회·실행 경로 정렬, 복사 원본 읽기 분리. 소유자 그랜트·목적지 검사·회원 임시 변환/기기 실행 경계 유지.
         # data 없이 부르는 introspection 모드가 필드 목록을 items 로 이미 내고 있었다
         # (office_ops._fill_pdf/_fill_docx) — 라벨만 effect 로 뒤처져 설명과 어긋났다.
         returns: items
@@ -233,7 +233,7 @@ nodes:
         lands_on: body   # 회원 개방 — 회원 기기의 파일에 쓴다(§3-4). 번역표는 데이터.
         limb_op: {op: write, path: $path, content: $content}
         member_transform: member_documents:write
-        path_audited: {at: "2026-11-17", impl: "1810d7c8cf4a1759"}  # 셸 도구(run_command)의 끝난 명령 결과에 "함께 끝낸 하위 프로세스" 안내를 붙임(essentials_command.render_held) — 주인 전용 문의 결과 글자뿐이고 회원에게 열린 경로는 바뀌지 않음. 같은 날: HWP 문단 글자 해독에서 UTF-16 서로게이트 쌍을 합침(doc_read_extra._hwp_para_text) — 파일을 읽은 뒤의 글자 변환뿐이고 경로 해소·권한·파일 접근은 바뀌지 않음. 이전: 셸 도구(run_command)를 몸이 쥐는 실행으로 바꿈(essentials_command) — 주인 전용 문이고 회원은 프로세스가 뜨기 전에 거절됨(test_body_held_commands). 회원에게 열린 읽기·쓰기·스크립트 경로는 바뀌지 않음. 이전: 수리 조회·실행 경로 정렬, 복사 원본 읽기 분리. 소유자 그랜트·목적지 검사·회원 임시 변환/기기 실행 경계 유지.
+        path_audited: {at: "2026-11-19", impl: "558f67b72d4b8d96"}  # 주인 전용 body.trajectory에 과거 요청 검색 및 열람 사건을 추가. 회원 경로에는 진입점이 없다. 이전: 셸 도구(run_command)의 끝난 명령 결과에 "함께 끝낸 하위 프로세스" 안내를 붙임(essentials_command.render_held) — 주인 전용 문의 결과 글자뿐이고 회원에게 열린 경로는 바뀌지 않음. 같은 날: HWP 문단 글자 해독에서 UTF-16 서로게이트 쌍을 합침(doc_read_extra._hwp_para_text) — 파일을 읽은 뒤의 글자 변환뿐이고 경로 해소·권한·파일 접근은 바뀌지 않음. 이전: 셸 도구(run_command)를 몸이 쥐는 실행으로 바꿈(essentials_command) — 주인 전용 문이고 회원은 프로세스가 뜨기 전에 거절됨(test_body_held_commands). 회원에게 열린 읽기·쓰기·스크립트 경로는 바뀌지 않음. 이전: 수리 조회·실행 경로 정렬, 복사 원본 읽기 분리. 소유자 그랜트·목적지 검사·회원 임시 변환/기기 실행 경계 유지.
         target_key: path
       list:
         callable_contract:
@@ -718,10 +718,10 @@ nodes:
         # 낱말이 없다(push 부재 = 원격 URL 이 몸 코드에 존재할 자리 자체가 없음 — 이식성 계명).
         side_effect: true    # 각인 op 보유 — 통화(returns)와 안전은 다른 축 (others:board 선례)
         fixture: '[self:body]{days: 7, limit: 10}'
-        unknown_param_hint: '최근 에피소드: [self:body]{op:"trajectory",view:"episodes",limit:10}. 반환 episode_id로 view:"trace", 원문 source_ref로 view:"document"를 읽습니다. query 검색 인자는 없으며 목록을 반환한 뒤 조건에 맞는 행을 선택합니다.'
-        description: 내 몸의 변화·실행 이력 회상 + 각인(commit). 최근 에피소드 분석은 trajectory의 view=episodes로 종료 목록, trace로 통합 기록, document로 로그·응답 근거를 읽는다. git 변화·런타임 쓰기와 수리 각인도 담당한다.
+        unknown_param_hint: '최근 에피소드: [self:body]{op:"trajectory",view:"episodes",limit:10}. 반환 episode_id로 view:"trace", 원문 source_ref로 view:"document"를 읽습니다. 과거 요청 검색은 view:"search",query:"대상이나 작업명"을 사용합니다.'
+        description: 내 몸의 변화·실행 이력 회상 + 각인(commit). 과거 요청은 trajectory의 view=search와 query로 검색한다. 최근 에피소드 분석은 trajectory의 view=episodes로 종료 목록, trace로 통합 기록, document로 로그·응답 근거를 읽는다. git 변화·런타임 쓰기와 수리 각인도 담당한다.
         group: system
-        target_description: 'op — changes(기본): 최근 파일 단위 변화(days 기본 7, path 스코프, 미커밋 포함) / log: 커밋 단위 이력 / file: 한 파일의 일생(path 필수) / writes: 런타임 쓰기 원장(관문 통과분만) / trajectory: view=events(기본)는 핵심 사건(hash/ref), 식별자(run_id·episode_id·task_id 중 하나) 없으면 최근 종료된 실사용 실행. view=episodes는 종료 목록(limit 기본 10·상한 100). view=trace는 episode_id의 통합 기록과 원문 source_ref(limit 기본 5·상한 100, next_cursor로 계속). view=document는 같은 episode_id와 source_ref로 로그·응답 근거 읽기(offset 기본 0, limit 문자 기본·상한 12000). 페이지/원문 재조회에는 반환된 episode_id를 고정. 종료는 달성 판정이 아니다 / diff: 실제 바뀐 줄 / commit: 각인 — message·paths 필수, 임시 인덱스로 공유 인덱스 불가침, pre-commit 관문 통과 필요. events와 git 조회 limit 기본 200·상한 1000(초과 요청은 신고 후 상한).'
+        target_description: 'op — changes(기본): 최근 파일 단위 변화(days 기본 7, path 스코프, 미커밋 포함) / log: 커밋 단위 이력 / file: 한 파일의 일생(path 필수) / writes: 런타임 쓰기 원장(관문 통과분만) / trajectory: view=events(기본)는 핵심 사건(hash/ref), 식별자(run_id·episode_id·task_id 중 하나) 없으면 최근 종료된 실사용 실행. view=episodes는 종료 목록(limit 기본 10·상한 100). view=search는 전체 보존 요청 검색(query 필수, limit 기본 5·상한 100). view=trace는 episode_id의 통합 기록과 원문 source_ref(limit 기본 5·상한 100, next_cursor로 계속). view=document는 같은 episode_id와 source_ref로 로그·응답 근거 읽기(offset 기본 0, limit 문자 기본·상한 12000). 페이지/원문 재조회에는 반환된 episode_id를 고정. 종료는 달성 판정이 아니다 / diff: 실제 바뀐 줄 / commit: 각인 — message·paths 필수, 임시 인덱스로 공유 인덱스 불가침, pre-commit 관문 통과 필요. events와 git 조회 limit 기본 200·상한 1000(초과 요청은 신고 후 상한).'
         target_key: op
         router: handler
         tool: body_op
@@ -734,7 +734,8 @@ nodes:
           run_id: string     # trajectory 전용 — 셋 중 하나만 (2026-08-29 구현-읽기 감사 상환).
           episode_id: integer  # trajectory 전용.
           task_id: string    # trajectory 전용.
-          view: string      # trajectory: events / episodes / trace / document.
+          view: string      # trajectory: events / episodes / search / trace / document.
+          query: string     # trajectory search: 대상이나 작업명.
           source_ref: string # trajectory document: 통합 조회가 발급한 원문 참조.
           cursor: string    # trajectory trace/document: 이전 페이지의 next_cursor.
           offset: integer   # trajectory document: 문자 오프셋.
@@ -761,7 +762,7 @@ nodes:
             log: 커밋 단위 이력 — 커밋·시각·요지·파일수
             file: 한 파일의 일생 — 생성·수정·이동 이력 (path 필수, --follow)
             writes: 런타임 쓰기 원장 — 관문 통과 쓰기의 행위자·작업 (전수 아님)
-            trajectory: 실행 기록 — events 핵심 사건, episodes 종료 목록, trace 통합 기록·원문 참조, document 원문 읽기
+            trajectory: events 핵심 사건, episodes 종료 목록, search 요청 검색, trace 통합 기록, document 원문
             diff: 실제 바뀐 줄 — 미커밋 작업분(기본)·commit·ref..HEAD, 파일별 본문
             commit: 각인 — 지정한 경로만 원장에 기록 (message·paths 필수, 관문 통과 필요)
         keywords:
@@ -1007,7 +1008,7 @@ nodes:
               args = json.load(sys.stdin)
               print(json.dumps({"value": args["value"]}, ensure_ascii=False))
         member_transform: script_ops:member_script
-        path_audited: {at: "2026-11-17", impl: "1810d7c8cf4a1759"}  # 셸 도구(run_command)의 끝난 명령 결과에 "함께 끝낸 하위 프로세스" 안내를 붙임(essentials_command.render_held) — 주인 전용 문의 결과 글자뿐이고 회원에게 열린 경로는 바뀌지 않음. 같은 날: HWP 문단 글자 해독에서 UTF-16 서로게이트 쌍을 합침(doc_read_extra._hwp_para_text) — 파일을 읽은 뒤의 글자 변환뿐이고 경로 해소·권한·파일 접근은 바뀌지 않음. 이전: 셸 도구(run_command)를 몸이 쥐는 실행으로 바꿈(essentials_command) — 주인 전용 문이고 회원은 프로세스가 뜨기 전에 거절됨(test_body_held_commands). 회원에게 열린 읽기·쓰기·스크립트 경로는 바뀌지 않음. 이전: 수리 조회·실행 경로 정렬, 복사 원본 읽기 분리. 소유자 그랜트·목적지 검사·회원 임시 변환/기기 실행 경계 유지.
+        path_audited: {at: "2026-11-19", impl: "558f67b72d4b8d96"}  # 주인 전용 body.trajectory에 과거 요청 검색 및 열람 사건을 추가. 회원 경로에는 진입점이 없다. 이전: 셸 도구(run_command)의 끝난 명령 결과에 "함께 끝낸 하위 프로세스" 안내를 붙임(essentials_command.render_held) — 주인 전용 문의 결과 글자뿐이고 회원에게 열린 경로는 바뀌지 않음. 같은 날: HWP 문단 글자 해독에서 UTF-16 서로게이트 쌍을 합침(doc_read_extra._hwp_para_text) — 파일을 읽은 뒤의 글자 변환뿐이고 경로 해소·권한·파일 접근은 바뀌지 않음. 이전: 셸 도구(run_command)를 몸이 쥐는 실행으로 바꿈(essentials_command) — 주인 전용 문이고 회원은 프로세스가 뜨기 전에 거절됨(test_body_held_commands). 회원에게 열린 읽기·쓰기·스크립트 경로는 바뀌지 않음. 이전: 수리 조회·실행 경로 정렬, 복사 원본 읽기 분리. 소유자 그랜트·목적지 검사·회원 임시 변환/기기 실행 경계 유지.
         pipe_in: true
         lands_on: body
         limb_op: {op: script, action: $op, id: $id, path: $path, interpreter: $interpreter, args: $args, resources: $resources, dependencies: $dependencies}

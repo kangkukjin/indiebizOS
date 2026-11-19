@@ -214,9 +214,12 @@ def _build(store: Store, items: List[Item], branches: List[Branch], allow: int) 
     if len(missing) > allow:
         return None
     if missing:
-        new = _encode([texts[k] for k in missing])
-        for k, v in zip(missing, new):
-            known[hashes[k]] = v
+        unique = {hashes[k]: texts[k] for k in missing}
+        entries = list(unique.items())
+        for start in range(0, len(entries), 32):
+            batch = entries[start:start + 32]
+            vectors = _encode([text for _, text in batch])
+            known.update(zip((key for key, _ in batch), vectors))
     vecs = np.stack([known[h] for h in hashes]) if hashes else np.zeros((0, 768), dtype="float32")
     if missing or not disk or len(disk.get("hashes", [])) != len(hashes):
         _save_disk(store.key, hashes, vecs)
@@ -229,7 +232,7 @@ def _build(store: Store, items: List[Item], branches: List[Branch], allow: int) 
         v = dv[k] + (iv[ix].mean(0) if ix else 0)
         norm = float(np.linalg.norm(v)) or 1.0
         bv.append(v / norm)
-    out = {"sig": sig, "item_vecs": iv, "branch_vecs": np.stack(bv) if bv else np.zeros((0, 768), dtype="float32")}
+    out = {"sig": sig, "item_hashes": hashes[:n], "item_vecs": iv, "branch_vecs": np.stack(bv) if bv else np.zeros((0, 768), dtype="float32")}
     _cache[store.key] = out
     return out
 
@@ -243,10 +246,12 @@ def _sync_background(store: Store) -> None:
         except Exception as e:                              # noqa: BLE001
             print(f"[tree_recall] 색인 동기화 실패({store.key}): {e}")
         finally:
-            _syncing.discard(store.key)
-    if store.key in _syncing:
-        return
-    _syncing.add(store.key)
+            with _lock:
+                _syncing.discard(store.key)
+    with _lock:
+        if store.key in _syncing:
+            return
+        _syncing.add(store.key)
     threading.Thread(target=run, daemon=True, name=f"tree-recall-sync-{store.key[:12]}").start()
 
 
@@ -330,29 +335,52 @@ def recall(store: Store, query: str, *, n_branches: int = 2, k_in: int = 2, k_ou
 
 
 def search(store: Store, query: str, *, limit: int = 10, min_sim: float = 0.0,
-           branch_filter: Optional[Sequence[Sequence[str]]] = None, wait: bool = True) -> Dict[str, Any]:
+           branch_filter: Optional[Sequence[Sequence[str]]] = None, wait: bool = True,
+           background_index: bool = False) -> Dict[str, Any]:
     """AI 가 직접 부르는 조회 — 가지 고르기 없이 전체(또는 branch_filter 안)를 의미+글자 융합 순위로.
 
     자동 주입(recall)과 같은 항목 벡터·같은 융합을 쓴다. 부른 쪽이 기다리는 호출이므로 기본은 wait=True
     (인코더 적재·첫 색인을 그 자리에서). min_sim 미만은 의미 채널에서 빠진다 — 결과가 비면 빈 목록이 정직한 답이다.
-    status: ok | empty | unavailable
+    status: ok | empty | unavailable. background_index는 시작·변경 중 indexing, 인코더 장애 시 partial을 반환한다.
     """
     import numpy as np
     items = store.items()
     if not items or not (query or "").strip():
         return {"status": "empty", "ids": []}
-    if not ensure_model(block=wait):
-        return {"status": "unavailable", "ids": []}
-    idx = _build(store, items, store.branches(), allow=10 ** 9 if wait else INLINE_SYNC_MAX)
-    if idx is None:
-        _sync_background(store)
-        return {"status": "unavailable", "ids": []}
-    q = _encode([query[:2000]])[0]
-    sims = idx["item_vecs"] @ q
+    status = "ok"
     keep = [k for k, it in enumerate(items)
             if branch_filter is None or any(under(it.path, tuple(b)) for b in branch_filter)]
-    allowed = {items[k].id for k in keep}
-    sem = [items[k].id for k in sorted(keep, key=lambda k: -sims[k])[:max(50, limit * 3)] if sims[k] >= min_sim]
-    lex = [i for i in store.lexical(query, items) if i in allowed][:50]
-    return {"status": "ok", "ids": _rrf([sem, lex])[:limit]}
+    vector_rows = keep
+    if background_index:
+        branches = store.branches()
+        hashes = [_sha(item_text(i)) for i in items]
+        sig = _sha("|".join(hashes + [_sha(branch_text(b)) for b in branches]))
+        idx = _cache.get(store.key)
+        if not idx or idx["sig"] != sig:
+            if _model_state == "failed":
+                return {"status": "partial", "ids": []}
+            _sync_background(store)
+            if not idx:
+                return {"status": "indexing", "ids": []}
+            # 새 턴이 하나 끝날 때마다 지난 벡터까지 버리면 실제 요청은 늘 글자로만 찾게 된다.
+            previous = {h: j for j, h in enumerate(idx["item_hashes"])}
+            keep = [k for k in keep if hashes[k] in previous]
+            if not keep:
+                return {"status": "indexing", "ids": []}
+            vector_rows = [previous[hashes[k]] for k in keep]
+            status = "indexing"
+    else:
+        if not ensure_model(block=wait):
+            return {"status": "unavailable", "ids": []}
+        idx = _build(store, items, store.branches(), allow=10 ** 9 if wait else INLINE_SYNC_MAX)
+        if idx is None:
+            _sync_background(store)
+            return {"status": "unavailable", "ids": []}
+    q = _encode([query[:2000]])[0]
+    sims = idx["item_vecs"] @ q
+    allowed = {it.id for it in items if branch_filter is None or any(under(it.path, tuple(b)) for b in branch_filter)}
+    scored = sorted(zip(keep, vector_rows), key=lambda pair: -sims[pair[1]])
+    sem = [items[k].id for k, v in scored[:max(50, limit * 3)] if sims[v] >= min_sim]
+    lex = [i for i in store.lexical(query, items) if i in allowed][:max(50, limit)]
+    return {"status": status, "ids": _rrf([sem, lex])[:limit], "semantic_searched": True}
 

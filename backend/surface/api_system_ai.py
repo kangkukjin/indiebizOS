@@ -492,6 +492,7 @@ _RECALL_CHANNELS = [
     ("execution_memory", "실행기억 — 해마 (과거 IBL 용례 연상)"),
     ("memory_map", "심층 기억 지도 — 주제 가지 목차 (크면 최상위만)"),
     ("recalled_memory", "선택된 심층 기억 — 가지 먼저 고른 3건 (공통 회상)"),
+    ("episodic_memory", "일화 기억 — 과거 요청과 실행 번호"),
     ("guide_map", "가이드 목차 — 실행기억 가지별 가이드 파일명 (지도 전체는 recall store:실행)"),
     ("forage_memory", "포식 기억 — 자동 주입 없음(어휘가 입구: [self:forage]{op:\"recall\"})"),
     ("connected_limbs", "장치 소개 — 식별·환경·배치·용도·드라이버 참조"),

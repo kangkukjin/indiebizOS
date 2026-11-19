@@ -234,9 +234,9 @@ def save_conversation(role: str, content: str, importance: int = 0, source: str 
     owner = source if source in ("appmaker", "rehearsal") else "system_ai"
     sid = sessions.resolve(conn, MEMORY_DB_PATH, owner, "conversations")
     cursor.execute("""
-        INSERT INTO conversations (timestamp, role, content, importance, source, session_id)
-        VALUES (?, ?, ?, ?, ?, ?)
-    """, (datetime.now().isoformat(), role, content, importance, source, sid))
+        INSERT INTO conversations (timestamp, role, content, importance, source, session_id, request_turn_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    """, (datetime.now().isoformat(), role, content, importance, source, sid, sessions.request_turn(sid)))
     sessions.touch(conn, sid, content if role == "user" else None)
 
     conversation_id = cursor.lastrowid
@@ -440,7 +440,7 @@ def get_history_for_ai(limit: int = 7, thread: str = "system_ai") -> List[Dict[s
     sid = sessions.resolve(conn, MEMORY_DB_PATH, thread, "conversations")
     conn.commit()
     cursor.execute(f"""
-        SELECT id, timestamp, role, content, summary, importance, images
+        SELECT id, timestamp, role, content, summary, importance, images, request_turn_id
         FROM conversations
         WHERE role IN ('user', 'assistant') AND session_id=?
         AND {__import__('turn_checkpoints').visible('conversations')}
@@ -450,6 +450,7 @@ def get_history_for_ai(limit: int = 7, thread: str = "system_ai") -> List[Dict[s
     """, (sid, limit))
 
     rows = cursor.fetchall()
+    episodes = sessions.history_episodes(conn, sid, [r[7] for r in rows])
     conn.close()
 
     history = []
@@ -480,6 +481,8 @@ def get_history_for_ai(limit: int = 7, thread: str = "system_ai") -> List[Dict[s
             if loaded_images:
                 msg["images"] = loaded_images
 
+        if role == "user" and row[7] in episodes:
+            msg = sessions.HistoryMessage(msg, episodes[row[7]])
         history.append(msg)
 
     history = sessions.bounded_history(history)

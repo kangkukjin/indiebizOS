@@ -335,6 +335,16 @@ class CognitivePipelineMixin:
             from execution_turn import enter, leave
             from execution_identity import record_current
             record_current(self)
+            # 예산이 끝나 '계속할까요?'로 멈춘 업무에 대한 답이면 원장만 다시 열고 이 턴을 닫는다.
+            # 수리와 원래 업무는 이 턴이 끝난 뒤 인계 소비자가 같은 대화에서 잇는다.
+            if not kwargs.get("force_role") and kwargs.get("utterance_author") != "agent":
+                from repair_resume import answer_pause
+                _resumed = answer_pause(self, message, history)
+                if _resumed:
+                    yield {"type": "text", "content": _resumed}
+                    yield {"type": "final", "content": _resumed}
+                    yield {"type": "_turn_meta", "tool_calls": [], "repair_pause_answered": True}
+                    return
             from thread_context import get_task_origin
             _execution_token = enter(self, enabled=not kwargs.get("force_role"),
                                      component_repair=(get_task_origin() == "user"

@@ -210,6 +210,9 @@ def user_resume(runner, message, history):
                 and prior.get("agent_id") == get_current_agent_id()
                 and prior.get("project_id", "") == config.get("_project_id", "")
                 and (explicit or _age_s(last) <= RECENT_WINDOW_S) and prior.get("criteria_contract")
+                # 업무 중 수리의 자식은 원래 업무에 매여 있다. 예산이 끝나 멈춘 것은 answer_pause 가 부모를
+                # 거쳐 잇는다 — 여기서 따로 이으면 부모가 수리 대기가 아니라는 오류로 턴이 선다.
+                and not prior.get("task_scope")
                 # 폐기된 사본에는 이을 것이 없다. 후속 말은 새 요청이다 — 관계 판정을 불러 놓고
                 # 아래의 '소유권·단계 확인' 오류로 턴을 세우지 않는다(에피소드 6230 뒤처리, 2026-11-18).
                 and session.get("status") != "discarded")
@@ -241,6 +244,50 @@ def user_resume(runner, message, history):
             yield
     finally:
         _user_resumed.reset(token)
+
+
+def answer_pause(runner, message, history):
+    """예산이 끝나 '계속할까요?'로 멈춘 업무에 사용자가 답했는가. 이었으면 이 턴의 응답을 돌려준다.
+
+    계속하라는 말인지는 멈춘 수리를 잇는 말과 같은 판정(judge_resume)이 본다. 이으면 원장만 다시 열고 이 턴은
+    바로 닫는다 — 수리 실행과 원래 업무의 재개는 이 턴이 끝난 뒤 기존 인계 소비자가 같은 대화에서 한다.
+    판정하지 못하면 질문을 열어 둔 채 보통 요청으로 간다.
+    """
+    from principal import is_owner
+    from thread_context import get_task_origin, get_current_agent_id
+    import conversation_sessions as sessions
+    import task_repair
+    if current() or get_task_origin() != "user" or not is_owner() or not history:
+        return None
+    config = getattr(runner, "config", {}) or {}
+    agent = str(get_current_agent_id() or config.get("id") or getattr(runner, "agent_id", None))
+    binding = sessions.current()
+    parent = task_repair.paused_for(binding, agent)
+    if not parent:
+        return None
+    from episode_logger import record_trajectory_event
+
+    def note(decision, **more):
+        record_trajectory_event("repair.pause_answered", {"parent": parent["task_id"], "decision": decision, **more})
+
+    try:
+        relation = judge_resume({"message": parent["goal"], "framing": parent.get("framing")}, message,
+                                strict=True, history=history)
+    except Exception as exc:
+        note("unjudged", error=f"{type(exc).__name__}: {exc}"[:200])
+        print(f"[수리 예산] 멈춘 업무와 새 말의 관계를 판정하지 못했다 — 질문을 열어 둔다: {exc}")
+        return None
+    if relation != "CONTINUE":
+        task_repair.decline_pause(parent)
+        note("not_continued")
+        return None
+    if task_repair.whole_spent(parent["budget"]):
+        task_repair.decline_pause(parent, reason=task_repair.WHOLE_LIMIT)
+        note("whole_limit")
+        return task_repair.WHOLE_LIMIT
+    resumed = task_repair.resume_paused(parent, binding)
+    note("continue", resumed=resumed, approvals=parent["repair_budget"]["approvals"])
+    return task_repair.RESUMED[resumed]
 
 
 def restore_review(controller, row):

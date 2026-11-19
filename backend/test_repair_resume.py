@@ -46,6 +46,18 @@ def test_user_followup_keeps_all_criteria_and_reuses_same_workspace(unfinished, 
     assert journal.current() is None
 
 
+def test_in_task_repair_child_is_not_resumed_on_its_own(unfinished, monkeypatch):
+    """업무 중 수리의 자식은 원래 업무를 거쳐서만 잇는다(task_repair.resume_paused). 따로 이으면 부모 연결 오류로 턴이 선다."""
+    root, wt, st, sess, controller = unfinished
+    journal.save({**journal.read(sess['key']),
+                  'task_scope': {'parent': 'component-parent-x', 'root': 'work-repair-x', 'paths': ['a.txt']}})
+    asked = []
+    monkeypatch.setattr(resume, 'judge_resume', lambda *a, **kw: asked.append(a) or 'CONTINUE')
+    with resume.user_resume(controller.runner, '계속해', [{'role': 'user', 'content': controller.message}]):
+        assert journal.current() is None
+    assert not asked
+
+
 class _Runner:
     """의식 호출만 가짜인 실행 주체. 나머지(_run_consciousness_or_reuse·rethink·인계 원장)는 실제 경로다."""
     def __init__(self, config, answer):

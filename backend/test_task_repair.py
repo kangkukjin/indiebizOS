@@ -25,6 +25,7 @@ from providers.base import turn_token_scope, ProviderMetrics, read_turn_tokens
 from test_repair_staging import _make_repo, _load_handler
 from test_essentials_component_repair import invoke
 from test_conscious_supervisor import supervisor, verdict, finish  # noqa: F401
+from test_episode3388_repairs import isolated  # noqa: F401 — 실제 턴 진입점 시험의 격리
 
 
 @pytest.fixture
@@ -99,14 +100,18 @@ def test_propose_preserves_parent_and_stages_without_grant(env):
 
 def test_repair_allocation_is_cumulative_and_keeps_parent_limits():
     parent = {'budget': {'input': 100, 'output': 20, 'deadline_at': 150, 'hard_token_limit': 1000}}
-    budget = repair.allocate_budget(parent, now=100)
+    budget = repair.allocate_budget(parent, {'seconds': 90, 'tokens': 500000})
+    # 접수만으로는 시계가 돌지 않는다. 수리 실행이 열릴 때 켠다.
+    assert 'started_at' not in budget and not repair.budget_reason(parent, now=10 ** 10)
+    repair.start_budget(parent, now=100)
     assert budget['deadline_at'] == 137.5  # 남은 50초 중 마무리 25% 보존
     assert budget['token_ceiling'] == 780
-    assert repair.allocate_budget(parent, {'seconds': 9999}, now=110) == budget
+    assert repair.start_budget(parent, now=110) == budget and budget['started_at'] == 100  # 같은 몫 안의 재개
+    assert repair.allocate_budget(parent, {'seconds': 9999}) == budget
     parent['budget']['input'] += 100
     repair.finish_budget(parent, now=110)
     assert budget['spent_seconds'] == 10 and budget['spent_tokens'] == 100
-    repair.allocate_budget(parent, {'seconds': 9999}, now=120)
+    repair.start_budget(parent, now=120)
     assert budget['seconds'] == 90 and budget['deadline_at'] == 140
     assert parent['budget']['deadline_at'] == 150
     assert parent['budget']['hard_token_limit'] == 1000
@@ -122,21 +127,34 @@ def test_no_repair_allocation_asks_owner_without_staging(env, monkeypatch):
     assert env.controller.apply_scheduled == {'awaiting_user': True} and env.path.read_text() == 'VALUE = 1\n'
 
 
-def test_parent_cli_usage_reported_after_proposal_does_not_spend_child_tokens(env):
-    env.turn.repair_limits = {'tokens': 150}
-    parent, _ = propose(env)
-    ProviderMetrics().record_request(1, 300, 10)
+def test_repair_clock_and_tokens_start_when_the_repair_run_opens(env):
+    """접수한 턴이 닫히는 동안의 시간과 그 턴의 늦은 토큰 정산은 부모의 것이다(2026-11-20 00:23 실사건)."""
+    import api_task_repair
+    env.turn.repair_limits = {'tokens': 150, 'seconds': 90}
+    parent, child = propose(env)
+    assert 'started_at' not in parent['repair_budget']
+    time.sleep(.3)                                   # 부모 턴 마무리(실사건에서는 19초)
+    ProviderMetrics().record_request(1, 300, 10)     # 부모 호출이 끝나며 한꺼번에 보고되는 사용량
     parents.finish(env.turn, repair.NOTICE)
+    waiting = journal.read(parent['task_id'])
+    assert 'started_at' not in waiting['repair_budget'] and not repair.budget_reason(waiting)
+    env.store.finish(env.turn.conversation)
+    opened = time.time()
+    with journal.resuming(child):
+        api_task_repair.execute(child, lambda row: {})
     saved = journal.read(parent['task_id'])
+    budget = saved['repair_budget']
     assert saved['budget']['input'] + saved['budget']['output'] == 430
-    assert saved['repair_budget']['token_start'] == 430
-    assert saved['repair_budget']['token_ceiling'] == 580
+    assert budget['token_start'] == 430 and budget['token_ceiling'] == 580
+    assert budget['started_at'] >= opened and budget['deadline_at'] == budget['started_at'] + 90
     assert not repair.budget_reason(saved)
 
 
 def test_child_token_stop_on_watchdog_thread_preserves_parent_usage_and_deadline(env):
     from providers.base import _turn_token_ledger
     parent, child = propose(env)
+    repair.start_budget(parent)   # 수리 실행이 열린 상태
+    journal.save(parent)
     original_budget = dict(parent['budget'])
     with journal.resuming(child), actor_context(agent_id='system_ai', task_id=child['resume_task_id'], origin='user'), \
             turn_token_scope('system_ai', child['resume_task_id'], hard_token_limit=2000):
@@ -159,9 +177,11 @@ def test_child_token_stop_on_watchdog_thread_preserves_parent_usage_and_deadline
 def test_expired_child_cannot_start_and_pending_publication_is_not_interrupted(env):
     import api_task_repair
     parent, child = propose(env)
+    env.store.finish(env.turn.conversation)
+    assert api_task_repair.ready(child, env.repo)   # 접수 뒤 얼마나 기다렸든, 아직 열지 않은 수리는 시작할 수 있다
+    repair.start_budget(parent)                     # 한 번 열린 몫이 끝난 뒤의 다음 구간은 시작하지 못한다
     parent['repair_budget']['deadline_at'] = time.time() - 1
     journal.save(parent)
-    env.store.finish(env.turn.conversation)
     with pytest.raises(TimeoutError, match='수리 몫'):
         api_task_repair.ready(child, env.repo)
     st = env.handler._staging_mod()
@@ -176,9 +196,8 @@ def test_timeout_reaps_process_reports_once_in_original_turn_and_keeps_candidate
     import api_task_repair
     import api_component_continuation
     from script_process import run_process
+    env.turn.repair_limits = {'seconds': .5}
     parent, child = propose(env)
-    parent['repair_budget']['deadline_at'] = time.time() + .5
-    journal.save(parent)
     env.store.finish(env.turn.conversation)
     processes = []
 
@@ -231,6 +250,266 @@ def test_timeout_reaps_process_reports_once_in_original_turn_and_keeps_candidate
     with sessions.connection(env.store.path) as conn:
         assert conn.execute('SELECT count(*) FROM conversations WHERE content=?', (paused['response'],)).fetchone()[0] == 1
         assert conn.execute('SELECT count(*) FROM conversation_turns').fetchone()[0] == 2
+
+
+# ── 예산이 끝나 멈춘 업무: 성공한 수리의 복귀와 사용자의 답으로 잇기 (2026-11-20) ──
+
+def _open_repair_run(e, parent, child):
+    """접수한 턴이 닫히고 수리 실행이 한 번 열린 상태(수리 몫의 시계가 돈다)."""
+    import api_task_repair
+    parents.finish(e.turn, repair.NOTICE)
+    e.store.finish(e.turn.conversation)
+    with journal.resuming(child):
+        api_task_repair.execute(child, lambda row: {})
+    running = journal.read(parent['task_id'])
+    running['repair_budget']['deadline_at'] = time.time() - 1   # 그 사이 시간 몫이 끝났다
+    return journal.save(running)
+
+
+def _question_shown(e, row):
+    """멈춘 업무의 질문이 원래 대화에 전달된 상태."""
+    origin = row['conversation']
+    with sessions.connection(e.store.path) as conn:
+        conn.execute("INSERT INTO conversations(role,content,session_id,request_turn_id) VALUES ('assistant',?,?,?)",
+                     (row['response'], origin['session_id'], origin['turn_id']))
+
+
+def _paused_after_run(e, monkeypatch):
+    """수리 실행이 돌다 시간 몫이 끝나, 원래 대화에서 사용자의 답을 기다리는 상태."""
+    import api_component_continuation
+    e.turn.repair_limits = {'seconds': 90}
+    parent, child = propose(e)
+    _open_repair_run(e, parent, child)
+    journal.save({**journal.read(child['task_id']), 'status': 'blocked', 'reason': repair.TIME_LIMIT,
+                  'response': '절반까지 고침'}, e.repo)
+    monkeypatch.setattr('repair_policy.completion', lambda *a: (False, '정본 반영 전'))
+    api_component_continuation.consume(journal.read(parent['task_id']), e.repo, 'same',
+                                       lambda row: pytest.fail('답을 받기 전에 원래 업무를 실행했습니다'))
+    paused = journal.read(parent['task_id'])
+    assert paused['awaiting_user'] and paused['status'] == 'blocked' and '계속할까요?' in paused['response']
+    _question_shown(e, paused)
+    return paused, journal.read(child['task_id'])
+
+
+def test_successful_repair_returns_to_the_task_even_after_its_time_limit(env, monkeypatch):
+    """묻는 것은 끝나지 않은 수리를 계속할지다. 반영·검사·커밋까지 끝난 수리 뒤에는 원래 업무를 잇는다."""
+    import api_component_continuation
+    parent, child = propose(env)
+    _open_repair_run(env, parent, child)            # 게시·재기동을 기다리는 사이 시간 한도가 지났다
+    journal.save({**journal.read(child['task_id']), 'status': 'completed', 'response': '적용 완료'}, env.repo)
+    monkeypatch.setattr('repair_policy.completion', lambda *a: (True, '정본 반영·검사·커밋 확인'))
+    called = []
+
+    def resume(row):
+        assert row['repair_result']['success'] and not row['repair_result']['failure']
+        called.append(row['task_id'])
+        return {'response': '원래 업무 완료'}
+
+    api_component_continuation.consume(journal.read(parent['task_id']), env.repo, 'same', resume)
+    done = journal.read(parent['task_id'])
+    assert called == [parent['task_id']] and done['status'] == 'completed' and not done.get('awaiting_user')
+    assert done['repair_budget']['spent_seconds'] > 0   # 넘겨 쓴 시간도 사용량으로 남는다
+
+
+def test_default_share_holds_one_ordinary_repair():
+    """소유자가 따로 정하지 않았을 때의 몫. 계기 사건의 82초·약 70만 토큰짜리 턴 하나보다 작으면 안 된다."""
+    parent = {'budget': {'input': 0, 'output': 0}}
+    repair.allocate_budget(parent)
+    seconds, tokens = repair.available(parent)
+    assert seconds >= 449 and tokens >= 3_570_000   # 기록된 수리의 최장 구간, 사건에서 대신 만든 산출물의 사용량
+
+
+def test_each_yes_opens_one_more_share_of_the_same_size():
+    parent = {'budget': {'input': 1000, 'output': 0}}
+    budget = repair.allocate_budget(parent, {'seconds': 90, 'tokens': 500000})
+    budget.update(spent_seconds=120, spent_tokens=600000)   # 게시 중에는 끊지 않으므로 몫을 넘길 수 있다
+    assert repair.available(parent) == (0, 0)
+    budget['approvals'] = 1
+    assert repair.available(parent) == (60, 400000)
+    budget['approvals'] = 2
+    assert repair.available(parent) == (150, 900000)
+    assert budget['seconds'] == 90 and budget['tokens'] == 500000   # 소유자가 정한 한도 자체는 바뀌지 않는다
+
+
+def test_yes_from_the_user_continues_the_same_copy_with_a_new_share(env, monkeypatch):
+    import api_task_repair
+    import api_component_continuation
+    paused, child = _paused_after_run(env, monkeypatch)
+    spent = paused['repair_budget']['spent_seconds']
+    bound = env.store.begin(paused['conversation']['session_id'])   # 사용자의 다음 말
+    assert repair.paused_for(bound, 'system_ai')['task_id'] == paused['task_id']
+    assert repair.paused_for(bound, 'another_agent') is None
+    assert repair.resume_paused(journal.read(paused['task_id']), bound) == 'child'
+    parent, again = journal.read(paused['task_id']), journal.read(child['task_id'])
+    assert parent['status'] == 'waiting_repair' and parent['repair_child'] == child['task_id']
+    assert not parent.get('awaiting_user') and parent['repair_budget']['approvals'] == 1
+    assert again['status'] == 'waiting_execution' and again['phase'] == 'execution'
+    assert again['worktree'] == child['worktree'] and again['staging_task_id'] == child['staging_task_id']
+    assert again['resume_task_id'] != child['resume_task_id'] and '계속' in again['next_instruction']
+    assert repair.paused_for(bound, 'system_ai') is None             # 질문은 닫혔다
+    assert not api_task_repair.ready(again, env.repo)                # 답한 턴이 끝난 뒤에 연다
+    env.store.finish(bound)
+    opened = time.time()
+    with journal.resuming(again):
+        api_task_repair.execute(again, lambda row: {})
+    budget = journal.read(paused['task_id'])['repair_budget']
+    assert budget['started_at'] >= opened
+    assert budget['deadline_at'] - budget['started_at'] == pytest.approx(180 - spent, abs=.01)
+    candidate = env.repo / again['worktree'] / 'backend/services/document_parser.py'
+    assert candidate.read_text() == 'VALUE = 2\n' and env.path.read_text() == 'VALUE = 1\n'
+    # 이어진 수리가 끝나면 원래 업무로 돌아간다.
+    journal.save({**journal.read(child['task_id']), 'status': 'completed'}, env.repo)
+    monkeypatch.setattr('repair_policy.completion', lambda *a: (True, '정본 반영·검사·커밋 확인'))
+    called = []
+    api_component_continuation.consume(journal.read(paused['task_id']), env.repo, 'same',
+                                       lambda row: called.append(row['task_id']) or {'response': '원래 업무 완료'})
+    assert called == [paused['task_id']] and journal.read(paused['task_id'])['status'] == 'completed'
+
+
+def test_continued_repair_and_the_original_task_run_through_the_existing_consumer(env, monkeypatch):
+    """답한 턴은 원장만 연다. 그 뒤의 수리 실행과 원래 업무 재개는 기존 인계 소비자의 스캔이 한다."""
+    import api_task_repair
+    paused, child = _paused_after_run(env, monkeypatch)
+    bound = env.store.begin(paused['conversation']['session_id'])
+    assert repair.resume_paused(journal.read(paused['task_id']), bound) == 'child'
+    ran = []
+
+    def execute(row):   # api_repair_continuation._execute 와 같은 갈래
+        if repair.scope(row):
+            def run(row):
+                assert journal.read(paused['task_id'])['repair_budget'].get('started_at')   # 시계는 실행과 함께 켜졌다
+                assert row['worktree'] == child['worktree'] and '계속' in row['next_instruction']
+                ran.append('repair')
+                return {'response': '남은 수리 완료', 'evaluation': {'goal_status': 'ACHIEVED'}}
+            return api_task_repair.execute(row, run)
+        assert row['repair_result']['success']
+        ran.append('task')
+        return {'response': '원래 업무 완료'}
+
+    monkeypatch.setattr(api_repair_continuation, '_settle', lambda row, status, response, base: None)
+    monkeypatch.setattr(api_repair_continuation, '_close_root', lambda *a, **kw: None)
+    with sessions.scope(None):
+        api_repair_continuation.process_pending(env.repo, 'same', execute)
+        assert ran == []                                  # 답한 턴이 아직 끝나지 않았다
+        env.store.finish(bound)
+        api_repair_continuation.process_pending(env.repo, 'same', execute)
+        assert ran == ['repair'] and journal.read(child['task_id'])['status'] == 'completed'
+        monkeypatch.setattr('repair_policy.completion', lambda *a: (True, '정본 반영·검사·커밋 확인'))
+        api_repair_continuation.process_pending(env.repo, 'same', execute)
+    assert ran == ['repair', 'task']
+    done = journal.read(paused['task_id'])
+    assert done['status'] == 'completed' and done['response'] == '원래 업무 완료'
+
+
+def test_pause_is_answered_only_by_the_first_user_turn_after_the_question(env, monkeypatch):
+    paused, _ = _paused_after_run(env, monkeypatch)
+    session = paused['conversation']['session_id']
+    with sessions.connection(env.store.path) as conn:    # 질문이 아직 대화에 전달되지 않았다
+        conn.execute('DELETE FROM conversations WHERE content=?', (paused['response'],))
+    first = env.store.begin(session)
+    assert repair.paused_for(first, 'system_ai') is None
+    env.store.finish(first)                              # 그 사이 다른 요청이 한 턴 있었다
+    _question_shown(env, paused)
+    second = env.store.begin(session)
+    assert repair.paused_for(second, 'system_ai') is None
+    assert journal.read(paused['task_id'])['awaiting_user']
+
+
+def test_pause_older_than_a_day_is_not_answered(env, monkeypatch):
+    import os
+    paused, _ = _paused_after_run(env, monkeypatch)
+    bound = env.store.begin(paused['conversation']['session_id'])
+    assert repair.paused_for(bound, 'system_ai')
+    old = time.time() - repair.ANSWER_WINDOW_S - 60
+    os.utime(journal.directory() / (journal.key(paused['task_id']) + '.json'), (old, old))
+    assert repair.paused_for(bound, 'system_ai') is None
+
+
+def test_yes_without_an_open_copy_resumes_the_original_task(env):
+    """사본을 열기 전에 멈춘 업무는 원래 업무를 재개해 실행자가 새 몫으로 다음 수단을 고른다."""
+    import api_component_continuation
+    env.turn.repair_limits = {'seconds': 0}
+    result = invoke(env.handler, env.repo, 'patch_op', {'path': str(env.path), 'reason': '파서 오류'})
+    assert not result['success'] and repair.pending_response() == result['reason']
+    parents.finish(env.turn, result['reason'])
+    env.store.finish(env.turn.conversation)
+    paused = journal.read(env.turn.continuation_key)
+    _question_shown(env, paused)
+    bound = env.store.begin(paused['conversation']['session_id'])
+    assert repair.resume_paused(repair.paused_for(bound, 'system_ai'), bound) == 'parent'
+    parent = journal.read(paused['task_id'])
+    assert parent['status'] == 'waiting' and parent['returning_from_repair'] and not parent.get('repair_child')
+    assert parent['repair_budget']['approvals'] == 1 and not parent.get('awaiting_user')
+    env.store.finish(bound)
+    called = []
+
+    def resume(row):
+        assert '계속하라고' in row['repair_result']['user_decision'] and row['goal'] == env.turn.request
+        called.append(row['task_id'])
+        return {'response': '원래 업무 완료'}
+
+    api_component_continuation.consume(journal.read(paused['task_id']), env.repo, 'same', resume)
+    assert called == [paused['task_id']] and journal.read(paused['task_id'])['status'] == 'completed'
+
+
+@pytest.mark.parametrize('verdict', ['CONTINUE', 'NEW', 'error'])
+def test_reply_to_the_pause_is_judged_and_reopens_the_ledger_only_when_continuing(env, monkeypatch, verdict):
+    import repair_resume
+    paused, _ = _paused_after_run(env, monkeypatch)
+    seen = []
+
+    def judge(previous, message, **kw):
+        seen.append((previous['message'], message, kw.get('strict')))
+        if verdict == 'error':
+            raise ValueError('판정 실패')
+        return verdict
+
+    monkeypatch.setattr(repair_resume, 'judge_resume', judge)
+    bound = env.store.begin(paused['conversation']['session_id'])
+    history = [{'role': 'assistant', 'content': paused['response']}]
+    with sessions.scope(bound), actor_context(agent_id='system_ai', task_id='reply', origin='user'):
+        assert repair_resume.answer_pause(env.turn.runner, '아무 말', []) is None   # 이력이 없으면 판정하지 않는다
+        answer = repair_resume.answer_pause(env.turn.runner, '응, 계속해', history)
+    row = journal.read(paused['task_id'])
+    assert seen == [(env.turn.request, '응, 계속해', True)]
+    if verdict == 'CONTINUE':
+        assert answer == repair.RESUMED['child'] and row['status'] == 'waiting_repair'
+    elif verdict == 'NEW':
+        assert answer is None and row['status'] == 'blocked' and not row.get('awaiting_user')
+        assert repair.paused_for(bound, 'system_ai') is None
+    else:
+        assert answer is None and row['awaiting_user']   # 판정하지 못하면 질문을 열어 둔다
+
+
+def test_reply_to_a_pause_after_the_whole_limit_is_told_so(env, monkeypatch):
+    import repair_resume
+    paused, _ = _paused_after_run(env, monkeypatch)
+    row = journal.read(paused['task_id'])
+    row['budget']['deadline_at'] = time.time() - 1      # 답을 기다리는 사이 원래 업무의 전체 기한이 지났다
+    journal.save(row)
+    monkeypatch.setattr(repair_resume, 'judge_resume', lambda *a, **kw: 'CONTINUE')
+    bound = env.store.begin(paused['conversation']['session_id'])
+    with sessions.scope(bound), actor_context(agent_id='system_ai', task_id='reply', origin='user'):
+        answer = repair_resume.answer_pause(env.turn.runner, '계속해', [{'role': 'assistant', 'content': paused['response']}])
+    after = journal.read(paused['task_id'])
+    assert answer == repair.WHOLE_LIMIT and after['status'] == 'blocked' and not after.get('awaiting_user')
+
+
+def test_continuing_reply_closes_the_turn_without_running_the_executor(tmp_path, monkeypatch, isolated):
+    """실제 턴 진입점: 답이면 원장만 다시 열고 이 턴은 통지로 닫는다. 수리는 인계 소비자가 잇는다."""
+    from test_episode3388_repairs import Runner
+    ran = []
+
+    def stream(**kw):
+        ran.append(kw)
+        yield {'type': 'final', 'content': '실행됨'}
+
+    asked = []
+    monkeypatch.setattr('repair_resume.answer_pause',
+                        lambda runner, message, history: asked.append(message) or repair.RESUMED['child'])
+    events = list(Runner(tmp_path, stream).cognitive_stream('응, 계속해', [{'role': 'assistant', 'content': '계속할까요?'}]))
+    assert asked == ['응, 계속해'] and not ran
+    assert [e['content'] for e in events if e['type'] == 'final'] == [repair.RESUMED['child']]
 
 
 @pytest.mark.parametrize('case', ['valid', 'missing_agent', 'unknown_task', 'nonuser', 'cancelled'])

@@ -27,6 +27,8 @@ def execute(row, callback):
                                   b.owner, create_legacy=False)
     bound = store.begin(b.session_id)
     parent['last_conversation'] = asdict(bound)
+    # 수리 몫의 시계와 토큰 시작점은 여기서부터다. 부모 턴의 마지막 정산은 이미 원장에 있다.
+    task_repair.start_budget(parent)
     journal.save(parent)
     latest = journal.read(row['task_id']) or row
     journal.save({**latest, 'process': sessions._PROCESS})

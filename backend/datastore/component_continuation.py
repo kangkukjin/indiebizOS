@@ -129,9 +129,6 @@ def _checkpoint(turn, event=None):
         row['resume_blocked'] = '위임 트리가 있는 업무는 자식 효과와 공유 예산 확인이 필요합니다.'
     row.update(budget=budget_snapshot(), updated_at=time.time())
     if turn.task == row['execution_task_id']:
-        if row['status'] == 'waiting_repair' and row.get('repair_budget', {}).get('started_at') is not None:
-            from task_repair import reserve_tokens
-            reserve_tokens(row)
         row.update(component_key=turn.component_session or turn.component_resume_key,
                    followup_reason=turn.followup_reason)
         situation = turn.situation

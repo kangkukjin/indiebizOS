@@ -4,6 +4,7 @@ import json
 import math
 import re
 import time
+from dataclasses import asdict
 from pathlib import Path
 
 import component_continuation as parent_tasks
@@ -11,35 +12,38 @@ import repair_continuation as journal
 
 from program_boundary import describe, eligible
 NOTICE = '원래 업무에 필요한 구현 수리를 진행합니다. 수리 예산이 끝나면 진행 상황을 보고하고 계속할지 여쭙겠습니다.'
+TIME_LIMIT = '업무 중 수리 몫의 시간 한도에 도달했습니다.'
+TOKEN_LIMIT = '업무 중 수리 몫의 토큰 한도에 도달했습니다.'
+# 사용자가 계속하라고 답한 턴의 응답. 무엇이 이어지는지에 따라 갈린다(resume_paused 의 반환값이 열쇠).
+RESUMED = {
+    'child': '같은 수리 사본에서 이어갑니다. 수리 예산을 새로 열었습니다. 수리가 끝나면 원래 업무로 돌아가고, '
+             '예산이 다시 끝나면 진행 상황을 보고하고 계속할지 여쭙겠습니다.',
+    'parent': '원래 업무를 이어갑니다. 수리 예산을 새로 열었습니다. 예산이 다시 끝나면 진행 상황을 보고하고 '
+              '계속할지 여쭙겠습니다.',
+}
+WHOLE_LIMIT = '원래 업무의 전체 시간·토큰 한도가 끝나 이어갈 수 없습니다. 남은 일은 새 요청으로 맡겨 주세요.'
+# 멈춘 지 하루가 지난 질문에는 답해도 잇지 않는다. 멈춘 수리를 사용자의 말로 잇는 판정의 최근 창과 같다
+# (framing_record.RECENT_WINDOW_S). 매 턴의 원장 조회도 이 창 안의 기록으로 한정된다.
+ANSWER_WINDOW_S = 24 * 3600
 
 
 class RepairBudgetExpired(TimeoutError):
     pass
 
 
-def reserve_tokens(parent):
-    """부모 호출의 지연 정산까지 전체 원장에 남기고 자식 토큰의 시작점을 잡는다."""
-    budget = parent['repair_budget']
-    whole = parent['budget']
-    used = whole['input'] + whole['output']
-    tokens = max(0, budget['tokens'] - budget['spent_tokens'])
-    if whole.get('hard_token_limit') is not None:
-        remaining = max(0, whole['hard_token_limit'] - used)
-        tokens = min(tokens, math.floor(remaining * (1 - budget['return_fraction'])))
-    budget.update(token_start=used, token_ceiling=used + tokens)
-
-
-def allocate_budget(parent, settings=None, *, now=None):
-    """부모의 전체 한도를 바꾸지 않고 누적 수리 몫과 복귀 여유를 예약한다.
+def allocate_budget(parent, settings=None):
+    """첫 접수 때 소유자의 한도를 고정한다. 시계는 수리 실행이 열릴 때 start_budget 이 켠다.
 
     settings는 소유자의 agent_resource_limits.task_repair 설정이다. 모델의
     도구 인자나 수리 후보가 한도를 새로 만들거나 늘리지 않는다.
     """
-    now = time.time() if now is None else now
     budget = parent.get('repair_budget')
     if budget is None:
         settings = settings or {}
-        policy = {'seconds': 90, 'tokens': 500000, 'return_fraction': .25, 'return_seconds': 10}
+        # 기본값은 간단한 수리 하나가 끝까지 갈 크기다(2026-11-20, 그 전에는 90초·50만 토큰). 기록이 남은 수리의
+        # 사본 준비→완료 판정이 15~270초, 검사 실패가 낀 것은 449초였고, CLI 실행자의 관측 토큰(캐시 읽기
+        # 포함)은 초당 6~9천이다. 옛 값은 82초짜리 턴 하나(약 70만 토큰)보다 작았다.
+        policy = {'seconds': 600, 'tokens': 5000000, 'return_fraction': .25, 'return_seconds': 10}
         for name, default in policy.items():
             value = settings.get(name, default)
             if (isinstance(value, bool) or not isinstance(value, (int, float))
@@ -48,16 +52,41 @@ def allocate_budget(parent, settings=None, *, now=None):
                 raise ValueError('유효하지 않은 업무 수리 예산: ' + name)
             policy[name] = value
         budget = parent['repair_budget'] = {**policy, 'spent_seconds': 0, 'spent_tokens': 0}
-    if budget.get('started_at') is not None:
-        return budget  # 같은 수리의 재개·중복 요청은 시계를 다시 시작하지 않는다.
-    whole = parent['budget']
-    seconds = max(0, budget['seconds'] - budget['spent_seconds'])
+    return budget
+
+
+def available(parent, *, now=None):
+    """지금 수리 실행을 열면 쓸 수 있는 (초, 토큰). 부모의 전체 한도는 바꾸지 않고 복귀 여유를 남긴다."""
+    now = time.time() if now is None else now
+    budget, whole = parent['repair_budget'], parent['budget']
+    # 사용자가 계속하라고 답할 때마다 처음과 같은 크기의 몫을 한 번 더 연다. 누적 사용량은 지우지 않는다.
+    grants = 1 + budget.get('approvals', 0)
+    seconds = max(0, budget['seconds'] * grants - budget['spent_seconds'])
     if whole.get('deadline_at') is not None:
         remaining = max(0, whole['deadline_at'] - now)
         reserve = max(budget['return_seconds'], remaining * budget['return_fraction'])
         seconds = min(seconds, max(0, remaining - reserve))
-    budget.update(started_at=now, deadline_at=now + seconds)
-    reserve_tokens(parent)
+    tokens = max(0, budget['tokens'] * grants - budget['spent_tokens'])
+    if whole.get('hard_token_limit') is not None:
+        remaining = max(0, whole['hard_token_limit'] - (whole['input'] + whole['output']))
+        tokens = min(tokens, math.floor(remaining * (1 - budget['return_fraction'])))
+    return seconds, tokens
+
+
+def start_budget(parent, *, now=None):
+    """수리 실행이 열리는 순간 시계와 토큰 시작점을 잡는다.
+
+    접수한 턴이 닫히는 동안 흐른 시간과 그 턴이 끝나며 늦게 정산되는 토큰은 부모의 것이다. 접수 때 시계를
+    켜던 판본에서는 접수 19초 뒤 부모 턴의 약 70만 토큰이 한꺼번에 보고되어 수리가 한 번도 돌지 못하고
+    '몫 소진'으로 닫혔다(2026-11-20 00:23, study). 같은 몫 안의 재개·재기동은 시계를 다시 시작하지 않는다.
+    """
+    budget = parent.get('repair_budget')
+    if not budget or budget.get('started_at') is not None:
+        return budget
+    now = time.time() if now is None else now
+    seconds, tokens = available(parent, now=now)
+    used = parent['budget']['input'] + parent['budget']['output']
+    budget.update(started_at=now, deadline_at=now + seconds, token_start=used, token_ceiling=used + tokens)
     return budget
 
 
@@ -71,9 +100,9 @@ def budget_reason(parent, *, used=None, now=None):
     whole = parent['budget']
     used = whole['input'] + whole['output'] if used is None else used
     if now >= budget['deadline_at']:
-        return '업무 중 수리 몫의 시간 한도에 도달했습니다.'
+        return TIME_LIMIT
     if used >= budget['token_ceiling']:
-        return '업무 중 수리 몫의 토큰 한도에 도달했습니다.'
+        return TOKEN_LIMIT
     return None
 
 
@@ -145,6 +174,13 @@ def check_delta(session, relatives, *, current=None):
         raise PermissionError('업무 수리 범위 밖 변경: ' + ', '.join(sorted(outside)))
 
 
+def whole_spent(budget):
+    """원래 업무 전체의 시간·관측 토큰 한도가 끝났는가(수리 몫과 별개)."""
+    return bool(budget.get('deadline_at') is not None and budget['deadline_at'] <= time.time()
+                or budget.get('hard_token_limit') is not None
+                and budget['input'] + budget['output'] >= budget['hard_token_limit'])
+
+
 def parent_of(row, base=None, *, check=True):
     limit = scope(row)
     if not limit:
@@ -158,10 +194,7 @@ def parent_of(row, base=None, *, check=True):
         if (parent['status'] != 'waiting_repair' or journal.cancelled(parent, base)
                 or requested(owner, parent['original_task_id'])):
             raise PermissionError('원래 업무가 취소되었거나 수리 대기 상태가 아닙니다')
-        budget = parent['budget']
-        if (budget.get('deadline_at') is not None and budget['deadline_at'] <= time.time()
-                or budget.get('hard_token_limit') is not None
-                and budget['input'] + budget['output'] >= budget['hard_token_limit']):
+        if whole_spent(parent['budget']):
             raise PermissionError('원래 업무의 관측 예산·시간 한도가 끝났습니다')
         import conversation_sessions as sessions
         b = parent['last_conversation']
@@ -236,8 +269,9 @@ def request(handler, payload, context, *, framing_factory):
     if signature in parent.get('repair_signatures', []) or len(parent.get('repair_signatures', [])) >= 3:
         raise PermissionError('같은 수정의 반복 또는 원래 업무의 수리 시도 한도입니다')
     allocation = allocate_budget(parent, turn.repair_limits)
-    if exhausted := budget_reason(parent):
-        finish_budget(parent)
+    seconds, tokens = available(parent)
+    if seconds <= 0 or tokens <= 0:
+        exhausted = TIME_LIMIT if seconds <= 0 else TOKEN_LIMIT
         notice = pause_report(parent, exhausted, f'수리 요청 사유: {reason[:1000]}\n이번 수리 사본을 열기 전에 중단했습니다.')
         parent.update(status='blocked', reason=exhausted, response=notice, awaiting_user=True,
                       delivery_pending={'text': notice, 'completion': True})
@@ -360,7 +394,8 @@ def inherit_budget(turn):
 def pause_report(row, reason, progress):
     budget = row['repair_budget']
     return (f"{reason} 수리에 기록된 누적 사용량은 {budget['spent_seconds']:.1f}초, "
-            f"{budget['spent_tokens']:,}토큰입니다.\n\n{progress}\n\n이 작업을 계속할까요?")
+            f"{budget['spent_tokens']:,}토큰입니다.\n\n{progress}\n\n"
+            "계속하라고 답하시면 수리 예산을 새로 열어 이어갑니다. 이 작업을 계속할까요?")
 
 
 def advance_parent(row, base, completion_check):
@@ -395,7 +430,9 @@ def advance_parent(row, base, completion_check):
                               'response': child.get('response', '')}, returning_from_repair=True)
     row.pop('repair_child', None)
     row.pop('repair_request', None)
-    if limit_reason:
+    # 묻는 것은 끝나지 않은 수리를 계속할지다. 수리가 정본 반영·검사·커밋까지 끝났으면 물을 것이 없다 —
+    # 게시·재기동을 기다리는 사이 시간 한도가 지났더라도 원래 업무로 돌아간다.
+    if limit_reason and not passed:
         progress = []
         if observation := row.get('repair_observation'):
             progress.append('수리 요청 사유: ' + observation[:1000])
@@ -414,3 +451,112 @@ def advance_parent(row, base, completion_check):
         return journal.save(row, base)
     row.update(status='waiting', process='', generation='')
     return journal.save(row, base)
+
+
+# ── 예산이 끝나 멈춘 업무에 사용자가 답했을 때 ─────────────────────────────────────────────────────────
+# 멈춘 업무는 원장에 blocked + awaiting_user 로 남는다. 답을 읽는 판정은 인지 쪽(repair_resume.answer_pause)에
+# 있고, 여기는 어느 업무가 답을 기다리는지와 원장을 다시 여는 일만 한다.
+
+def paused_for(binding, agent, base=None):
+    """이 대화에서 답을 기다리는 업무. 멈춘 뒤 사용자의 첫 말에서만 찾는다.
+
+    그 사이 다른 요청이 있었으면 이전 업무를 잇지 않는다(parent_of 의 '원래 대화에 새 요청' 규칙과 같다).
+    질문이 아직 대화에 보이지 않았으면 사용자의 말은 그 답이 아니다. 멈춘 지 ANSWER_WINDOW_S 가 지난 것도 아니다.
+    """
+    import conversation_sessions as sessions
+    from restart_protocol import read_json
+    if not binding or not getattr(binding, 'turn_id', ''):
+        return None
+    here = (str(binding.db_path), binding.owner, binding.session_id)
+    recent = time.time() - ANSWER_WINDOW_S
+    for path in sorted(journal.directory(base).glob('component-parent-*.json')):
+        try:
+            if path.stat().st_mtime < recent:
+                continue
+        except OSError:
+            continue
+        row = read_json(path)
+        if not (parent_tasks.is_task(row) and row.get('awaiting_user') and row.get('status') == 'blocked'
+                and row.get('agent_id') == agent and row.get('repair_budget')):
+            continue
+        origin = row['conversation']
+        if (str(origin['db_path']), origin['owner'], origin['session_id']) != here:
+            continue
+        table = 'conversations' if row['system_ai'] else 'messages'
+        with sessions.connection(binding.db_path) as conn:
+            previous = conn.execute('SELECT id FROM conversation_turns WHERE session_id=? AND id!=? '
+                                    'ORDER BY started_at DESC,id DESC LIMIT 1',
+                                    (binding.session_id, binding.turn_id)).fetchone()
+            asked = conn.execute(f'SELECT 1 FROM {table} WHERE session_id=? AND content=?',
+                                 (binding.session_id, row.get('response', ''))).fetchone()
+        if previous and previous[0] == row['last_conversation']['turn_id'] and asked:
+            return row
+    return None
+
+
+def decline_pause(parent, base=None, *, reason='사용자의 다음 말이 계속하라는 답이 아니었습니다.'):
+    """질문을 닫는다. 멈춘 업무는 그대로 남고 나중에 저절로 이어지지 않는다."""
+    parent.pop('awaiting_user', None)
+    parent.pop('delivery_pending', None)   # 질문은 이미 대화에 있다(paused_for 가 확인했다)
+    parent['user_decision'] = reason
+    return journal.save(parent, base)
+
+
+def _latest_child(parent, base=None):
+    """멈춘 수리의 마지막 실행 기록과 그 앞의 기록들. 수리 구간이 여러 번 이어졌으면 인계 연결을 끝까지 따라간다."""
+    row = journal.read((parent.get('repair_result') or {}).get('task') or '', base)
+    limit = scope(row)
+    if not limit or limit.get('parent') != parent['task_id']:
+        return None, []
+    row = journal.read(limit['root'], base) or row
+    earlier = []
+    while row.get('child_task_id') and len(earlier) < 64:
+        following = journal.read(row['child_task_id'], base)
+        if not following or scope(following) != limit:
+            break
+        earlier.append(row)
+        row = following
+    return row, earlier
+
+
+def resume_paused(parent, binding, base=None):
+    """사용자가 계속하라고 답했다. 같은 크기의 수리 몫을 한 번 더 열고 멈춘 자리에서 잇는다.
+
+    사본이 정본 반영 전(staging)이면 같은 사본의 수리 실행을 다시 연다 — 'child'. 사본을 열기 전에 멈췄거나
+    사본이 그 단계를 지났으면 원래 업무를 재개해 실행자가 새 몫으로 다음 수단을 고른다 — 'parent'.
+    이 턴이 끝난 뒤 기존 인계 소비자가 실행한다. 새 실행기를 만들지 않는다.
+    """
+    budget = parent['repair_budget']
+    budget['approvals'] = budget.get('approvals', 0) + 1
+    budget.pop('stop_reason', None)
+    for name in ('awaiting_user', 'delivery_pending', 'user_decision'):
+        parent.pop(name, None)
+    parent.update(last_conversation=asdict(binding), process='', generation='')
+    child, earlier = _latest_child(parent, base)
+    session = journal.staging_session(child.get('staging_task_id') or child['task_id'], base) if child else None
+    if child and (session or {}).get('status') == 'staging' and not journal.cancelled(child, base):
+        for row in earlier:   # 종결 처리가 연결의 모든 기록을 blocked 로 닫았다. 연결을 되살린다.
+            journal.save({**row, 'status': 'continued'}, base)
+        turn = child.get('execution_round', 0) + 1
+        child.update(status='waiting_execution', phase='execution', retry_at=time.time(), execution_round=turn,
+                     resume_task_id='execute_' + hashlib.sha256((child['task_id'] + str(turn)).encode()).hexdigest()[:32],
+                     reason='사용자가 수리를 계속하라고 답했습니다.',
+                     next_instruction='사용자가 수리를 계속하라고 답해 수리 예산이 새로 열렸다. 같은 사본에서 남은 수리를 '
+                                      '이어 간다. 이미 끝낸 수정·검사는 반복하지 않는다.')
+        child.pop('evaluation', None)
+        journal.save(child, base)
+        parent.pop('repair_result', None)
+        parent.pop('returning_from_repair', None)
+        parent.update(status='waiting_repair', repair_child=scope(child)['root'], response='',
+                      reason='사용자의 답으로 같은 사본의 수리를 잇습니다.')
+        journal.save(parent, base)
+        return 'child'
+    result = dict(parent.get('repair_result') or {'success': False, 'failure': parent.get('reason', ''),
+                                                  'followup_scheduled': False})
+    result.update(repair_budget=budget, user_decision='사용자가 계속하라고 답해 수리 예산이 새로 열렸다.')
+    parent.pop('repair_child', None)
+    parent.pop('repair_request', None)
+    parent.update(status='waiting', repair_result=result, returning_from_repair=True, response='',
+                  reason='사용자의 답으로 원래 업무를 잇습니다.')
+    journal.save(parent, base)
+    return 'parent'

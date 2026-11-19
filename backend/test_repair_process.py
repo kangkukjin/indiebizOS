@@ -67,6 +67,22 @@ if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__]))
 
 
+@pytest.mark.parametrize('name', ['창업', '공유창고 0', 'ascii'])
+def test_sandbox_write_boundary_matches_non_ascii_folders(tmp_path, name):
+    """Seatbelt 는 \\uXXXX 를 풀지 않는다. 한글 폴더의 쓰기 허용·보호 이름 차단이 둘 다 들어야 한다."""
+    import subprocess
+    from coding_process import available, sandbox_command
+    if not available():
+        pytest.skip('macOS sandbox-exec 필요')
+    workspace, runtime = tmp_path / name / 'outputs', tmp_path / 'runtime'
+    workspace.mkdir(parents=True), runtime.mkdir()
+    argv = sandbox_command(['/bin/sh', '-c', 'echo MADE > made.txt; echo FORGED > AGENTS.md; echo OUT > ../outside.txt'],
+                           workspace, runtime, file_content=True)
+    subprocess.run(argv, cwd=workspace, capture_output=True, text=True, timeout=20)
+    assert (workspace / 'made.txt').read_text() == 'MADE\n'
+    assert not (workspace / 'AGENTS.md').exists() and not (workspace.parent / 'outside.txt').exists()
+
+
 def test_bytecode_cache_prefix_is_inside_runtime(tmp_path, monkeypatch):
     from repair_process import prepare
     monkeypatch.setattr('repair_runtime.node_runtime', lambda *args: None)

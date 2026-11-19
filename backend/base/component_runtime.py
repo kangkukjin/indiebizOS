@@ -28,7 +28,7 @@ def sandbox(command, directory):
     from coding_process import available
     if not available():
         raise RuntimeError('이 몸은 순수 부품의 제한 실행을 지원하지 않습니다(macOS 필요)')
-    quote = lambda x: json.dumps(str(Path(x).resolve()))
+    quote = lambda x: json.dumps(str(Path(x).resolve()), ensure_ascii=False)  # Seatbelt 는 \uXXXX 를 풀지 않는다
     interpreter = Path(command[0]).resolve()
     reads = [Path(sys.base_prefix), Path('/System/Library'), Path('/usr/lib'), Path('/usr/share'),
              Path(directory)]

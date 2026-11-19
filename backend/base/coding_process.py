@@ -16,7 +16,9 @@ def sandbox_command(command, workspace, runtime, *, local_network=False, externa
     if not available():
         raise RuntimeError("이 몸의 코딩 쓰기 샌드박스는 미지원입니다(macOS 필요)")
     workspace, runtime = Path(workspace).resolve(), Path(runtime).resolve()
-    quote = lambda p: json.dumps(str(p))
+    # ensure_ascii=False: Seatbelt 는 \uXXXX 를 풀지 않는다 — 한글 폴더(projects/창업, 공유창고)가 프로필과
+    # 일치하지 않아 그 안의 쓰기가 전부 거절됐다(2026-11-18 발견).
+    quote = lambda p: json.dumps(str(p), ensure_ascii=False)
     policy = ["(version 1)", "(allow default)", "(deny file-write*)",
               f"(allow file-write* (subpath {quote(workspace)}) (subpath {quote(runtime)}))",
               f"(deny file-write* (literal {quote(workspace / '.git')}))",

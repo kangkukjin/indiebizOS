@@ -114,8 +114,12 @@ def test_package_write_edit_copy_move_delete_use_staging(bundle):
     assert json.loads(call("copy_path", src=str(path), dest=str(copy)))["staged"]
     assert not copy.exists()
     assert Path(handler._red_stage(str(copy), False)).read_text() == "VALUE = 3\n"
-    # 이동은 목적지가 보통 data여도 양쪽을 묶어야 한다.
-    moved = repo / "data/moved.txt"
+    # 이동은 양쪽을 한 묶음으로 예약한다. 파일 소유 콘텐츠(평범한 data 경로)로의 이동은 프로그램 게시와
+    # 섞지 않으므로 아무것도 바꾸지 않고 거절한다.
+    plain = repo / "data/moved.txt"
+    assert not json.loads(call("move_path", src=str(path), dest=str(plain))).get("success")
+    assert path.exists() and not plain.exists()
+    moved = repo / "data/scripts/moved.txt"
     assert json.loads(call("move_path", src=str(path), dest=str(moved)))["staged"]
     assert path.exists() and not moved.exists()
     assert Path(staging.staged_path(str(repo), key, str(moved))).read_text() == "VALUE = 3\n"

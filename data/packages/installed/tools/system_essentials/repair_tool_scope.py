@@ -142,10 +142,10 @@ def prepare(self_module, name, payload, project):
             writes_path = name in WRITE_TOOLS and not (
                 name == 'copy_path' and field in {'src', 'source'})
             if writes_path and sess.get('program_policy'):
-                from program_boundary import change, artifact_path
+                from program_boundary import change, artifact_path, refusal
                 owner = change(rel, sess['baseline'].get(rel), {'pending': True})
                 if (not owner or owner['route'] != 'workspace') and not artifact_path(rel):
-                    raise PermissionError('일반 프로그램 수리 범위 밖 변경: ' + rel)
+                    raise PermissionError(refusal([rel]))
         result[field] = str(st._candidate.target(wt, rel))
     if name == 'copy_path' and temporary and not (result.get('src') or result.get('source')):
         # The legacy pipe carries source paths inside rows, not PATHS. Validate
@@ -268,7 +268,7 @@ def file_call(handler, payload, context):
     if name in FILE_TOOLS and any(isinstance(payload[f], str)
             and owned_script_work_path(expand_body_path(payload[f])) is not None for f in fields & payload.keys()):
         return None
-    paths, routes = {}, set()
+    paths, routes, sources = {}, set(), {}
     with repair_workspace_scope(None):
         for field in fields & payload.keys():
             raw = payload[field]
@@ -282,6 +282,11 @@ def file_call(handler, payload, context):
                 return None  # existing repair path validator owns external paths
             # Do not silently turn an explicitly selected candidate into live data.
             if session.get('worktree') and path.is_relative_to(root / session['worktree']):
+                # 복사의 원본은 읽기만 한다. 사본에서 만든 파일 소유 콘텐츠를 정본 경로로 내보내는 길이다
+                # (에피소드 6053). 이동은 사본을 바꾸므로 여전히 섞지 않는다.
+                if name == 'copy_path' and field in {'src', 'source'}:
+                    sources[field] = str(source_path(st, root, root / session['worktree'], path))
+                    continue
                 routes.add('workspace')
                 continue
             item = describe(relative) or {}
@@ -293,6 +298,12 @@ def file_call(handler, payload, context):
         return None
     if routes != {'file'}:
         raise PermissionError('서로 다른 소유 경로의 파일 연산은 분리하세요. 코드 사본과 정본 문서를 함께 이동하지 않습니다')
+    # 읽기는 정본이 우선이다. 정본에 없고 현재 사본에만 있는 파일(사본에서 돌린 명령이 만든 것)은
+    # 사본에서 읽는다 — source_path 의 '사본에 없으면 정본'과 짝이다.
+    if (name in {'read_file', 'read_op', 'list_directory', 'grep_files', 'glob_files'} and session.get('worktree')
+            and all(not path.exists() and (root / session['worktree'] / relative).exists()
+                    for relative, path in paths.values())):
+        return None
     from repair_continuation import current, cancelled
     from task_repair import check_delta
     from repair_context import activation_only
@@ -310,7 +321,7 @@ def file_call(handler, payload, context):
     writing = name in WRITE_TOOLS or (name == 'ledger_op' and payload.get('op', 'select') != 'select')
     if writing and activation_only():
         raise PermissionError('적용 이후에는 활성 확인만 합니다. 문서 변경도 실행 단계에서 이어가세요')
-    mapped = dict(payload)
+    mapped = {**payload, **sources}
     for field, (relative, path) in paths.items():
         # The existing candidate validator also rejects symlinked parents.
         path = st._candidate.target(root, relative)

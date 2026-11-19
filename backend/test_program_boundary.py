@@ -128,11 +128,69 @@ def test_content_route_cannot_shadow_protected_ownership(path):
     assert not artifact_path(path)
 
 
+@pytest.mark.parametrize('path', [
+    'projects/창업/outputs/survey-design-lab/index.html',  # 에피소드 6230: git 밖의 사용자 프로젝트
+    'helper/shell_preflight.go',                            # 에피소드 6053: 기기용 소스
+    'phone-companion/app/build.gradle', 'member-desktop/main.js',
+    'data/idioms/report.yaml', 'data/instruments/report.yaml', 'data/lifecycle_policy.yaml',
+    'data/packages/not_installed/tools/nodejs/handler.py', 'data/packages/_archive/old/handler.py',
+    'README.md', 'start.sh', '새 폴더/메모.txt'])
+def test_a_path_without_a_program_owner_is_file_content_by_default(path):
+    """주인이 따로 없는 경로는 평소 턴처럼 정본 파일 연산을 쓴다 — 허용 폴더 목록이 아니다."""
+    from program_boundary import path_status, candidate_plan
+    item = path_status(path, '/repo')['items'][0]
+    assert item['mutable'] and item['route'] == 'file' and item['completion'] == 'readback'
+    assert not eligible(path)
+    assert candidate_plan({'baseline': {}}, {path: {'sha': 'new'}})['unmanaged'] == [path]
+
+
+@pytest.mark.parametrize('path', [
+    '.', 'data', 'data/packages', 'data/packages/installed', 'data/packages/installed/tools',  # 프로그램 구역을 품은 폴더
+    'data/packages/installed/tools/web', 'data/scripts', 'data/ibl_nodes_src',                 # 프로그램 구역 자신
+    'data/packages/installed/extensions/gmail/gmail.py'])                                      # 구역 안의 주인 없는 소스
+def test_program_territory_never_falls_back_to_file_content(path):
+    """그런 폴더에서 도는 명령은 사본을 거치지 않고 프로그램을 쓰게 된다."""
+    from program_boundary import path_status
+    assert describe(path) is None and not eligible(path)
+    assert path_status(path, '/repo')['items'][0]['route'] == 'unmanaged'
+
+
+@pytest.mark.parametrize('path', ['projects/창업/AGENTS.md', 'projects/창업/CLAUDE.md', 'helper/.env',
+                                'helper/conftest.py', 'phone-companion/pytest.ini'])
+def test_default_file_content_cannot_shadow_protected_names(path):
+    assert describe(path)['route'] == 'deny'
+
+
+def test_refusal_names_the_next_action_for_each_kind_of_path():
+    from program_boundary import refusal
+    text = refusal(['helper/shell_preflight.go', 'backend/base/coding_process.py',
+                    'data/packages/installed/extensions/gmail/gmail.py'])
+    assert text.startswith('일반 프로그램 수리 범위 밖 변경: ')
+    core, live, rest = text.split(' / ')
+    assert '보호 코어' in core and 'backend/base/coding_process.py' in core and 'helper/' not in core
+    assert '정본에서 고친다' in live and 'helper/shell_preflight.go' in live
+    assert '주인이 정해지지 않은' in rest and 'extensions/gmail/gmail.py' in rest
+    assert ' / ' not in refusal(['helper/a.go']) and '보호 코어' not in refusal(['helper/a.go'])
+
+
 def test_repository_root_has_no_single_mutable_owner():
     from program_boundary import path_status
     assert describe('.') is None and not eligible('.')
     status = path_status('.', '/repo')
     assert status['success'] and status['items'][0]['route'] == 'unmanaged'
+
+
+def test_every_gate_of_the_repair_commit_is_protected():
+    """각인(커밋)의 관문은 훅과 훅이 부르는 스크립트다. 수리가 자기 합격을 정하는 쪽을 고칠 수 없다."""
+    import re
+    from pathlib import Path
+    from program_boundary import protected_reason
+    root = Path(__file__).resolve().parent.parent
+    hook = 'scripts/git-hooks/pre-commit'
+    assert describe(hook)['route'] == 'deny'
+    called = sorted(set(re.findall(r'scripts/[\w\-/]+\.(?:py|sh)', (root / hook).read_text())))
+    assert len(called) > 20
+    assert [p for p in called if (root / p).exists() and not protected_reason(p)] == []
 
 
 @pytest.mark.parametrize('kind', ['file', 'parent', 'dangling', 'outside'])

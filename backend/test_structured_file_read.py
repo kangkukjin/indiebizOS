@@ -108,15 +108,17 @@ def test_member_plain_text_preserves_mixed_line_endings(tmp_path):
 
 def test_large_json_uses_repair_candidate(repair_handler, setup):
     root, candidate, _, _ = setup
-    (root / 'rows.json').write_text('{"source":"live"}')
+    name = 'data/scripts/rows.json'   # 프로그램 구역 — 사본이 작업 대상이다
     data = {'padding': '수리' * 510_000, 'source': 'candidate'}
-    (candidate / 'rows.json').write_text(json.dumps(data, ensure_ascii=False))
+    for base, text in ((root, '{"source":"live"}'), (candidate, json.dumps(data, ensure_ascii=False))):
+        (base / name).parent.mkdir(parents=True, exist_ok=True)
+        (base / name).write_text(text)
     with repair_workspace_scope(str(candidate)):
-        raw = repair_handler.execute({'path': str(root / 'rows.json'), 'blocks': True},
+        raw = repair_handler.execute({'path': str(root / name), 'blocks': True},
                                      SimpleNamespace(tool_name='read_op', project_path=str(root), agent_id='owner'))
     result = json.loads(raw)
     assert result['structured_data'] == data
-    assert json.loads((root / 'rows.json').read_text()) == {'source': 'live'}
+    assert json.loads((root / name).read_text()) == {'source': 'live'}
 
 
 def test_member_structured_read_uses_complete_source_and_keeps_receive_budget(tmp_path, monkeypatch):

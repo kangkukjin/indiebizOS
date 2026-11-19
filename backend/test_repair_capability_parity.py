@@ -26,13 +26,31 @@ def repair_handler(setup, monkeypatch):
 def test_json_read_and_transform_use_candidate(repair_handler, setup):
     handler = repair_handler
     root, wt, _, _ = setup
-    (root / 'rows.json').write_text('[{"source":"live"}]')
-    (wt / 'rows.json').write_text('[{"source":"candidate"},{"source":"candidate"}]')
+    name = 'data/scripts/rows.json'   # 프로그램 구역 — 사본이 작업 대상이다
+    for base, text in ((root, '[{"source":"live"}]'), (wt, '[{"source":"candidate"},{"source":"candidate"}]')):
+        (base / name).parent.mkdir(parents=True, exist_ok=True)
+        (base / name).write_text(text)
     with repair_workspace_scope(str(wt)):
-        result = json.loads(handler.execute({'path': str(root / 'rows.json'), 'format': 'json', 'blocks': True},
+        result = json.loads(handler.execute({'path': str(root / name), 'format': 'json', 'blocks': True},
                            SimpleNamespace(tool_name='read_op', project_path=str(root), agent_id='owner')))
     assert result['structured_data'] == [{'source': 'candidate'}, {'source': 'candidate'}]
-    assert json.loads((root / 'rows.json').read_text()) == [{'source': 'live'}]
+    assert json.loads((root / name).read_text()) == [{'source': 'live'}]
+
+
+def test_file_owned_read_prefers_live_and_falls_back_to_a_candidate_only_file(repair_handler, setup):
+    """파일 소유 경로는 정본이 우선이다. 사본에서 돌린 명령이 만든, 사본에만 있는 파일은 사본에서 읽는다."""
+    handler = repair_handler
+    root, wt, _, _ = setup
+    (root / 'rows.json').write_text('[{"source":"live"}]')
+    (wt / 'rows.json').write_text('[{"source":"candidate"}]')
+    (wt / 'made_in_candidate.json').write_text('[{"source":"candidate-only"}]')
+    def read(name):
+        with repair_workspace_scope(str(wt)):
+            return json.loads(handler.execute({'path': str(root / name), 'format': 'json', 'blocks': True},
+                              SimpleNamespace(tool_name='read_op', project_path=str(root), agent_id='owner')))
+    assert read('rows.json')['structured_data'] == [{'source': 'live'}]
+    assert read('made_in_candidate.json')['structured_data'] == [{'source': 'candidate-only'}]
+    assert not (root / 'made_in_candidate.json').exists()
 
 
 def test_scoped_entry_restores_context_and_parallel_snapshot(setup, monkeypatch):

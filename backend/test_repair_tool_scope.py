@@ -398,6 +398,39 @@ def test_warehouse_publication_uses_live_file_owner_and_preserves_boundaries(rep
     assert (repo / target).read_text() == '<html>updated</html>'
 
 
+@pytest.mark.parametrize('target', ['projects/창업/outputs/survey-design-lab/index.html',  # 에피소드 6230
+                                    'helper/shell_preflight.go'])                          # 에피소드 6053
+def test_repair_turn_writes_ownerless_paths_live_like_an_ordinary_turn(repair, monkeypatch, target):
+    """수리 턴이 평소 턴보다 적게 건드리지 않는다. 주인 없는 경로는 사본도 적용도 필요 없다."""
+    repo, wt, st, controller, call = repair
+    folder = (repo / target).parent
+    with monkeypatch.context() as patch:
+        patch.setattr(st, 'ensure_session', lambda *a: pytest.fail('content needs no new workspace'))
+        assert call('patch_op', {'op': 'status', 'path': target})['items'][0]['route'] == 'file'
+        result = call('write_file', {'path': target, 'content': 'NEW'})
+        assert result['success'] and not result.get('staged'), result
+        assert (repo / target).read_text() == 'NEW' and not (wt / target).exists()
+        result = call('run_command', {'command': 'cat ' + shlex.quote(Path(target).name) + ' && echo MADE > made.txt',
+                                      'cwd': str(folder)})
+        assert result['success'] and result['output'] == 'NEW', result
+        assert result['workspace'] == str(folder) and (folder / 'made.txt').read_text() == 'MADE\n'
+    # 그 폴더 안에서도 지침 파일 이름은 여전히 보호된다 — 파일 도구로도, 명령으로도.
+    assert not call('write_file', {'path': str(folder / 'AGENTS.md'), 'content': 'FORGED'})['success']
+    assert not call('run_command', {'command': 'echo FORGED > AGENTS.md', 'cwd': str(folder)})['success']
+    assert not (folder / 'AGENTS.md').exists()
+
+
+@pytest.mark.parametrize('cwd', ['data', 'data/packages/installed/tools/sample'])
+def test_folder_holding_programs_still_runs_in_the_candidate(repair, cwd):
+    """프로그램 구역을 품은 폴더·구역 안의 폴더에서 도는 명령은 정본이 아니라 사본에서 돈다."""
+    repo, wt, st, controller, call = repair
+    (repo / cwd).mkdir(parents=True, exist_ok=True), (wt / cwd).mkdir(parents=True, exist_ok=True)
+    (repo / cwd / 'where.txt').write_text('LIVE'), (wt / cwd / 'where.txt').write_text('CANDIDATE')
+    result = call('run_command', {'command': 'cat where.txt && echo MADE > made.txt', 'cwd': str(repo / cwd)})
+    assert result['success'] and result['output'] == 'CANDIDATE', result
+    assert not (repo / cwd / 'made.txt').exists()
+
+
 def test_document_and_ledger_edits_reach_live_owner_without_code_completion(repair, monkeypatch):
     from repair_readiness import requires_code_receipts
     from thread_context import get_repair_workspace
@@ -510,6 +543,25 @@ def test_copy_source_directory_still_checks_protected_children_before_writes(rep
     result = call('copy_path', {'src': str(source), 'dest': str(destination)})
     assert not result['success'], result
     assert not destination.exists()
+
+
+def test_file_owned_edit_made_inside_the_candidate_is_refused_until_it_is_live(repair):
+    """에피소드 6053: 실행자가 사본 셸에서 helper/ 를 백엔드 코드와 함께 고쳤고 적용이 거절됐다.
+    거절은 다음 행동을 말해야 하고, 그 파일을 정본에 두면 후보에서 빠져야 한다."""
+    repo, wt, st, controller, call = repair
+    result = call('write_file', {'path': 'data/scripts/later.py', 'content': 'VALUE = 1\n'})
+    assert result['success'] and result['staged'], result
+    (wt / 'helper').mkdir()
+    (wt / 'helper/shell_preflight.go').write_text('package helper // NEW')   # 사본 셸의 편집
+    session = st.read_session(str(repo), 'script-repair')
+    with pytest.raises(PermissionError, match='정본에서 고친다.*helper/shell_preflight.go'):
+        st._candidate.collect(str(repo), session)
+    result = call('copy_path', {'src': str(wt / 'helper/shell_preflight.go'), 'dest': 'helper/shell_preflight.go'})
+    assert result['success'], result
+    assert (repo / 'helper/shell_preflight.go').read_text() == 'package helper // NEW'
+    session = st.read_session(str(repo), 'script-repair')
+    st._candidate.collect(str(repo), session)
+    assert [r['rel'] for r in session['files'].values()] == ['data/scripts/later.py']
 
 
 def test_explicit_candidate_artifact_stays_staged(repair):

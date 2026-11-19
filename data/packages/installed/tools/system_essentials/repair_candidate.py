@@ -149,6 +149,24 @@ def collect(repo, session):
     for rel, expected in session.get('derived_files', {}).items():
         if current.get(rel) != expected:
             raise PermissionError('호스트 빌드 후 파생 파일이 변경됐습니다: ' + rel)
+    # 파일 소유 경로(program_boundary route=file)는 정본에서 고친다. 사본에서 고친 내용이 이미 정본과
+    # 같으면 적용할 델타가 아니라 기준이다 — 사본의 파일을 정본 경로로 복사하면 이 후보에서 빠진다
+    # (에피소드 6053: 사본 셸에서 고친 helper/ 가 적용을 막았고 벗어날 길이 없었다).
+    from program_boundary import describe
+    receipts = {*session.get('artifact_paths', []), *session.get('managed_files', {}), *session.get('derived_files', {})}
+    for rel in [r for r in set(baseline) | set(current) if baseline.get(r) != current.get(r)]:
+        if rel in receipts or (describe(rel) or {}).get('route') != 'file':
+            continue
+        try:
+            live, staged = fingerprint(target(root, rel)), current.get(rel)
+        except (ValueError, PermissionError, OSError):
+            continue  # 링크·폴더 등은 아래의 기존 검사가 그대로 거절한다
+        if (live or {}).get('link') or (staged or {}).get('link') or (live or {}).get('sha') != (staged or {}).get('sha'):
+            continue
+        if staged is None:
+            baseline.pop(rel, None)
+        else:
+            baseline[rel] = staged
     files = {}
     for rel in sorted(set(baseline) | set(current)):
         before, after = baseline.get(rel), current.get(rel)
@@ -182,8 +200,8 @@ def collect(repo, session):
             scope = analyse(wt, [r['rel'] for r in files.values()], ownership=ownership)
             scope = with_derived_inputs(wt, scope, session.get('derived_files', {}))
             if scope['protected'] or scope['unmanaged']:
-                raise PermissionError('일반 프로그램 수리 범위 밖 변경: ' +
-                                      ', '.join([*scope['protected'], *scope['unmanaged']]))
+                from program_boundary import refusal
+                raise PermissionError(refusal([*scope['protected'], *scope['unmanaged']]))
             session.update(program_scope=scope, program_analysis_hash=token)
     # Builders discover source with git ls-files. Only the host may publish
     # validated new candidate paths to this worktree's index; the sandbox must

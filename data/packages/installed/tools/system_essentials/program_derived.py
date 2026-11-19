@@ -20,7 +20,7 @@ def contract():
 
 
 def accept(candidate, repo, session, current, changes):
-    from program_boundary import candidate_plan, may_have_derived_content
+    from program_boundary import candidate_plan, may_have_derived_content, refusal
     scope = candidate_plan(session, current)
     candidates = [*scope['protected'], *scope['unmanaged']]
     candidates = [p for p in candidates if p not in session.get('derived_files', {})
@@ -28,7 +28,7 @@ def accept(candidate, repo, session, current, changes):
     if not candidates:
         return
     if any(not may_have_derived_content(p) for p in candidates):
-        raise PermissionError('일반 프로그램 수리 범위 밖 변경: ' + ', '.join(candidates))
+        raise PermissionError(refusal(candidates))
     schema = contract()
     documents = {}
     for rel, start, end in schema['documents']:
@@ -38,7 +38,7 @@ def accept(candidate, repo, session, current, changes):
     # script is ever executed, including attempts to change builder helpers.
     outside = set(candidates) - recognized
     if outside:
-        raise PermissionError('일반 프로그램 수리 범위 밖 변경: ' + ', '.join(sorted(outside)))
+        raise PermissionError(refusal(outside))
     wt = Path(repo) / session['worktree']
     for rel in candidates:
         if rel not in documents:

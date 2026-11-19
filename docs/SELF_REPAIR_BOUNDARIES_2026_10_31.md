@@ -522,6 +522,7 @@ recovered_evidence로 전달되어 일반 발췌 예산에서 다시 빠지지 �
 `backend/base/program_boundary.py`의 `describe/change` 한 벌이다. 보호 대상·프로그램·
 파일 소유 콘텐츠의 구분과 `route`·`completion`을 함께 반환한다. 콘텐츠 위치도 이 모듈의
 `FILE_CONTENT_ROOTS` 한곳에만 두며 실행기·제공자·인계 코드에 업무별 예외를 두지 않는다.
+(2026-11-18: 이 목록은 없어졌다. 파일 소유가 기본값이 됐다 — 맨 아래 '주인 없는 경로는 파일 콘텐츠다' 절.)
 
 상태 조회와 실제 파일 실행은 같은 판정을 사용한다. 파일 소유 문서와 업무 원장은
 기존 파일·JSON 원장 연산으로 정본을 수정하고 운영 읽기로 확인한다. 수리 사본이 이미
@@ -630,7 +631,7 @@ recovered_evidence로 전달되어 일반 발췌 예산에서 다시 빠지지 �
 - 무의식 분류 지문은 건드리지 않았다(분류 시험은 주인의 DeepSeek 키를 쓴다). 분류가 틀리는 비율은 그대로이고,
   틀린 분류는 의식 한 번(수리 규칙이 실린 규정)을 거쳐 THINK 로 간다 — 가벼운 요청도 EXECUTE 로 내려가지는 않는다.
 - 진짜 수리 턴에서 `projects/` 아래에 쓸 길이 없는 것은 그대로다(수리와 프로젝트 산출물 갱신을 함께 해야 하는
-  요청이 걸린다).
+  요청이 걸린다). → 같은 날 고쳤다: 맨 아래 '주인 없는 경로는 파일 콘텐츠다' 절.
 
 ### 뒤처리 — 6230 이 남긴 수리 세션 (같은 날, 사용자 "정리해")
 
@@ -644,3 +645,122 @@ recovered_evidence로 전달되어 일반 발췌 예산에서 다시 빠지지 �
 재개 후보에서 뺐다(`session.status == "discarded"` 면 후보가 아니다) — 후속 말은 새 요청으로 분류부터 다시 거치고,
 관계 판정 호출도 하지 않는다. 적용 예약·적용 중인 사본에 대한 오류는 그대로 둔다(그때는 이을 수도 새로 시작할
 수도 없다). 시험: `test_repair_resume.test_discarded_workspace_leaves_nothing_to_resume`.
+
+## 주인 없는 경로는 파일 콘텐츠다 · 보호 코어 범위 재검토 (2026-11-18)
+
+사용자: "수리가 아닌 세션에서 코어를 건드리지 못하는건 이해가 돼. 그런데 수리 세션에서 왜 못건드리는 파일이
+있지?" → "둘 다 네 추천대로 할께. 주인없는 경로 문제를 고치고 보호코어의 범위도 다시 생각해 봐."
+
+### 있었던 일
+
+수리 턴에서 못 쓰는 파일은 성격이 다른 두 부류였다. 추적 파일 9,387개를 그날의 경계로 분류하면 사본에서 고쳐
+적용 2,719 · 정본을 바로 고침 5,993 · 소유 API 1 · **금지(보호 코어) 169** · **주인이 정해지지 않음 505**
+(여기에 git 밖의 `projects/`).
+
+보호 코어는 일부러 막은 것이다. 주인 없는 경로는 막으려던 것이 아니다 — `describe()` 가 주인을 못 찾으면
+`None` 을 돌려주고, 수리 턴의 파일 도구는 그것을 '일반 프로그램 수리 범위 밖 변경'으로 거절했다. 평소 턴의 쓰기
+관문(`handler._red_zone_violation`)은 backend·frontend·scripts 와 보호 코어만 막으므로 같은 경로가 평소 턴에는
+쓰였다. 수리 세션이 평소 세션보다 적게 건드리는 역전이다.
+
+11-03 이후 465개 에피소드 가운데 11개에서 이 거절이 났다. 8개는 주인 없는 경로만 걸린 것이었고, 일부러 막은
+경계에 걸린 것은 3개(보호 코어 1·실행 영수증 1·등록부 1)였다. 걸릴 때마다 문서 폴더 목록에 폴더를 하나씩
+더했다(`data/guides`·`outputs` 11-05, `공유창고` 11-10). 이 문서의 기본값 조항은 "허용 목록을 늘리는 것은 목표
+구조가 아니다"라고 적고 있었고, 코드는 그 반대였다. `helper/`(6053)와 `projects/`(6230)가 다음 차례로 남아 있었다.
+
+### 규칙
+
+| 무엇 | 그 전 | 지금 |
+|---|---|---|
+| 주인 없는 경로 | `None` — 수리 턴에서 거절. 문서 폴더 목록(`FILE_CONTENT_ROOTS`)에 든 것만 파일 | 기본이 파일 소유(`route=file`). 수리 턴에서도 평소 턴처럼 정본 파일·원장 연산, 그 폴더의 명령도 정본에서 |
+| 프로그램 구역(`PROGRAM_TREES`: backend·frontend·scripts·`data/packages/installed`·`data/scripts`·`data/ibl_nodes_src`) | 구체적인 주인이 정함 | 그대로. 구역 안에서 주인을 못 찾은 경로는 여전히 `None` |
+| 프로그램 구역을 품은 폴더(저장소 루트·`data`·`data/packages`) | `None` | 그대로 `None` — 그 폴더에서 도는 명령이 사본을 거치지 않고 프로그램을 쓰게 되므로 통째로 파일이 아니다 |
+| 보호되는 이름·경로 | 먼저 판정 | 그대로. `projects/…/AGENTS.md`·`helper/.env` 는 파일 폴더 안에서도 금지 |
+
+문서 폴더 목록은 없앴다. 새 최상위 폴더가 생겨도 손댈 곳이 없다.
+
+읽기는 정본이 우선이다. 다만 정본에 없고 현재 사본에만 있는 파일(사본에서 돌린 명령이 만든 것)은 사본에서
+읽는다 — 그 전에 주인 없는 경로의 읽기가 사본으로 가던 것 가운데 잃으면 안 되는 부분이다(`repair_tool_scope.
+file_call`, '사본에 없으면 정본'의 짝). 정본과 사본에 다 있으면 정본을 읽는다.
+
+같이 고친 것 세 가지 — 경로만 바꿔서는 실제 요청이 끝까지 가지 못했다.
+
+1. **한글 폴더에서 명령이 아무것도 못 썼다.** 격리 프로필을 만드는 `coding_process.sandbox_command` 가 경로를
+   `json.dumps` 로 따옴표에 넣었는데, 기본값이 한글을 `\uXXXX` 로 바꾼다. Seatbelt 는 그것을 풀지 않아 허용 경로가
+   실제 폴더와 일치하지 않았고, `projects/창업`·`공유창고` 처럼 이름에 한글이 든 폴더에서는 쓰기가 전부
+   "Operation not permitted" 였다. `ensure_ascii=False` 로 고쳤다(`component_runtime` 의 같은 자리도). 6230 은
+   경로만 고쳤다면 파일 도구는 됐어도 명령은 여전히 막혔을 것이다. 운영 기록에서 이 원인으로 확정되는 사례는
+   찾지 못했다(같은 오류문이 11개 에피소드에 있으나 본 것들은 `/tmp`·휴지통 등 다른 거절이었다).
+2. **사본 안에서 고친 파일 소유 경로.** 6053 은 실행자가 사본 셸에서 `helper/*.go` 를 백엔드 코드와 함께 고쳤고
+   적용이 "범위 밖 변경: helper/…" 로 거절됐다. 파일 소유 콘텐츠를 프로그램 게시에 싣지 않는다는 11-05 의
+   규칙은 그대로 둔다. 바꾼 것은 벗어날 길이다. (가) 거절이 다음 행동을 말한다(`program_boundary.refusal` —
+   보호 코어 / 정본에서 고칠 파일 소유 경로 / 구역 안의 주인 없는 경로를 갈라서). (나) 사본의 내용이 이미 정본과
+   같으면 그것은 적용할 델타가 아니라 기준이다(`repair_candidate.collect`). (다) `copy_path` 의 원본이 현재 사본
+   안이어도 대상이 파일 소유 경로면 된다(원본은 읽기만 한다. 이동은 여전히 섞지 않는다). 그래서 사본에서 만든
+   파일을 정본 경로로 복사하면 그 파일은 후보에서 빠지고 나머지가 적용된다.
+3. **각인의 관문이 보호 밖에 있었다**(아래).
+
+### 보호 코어 범위 재검토
+
+기준은 하나다. **이 파일을 고칠 수 있으면, 에이전트가 자기 변경에 대한 허가·격리·판정을 스스로 바꿀 수 있는가.**
+네 부류가 여기에 든다: ① 사용자가 준 지침의 원문, ② 누가 무엇을 해도 되는지 정하는 신원·권한, ③ 변경을 가두는
+격리와 정본에 반영하는 적용, ④ 합격을 정하는 규칙과 그 증거. 기능 구현은 들지 않는다.
+
+| 묶음 | 수 | 판정 | 이유 |
+|---|---|---|---|
+| 권한·격리·적용·완료 판정 코드 | 45 | 유지 | ②③④ 그 자체. 목록의 각 항목을 기준에 대 보았고 벗어나는 것이 없다 |
+| 검사·빌드 스크립트 | 66→67 | 유지 | 검사는 사용자가 세운 규칙의 집행(④)이고, 빌더는 파생물을 정본에 들이는 영수증을 낸다(③ — `program_derived.contract` 는 운영 세대의 빌더를 돌린다). 이름 규칙(`check_`·`build_`·`audit_`·`iblbuild_`)은 새 검사가 저절로 보호되게 한다. 목록으로 바꾸면 빠뜨렸을 때 열린다 |
+| 에이전트 지침(`data/common_prompts/`) | 24 | 유지 | ① |
+| 빌드 템플릿·CI | 23 | 유지 | 템플릿은 빌더의 입력이고 언어 문법 문구를 담는다. CI 는 ④ |
+| 지침·계약 파일 이름, `.env*` | 6 | 유지 | `AGENTS.md`·`CLAUDE.md` 는 실행자 하네스가 그 폴더에서 저절로 읽는다 — 콘텐츠 폴더 안이어도 같다 |
+| 표준 어휘·언어 정책 | 5 | 유지 | 언어 개정은 사용자 판정 사항 |
+| 각인의 관문(`scripts/git-hooks/`) | 0→1 | **추가** | 아래 |
+
+**넓혀야 했던 곳.** 수리는 적용 뒤 porcelain `git commit` 으로 각인하고(`body_ops` — "관문 보존"), 그 커밋은
+`scripts/git-hooks/pre-commit` 을 거친다. 그런데 훅 자신은 이름 규칙에 걸리지 않아 고칠 수 있는 일반
+프로그램이었다 — 훅이 부르는 검사 30개는 보호되는데 그것들을 부를지 말지 정하는 쪽은 열려 있었다. 훅이 부르는
+`scripts/consciousness_schema_check.py` 도 이름이 `check_` 로 시작하지 않아 같았다. 둘을 보호에 넣었고
+(`CORE_PREFIXES['scripts/git-hooks/']`, `ACCEPTANCE_SCRIPTS`), `test_program_boundary.
+test_every_gate_of_the_repair_commit_is_protected` 가 훅을 읽어 '훅이 부르는 스크립트는 전부 보호 대상'임을
+대조한다 — 규칙 밖의 이름으로 관문을 더하면 이 시험이 잡는다.
+
+**줄이지 않은 것과 그 이유.** 처음에는 검사·빌드 스크립트 66개가 넓다고 보았다. 읽어 보니 근거가 있었다(위 표).
+시험 파일(`test_*.py`)은 고칠 수 있는데 검사 스크립트는 못 고치는 차이도 설명이 된다: 시험은 고치는 프로그램의
+동작 명세라 함께 바뀌어야 하고, 검사는 코드 전체에 거는 규칙이라 기능 수리와 함께 바뀔 이유가 없다.
+
+**실제 비용.** 11-03 이후 보호 코어가 구체적인 걸림돌로 기록된 것은 5개 에피소드다 — `repair_staging.py` 3
+(11-03), `body_ops.py` 1, `coding_process.py` 1(6051). 검사 스크립트와 지침은 한 번도 없었다.
+
+**진짜로 좁히는 길은 목록이 아니라 분리다.** 이 문서의 기본값 조항은 "권한 집행이 일반 알고리즘과 섞였으면 권한
+집행을 보호 경계로 분리한다. 기능 전체를 코어로 승격하지 않는다"고 적는다. 지금 통째로 보호되는 큰 모듈
+(`agent_pipeline`·`repair_staging`·`body_ops`·`handler`·`script_ops`)이 그 조항과 어긋난다. `agent_pipeline` 은
+턴 전체의 진행인데 수리 그랜트 발급이 그 안에 있어 통째로 묶였다. 풀려면 전제가 있다: 발급 함수
+`red_grant.issue_grant` 는 주체가 주인인지만 확인하고, '사용자가 직접 시킨 턴인가'(`_origin == "user"`)는
+`agent_pipeline` 이 확인한다. 그 확인을 보호되는 쪽으로 옮기기 전에는 `agent_pipeline` 을 풀 수 없다. 이번에는
+하지 않았다.
+
+### 같은 기준으로 보면 열려 있으나 바꾸지 않은 것
+
+- `data/decisions.yaml` — 사용자 판정 원장이고 회상에 상시 얹히는데(①에 가깝다) 에이전트가 파일로 쓸 수 있다.
+  가이드의 승인 문단도 같은 처지라 원장만 막아서는 닫히지 않고, 대화로 판정을 등재시키는 쓰임을 막게 된다.
+- 이름 기반 보호(`conftest.py`·`pytest.ini`·`registry.yaml`·`runtime_components.json`)는 콘텐츠 폴더 안의 같은
+  이름에도 걸린다. 넓지만 걸린 기록이 없다.
+- `docs` 폴더를 cwd 로 한 명령은 그 아래의 빌드 템플릿을 쓸 수 있다(파일 도구로는 못 쓴다). 그 전부터 그랬다.
+- `data/packages/installed/extensions/` 의 12개는 적재되는 코드인데 주인이 없다(패키지 판정이 `tools/` 만 본다).
+  프로그램 구역 안이라 파일로 내리지 않았고, 수리 턴에서 여전히 거절된다.
+
+### 검증
+
+`test_program_boundary`: `test_a_path_without_a_program_owner_is_file_content_by_default`(12종),
+`test_program_territory_never_falls_back_to_file_content`(9종), `test_default_file_content_cannot_shadow_protected_names`,
+`test_every_gate_of_the_repair_commit_is_protected`, `test_refusal_names_the_next_action_for_each_kind_of_path`.
+`test_repair_tool_scope`: `test_repair_turn_writes_ownerless_paths_live_like_an_ordinary_turn`(6230·6053 경로 —
+파일 도구·명령·보호 이름), `test_folder_holding_programs_still_runs_in_the_candidate`,
+`test_file_owned_edit_made_inside_the_candidate_is_refused_until_it_is_live`.
+`test_repair_process.test_sandbox_write_boundary_matches_non_ascii_folders`(실제 sandbox-exec).
+`test_repair_capability_parity.test_file_owned_read_prefers_live_and_falls_back_to_a_candidate_only_file`.
+기본값이 바뀌면서 기대가 달라진 기존 시험 넷은 고쳤다 — 저장소 루트의 낱개 파일(`rows.json`)을 '사본의
+파일'의 대역으로 쓰던 셋은 프로그램 구역 경로(`data/scripts/…`)로 옮겼고, 패키지 파일을 평범한 data 경로로
+옮기는 이동은 이제 아무것도 바꾸지 않고 거절된다(`test_repair_bundle_recovery`, 프로그램 게시와 파일 콘텐츠를
+한 연산에 섞지 않는다는 11-05 의 규칙이 넓어진 것). 비system 전체 회귀 통과.
+분류 결과(추적 파일 9,387): 금지 171 · 사본에서 고쳐 적용 2,717 · 정본을 바로 고침 6,486 · 소유 API 1 · 주인 없음 12.
+실제 수리 턴에서의 확인은 하지 않았다(수리 권한이 걸린 실사용 턴).

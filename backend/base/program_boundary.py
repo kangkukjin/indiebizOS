@@ -10,10 +10,11 @@ from pathlib import PurePosixPath
 # These roots require staged code publication, not permission to alter core.
 LIVE_CODE_ROOTS = ('backend', 'frontend', 'scripts')
 
-# File-owned content uses normal file/ledger operations even in a repair turn.
-# Program sources, managed stores and protected contracts are resolved first.
-FILE_CONTENT_ROOTS = ('docs', 'data/guides', 'data/system_docs', 'outputs', 'data/outputs',
-                      '공유창고')
+# 프로그램 구역: 여기 있는 것은 사본에서 고쳐 적용한다. 구체적인 주인은 _describe 가 정한다.
+# 그 밖의 경로는 기본이 파일 소유 콘텐츠다 — 수리 턴에서도 평소 턴과 같은 정본 파일·원장 연산을 쓴다.
+# 2026-11-18 까지는 반대로 '문서 폴더 목록'(docs·outputs·공유창고 …)에 든 것만 파일이었고, 목록에 없는
+# 경로(projects/·helper/ …)는 평소 턴에 쓰이면서 수리 턴에서만 거절됐다(에피소드 6230·6053).
+PROGRAM_TREES = (*LIVE_CODE_ROOTS, 'data/packages/installed', 'data/scripts', 'data/ibl_nodes_src')
 
 
 def repair_requested(request_type, framing=None):
@@ -57,7 +58,8 @@ def guidance():
         '분류가 수리로 본 새 요청은 의식이 needs_repair:false로 답하면 수리 사본·권한을 열지 않고 일반 업무로 진행한다. '
         '사용자가 #repair로 지정했거나 멈춘 수리를 잇는 턴은 false여도 이 경로를 유지한다. '
         '관용구 등 관리 정의만 개정하면 소유 API의 검증·판본 저장·새 호출로 완료한다. '
-        'route=file인 문서·업무 원장은 정본 경로의 일반 파일·원장 도구로 편집하고 운영 조회로 확인한다. '
+        '프로그램 구역과 보호 코어 밖의 경로는 모두 route=file이다(문서·업무 원장·사용자 프로젝트·기기용 소스 등). '
+        'route=file은 정본 경로의 일반 파일·원장 도구로 편집하고 운영 조회로 확인한다. '
         '수리 턴이나 재개 중에도 이 파일들을 코드 사본으로 옮기거나 patch apply를 요구하지 않는다. '
         '파일 소유 프로젝트의 명령도 run_command cwd로 그 정본에서 실행한다. 긴 실행은 mode=session과 기존 task 관측·제어를 쓴다. '
         '코드와 함께 배치할 산출물은 명시적인 현재 사본 경로로 작성하고 artifact_paths로 적용한다. '
@@ -205,7 +207,13 @@ CORE_PREFIXES = {
     'data/vocabulary_policy.yaml': 'vocabulary authority',
     'docs/generated_templates/': 'build templates',
     '.github/': 'validation configuration',
+    # 각인(커밋)의 관문. 수리는 적용 뒤 이 훅을 거쳐 커밋하므로, 훅을 고칠 수 있으면 자기 합격을 고친다.
+    'scripts/git-hooks/': 'commit gate',
 }
+
+
+def _within(relative, tree):
+    return relative == tree or relative.startswith(tree + '/')
 
 
 def canonical(relative):
@@ -216,6 +224,10 @@ def canonical(relative):
         return None
     return path
 
+
+# 이름 규칙(check_·build_·audit_·iblbuild_) 밖에 있는 합격 판정 스크립트. 커밋 훅이 부르는 것은
+# 전부 보호 대상이어야 한다 — test_program_boundary 가 훅을 읽어 대조한다.
+ACCEPTANCE_SCRIPTS = frozenset({'select_tests', 'red_safety_selftest', 'consciousness_schema_check'})
 
 PROTECTED_FILENAMES = frozenset({'AGENTS.md', 'CLAUDE.md', 'conftest.py', 'pytest.ini',
                                 'runtime_components.json', '.env', 'registry.yaml'})
@@ -237,7 +249,7 @@ def protected_reason(relative):
     if relative.startswith('data/packages/installed/tools/system_essentials/') and path.stem in ESSENTIALS_CORE:
         return 'file, execution or publication authority'
     if relative.startswith('scripts/') and (path.stem.startswith(('check_', 'build_', 'audit_', 'iblbuild_'))
-                                           or path.stem in {'select_tests', 'red_safety_selftest'}):
+                                           or path.stem in ACCEPTANCE_SCRIPTS):
         return 'build and acceptance infrastructure'
     return None
 
@@ -308,17 +320,18 @@ def _describe(relative):
     if parts[0] == 'scripts':
         return {'kind': 'program', 'owner': 'program:' + relative,
                 'mutable': True, 'activation': 'next-invocation'}
-    if any(relative == root or relative.startswith(root + '/') for root in FILE_CONTENT_ROOTS):
-        return {'kind': 'document', 'owner': 'file:' + relative,
-                'mutable': True, 'activation': 'file-write'}
-    return None
+    # 프로그램 구역 안에서 주인을 찾지 못한 경로와, 프로그램 구역을 품은 폴더(저장소 루트·data/ …)는
+    # 통째로 파일 콘텐츠가 아니다 — 그 폴더에서 도는 명령이 사본을 거치지 않고 프로그램을 쓰게 된다.
+    if any(_within(relative, tree) or _within(tree, relative) for tree in PROGRAM_TREES):
+        return None
+    return {'kind': 'file', 'owner': 'file:' + relative, 'mutable': True, 'activation': 'file-write'}
 
 
 def _contract(item):
     """One routing/completion decision for queries, file tools and publication."""
     if item is None:
         return None
-    if item['kind'] == 'document':
+    if item['kind'] == 'file':
         route, completion = 'file', 'readback'
     elif item['mutable']:
         route, completion = 'workspace', 'publication-receipt'
@@ -397,6 +410,23 @@ def path_status(raw, repo):
                            '기준 판본과 공식 소유자 영수증으로 change가 판정합니다.'}
     except (ValueError, TypeError, OSError) as exc:
         return {'success': False, 'error': str(exc)}
+
+
+def refusal(paths):
+    """사본에 담긴 변경 가운데 적용할 수 없는 것을, 다음 행동이 갈리는 대로 나눠 말한다."""
+    paths = sorted(set(paths))
+    core = [p for p in paths if protected_reason(p)]
+    live = [p for p in paths if p not in core and (describe(p) or {}).get('route') == 'file']
+    rest = [p for p in paths if p not in core and p not in live]
+    parts = []
+    if core:
+        parts.append('보호 코어는 수리 사본에서도 바꿀 수 없다(외부 개발 경로) — ' + ', '.join(core))
+    if live:
+        parts.append('파일 소유 경로(route=file)는 정본에서 고친다. 사본의 그 파일을 정본 경로로 복사하면(copy_path) '
+                     '이 후보에서 빠진다 — ' + ', '.join(live))
+    if rest:
+        parts.append('프로그램 구역 안에서 주인이 정해지지 않은 경로 — ' + ', '.join(rest))
+    return '일반 프로그램 수리 범위 밖 변경: ' + ' / '.join(parts)
 
 
 def plan(paths):

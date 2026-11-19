@@ -297,3 +297,5 @@ def test_pending_episode_delta_searches_retained_vectors_under_current_ids(TR, m
     result = T.search(store, "벽화 복원", wait=False, background_index=True, min_sim=0.9)
     assert result["status"] == "indexing" and result["semantic_searched"]
     assert result["ids"] == ["old"]
+    # 유사도는 벡터가 남아 있는 현재 항목에만, 하한과 무관하게 실린다.
+    assert set(result["similarities"]) == {"old"} and result["similarities"]["old"] >= 0.9

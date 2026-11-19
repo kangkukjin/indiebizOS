@@ -98,6 +98,64 @@ def test_no_match_and_semantic_failures(catalog, monkeypatch):
     assert out["status"] == "empty" and not out["items"]
 
 
+@pytest.fixture
+def workshop(catalog):
+    """이름이 한 건에만 나오는 요청, 흔한 낱말만 나오는 요청, 숫자에 단위가 붙은 요청."""
+    with sqlite3.connect(catalog / "data/world_pulse.db") as conn:
+        conn.executemany("INSERT INTO episode_log VALUES (?, ?, '작업자', ?, 'done', NULL, NULL)", [
+            (200, "2026-02-01T00:00", "한빛대 안내문을 만들어줘"),
+            (201, "2026-02-01T00:01", "영상 제작 일정을 정리해줘"),
+            (202, "2026-02-01T00:02", "영상 제작 비용을 알려줘"),
+            (203, "2026-02-01T00:03", "영상 제작 도구를 골라줘"),
+            (204, "2026-02-01T00:04", "가마 온도를 15일 동안 적어줘"),
+            (205, "2026-02-01T00:05", "성과 표시 방식을 바꿔줘")])
+    return catalog
+
+
+def ids(result):
+    return [i["episode_id"] for i in result["items"]]
+
+
+def test_a_rare_name_alone_finds_its_request_and_common_words_alone_do_not(workshop):
+    # 이름은 한 건에만 나오고 나머지 낱말은 그 요청에 없다. 흔한 두 낱말이 겹친 요청들이 대신 나오면 안 된다.
+    assert ids(episode_recall.search(workshop, "한빛대 영상 제작 위탁 계약서")) == [200]
+    # 질의의 드문 낱말이 원장에 없으면, 흔한 낱말이 겹친 요청은 그 대상의 기록이 아니다.
+    empty = episode_recall.search(workshop, "새벽대 교직원 연수 영상 제작")
+    assert empty["items"] == [] and empty["success"]
+    # 흔한 낱말만으로 물으면 그 낱말의 요청들을 찾는다.
+    assert set(ids(episode_recall.search(workshop, "영상 제작"))) == {201, 202, 203}
+    # 띄어쓰기를 지운 본문에서 낱말 경계를 넘어 생긴 일치('성과 표시' ⊃ '과표')는 이름이 아니다.
+    assert ids(episode_recall.search(workshop, "과표 계약서 위탁")) == []
+
+
+def test_automatic_recall_needs_more_than_an_incidental_overlap(workshop, monkeypatch):
+    # 의미 검색이 준비되지 않은 동안: 단위가 붙은 숫자 하나가 겹친 요청은 자동으로 싣지 않는다. 직접 물으면 찾는다.
+    assert ids(episode_recall.search(workshop, "15일 납품 기한", history=[])) == []
+    assert ids(episode_recall.search(workshop, "15일 납품 기한")) == [204]
+    assert ids(episode_recall.search(workshop, "A-105 부품", history=[]))    # 식별자는 그것만으로 싣는다
+
+    def semantic(similarities):
+        def run(store, query, **kw):
+            near = [k for k, s in similarities.items() if s >= kw["min_sim"]]
+            return {"status": "ok", "semantic_searched": True, "similarities": similarities,
+                    "ids": list(dict.fromkeys(near + store.lexical(query, store.items())))}
+        monkeypatch.setattr(episode_recall.tree_recall, "search", run)
+
+    # 드문 이름 둘이 같은 요청에 함께 나오면 의미 검색 없이도 싣는다. 하나뿐이면 싣지 않는다.
+    assert ids(episode_recall.search(workshop, "한빛대 안내문 건은 어디까지 됐지", history=[])) == [200]
+    assert ids(episode_recall.search(workshop, "한빛대 건은 어디까지 됐지", history=[])) == []
+
+    request = "한빛대 초안을 다시 봐줘"              # #200 과 드문 이름 하나가 겹치고 질의의 절반은 덮지 못한다
+    semantic({"200": 0.50, "205": 0.60})
+    assert ids(episode_recall.search(workshop, request, history=[])) == []
+    semantic({"200": 0.56, "205": 0.60})             # 드문 단서 + 어느 정도의 의미 유사도
+    assert ids(episode_recall.search(workshop, request, history=[])) == [200]
+    semantic({"200": 0.50, "205": 0.70})             # 낱말이 겹치지 않아도 요청문끼리 의미가 가깝다
+    assert ids(episode_recall.search(workshop, request, history=[])) == [205]
+    semantic({"200": 0.50, "205": 0.60})             # 직접 검색은 드문 단서만으로, 그리고 낮은 의미 하한으로 찾는다
+    assert ids(episode_recall.search(workshop, request)) == [200, 205]
+
+
 def test_saved_history_carries_only_linked_session_identity(tmp_path):
     from conversation_db import ConversationDB
     import execution_identity

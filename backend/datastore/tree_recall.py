@@ -382,5 +382,7 @@ def search(store: Store, query: str, *, limit: int = 10, min_sim: float = 0.0,
     scored = sorted(zip(keep, vector_rows), key=lambda pair: -sims[pair[1]])
     sem = [items[k].id for k, v in scored[:max(50, limit * 3)] if sims[v] >= min_sim]
     lex = [i for i in store.lexical(query, items) if i in allowed][:max(50, limit)]
-    return {"status": status, "ids": _rrf([sem, lex])[:limit], "semantic_searched": True}
+    # similarities: 벡터가 있는 후보의 유사도. 융합 순위와 별개의 하한을 거는 호출자가 쓴다.
+    return {"status": status, "ids": _rrf([sem, lex])[:limit], "semantic_searched": True,
+            "similarities": {items[k].id: float(sims[v]) for k, v in zip(keep, vector_rows)}}
 

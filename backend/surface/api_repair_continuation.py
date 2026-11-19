@@ -156,7 +156,8 @@ def _deliver(row, text, base=None, *, completion=False):
     base = Path(base or get_base_path())
     event = repair_root.delivery_event_id(_root_id(row), ("done:" if completion else "blocked:") + text)
     try:
-        _deliver_blocked({**row, "reason": text, **({"completion_notice": True} if completion else {})})
+        if _deliver_blocked({**row, "reason": text, **({"completion_notice": True} if completion else {})}) is False:
+            return False
     except Exception as exc:
         from logging_utils import mask_secrets
         row_now = read(row["task_id"], base) or row
@@ -199,12 +200,34 @@ def retry_deliveries(base):
 
 def _deliver_blocked(row):
     text = row["reason"] if row.get("completion_notice") else "[자기수리 미완료] " + row["reason"]
+    if row.get('awaiting_user'):
+        import conversation_sessions as sessions
+        bound = sessions.Binding(**row['conversation'])
+        table = 'conversations' if row['system_ai'] else 'messages'
+        with sessions.connection(bound.db_path) as conn:
+            turn = conn.execute('SELECT state FROM conversation_turns WHERE id=? AND session_id=?',
+                                (bound.turn_id, bound.session_id)).fetchone()
+            if turn and turn[0] == 'running':
+                return False  # 원래 응답이 이 질문을 먼저 전달할 수 있다.
+            # 메시지 저장 뒤 전달 완료 기록 전에 재기동해도 같은 질문은 한 번만 보인다.
+            if conn.execute(f'SELECT 1 FROM {table} WHERE session_id=? AND request_turn_id=? AND content=?',
+                            (bound.session_id, bound.turn_id, text)).fetchone():
+                return
+        with sessions.scope(bound):
+            _save_notice(row, text, bound)
+        return
+    _save_notice(row, text)
+
+
+def _save_notice(row, text, bound=None):
     if str(row.get("agent_id", "")).startswith("research:"):
         from research_threads import repair_notice
         repair_notice(row, text)
         return
     if row["system_ai"]:
-        from system_ai_memory import save_conversation
+        from system_ai_memory import MEMORY_DB_PATH, save_conversation
+        if bound and (Path(bound.db_path).resolve() != Path(MEMORY_DB_PATH).resolve() or bound.owner != 'system_ai'):
+            raise ValueError('원래 시스템 대화 저장소와 일치하지 않습니다')
         save_conversation("assistant", text)
     else:
         from api_agents import project_manager
@@ -217,6 +240,10 @@ def _deliver_blocked(row):
         config = yaml.safe_load((path / "agents.yaml").read_text())
         name = next(a["name"] for a in config["agents"] if a["id"] == row["agent_id"])
         agent = db.get_or_create_agent(name, "ai_agent")
+        if bound:
+            from conversation_sessions import pair_owner
+            if Path(db.db_path).resolve() != Path(bound.db_path).resolve() or bound.owner != pair_owner(agent, user):
+                raise ValueError('원래 프로젝트 대화와 수리 통지 대상이 일치하지 않습니다')
         db.save_message(agent, user, text, contact_type="gui")
 
 
@@ -326,21 +353,24 @@ def process_pending(base, generation, execute=_execute):
                     status = 'blocked'
                     evaluation = {**evaluation, 'reason': reason, 'status': 'REPAIR_BUDGET_EXHAUSTED'}
             response = answer.get("response", "")
-            save({**current, "status": status, "evaluation": evaluation,
+            save({**current, "status": status, "evaluation": evaluation, "response": response,
                   "reason": evaluation.get("reason", "완료 검증을 확인하지 못했습니다")}, base)
             if status == "blocked":
                 _close_root(row, base, complete=False, reason=evaluation.get("reason", "완료 검증을 확인하지 못했습니다"))
-                _deliver(read(row["task_id"], base) or row, evaluation.get("reason", "완료 검증을 확인하지 못했습니다"), base)
+                if evaluation.get("status") != "REPAIR_BUDGET_EXHAUSTED":
+                    _deliver(read(row["task_id"], base) or row, evaluation.get("reason", "완료 검증을 확인하지 못했습니다"), base)
             _settle(row, status, response, base)
         except Exception as exc:
             # 실패를 '완료'로 만들거나 매 activate마다 다시 모델을 호출하지 않는다.
             from logging_utils import mask_secrets
+            from task_repair import RepairBudgetExpired
             row = read_json(path)
             if row:
                 row.update(status="blocked", reason=mask_secrets(str(exc)))
                 save(row, base)
                 try:
-                    _deliver_blocked(row)
+                    if not isinstance(exc, RepairBudgetExpired):
+                        _deliver_blocked(row)
                     _settle(row, "blocked", row["reason"], base)
                 except Exception:
                     pass

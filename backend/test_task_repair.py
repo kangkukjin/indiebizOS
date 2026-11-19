@@ -112,13 +112,26 @@ def test_repair_allocation_is_cumulative_and_keeps_parent_limits():
     assert parent['budget']['hard_token_limit'] == 1000
 
 
-def test_no_repair_allocation_keeps_task_available_without_staging(env, monkeypatch):
+def test_no_repair_allocation_asks_owner_without_staging(env, monkeypatch):
     env.turn.repair_limits = {'seconds': 0}
     result = invoke(env.handler, env.repo, 'patch_op', {'path': str(env.path), 'reason': '파서 오류'})
     assert not result['success'] and not result['pending_repair']
     parent = journal.read(env.turn.continuation_key)
-    assert parent['status'] == 'running' and not parent.get('repair_child')
-    assert env.controller.apply_scheduled is None and env.path.read_text() == 'VALUE = 1\n'
+    assert parent['status'] == 'blocked' and not parent.get('repair_child')
+    assert repair.pending_response() == result['reason'] and '계속할까요?' in result['reason']
+    assert env.controller.apply_scheduled == {'awaiting_user': True} and env.path.read_text() == 'VALUE = 1\n'
+
+
+def test_parent_cli_usage_reported_after_proposal_does_not_spend_child_tokens(env):
+    env.turn.repair_limits = {'tokens': 150}
+    parent, _ = propose(env)
+    ProviderMetrics().record_request(1, 300, 10)
+    parents.finish(env.turn, repair.NOTICE)
+    saved = journal.read(parent['task_id'])
+    assert saved['budget']['input'] + saved['budget']['output'] == 430
+    assert saved['repair_budget']['token_start'] == 430
+    assert saved['repair_budget']['token_ceiling'] == 580
+    assert not repair.budget_reason(saved)
 
 
 def test_child_token_stop_on_watchdog_thread_preserves_parent_usage_and_deadline(env):
@@ -159,7 +172,7 @@ def test_expired_child_cannot_start_and_pending_publication_is_not_interrupted(e
     assert repair.advance_parent(parent, env.repo, lambda *a: (False, '아직 게시 중')) is None
 
 
-def test_timeout_reaps_process_before_parent_uses_alternative_and_keeps_candidate(env, monkeypatch):
+def test_timeout_reaps_process_reports_once_in_original_turn_and_keeps_candidate(env, monkeypatch):
     import api_task_repair
     import api_component_continuation
     from script_process import run_process
@@ -193,19 +206,31 @@ def test_timeout_reaps_process_before_parent_uses_alternative_and_keeps_candidat
     candidate = env.repo / child['worktree'] / 'backend/services/document_parser.py'
     assert candidate.read_text() == 'VALUE = 2\n' and env.path.read_text() == 'VALUE = 1\n'
     monkeypatch.setattr('repair_policy.completion', lambda *a: (False, '후보만 있고 반영하지 않음'))
-    called = []
-    def resume(row):
-        assert row['goal'] == env.turn.request and not row['repair_result']['success']
-        assert '수리 몫' in row['repair_result']['failure']
-        assert not row['repair_result']['followup_scheduled']
-        assert row['budget']['deadline_at'] > time.time()
-        (env.repo / 'report.txt').write_text('대체 변환으로 원래 보고서 완료')
-        called.append(row['task_id'])
-        return {'response': '보고서 저장 완료'}
-    api_component_continuation.consume(journal.read(parent['task_id']), env.repo, 'same', resume)
-    assert called == [parent['task_id']]
-    assert journal.read(parent['task_id'])['status'] == 'completed'
-    assert (env.repo / 'report.txt').is_file()
+    def unexpected_execution(row):
+        pytest.fail('예산 소진 뒤 사용자가 요청하기 전에 실행했습니다')
+
+    api_component_continuation.consume(journal.read(parent['task_id']), env.repo, 'same', unexpected_execution)
+    paused = journal.read(parent['task_id'])
+    assert paused['status'] == 'blocked' and paused['awaiting_user']
+    assert '시간 한도' in paused['response'] and '계속할까요?' in paused['response']
+    assert str(candidate.parent.parent.parent) in paused['response']
+
+    def deliver(row, text, bound):
+        binding = sessions.current()
+        assert bound == binding == env.turn.conversation
+        with sessions.connection(binding.db_path) as conn:
+            conn.execute("INSERT INTO conversations(role,content,session_id,request_turn_id) VALUES ('assistant',?,?,?)",
+                         (text, binding.session_id, binding.turn_id))
+        raise OSError('메시지를 쓴 직후 전달 중단')
+
+    monkeypatch.setattr(api_repair_continuation, '_save_notice', deliver)
+    with sessions.scope(None):
+        for _ in range(3):
+            api_repair_continuation.process_pending(env.repo, 'same', unexpected_execution)
+    assert not journal.read(parent['task_id']).get('delivery_pending')
+    with sessions.connection(env.store.path) as conn:
+        assert conn.execute('SELECT count(*) FROM conversations WHERE content=?', (paused['response'],)).fetchone()[0] == 1
+        assert conn.execute('SELECT count(*) FROM conversation_turns').fetchone()[0] == 2
 
 
 @pytest.mark.parametrize('case', ['valid', 'missing_agent', 'unknown_task', 'nonuser', 'cancelled'])

@@ -10,7 +10,23 @@ import component_continuation as parent_tasks
 import repair_continuation as journal
 
 from program_boundary import describe, eligible
-NOTICE = '원래 업무에 필요한 구현 수리를 한정 예산 안에서 진행합니다. 수리 완료 또는 안전한 중단 뒤 남은 업무를 이어갑니다.'
+NOTICE = '원래 업무에 필요한 구현 수리를 진행합니다. 수리 예산이 끝나면 진행 상황을 보고하고 계속할지 여쭙겠습니다.'
+
+
+class RepairBudgetExpired(TimeoutError):
+    pass
+
+
+def reserve_tokens(parent):
+    """부모 호출의 지연 정산까지 전체 원장에 남기고 자식 토큰의 시작점을 잡는다."""
+    budget = parent['repair_budget']
+    whole = parent['budget']
+    used = whole['input'] + whole['output']
+    tokens = max(0, budget['tokens'] - budget['spent_tokens'])
+    if whole.get('hard_token_limit') is not None:
+        remaining = max(0, whole['hard_token_limit'] - used)
+        tokens = min(tokens, math.floor(remaining * (1 - budget['return_fraction'])))
+    budget.update(token_start=used, token_ceiling=used + tokens)
 
 
 def allocate_budget(parent, settings=None, *, now=None):
@@ -35,18 +51,13 @@ def allocate_budget(parent, settings=None, *, now=None):
     if budget.get('started_at') is not None:
         return budget  # 같은 수리의 재개·중복 요청은 시계를 다시 시작하지 않는다.
     whole = parent['budget']
-    used = whole['input'] + whole['output']
     seconds = max(0, budget['seconds'] - budget['spent_seconds'])
-    tokens = max(0, budget['tokens'] - budget['spent_tokens'])
     if whole.get('deadline_at') is not None:
         remaining = max(0, whole['deadline_at'] - now)
         reserve = max(budget['return_seconds'], remaining * budget['return_fraction'])
         seconds = min(seconds, max(0, remaining - reserve))
-    if whole.get('hard_token_limit') is not None:
-        remaining = max(0, whole['hard_token_limit'] - used)
-        tokens = min(tokens, math.floor(remaining * (1 - budget['return_fraction'])))
-    budget.update(started_at=now, deadline_at=now + seconds, token_start=used,
-                  token_ceiling=used + tokens)
+    budget.update(started_at=now, deadline_at=now + seconds)
+    reserve_tokens(parent)
     return budget
 
 
@@ -59,8 +70,10 @@ def budget_reason(parent, *, used=None, now=None):
     now = time.time() if now is None else now
     whole = parent['budget']
     used = whole['input'] + whole['output'] if used is None else used
-    if now >= budget['deadline_at'] or used >= budget['token_ceiling']:
-        return '업무 중 수리 몫을 소진했습니다. 후보·근거를 보존하고 남은 예산으로 원래 요구를 해결할 다른 방법을 실행하세요.'
+    if now >= budget['deadline_at']:
+        return '업무 중 수리 몫의 시간 한도에 도달했습니다.'
+    if used >= budget['token_ceiling']:
+        return '업무 중 수리 몫의 토큰 한도에 도달했습니다.'
     return None
 
 
@@ -90,7 +103,7 @@ def check_pending_budget(row, base=None):
     parent = parent_of(row, base)
     reason = budget_reason(parent)
     if reason and not publication_pending(row, base):
-        raise TimeoutError(reason)
+        raise RepairBudgetExpired(reason)
 
 
 def implementation_unit(relative):
@@ -209,6 +222,8 @@ def request(handler, payload, context, *, framing_factory):
     parent = journal.read(turn.continuation_key) if turn.continuation_key else None
     if not parent:
         raise PermissionError('원래 대화·취소·예산을 보존할 수 없는 실행은 자동 수리하지 않습니다')
+    if parent.get('awaiting_user'):
+        raise PermissionError(parent['response'])
     signature = hashlib.sha256(json.dumps({
         'path': relative, 'content': content,
         'baseline': {rel: hashlib.sha256((repo / rel).read_bytes()).hexdigest() for rel in sorted(paths)},
@@ -221,11 +236,15 @@ def request(handler, payload, context, *, framing_factory):
     if signature in parent.get('repair_signatures', []) or len(parent.get('repair_signatures', [])) >= 3:
         raise PermissionError('같은 수정의 반복 또는 원래 업무의 수리 시도 한도입니다')
     allocation = allocate_budget(parent, turn.repair_limits)
-    if budget_reason(parent):
+    if exhausted := budget_reason(parent):
         finish_budget(parent)
+        notice = pause_report(parent, exhausted, f'수리 요청 사유: {reason[:1000]}\n이번 수리 사본을 열기 전에 중단했습니다.')
+        parent.update(status='blocked', reason=exhausted, response=notice, awaiting_user=True,
+                      delivery_pending={'text': notice, 'completion': True})
         journal.save(parent)
+        controller.apply_scheduled = {'awaiting_user': True}
         return json.dumps({'success': False, 'pending_repair': False, 'applied': False,
-                           'reason': '수리에 쓸 몫이 없습니다. 기존 결과·대체 도구·일회성 코드로 남은 요구를 해결하세요.',
+                           'reason': notice,
                            'repair_budget': allocation}, ensure_ascii=False)
     key = 'work-repair-' + hashlib.sha256((parent['task_id'] + signature).encode()).hexdigest()[:28]
     execution = key.replace('work-repair-', 'work-exec-')
@@ -246,7 +265,7 @@ def request(handler, payload, context, *, framing_factory):
             '사본에서 관련 검사를 수행해 self:patch apply로 반영하세요. 파일 범위를 넓히지 마세요. '
             '수리 완료가 원래 업무 완료는 아니며 부모 실행자가 남은 일을 맡습니다. '
             '새 근거 없이 같은 실패를 반복하지 마세요. 검사·활성화까지 예산에 맞지 않거나 다른 방법이 유리하면 '
-            '후보와 근거를 보존하고 종료해 부모가 다른 도구·일회성 코드로 원래 요구를 해결하게 하세요. '
+            '진행 상황과 남은 작업을 남기세요. 예산이 소진되면 원래 사용자에게 계속할지 묻습니다. '
             '후속 접수나 검사 생략으로 완료를 대신하지 마세요.\n' + json.dumps(
                 {'original_goal': parent['goal'], 'observed_defect': reason, 'implementations': paths,
                  'diagnose_first': content is None, 'repair_budget': allocation}, ensure_ascii=False))
@@ -256,7 +275,8 @@ def request(handler, payload, context, *, framing_factory):
              'attempt': 0, 'failures': [], 'worktree': session['worktree'], 'created_at': time.time(),
              **{k: parent[k] for k in ('agent_id', 'project_id', 'system_ai')}}
     parent.update(status='waiting_repair', repair_child=key, repair_signature=signature,
-                  repair_signatures=[*parent.get('repair_signatures', []), signature])
+                  repair_signatures=[*parent.get('repair_signatures', []), signature],
+                  repair_observation=reason)
     from situation_evidence import checkpoint
     parent['recovery_checkpoint'] = checkpoint(turn)
     # 저장 사이 사망 시 부모는 같은 child key를 복원한다. 부모 없는 자식은 실행하지 않는다.
@@ -271,14 +291,19 @@ def pending():
     from execution_turn import current
     turn = current()
     row = journal.read(turn.continuation_key) if turn and turn.continuation_key else None
-    return row if row and row.get('status') == 'waiting_repair' and turn.task == row['execution_task_id'] else None
+    if row and turn.task == row['execution_task_id']:
+        return row if row.get('status') == 'waiting_repair' or row.get('awaiting_user') else None
 
 
 def pending_response():
     """어느 실행 구간에서 접수했든 원래 업무의 성공 판정 대신 인계 대기를 기록한다."""
-    if not pending():
+    row = pending()
+    if not row:
         return None
     from thread_context import set_goal_eval_outcome
+    if row.get('awaiting_user'):
+        set_goal_eval_outcome(False, status='BLOCKED', reason=row['reason'])
+        return row['response']
     set_goal_eval_outcome(False, status='PENDING_REPAIR', reason=NOTICE)
     return NOTICE
 
@@ -332,6 +357,12 @@ def inherit_budget(turn):
     turn.cancel_check = cancelled
 
 
+def pause_report(row, reason, progress):
+    budget = row['repair_budget']
+    return (f"{reason} 수리에 기록된 누적 사용량은 {budget['spent_seconds']:.1f}초, "
+            f"{budget['spent_tokens']:,}토큰입니다.\n\n{progress}\n\n이 작업을 계속할까요?")
+
+
 def advance_parent(row, base, completion_check):
     """수리 종결 영수증을 확인한 뒤에만 일반 업무의 복귀를 연다."""
     key = row.get('repair_child')
@@ -364,6 +395,22 @@ def advance_parent(row, base, completion_check):
                               'response': child.get('response', '')}, returning_from_repair=True)
     row.pop('repair_child', None)
     row.pop('repair_request', None)
-    # 실패여도 일반 실행자가 우회 가능성을 판단한다. 같은 후보를 다시 제출하지는 못한다.
+    if limit_reason:
+        progress = []
+        if observation := row.get('repair_observation'):
+            progress.append('수리 요청 사유: ' + observation[:1000])
+        if targets := scope(child):
+            progress.append('수리 대상: ' + ', '.join(targets['paths']))
+        if files := session.get('files'):
+            progress.append('사본에 기록된 변경: ' + ', '.join(files))
+        progress.append(reason)
+        if worktree := child.get('worktree'):
+            progress.append('수리 사본: ' + str(Path(base) / worktree))
+        if summary := child.get('response'):
+            progress.append(summary[:1500])
+        notice = pause_report(row, limit_reason, '\n'.join(progress))
+        row.update(status='blocked', reason=limit_reason, response=notice, awaiting_user=True,
+                   delivery_pending={'text': notice, 'completion': True})
+        return journal.save(row, base)
     row.update(status='waiting', process='', generation='')
     return journal.save(row, base)

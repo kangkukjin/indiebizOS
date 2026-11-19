@@ -633,6 +633,10 @@ class Supervisor:
                                "error": "의식의 직접 도구는 supervision execute 작업대를 통해 호출하세요"}, ensure_ascii=False)
         if self.apply_scheduled and name != "supervision":
             # 접수 결과는 하네스의 턴 종료 사건이다. 기다리는 대상이 곧 이 턴이므로 더 실행하지 않는다.
+            if self.apply_scheduled.get("awaiting_user"):
+                return json.dumps({"success": False, "not_executed": True,
+                                   "supervisor_instruction": "수리 예산이 끝났습니다. 현재 진행을 보고하고 사용자의 응답을 기다리세요."},
+                                  ensure_ascii=False)
             return json.dumps({"success": False, "not_executed": True, "apply_scheduled": self.apply_scheduled,
                                "supervisor_instruction": "적용이 예약됐습니다. 이 턴에서는 더 실행하지 않습니다 — 지금 응답을 "
                                "마치고 실행 구간을 닫으세요. 적용·활성·완료는 인계 원장이 재기동 뒤 이어서 확인합니다."},

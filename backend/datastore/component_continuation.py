@@ -129,6 +129,9 @@ def _checkpoint(turn, event=None):
         row['resume_blocked'] = '위임 트리가 있는 업무는 자식 효과와 공유 예산 확인이 필요합니다.'
     row.update(budget=budget_snapshot(), updated_at=time.time())
     if turn.task == row['execution_task_id']:
+        if row['status'] == 'waiting_repair' and row.get('repair_budget', {}).get('started_at') is not None:
+            from task_repair import reserve_tokens
+            reserve_tokens(row)
         row.update(component_key=turn.component_session or turn.component_resume_key,
                    followup_reason=turn.followup_reason)
         situation = turn.situation
@@ -185,7 +188,7 @@ def context(row):
                 '원래 목표·명시 제약·기존 효과 영수증을 유지하고 남은 업무를 실행하세요. '
                 '수리 성공·실패와 원래 요구 충족은 별개입니다. 남은 요구에 대해 기존 결과 재사용·다른 도구·'
                 '일회성 코드 작성·허용된 수리의 품질과 비용을 함께 비교하고 실제 실행하세요. '
-                '수리 몫 소진은 원래 업무의 종료가 아닙니다. 같은 수정·진단을 반복하거나 '
+                '같은 수정·진단을 반복하거나 '
                 '후속 접수를 준비하느라 가능한 결과 전달을 미루지 마세요. '
                 '효과가 불명확한 쓰기는 대상 상태부터 확인하세요.\n' + json.dumps(
                     {k: row.get(k) for k in ('goal', 'repair_result', 'store', 'budget', 'recovery_checkpoint')}, ensure_ascii=False))

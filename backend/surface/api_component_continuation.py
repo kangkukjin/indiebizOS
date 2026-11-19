@@ -29,11 +29,6 @@ def consume(row, base, generation, execute):
             stop('cancelled', '사용자가 원래 업무를 취소했습니다.')
             return
         saved = row['budget']
-        if (saved.get('deadline_at') is not None and saved['deadline_at'] <= time.time()
-                or saved.get('hard_token_limit') is not None
-                and saved['input'] + saved['output'] >= saved['hard_token_limit']):
-            stop('blocked', '원래 업무의 시간·관측 토큰 한도가 끝났습니다.')
-            return
         if row.get('attempt', 0) >= 3 and not row.get('repair_child'):
             stop('blocked', '부품 부모 업무가 프로세스 교체 후 3회 중단됐습니다. 증거를 보존했습니다.')
             return
@@ -41,6 +36,14 @@ def consume(row, base, generation, execute):
         from repair_policy import completion
         row = advance_parent(row, base, completion)
         if row is None:
+            return
+        if row.get('awaiting_user'):
+            _settle_tasks(row, row)
+            return
+        if (saved.get('deadline_at') is not None and saved['deadline_at'] <= time.time()
+                or saved.get('hard_token_limit') is not None
+                and saved['input'] + saved['output'] >= saved['hard_token_limit']):
+            stop('blocked', '원래 업무의 시간·관측 토큰 한도가 끝났습니다.')
             return
         b = sessions.Binding(**row['last_conversation'])
         original = sessions.Binding(**row['conversation'])

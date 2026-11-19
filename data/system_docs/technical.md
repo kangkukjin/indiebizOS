@@ -565,7 +565,7 @@ macOS의 PID 출생 신원은 NTP 보정 전 커널 값으로 비교한다. 시�
 제어자 흐름: ACTIVE 의 감시(`restart_candidates.Watcher`, 개발 모드)가 정본 변경을 2초 정착 뒤 봉인·구문검사해
 `development_files` 요청을 내고, CHECKING→DRAINING→STOPPING→STARTING 이 그 후보를 띄운다. 교체 전 실패는
 현역 유지+`failed_sources`(같은 입력 재시도 없음), 교체 후 실패(부팅·검증)는 직전 세대 복구(`rolled_back`),
-크래시는 같은 세대 재기동. `red_apply` 는 새 `PUBLISHING` 단계에서 현역을 살려 둔 채 수행자가 정본 반영·커밋을
+크래시는 같은 세대 재기동. 배출 마감으로 미뤄진 교체(`deferred`, note `drain_deadline_or_unknown`)는 실패가 아니라 대기다 — 현역이 쥔 일이 끝나면 감시가 지금 정본으로 새 요청을 내어 이어 가고, 그 전에는 다시 배출하지 않는다(접수는 열려 있다). `red_apply` 는 새 `PUBLISHING` 단계에서 현역을 살려 둔 채 수행자가 정본 반영·커밋을
 하고(`restart_red.apply_job` → `commit_applied`), 그 정본으로 후보를 봉인해 교체한다 — 거절·수행자 사망·충돌은
 현역 무변경. 은퇴한 결과: `artifact_changed_before_start`·`artifact_changed_after_check`·`boot_artifact_changed`.
 새 결과: `publish_commit_failed`·`publish_conflict`·`candidate_unstable`·`apply_interrupted_recovered`·`apply_timeout`.

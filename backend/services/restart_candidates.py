@@ -6,17 +6,34 @@
 실패는 종류별로 다르게 남는다:
   - 복사 중 변경(CandidateChanged): 후보를 게시하지 않고 다음 tick 에 다시 회수한다.
   - 사전검사 실패: 그 원천 지문을 failed_sources 에 적고 현역을 유지한다. 같은 입력은 다시 시도하지 않는다.
+  - 배출 마감으로 미뤄짐(DRAIN_HELD): 실패가 아니다. 현역이 쥔 일이 끝나면 지금 정본으로 이어 간다. 그 전에는
+    다시 배출하지 않는다 — 붙든 일이 남은 채 배출을 되풀이하면 접수만 닫았다 열게 된다.
 """
 import shutil
 import time
 from pathlib import Path
 
 import generation_store as gens
-from restart_protocol import control_dir, pycache_dir
+from restart_protocol import control_dir, pycache_dir, read_json
 
 QUIET_S = 2.0            # 마지막 변경 관측 뒤 이만큼 조용해야 스냅샷한다(편집기의 다중 파일 저장 창)
 WATCH_INTERVAL_S = 2.0   # 정본 재고 주기
 MAX_SNAPSHOT_RETRIES = 10
+DRAIN_HELD = "drain_deadline_or_unknown"   # 제어자가 배출 마감·관측 불능으로 교체를 미룰 때 결과에 적는 note
+
+
+def held(result):
+    """배출 마감으로 미뤄져 끝난 결과인가. 취소·검사 실패 같은 다른 결말은 같은 입력을 되풀이하지 않는다."""
+    return bool(result) and result.get("outcome") == "deferred" and result.get("note") == DRAIN_HELD
+
+
+def worker_holds_work(ctl):
+    """현역이 지금 쥔 일이 있는가 — 같은 tick 에 제어자가 관측한 last_owners. 현역이 죽어 있으면 배출할 것이 없다."""
+    state = ctl.state
+    if not ctl.adapter.alive(state.get("worker")):
+        return False
+    snap = state.get("last_owners") or {}
+    return any(snap.get(k) != 0 for k in ("active_roots", "active_children", "pending_finalizers"))
 
 
 def store_dir(base):
@@ -47,6 +64,7 @@ class Watcher:
         self.controller = controller
         self.last_scan = 0.0
         self.last_digest = None
+        self.held_logged = None
 
     def tick(self):
         """변경이 정착했으면 후보를 준비해 교체 요청을 발급한다. 반환: 발급한 요청 또는 None."""
@@ -96,6 +114,15 @@ class Watcher:
         candidate = state.get("candidate") or {}
         if failed or candidate.get("source_digest") == digest:
             return None  # 같은 입력의 실패를 반복하지 않는다 / 이미 준비한 후보다
+        last = state.get("last_result") or {}
+        if held(last) and worker_holds_work(ctl):
+            # 배출 마감으로 미뤄진 뒤다. 붙든 일이 남은 채 다시 배출하면 접수만 닫았다 열기를 되풀이한다 — 현역이
+            # 한가해질 때까지 기다린다(그 사이 정본이 또 바뀌어도 같다). 명시 재기동 요청은 이 길을 지나지 않는다.
+            if self.held_logged != last.get("request_id"):
+                self.held_logged = last.get("request_id")
+                owners = [(o.get("label"), o.get("pid")) for o in (state.get("last_owners") or {}).get("owners", [])]
+                ctl.log_line(f"미뤄진 교체 대기 — 현역이 쥔 일이 끝나면 이어 간다: {owners}")
+            return None
         if watch.get("digest") != digest:
             ctl.save(watch={"digest": digest, "since": now, "attempts": 0})
             return None
@@ -116,7 +143,14 @@ class Watcher:
             ctl.save(watch={})
             return None
         from restart_protocol import request
-        rid = "files-" + (state.get("generation") or "cold") + "-" + prepared["generation"][:24]
+        base_id = "files-" + (state.get("generation") or "cold") + "-" + prepared["generation"][:24]
+        rid, attempt = base_id, 0
+        # 배출 마감으로 미뤄져 끝난 요청은 같은 후보로 이어 가는 것이 맞다. 끝난 요청의 ID 를 다시 쓰면 결과가 이미
+        # 있어 묻히고, 그 뒤로는 '이미 준비한 후보'로 건너뛴다(2026-11-19, 6시간 반 옛 코드). 다른 결말로 끝난
+        # 요청의 ID 는 그대로 둔다 — 같은 입력의 실패를 되풀이하지 않는다.
+        while held(read_json(control_dir(ctl.base) / "results" / (rid + ".json"))):
+            attempt += 1
+            rid = f"{base_id}-r{attempt}"
         req = request(ctl.base, "development_files", request_id=rid,
                       artifact_digest=prepared["generation"],
                       payload={"generation_dir": prepared["generation_dir"],

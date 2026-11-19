@@ -138,6 +138,50 @@ def test_edits_during_swap_become_next_candidate_not_a_cancel(setup):
     assert adapter.spawns == 2
 
 
+def test_deferred_swap_resumes_when_the_worker_is_idle_and_not_before(setup):
+    """배출 마감으로 미뤄진 교체는 붙들던 일이 끝나면 이어지고, 그 전에는 다시 배출을 시작하지 않는다.
+
+    2026-11-19: 끝난 에이전트가 띄워 둔 앱이 배출을 붙들어 교체가 미뤄진 뒤, 앱이 사라져도 6시간 반 동안 옛 코드가
+    돌았다. 감시자의 재요청 ID 가 이미 끝난(미뤄진) 요청과 같아 묻혔고, 그 뒤로는 '이미 준비한 후보'로 건너뛰었다.
+    반대로 붙든 일이 남은 채 다시 배출하면 접수만 닫았다 열기를 되풀이한다 — 둘 다 막는다."""
+    ctl, adapter, clock = setup
+    adapter.busy = 1
+    (ctl.base / "backend/app.py").write_text("value = 2\n")
+    ticks(ctl, 2); advance(clock, 3); ticks(ctl, 3)
+    assert ctl.state["phase"] == "DRAINING"
+    ticks(ctl, 1)
+    assert not adapter.accepting        # 배출 중에는 새 일을 받지 않는다
+    advance(clock, 601); ticks(ctl, 3)
+    assert ctl.state["phase"] == "ACTIVE" and ctl.state["last_result"]["outcome"] == "deferred"
+    assert adapter.accepting and adapter.spawns == 0
+    # 붙든 일이 남아 있는 동안: 다시 배출하지 않고 접수를 닫지 않는다. 그 사이의 새 저장도 같은 일을 기다린다.
+    for value in (2, 2, 3, 3):
+        (ctl.base / "backend/app.py").write_text(f"value = {value}\n")
+        settle(ctl, clock); ticks(ctl, 3)
+        assert ctl.state["phase"] == "ACTIVE" and adapter.accepting and adapter.spawns == 0
+    # 일이 끝나면 지금 정본으로 교체가 이어진다.
+    adapter.busy = 0
+    settle(ctl, clock); ticks(ctl, 10)
+    assert ctl.state["last_result"]["outcome"] == "restarted" and adapter.spawns == 1
+    assert (Path(ctl.state["generation_dir"]) / "backend/app.py").read_text() == "value = 3\n"
+
+
+def test_deferred_swap_of_the_same_source_resumes_with_a_new_request(setup):
+    """정본이 그대로여도(후보 세대 ID 가 같아도) 미뤄진 교체는 이어진다 — 끝난 요청의 ID 를 다시 쓰지 않는다."""
+    ctl, adapter, clock = setup
+    adapter.busy = 1
+    (ctl.base / "backend/app.py").write_text("value = 2\n")
+    ticks(ctl, 2); advance(clock, 3); ticks(ctl, 3)
+    first = ctl.state["request"]["request_id"]
+    advance(clock, 601); ticks(ctl, 3)
+    assert ctl.state["last_result"]["outcome"] == "deferred" and ctl.state["last_result"]["request_id"] == first
+    adapter.busy = 0
+    settle(ctl, clock); ticks(ctl, 10)
+    done = ctl.state["last_result"]
+    assert done["outcome"] == "restarted" and done["request_id"] != first and adapter.spawns == 1
+    assert (Path(ctl.state["generation_dir"]) / "backend/app.py").read_text() == "value = 2\n"
+
+
 def test_production_mode_does_not_watch_files(setup, monkeypatch):
     ctl, adapter, clock = setup
     monkeypatch.setenv("INDIEBIZ_PRODUCTION", "1")

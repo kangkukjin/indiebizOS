@@ -525,7 +525,7 @@ class Controller:
             if s["request"]["policy"].get("force") is True and snap is not None:
                 self.begin_stop(force=True)
             else:
-                self.defer("drain_deadline_or_unknown")
+                self.defer(self.candidates().DRAIN_HELD)   # 감시자가 이 note 를 보고 한가해지면 이어 간다
 
     def _tick_stopping(self):
         s = self.state

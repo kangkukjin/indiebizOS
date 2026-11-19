@@ -498,6 +498,28 @@ root에는 요청·기준 판본·후보/산출물 ID·현재 단계·단계 rev
 **11,279 통과·9 건너뜀(313.26초)**였다. Android 몸 번들 재생성·backend 층 검사도 통과했다.
 재기동 프로토콜·세대 저장 방식은 변경하지 않았으며, 이번 변경에서 system 장애 주입 묶음은 재실행하지 않았다.
 
+### 11.9 미뤄진 교체의 재개(2026-11-19)
+
+운영 관측: 끝난 에이전트 주행이 띄워 둔 상주 앱이 배출을 붙들어 개발 후보 교체가 03:28 에 `deferred`
+(`drain_deadline_or_unknown`)로 끝났다. 앱을 멈춘 뒤에도 교체는 이어지지 않았고 6시간 반 동안 옛 세대가 돌았다
+(`api.py restart --wait` 로 올렸다). 원인은 `Watcher.tick` 의 요청 ID 다. 정본이 그대로면 후보 세대 ID 도 같아
+`files-<현역 세대>-<후보>` 가 앞의 요청과 같고, 그 요청은 결과가 이미 있어 `pending()` 에서 빠진다. 그 뒤로는
+상태의 `candidate` 가 같은 원천을 가리켜 '이미 준비한 후보'로 건너뛴다. 묻힌 것은 우연히 접수를 지켰다 —
+ID 만 고쳤다면 붙든 일이 남은 동안 배출(접수 닫힘 최대 600초)을 되풀이했을 것이다.
+
+수리(제어 파일만, 워커 무변경):
+- 배출 마감으로 미뤄져 끝난 요청의 ID 는 다시 쓰지 않는다(`-r1`, `-r2` …). 취소·검사 실패 같은 다른 결말의
+  ID 는 그대로다 — 같은 입력의 실패를 되풀이하지 않는 기존 성질을 지킨다.
+- 직전 결과가 그 미룸이면, 현역이 쥔 일(`active_roots`·`active_children`·`pending_finalizers`)이 없어질 때까지
+  감시가 새 배출을 시작하지 않는다. 그 사이의 새 저장도 같은 일을 기다린다. 명시 재기동 요청은 이 길이 아니다.
+- note 문자열은 `restart_candidates.DRAIN_HELD` 한 곳에서 제어자와 감시가 함께 쓴다.
+
+남는 것: 끝나지 않는 프로세스가 쥐고 있으면 교체는 계속 기다린다(접수는 열려 있다). 무엇이 쥐고 있는지는
+`state.json` 의 `last_owners` 와 제어자 로그의 '미뤄진 교체 대기' 줄에 남는다. 그 프로세스를 끝낼지는 사람이 정한다.
+관문: `test_restart_generations.test_deferred_swap_resumes_when_the_worker_is_idle_and_not_before`,
+`test_deferred_swap_of_the_same_source_resumes_with_a_new_request`. 제어자 인접 시험 35파일 652 통과.
+실행 중인 제어자는 새 제어 기반으로 인계됐다(인계 로그 2026-11-19 10:23:20).
+
 ## 조사 재현과 검증 범위
 
 읽은 주요 구현: `backend/base/{restart_protocol,repair_process,repair_test_results}.py`, `backend/services/{restart_controller,restart_helper}.py`, `backend/datastore/{restart_red,red_apply,repair_continuation}.py`, `backend/cognition/{repair_policy,repair_check_runner,repair_resume,repair_verdict_distill}.py`, `backend/surface/api_repair_continuation.py`, `data/packages/installed/tools/system_essentials/{repair_staging,repair_candidate,repair_outcomes}.py`.

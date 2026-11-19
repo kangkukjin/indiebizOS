@@ -11,7 +11,11 @@ async function apResearchHistory(){
 function apSessionsEnabled(){return ['system','agent'].includes(apChat.type)}
 function apOpenSessionHistory(){if(apChat.type==='research'){apResearchHistory();return}const d=document.getElementById('apSessionHistory');d.showModal()}
 function apCloseSessionHistory(){document.getElementById('apSessionHistory').close()}
-function apStopSessions(){apStopVoice();document.getElementById("apVoiceControls").hidden=true;apCloseSessionHistory();if(apSessionContext)clearTimeout(apSessionContext.timer);apSessionContext=null}
+function apStopSessions(){
+ apStopVoice();document.getElementById("apVoiceControls").hidden=true;apCloseSessionHistory();
+ if(apSessionContext)clearTimeout(apSessionContext.timer);
+ apSessionContext=null;document.getElementById('apContextSize').textContent='';
+}
 function apSessionLive(s,id){return apSessionContext===s&&(id===undefined||s.id===id)}
 
 async function apSessionRequest(s,path='',method='GET',body={}){

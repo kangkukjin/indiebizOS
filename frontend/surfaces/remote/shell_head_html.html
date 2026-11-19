@@ -108,6 +108,8 @@ input,textarea,select{ font-family:inherit; }
 .ap-session-conversation{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
 #apSessions{display:flex;align-items:center;flex-wrap:nowrap;gap:4px;padding:6px 8px;border-bottom:1px solid var(--line);background:var(--bg2)}
 #apSessions .btn2{flex-shrink:0;white-space:nowrap;padding:7px 8px;font-size:12px}
+#apContextSize{color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#apContextSize:empty{display:none}
 @media(max-width:480px){#apSessions{gap:2px;padding:4px}#apSessions .btn2{padding:7px 4px;font-size:11px}}
 #apSessions[hidden],#apSessionBar[hidden],#apSessionStop[hidden],#apSessionOlder[hidden]{display:none!important}
 #apDictionaryDialog{margin:auto;width:680px;max-width:92vw;max-height:85dvh;overflow:auto;padding:16px;border:1px solid var(--line);border-radius:16px;background:var(--bg2);color:var(--txt)}#apDictionaryDialog::backdrop{background:rgba(0,0,0,.35)}

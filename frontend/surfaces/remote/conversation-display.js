@@ -10,6 +10,9 @@ function apSessionControls(s){
  document.getElementById('apSessionNew').disabled=s.creating;
  const title=item?.title||'새 세션을 시작하세요';
  document.getElementById('apSessionTitle').textContent=title;document.getElementById('apSessionTitle').title=title;
+ const tokens=s.snapshot?.context?.tokens;
+ document.getElementById('apContextSize').textContent=tokens>0
+  ? tokens.toLocaleString(document.documentElement.lang,{notation:'compact',maximumFractionDigits:1}) : '';
  document.getElementById('apSessionBar').hidden=!s.running;
 }
 function apRenderSessionList(){

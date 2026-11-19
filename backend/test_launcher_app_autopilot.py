@@ -52,7 +52,10 @@ def browser_chat():
                 data={'session_id':sid,'turn_id':'turn'}
             elif path.endswith('/cancel'):
                 turns[sid]={'id':'running-'+sid,'state':'cancelled'};data={'cancelled':True}
-            else: data={'messages':messages.get(sid,[]),'has_older':False,'turn':turns.get(sid),'events':[]}
+            else:
+                tokens = {'a': 116643, 'system': 84200}.get(sid)
+                data = {'messages': messages.get(sid, []), 'has_older': False, 'turn': turns.get(sid),
+                        'events': [], 'context': {'tokens': tokens, 'provider': 'codex'} if tokens else None}
         elif path.endswith('/command') or path == '/system-ai/chat':
             sent.append((path, r.request.post_data_json))
             data = {'status_url': '/test-task'}
@@ -119,11 +122,13 @@ def test_sessions_create_resume_reload_and_responsive_layout(browser_chat, tmp_p
     page,sent,_=browser_chat
     expect(page.locator('#apSessions')).to_be_visible()
     expect(page.locator('#apSend')).to_be_enabled()
+    size = page.locator('#apContextSize')
+    expect(size).to_have_text('11.7만')
     page.evaluate('apSessionContext.older=true;apSessionControls(apSessionContext)')
     expect(page.locator('#apSessionBar')).not_to_be_visible()
     for width in (390, 320):
         page.set_viewport_size({'width':width,'height':844})
-        boxes=[page.locator(selector).bounding_box() for selector in ('#apSessionTitle','#apSessionOlder','#apHistory','#apSessionNew','#apDictionary')]
+        boxes=[page.locator(selector).bounding_box() for selector in ('#apSessionTitle','#apContextSize','#apSessionOlder','#apHistory','#apSessionNew','#apDictionary')]
         assert max(b['y'] for b in boxes) < min(b['y']+b['height'] for b in boxes)
         assert all(b['x'] >= 0 and b['x']+b['width'] <= width for b in boxes)
     page.locator('#apDictionary').click()
@@ -136,6 +141,7 @@ def test_sessions_create_resume_reload_and_responsive_layout(browser_chat, tmp_p
     expect(page.locator('#apMsgs')).to_contain_text('응답 완료')
     page.locator('#apSessionNew').click()
     expect(page.locator('#apSessionTitle')).to_have_text('새 세션')
+    expect(size).to_be_hidden()
     expect(page.locator('#apMsgs')).not_to_contain_text('이전 세션의 질문')
     page.locator('#apInput').fill('새 세션의 질문');page.locator('#apSend').click()
     expect(page.locator('#apMsgs')).to_contain_text('응답 완료')
@@ -143,6 +149,7 @@ def test_sessions_create_resume_reload_and_responsive_layout(browser_chat, tmp_p
     page.locator('#apHistory').click()
     page.locator('#apSessionList').get_by_role('button',name='기존 대화',exact=True).click()
     expect(page.locator('#apMsgs')).to_contain_text('이전 세션의 질문')
+    expect(size).to_have_text('11.7만')
     expect(page.locator('#apMsgs')).not_to_contain_text('새 세션의 질문')
     expect(page.locator('#apSessionHistory')).not_to_be_visible()
     page.locator('#apHistory').click()
@@ -166,6 +173,9 @@ def test_sessions_create_resume_reload_and_responsive_layout(browser_chat, tmp_p
     box=page.locator('#apSessionHistory').bounding_box()
     assert box['width'] >= 1000 and box['height'] >= 650
     expect(page.locator('#apSessionArchived')).to_have_count(0)
+    page.locator('#apSessionHistory').get_by_role('button',name='새 세션',exact=True).click()
+    page.evaluate('apPickSystem()')
+    expect(size).to_have_text('8.4만')
 
 
 def test_late_snapshot_does_not_replace_new_session(browser_chat):

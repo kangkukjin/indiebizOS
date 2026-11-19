@@ -27,6 +27,38 @@ def history_excerpt(content: str, limit: int = HISTORY_TEXT_CHARS) -> str:
     return content[:head] + marker + content[-tail:]
 
 
+# 최근 창(프로젝트 5·시스템 AI 7 발화) 앞에 잇는 더 오래된 발화의 예산(2026-11-20).
+# 창은 2026-01~02 에 발화 개수로 정한 그대로였고, 꽉 찬 창의 96%가 질문이 잘린 답으로 시작해 실질 두 번의
+# 주고받기만 담았다. 창 밖으로 밀린 발화가 있는 턴은 프로젝트 45%·시스템 AI 61%였다. 창은 그대로 두고
+# 그 앞의 대화를 발화당 EARLIER_ITEM_CHARS 자 안의 원문 발췌로, 합계 EARLIER_TOTAL_CHARS 자까지 잇는다
+# (10-15 이후 실사용 945턴: 밀림이 있는 턴에서 중앙값 17개 발화, 약 여덟 번의 주고받기가 더 보인다.
+# 사용자 발화의 87%는 600자 이하라 전문이 들어간다).
+EARLIER_ITEM_CHARS = 600
+EARLIER_TOTAL_CHARS = 8000
+EARLIER_MAX_ROWS = 60
+
+
+def earlier_window(rows: list, total: int = EARLIER_TOTAL_CHARS, each: int = EARLIER_ITEM_CHARS) -> list:
+    """창 앞의 더 오래된 발화를 예산 안에서 고른다.
+
+    rows 는 창에 가까운 것부터 (role, content). 반환도 가까운 것부터 [(rows 의 자리, role, 발췌)].
+    고른 범위는 사용자 발화에서 시작하게 끊는다 — 질문이 잘린 답으로 시작하지 않는다.
+    관련성은 판단하지 않는다. 가까운 것부터 차례로 담고 예산이 차면 멈춘다.
+    """
+    taken, used = [], 0
+    for index, (role, content) in enumerate(rows[:EARLIER_MAX_ROWS]):
+        if not isinstance(content, str) or not content:
+            continue
+        text = history_excerpt(content, each)
+        if used + len(text) > total:
+            break
+        used += len(text)
+        taken.append((index, role, text))
+    while taken and taken[-1][1] != "user":
+        taken.pop()
+    return taken
+
+
 def conversation_excerpt(history: list, limit: int = 16000) -> str:
     """발화자·순서와 짧은 중간 정정을 보존하는 예산 내 대화 발췌.
 

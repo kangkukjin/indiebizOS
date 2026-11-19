@@ -15,7 +15,7 @@ from pathlib import Path
 from datetime import datetime
 from typing import List, Dict, Any, Optional
 from contextlib import contextmanager
-from history_excerpt import history_excerpt, HISTORY_TEXT_CHARS
+from history_excerpt import history_excerpt, earlier_window, HISTORY_TEXT_CHARS, EARLIER_MAX_ROWS
 import conversation_sessions as sessions
 
 # 경로 설정
@@ -420,6 +420,8 @@ def get_history_for_ai(limit: int = 7, thread: str = "system_ai") -> List[Dict[s
     1. user/assistant 대화만 조회 (delegation, agent_report 제외)
     2. role을 Claude API 호환 형식으로 매핑
     3. Observation Masking: 오래된 긴 대화는 축약
+       최근 limit 개 발화가 창이고, 그 앞의 더 오래된 발화는 예산 안에서 짧은 원문 발췌로 잇는다
+       (history_excerpt.earlier_window)
     4. 최근 턴의 이미지는 파일에서 로드하여 포함
 
     프론트엔드 히스토리 표시에는 get_recent_conversations()를 사용하세요.
@@ -447,13 +449,33 @@ def get_history_for_ai(limit: int = 7, thread: str = "system_ai") -> List[Dict[s
         {src_clause}
         ORDER BY id DESC
         LIMIT ?
-    """, (sid, limit))
+    """, (sid, limit + (EARLIER_MAX_ROWS if limit > 0 else 0)))
 
-    rows = cursor.fetchall()
-    episodes = sessions.history_episodes(conn, sid, [r[7] for r in rows])
+    fetched = cursor.fetchall()
+    rows = fetched[:limit]
+    # 창 앞의 더 오래된 발화를 예산 안에서 잇는다(history_excerpt.earlier_window).
+    older = fetched[limit:]
+    earlier_rows = earlier_window([(r[2], r[3]) for r in older])
+    episodes = sessions.history_episodes(conn, sid, [r[7] for r in rows] + [older[i][7] for i, _, _ in earlier_rows])
     conn.close()
 
+    def stamped(row, content):
+        """user 메시지만 절대 시각 프리픽스 — 시간 접지 (conversation_db._time_prefix 와
+        같은 규약: 절대 시각=캐시 안정, assistant 미부착=모방 방지)"""
+        try:
+            t = str(row[1]).replace("T", " ")[:16]
+            return f"[{t}] {content}" if len(t) == 16 else content
+        except Exception:
+            return content
+
     history = []
+    for index, role, text in reversed(earlier_rows):  # 오래된 것부터
+        row = older[index]
+        msg = {"role": role, "content": stamped(row, text) if role == "user" else text}
+        if role == "user" and row[7] in episodes:
+            msg = sessions.HistoryMessage(msg, episodes[row[7]])
+        history.append(msg)
+
     for idx, row in enumerate(reversed(rows)):  # 시간순으로 정렬
         role = row[2]       # 이미 'user' 또는 'assistant'만 조회됨
         content = row[3]
@@ -463,15 +485,8 @@ def get_history_for_ai(limit: int = 7, thread: str = "system_ai") -> List[Dict[s
         if idx < len(rows) - RECENT_TURNS_RAW and len(content) > MASK_THRESHOLD:
             content = history_excerpt(content)
 
-        # user 메시지만 절대 시각 프리픽스 — 시간 접지 (conversation_db._time_prefix 와
-        # 같은 규약: 절대 시각=캐시 안정, assistant 미부착=모방 방지)
         if role == "user":
-            try:
-                t = str(row[1]).replace("T", " ")[:16]
-                if len(t) == 16:
-                    content = f"[{t}] {content}"
-            except Exception:
-                pass
+            content = stamped(row, content)
 
         msg = {"role": role, "content": content}
 

@@ -76,6 +76,58 @@ def test_saved_answer_reaches_consciousness_without_losing_result(tmp_path, monk
         assert conn.execute(query).fetchall()[1][0] == body
 
 
+def test_earlier_window_takes_nearest_first_within_budget_and_starts_at_a_user_turn():
+    from history_excerpt import earlier_window, EARLIER_ITEM_CHARS
+    long_answer = '결론: 가능하다.\n' + '세부. ' * 2000 + '\n남은 일: 폴더 연결'
+    rows = [('user', '세 번째 질문'), ('assistant', long_answer), ('user', '두 번째 질문'),
+            ('assistant', '첫 답'), ('assistant', '질문 없이 남은 답')]          # 창에 가까운 것부터
+    taken = earlier_window(rows)
+    assert [(i, role) for i, role, _ in taken] == [(0, 'user'), (1, 'assistant'), (2, 'user')]   # 질문이 잘린 답은 버린다
+    excerpt = taken[1][2]
+    assert len(excerpt) <= EARLIER_ITEM_CHARS and excerpt.startswith('결론: 가능하다.') and excerpt.endswith('남은 일: 폴더 연결')
+    assert taken[0][2] == '세 번째 질문'                                         # 짧은 발화는 전문
+    # 합계 예산이 차면 가까운 것만 남는다. 건너뛰어 더 오래된 것을 담지 않는다.
+    many = [('user' if i % 2 == 0 else 'assistant', f'{i}번 ' + '글' * 500) for i in range(40)]
+    kept = earlier_window(many, total=2000)
+    assert [i for i, _, _ in kept] == [0, 1, 2] and sum(len(t) for _, _, t in kept) <= 2000
+    assert earlier_window([]) == [] and earlier_window([('assistant', '답만 있음')]) == []
+
+
+@pytest.mark.parametrize('surface', ['project', 'system'])
+def test_history_continues_before_the_window_so_it_never_opens_on_an_orphan_answer(tmp_path, monkeypatch, surface):
+    """2026-11-20: 창(발화 5·7개)은 그대로, 그 앞의 대화를 예산 안에서 잇는다. 에피소드 6298 에서는 대상을 말한
+    첫 발화가 창 밖으로 하나 밀려 요약(체크포인트)도 없이 사라졌다."""
+    import conversation_db as cdb
+    import system_ai_memory as sm
+    import onboarding_state
+    for module in (cdb, sm):
+        monkeypatch.setattr(module, '_ckpt_schedule', None)
+        monkeypatch.setattr(module, '_ckpt_apply', None)
+    monkeypatch.setattr(onboarding_state, '_marked_this_process', True)
+    old_answer = '가능합니다. 회원 웹앱의 구현을 평가했습니다.\n' + '세부 근거. ' * 1500 + '\n남은 과제: 폴더 연결'
+    rows = [('user', '이 서비스는 회원용 웹앱이다. 설치 없이 쓴다.'), ('assistant', old_answer)]
+    rows += [(('user', f'{i}번째 질문') if i % 2 == 0 else ('assistant', f'{i}번째 답')) for i in range(2, 12)]
+    window = 5 if surface == 'project' else 7
+    if surface == 'project':
+        db = cdb.ConversationDB(str(tmp_path / 'conversations.db'))
+        user, agent = db.get_or_create_agent('user', 'user'), db.get_or_create_agent('데이터')
+        for role, content in rows:
+            db.save_message(agent if role == 'assistant' else user, user if role == 'assistant' else agent, content)
+        history = db.get_history_for_ai(agent, user)
+        assert db.get_history_for_ai(agent, user, limit=0) == []
+    else:
+        monkeypatch.setattr(sm, 'MEMORY_DB_PATH', tmp_path / 'system_ai_memory.db')
+        for role, content in rows:
+            sm.save_conversation(role, content)
+        history = sm.get_history_for_ai()
+    assert len(history) == len(rows) and [h['role'] for h in history] == [r for r, _ in rows]
+    assert history[0]['role'] == 'user' and history[0]['content'].endswith('이 서비스는 회원용 웹앱이다. 설치 없이 쓴다.')
+    assert history[0]['content'].startswith('[')                      # 앞부분의 사용자 발화에도 시각이 붙는다
+    earlier = history[1]['content']                                   # 창 밖의 긴 답은 짧은 원문 발췌
+    assert len(earlier) <= 600 and earlier.startswith('가능합니다.') and earlier.endswith('남은 과제: 폴더 연결')
+    assert [h['content'].split('] ')[-1] for h in history[-window:]] == [c for _, c in rows[-window:]]  # 창은 그대로
+
+
 def test_checkpoint_and_projected_user_message_both_survive():
     from history_checkpoint import inject_head, MAX_CKPT_CHARS
     checkpoint = '## 핵심 사실과 결정\n' + '결정. ' * 850 + '\n마지막 정정: 기준 연도 2025년.'

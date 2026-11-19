@@ -17,7 +17,8 @@ from pathlib import Path
 from datetime import datetime, timezone
 from contextlib import contextmanager
 from typing import Optional, List, Dict
-from history_excerpt import history_excerpt, conversation_excerpt, HISTORY_TEXT_CHARS
+from history_excerpt import (history_excerpt, conversation_excerpt, earlier_window, HISTORY_TEXT_CHARS,
+                             EARLIER_MAX_ROWS)
 import conversation_sessions as sessions
 
 
@@ -542,7 +543,8 @@ class ConversationDB:
                            *, rehearsal: bool = False) -> list:
         """AI용 대화 히스토리 (최신 순, Observation Masking 적용)
 
-        최근 N턴은 원본 유지, 오래된 긴 턴은 결과 쪽을 더 넓게 남기는 원문 발췌
+        최근 limit 개 발화가 창이다: 그중 최근 N개는 원본, 오래된 긴 것은 결과 쪽을 더 넓게 남기는 원문 발췌.
+        창 앞의 더 오래된 발화는 예산 안에서 짧은 원문 발췌로 잇는다(history_excerpt.earlier_window).
         최근 턴의 이미지는 파일에서 로드하여 포함
         user 메시지에는 현지 절대 시각·UTC 오프셋([YYYY-MM-DD HH:MM +HHMM])을 붙여 시간 접지
         훈련은 실사용 체크포인트 대신 이전 원문 발췌(최대12000자)를 별도로 보존한다.
@@ -565,11 +567,17 @@ class ConversationDB:
                   AND NOT EXISTS (SELECT 1 FROM conversation_hidden_messages hidden WHERE hidden.session_id=messages.session_id AND hidden.message_id=messages.id)
                 ORDER BY id DESC
                 LIMIT ?
-            """, (agent_id, user_id, user_id, agent_id, int(rehearsal), sid, limit))
+            """, (agent_id, user_id, user_id, agent_id, int(rehearsal), sid,
+                  limit + (EARLIER_MAX_ROWS if limit > 0 and not rehearsal else 0)))
 
             messages = []
-            rows = cursor.fetchall()
-            episodes = sessions.history_episodes(conn, sid, [r[5] for r in rows])
+            fetched = cursor.fetchall()
+            rows = fetched[:limit]
+            # 창 앞의 더 오래된 발화를 예산 안에서 잇는다(history_excerpt.earlier_window). 훈련은 별도 발췌를 쓴다.
+            older = fetched[limit:]
+            earlier_rows = earlier_window([("assistant" if r[0] == agent_id else "user", r[1]) for r in older])
+            episodes = sessions.history_episodes(conn, sid, [r[5] for r in rows]
+                                                 + [older[i][5] for i, _, _ in earlier_rows])
             earlier = (self._earlier_rehearsal_excerpt(conn, agent_id, user_id, rows[-1][4])
                        if rehearsal and rows and limit > 0 else '')
 
@@ -597,6 +605,13 @@ class ConversationDB:
                     if loaded_images:
                         msg["images"] = loaded_images
 
+                if role == "user" and row[5] in episodes:
+                    msg = sessions.HistoryMessage(msg, episodes[row[5]])
+                messages.append(msg)
+
+            for index, role, text in earlier_rows:
+                row = older[index]
+                msg = {"role": role, "content": (self._time_prefix(row[2]) if role == "user" else "") + text}
                 if role == "user" and row[5] in episodes:
                     msg = sessions.HistoryMessage(msg, episodes[row[5]])
                 messages.append(msg)

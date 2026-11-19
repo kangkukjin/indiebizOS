@@ -1,0 +1,27 @@
+#!ibl edition=2
+[def:위치판정]($card,$books) {
+  $found = has($books,$card.file)
+  $lines = get($books,$card.file,[])
+  $heading = "## " + $card.title
+  $hits = filter($lines,($pair)=>$pair[1] == $heading)
+  $numbers = map($hits,($pair)=>$pair[0] + 1)
+  $state = $found ? (len($numbers)==1 ? "확정" : len($numbers)>1 ? "복수" : "절 없음") : "원고 없음"
+  return {**$card,status:$state,lines:$numbers}
+}
+$desk = [self:read]{path:$folder + "/desk.json"}
+$pending = [fn:미처리만고르기]{후보:$desk.data.cards,키:"id",처리됨:$desk.data.done}
+$needed = unique(map($pending,($card)=>$card.file))
+$files = [self:list]{path:$folder,pattern:"*.md"}
+$pairs = filter($files,($f)=>contains($needed,$f.name)) >> [table:each] {
+  $doc = [self:read]{path:$it.path}
+  return [$it.name,enumerate(split($doc.text,"\n"))]
+}
+$books = from_entries($pairs)
+$rows = $pending >> [table:each] { [fn:위치판정]{card:$it,books:$books} }
+$states = ["확정","복수","절 없음","원고 없음"]
+$counts = from_entries(map($states,($s)=>[$s,len(filter($rows,($r)=>$r.status==$s))]))
+$value = {rows:$rows,counts:$counts}
+[self:write]{path:$out,content:json($value)}
+$check = [self:read]{path:$out}
+assert $check.data == $value,"저장된 대기표와 계산 결과가 다릅니다"
+return {pending:len($rows),counts:$counts,read_files:keys($books)}

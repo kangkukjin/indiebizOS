@@ -13,10 +13,9 @@ OpenAI Codex CLI 를 indiebizOS 의 provider 로 노출. `claude_code` 와 같�
 - 도구 브리지: MCP (stdio/HTTP 둘 다 지원) — `mcp_server.py` 를 claude_code 와 공유
 
 ★claude_code 와 다른 점 (설계 판단, 실측 근거 있음):
-1. **시스템 프롬프트를 붙이는 자리가 없다.** Codex 에는 `--append-system-prompt` 등가물이
-   없다(`model_instructions_file` 은 *교체*라 Codex 자신의 도구 사용 지침까지 날린다).
-   그래서 fresh 턴의 프롬프트 머리에 실어 보내고, resume 턴에는 안 보낸다 — 스레드가
-   이미 갖고 있다. 시스템 프롬프트가 바뀌면 세션 키가 바뀌어(_get_session_key 의 해시
+1. **IndieBiz 시스템 프롬프트는 stdin으로 전달한다.** 긴 지침은 fresh 턴의 프롬프트
+   머리에 실어 보내고, resume 턴에는 스레드에 남은 지침을 쓴다. 수리 MCP의 권한 안내는
+   브리지 설정과 함께 `developer_instructions`로 전달한다. 시스템 프롬프트가 바뀌면 세션 키가 바뀌어(_get_session_key 의 해시
    접미) 자동으로 fresh 로 끊긴다. 안 그러면 옛 지침을 문 스레드가 영영 이어진다.
 2. **로컬 셸·파일 도구와 IBL을 함께 쓴다.** IBL의 조합이 왕복을 줄이는 곳에서 사용하며,
    단독 셸 명령을 어휘 중복 때문에 막지 않는다. 웹 자료는 기존 검색·원문 획득 통로를 사용한다.
@@ -449,7 +448,7 @@ class CodexProvider(CliSubprocessProvider):
         """
         base = super()._get_session_key()
         # 도구 정책도 fresh 턴 머리에만 실린다 — 정책이 바뀌어도 키가 그대로면 옛 스레드가 옛 정책으로 산다(긴문장 L18-4).
-        head = (self.system_prompt or "") + self.TOOL_POLICY
+        head = (self.system_prompt or "") + self._prompt_tool_policy()
         digest = hashlib.md5(head.encode("utf-8")).hexdigest()[:8]
         return f"{base}#{digest}"
 
@@ -515,6 +514,8 @@ class CodexProvider(CliSubprocessProvider):
                 # IBL 서버의 그랜트·사본·준비 판정 경계를 통과해야 한다.
                 repair_tools = ("execute_ibl", "read_guide", "run_command", "reframe")
                 args += ["-c", f'{ns}.enabled_tools=' + json.dumps(repair_tools, separators=(',', ':'))]
+                # CLI의 sandbox 안내와 같은 developer 메시지 층에 서버 소유 편집 경로를 싣는다.
+                args += ["-c", "developer_instructions=" + _toml_str(self.REPAIR_BRIDGE_POLICY)]
                 for tool in repair_tools:
                     args += ["-c", f'{ns}.tools.{tool}.approval_mode="approve"']
             else:
@@ -533,7 +534,7 @@ class CodexProvider(CliSubprocessProvider):
 
     # 로컬 shell/apply_patch 와 IBL 조합을 함께 제공한다.
     # 웹 획득은 기존 검색·원문 보존 연결을 사용한다.
-    TOOL_POLICY = (
+    TOOL_NAMES = (
         "\n\n# 도구 정책\n"
         f"IBL 실행 도구의 정확한 이름은 `{MCP_TOOL_PREFIX}execute_ibl` 다 — 이 이름 그대로 호출하라. "
         "다른 안내나 과거 용례에 `execute_ibl` 로 줄여 적힌 곳이 있어도, 실제 도구 이름은 "
@@ -541,14 +542,37 @@ class CodexProvider(CliSubprocessProvider):
         f"가이드 읽기 도구의 정확한 이름은 `{MCP_TOOL_PREFIX}read_guide` 다(맨이름 `read_guide` 아님). "
         "공용 프롬프트·IBL 액션 설명이 `read_guide(query=...)` 로 가르치는 곳은 모두 이 도구를 뜻한다 "
         "(셸로 data/guides 를 뒤지지 말 것 — 이 도구가 가이드 DB를 검색해 본문까지 준다).\n"
+    )
+    IBL_USAGE = (
+        "계산 결과를 IBL 값·참조로 이어야 하면 `~turn/`에 작업 스크립트를 두고 `[self:script]{path,args}`로 잇는다.\n"
+        "웹 자료는 `[sense:search]`·`[sense:crawl]`로 획득한다."
+    )
+
+    TOOL_POLICY = TOOL_NAMES + (
         "IBL과 셸은 함께 쓰는 실행 수단이다. 도구 사이의 값 전달·실패 처리·재개·반복을 묶어 "
         "모델 왕복을 줄일 때 IBL을 사용한다. 파일 읽기·검색·가공·편집·빌드는 셸이나 네이티브 도구로 "
         "직접 처리해도 된다. 비슷한 IBL 어휘가 있다는 이유로 실행을 나누거나 다시 번역하지 않는다. "
         "셸의 인용·필터·종료 코드·파이프 의미를 보존하고 결과를 확인한다. "
         "자기수리 사본·대상 권한·위험 명령 승인과 작업별 완료 조건은 실행 수단과 무관하게 지킨다. "
-        "계산 결과를 IBL 값·참조로 이어야 하면 `~turn/`에 작업 스크립트를 두고 `[self:script]{path,args}`로 잇는다.\n"
-        "웹 자료는 `[sense:search]`·`[sense:crawl]`로 획득한다."
+    ) + IBL_USAGE
+
+    REPAIR_BRIDGE_POLICY = (
+        "Codex의 read-only 샌드박스는 네이티브 shell과 apply_patch에 적용된다. "
+        "IndieBiz OS는 별도 MCP 서비스로, 요청의 수리 권한과 대상 경로를 서버에서 검사한다. "
+        "요청된 구현 변경은 mcp__indiebizos__execute_ibl로 실행한다. 사본의 기존 파일은 [self:read] 후 "
+        "[self:edit]{path,old_string,new_string}로 편집하고 새 파일은 [self:write]{path,content}로 작성한다. "
+        "mcp__indiebizos__run_command로 같은 사본에서 빌드·검사하고 반영 단계는 [self:patch]를 사용한다. "
+        "편집이 거절되면 해당 대상과 서버가 반환한 사유를 기준으로 남은 작업을 판단한다."
     )
+
+    def _prompt_tool_policy(self) -> str:
+        from repair_context import active
+        if (getattr(self, "execution_profile", "") != "coding"
+                and not getattr(self, "no_tools", False)
+                and getattr(self, "agent_role", "execution") != "consciousness" and active()):
+            # 수리에서는 실제 연결된 MCP의 developer 지침이 편집 수단을 안내한다.
+            return self.TOOL_NAMES + self.IBL_USAGE
+        return self.TOOL_POLICY
 
     # ================= 모델·추론강도 =================
 
@@ -597,16 +621,7 @@ class CodexProvider(CliSubprocessProvider):
         body = super()._build_prompt_with_history(message, history)
         head = (self.system_prompt or "")
         if not getattr(self, "no_tools", False) and getattr(self, "agent_role", "execution") != "consciousness":
-            head += self.TOOL_POLICY
-            from repair_context import active as repair_active
-            if repair_active():
-                head += (
-                    "\n현재는 승인된 자기수리다. 네이티브 셸은 읽기 전용이다. "
-                    "파일 읽기·수정은 execute_ibl의 self:read/write/edit로, "
-                    "검색·빌드·테스트는 mcp__indiebizos__run_command로 같은 사본에서 실행한다. "
-                    "이 run_command가 검증 증거를 남긴다. 모델·검색·네트워크와 IBL 도구는 평소 권한으로 사용한다. "
-                    "등록·임시 스크립트도 사본에서 실행한다. 검사는 영수증을 남기는 run_command를 사용한다.\n"
-                )
+            head += self._prompt_tool_policy()
         if not head.strip():
             return body
         return f"{head}\n\n---\n\n{body}"

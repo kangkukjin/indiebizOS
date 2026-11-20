@@ -24,11 +24,33 @@ def test_repair_cli_allows_only_guarded_bridge_and_keeps_native_readonly(monkeyp
     assert 'mcp_servers.indiebizos.enabled_tools=["execute_ibl","read_guide","run_command","reframe"]' in cmd
     for name in ['execute_ibl', 'read_guide', 'run_command', 'reframe']:
         assert f'mcp_servers.indiebizos.tools.{name}.approval_mode="approve"' in cmd
-    assert 'mcp__indiebizos__run_command' in provider._build_prompt_with_history('repair', [])
+    guidance, = [arg for arg in cmd if arg.startswith('developer_instructions=')]
+    for route in ('read-only', 'mcp__indiebizos__execute_ibl', '[self:edit]', '[self:write]',
+                  'mcp__indiebizos__run_command'):
+        assert route in guidance
+    repair_prompt = provider._build_prompt_with_history('repair', [])
+    assert provider.TOOL_POLICY not in repair_prompt
+    repair_key = provider._get_session_key()
     monkeypatch.setattr('repair_context.active', lambda: False)
     normal = provider._build_command(mcp_config_path=transport)
+    assert provider._get_session_key() != repair_key
+    assert provider.TOOL_POLICY in provider._build_prompt_with_history('normal', [])
+    assert not any(arg.startswith('developer_instructions=') for arg in normal)
     assert not any('.tools.execute_ibl.approval_mode=' in arg for arg in normal)
     assert 'mcp_servers.indiebizos.disabled_tools=["run_command"]' in normal
+
+
+@pytest.mark.parametrize('transport,role,tools_mode', [
+    (None, 'execution', None), ('http', 'consciousness', None), ('http', 'execution', 'none'),
+])
+def test_repair_edit_guidance_requires_execution_bridge(monkeypatch, transport, role, tools_mode):
+    monkeypatch.setattr('repair_context.active', lambda: True)
+    provider = CodexProvider(api_key='', model='test', system_prompt='test')
+    provider._binary_path = 'codex'
+    provider.agent_role = role
+    command = provider._build_command(mcp_config_path=transport, tools_mode=tools_mode)
+    assert not any(arg.startswith('developer_instructions=') for arg in command)
+    assert not any('.tools.execute_ibl.approval_mode=' in arg for arg in command)
 
 
 def test_client_mcp_rejection_retains_reason_and_is_counted_once(supervisor):

@@ -207,8 +207,12 @@ def register_neighbor(url: str, npub: str = "", name: str = "",
     if len(registered) > 1:
         raise ValueError("이 창고 주소를 가진 이웃이 여러 명입니다")
     dup = registered[0] if registered else None
+    owners = bm.get_neighbors_by_contact("nostr", npub) if npub else []
     if dup:
-        if npub and not bm.get_neighbors_by_contact("nostr", npub):
+        if ((neighbor_id and int(neighbor_id) != dup["id"])
+                or any(owner["id"] != dup["id"] for owner in owners)):
+            raise ValueError("이 창고는 다른 이웃에게 등록되어 있습니다")
+        if npub and not owners:
             bm.add_contact(dup["id"], "nostr", npub)
         return {"neighbor": dup, "poll": {"ok": True, "note": "이미 등록된 창고"}, "already": True,
                 "created_neighbor": False}
@@ -218,7 +222,6 @@ def register_neighbor(url: str, npub: str = "", name: str = "",
     n = bm.get_neighbor(int(neighbor_id)) if neighbor_id else None
     if neighbor_id and not n:
         raise LookupError("이웃을 찾을 수 없어요")
-    owners = bm.get_neighbors_by_contact("nostr", npub) if npub else []
     if len(owners) > 1 or (owners and n and owners[0]['id'] != n['id']):
         raise ValueError("공개키의 이웃을 확정할 수 없습니다")
     n = n or (owners[0] if owners else None)

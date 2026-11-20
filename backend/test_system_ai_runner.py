@@ -158,3 +158,21 @@ def test_non_schedule_without_binding_preserves_existing_routing(host):
 
 if __name__ == '__main__':
     raise SystemExit(pytest.main([__file__]))
+
+
+def test_delegation_recovers_if_turn_was_reserved_before_first_write(host):
+    sid = host.store.create('보고 대상')['id']
+    message = {'task_id': 'task-restart', 'origin': 'scheduler', '_report_children': ['child-a']}
+    memory.create_task('task-restart', 'scheduler', 'delegate', '요청')
+    with host.runner._scheduled_conversation(message) as claimed:
+        assert claimed
+        first = sessions.current()
+        message['_delivery_retry'] = True  # 첫 대화 행을 쓰기 전에 수신 실패
+    message.pop('_delivery_retry')
+    with host.runner._scheduled_conversation(message) as claimed:
+        assert claimed
+        assert sessions.current().turn_id == first.turn_id
+        memory.save_conversation('agent_report', '자식의 완료 보고')
+    with host.runner._scheduled_conversation(message) as claimed:
+        assert not claimed
+    assert [m['content'] for m in host.store.history(sid)['messages']] == ['자식의 완료 보고']

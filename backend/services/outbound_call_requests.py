@@ -219,8 +219,9 @@ def select(binding, call_id, option=None, number=None):
         same = next((c for c in current if c['contact_id'] == picked['contact_id']), None)
         if not same or same['neighbor_id'] != picked['neighbor_id'] or same['number'] != picked['number'] or same['name'] != picked['name']:
             job['candidates'] = current
-            ledger.advance(binding.db_path, call_id, 'choosing', 'choosing', job=job)
-            return receipt(ledger.get(binding.db_path, call_id), '고르신 뒤에 주소록이 바뀌었습니다. 새 후보로 사용자에게 다시 물어 주세요.')
+            refreshed = ledger.advance(binding.db_path, call_id, 'choosing', 'choosing', job=job)
+            note = '고르신 뒤에 주소록이 바뀌었습니다. 새 후보로 사용자에게 다시 물어 주세요.' if refreshed else ''
+            return receipt(ledger.get(binding.db_path, call_id), note)
         chosen, final = {k: picked[k] for k in ('neighbor_id', 'contact_id', 'name')}, picked['number']
         job['recipient'] = picked['name']
     job['chosen'] = chosen

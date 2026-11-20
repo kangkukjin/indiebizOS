@@ -450,6 +450,24 @@ class SessionStore:
             revision = turn_checkpoints.revision(conn, sid)
         return Binding(self.path, sid, self.owner, tid, revision), True
 
+    def resume_unwritten_report(self, binding):
+        """보고 턴을 열고 첫 행을 쓰기 전에 끊긴 경우만 같은 턴의 수신을 재개한다."""
+        import turn_checkpoints
+        with connection(self.path) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            self.require(conn, binding.session_id)
+            if turn_checkpoints.revision(conn, binding.session_id) != binding.revision:
+                return False
+            turn_checkpoints.assert_unlocked(conn, binding.session_id)
+            try:
+                claimed = conn.execute(f"""UPDATE conversation_turns SET state='running',process=?,
+                    finished_at=NULL,error=NULL WHERE session_id=? AND id=? AND state IN ('interrupted','failed')
+                    AND NOT EXISTS (SELECT 1 FROM {self.table} WHERE session_id=? AND request_turn_id=?)""",
+                    (_PROCESS, binding.session_id, binding.turn_id, binding.session_id, binding.turn_id))
+            except sqlite3.IntegrityError as exc:
+                raise ValueError("이 세션에는 이미 실행 중인 작업이 있습니다") from exc
+            return claimed.rowcount == 1
+
     def finish(self, binding, state="completed", error=None):
         with connection(self.path) as conn:
             conn.execute("BEGIN IMMEDIATE")

@@ -276,6 +276,8 @@ class SystemAIRunner:
                         source=_conv_source or f"{agent_identifier}→system_ai"
                     )
                 except Exception as e:
+                    if msg_dict.get('_report_children'):
+                        raise
                     print(f"[SystemAIRunner] 수신 메시지 DB 기록 실패: {e}")
 
                 # 태스크 ID 추출
@@ -497,6 +499,8 @@ class SystemAIRunner:
                 import hashlib
                 key = hashlib.sha256(json.dumps([task_id, children]).encode()).hexdigest()
                 binding, fresh = store.begin_request(sid, 'delegation:' + key, key)
+                if not fresh:
+                    fresh = store.resume_unwritten_report(binding)
             else:
                 binding = store.begin(sid)
         except ValueError:

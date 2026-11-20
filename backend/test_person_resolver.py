@@ -49,3 +49,9 @@ def test_unsigned_warehouse_name_and_manifest_do_not_bind_existing_person(book, 
     result = wh.register_neighbor('https://example.test/notes')
     assert result['created_neighbor'] and result['neighbor']['id'] != person['id']
     assert book.get_neighbor_by_contact('nostr', key)['id'] == person['id']
+
+    with pytest.raises(ValueError, match='다른 이웃'):
+        wh.register_neighbor('https://example.test/notes', neighbor_id=person['id'])
+    with pytest.raises(ValueError, match='다른 이웃'):
+        wh.register_neighbor('https://example.test/notes', npub=key)
+    assert wh.register_neighbor('https://example.test/notes')['already']

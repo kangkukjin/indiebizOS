@@ -81,7 +81,8 @@ export function useConversationSession(id: string, target: SessionTarget, active
  const prog = snapshot?.turn?.progress;
  if (running && prog) { const t = [...tools].reverse().find(t => t.status === 'running');
   if (t) t.progress = { action:prog.action, step:prog.step, of:prog.of, reused:prog.reused, detail:prog.detail, at:Date.now() - Math.round((prog.age_s ?? 0) * 1000) } as ToolProgress; }
- const failure = [...(snapshot?.events || [])].reverse().find(e => e.type === 'error');
+ const finalEvent = [...(snapshot?.events || [])].reverse().find(e => e.type === 'error' || e.type === 'response');
+ const failure = finalEvent?.type === 'error' ? finalEvent : undefined;
  // 영속 접수 기록을 먼저 합친 뒤 중간 서술을 배치해 최종 답 앞의 순서를 보존한다.
  const steering: ChatMessage[] = (snapshot?.steering || []).map(row => ({
   id:`steer-${row.id}`, role:'user', content:row.instruction,

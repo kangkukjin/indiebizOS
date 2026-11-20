@@ -203,36 +203,35 @@ def register_neighbor(url: str, npub: str = "", name: str = "",
     bm = _bm()
     # 같은 주소가 이미 등기부에 있으면 그 이웃 반환 (중복 등록 방지).
     # npub 이 딸려 왔고 아직 누구에게도 없으면 그 이웃에게 붙여준다 — 재클릭이 신원을 치유.
-    dup = bm.get_neighbor_by_contact("warehouse", url)
+    registered = bm.get_neighbors_by_contact("warehouse", url)
+    if len(registered) > 1:
+        raise ValueError("이 창고 주소를 가진 이웃이 여러 명입니다")
+    dup = registered[0] if registered else None
     if dup:
-        if npub and not bm.get_neighbor_by_contact("nostr", npub):
+        if npub and not bm.get_neighbors_by_contact("nostr", npub):
             bm.add_contact(dup["id"], "nostr", npub)
-        return {"neighbor": dup, "poll": {"ok": True, "note": "이미 등록된 창고"}, "already": True}
+        return {"neighbor": dup, "poll": {"ok": True, "note": "이미 등록된 창고"}, "already": True,
+                "created_neighbor": False}
     # 첫 폴링 — 연결 확인 + 이름 유도(title). adapter = 등록하는 쪽이 이미 아는 정체.
     poll = poll_warehouse(url, hint=(adapter or "").strip())
-    # 호출자가 npub 을 안 줬으면(주소만 등록) 매니페스트의 자기선언 npub 을 앵커로.
-    if not npub:
-        m_npub = (poll.get("npub") or "").strip()
-        npub = m_npub if m_npub.startswith("npub") else ""
-    name = (name or "").strip()
-    # ★신원 앵커 우선: 같은 npub 의 이웃이 이미 있으면 새 이웃을 만들지 않고 그에게 단다.
-    n = bm.get_neighbor_by_contact("nostr", npub) if npub else None
-    if n is None and neighbor_id:
-        n = bm.get_neighbor(int(neighbor_id))
-        if not n:
-            raise LookupError("이웃을 찾을 수 없어요")
-    elif n is None:
-        if not name:
-            # 주소만 아는 상대 — 창고 제목이 곧 그 사람의 이름표
-            name = (poll.get("title") or "").strip() or (urlparse(url).hostname or url)
-        matches = [x for x in bm.get_neighbors(search=name) if x["name"] == name]
-        n = matches[0] if matches else bm.create_neighbor(name=name, info_level=0)
+    # 명시적으로 고른 ID·키만 기존 이웃에 연결한다. 매니페스트는 표시 이름만 제공한다.
+    n = bm.get_neighbor(int(neighbor_id)) if neighbor_id else None
+    if neighbor_id and not n:
+        raise LookupError("이웃을 찾을 수 없어요")
+    owners = bm.get_neighbors_by_contact("nostr", npub) if npub else []
+    if len(owners) > 1 or (owners and n and owners[0]['id'] != n['id']):
+        raise ValueError("공개키의 이웃을 확정할 수 없습니다")
+    n = n or (owners[0] if owners else None)
+    created = n is None
+    if created:
+        name = (name or poll.get('title') or urlparse(url).hostname or url).strip()
+        n = bm.create_neighbor(name=name, info_level=0)
     bm.add_contact(n["id"], "warehouse", url)
-    if npub and not bm.get_neighbor_by_contact("nostr", npub):
+    if npub and not owners:
         bm.add_contact(n["id"], "nostr", npub)
     if memo is not None:
         bm.update_neighbor_warehouse(n["id"], warehouse_memo=str(memo))
-    return {"neighbor": n, "poll": poll, "already": False}
+    return {"neighbor": n, "poll": poll, "already": False, "created_neighbor": created}
 
 
 def fetch_manifest(url: str) -> Dict:
@@ -512,45 +511,9 @@ def poll_warehouse(url: str, _hop: int = 0, hint: str = "") -> Dict:
         """, (base, now, len(files), title, has_restricted, adapter, viewer_level,
               now, int(truncated),
               now, len(files), title, has_restricted, adapter, viewer_level, now, int(truncated)))
-    _reconcile_identity(base, npub)
     return {"ok": True, "url": base, "file_count": len(files), "adapter": adapter,
             "new_events": new_events, "title": title, "npub": npub,
             "truncated": truncated, "source_complete": not truncated}
-
-
-def _reconcile_identity(base: str, npub: str) -> None:
-    """매니페스트가 자기선언한 npub 으로 등기부 신원을 치유 — 신원의 닻=키, 주소=연락처.
-
-    - 창고 주인 이웃에게 그 npub 이 없고 아무도 안 가졌으면 → 붙인다(신원 습득).
-    - 그 npub 이 이미 다른 이웃 것이면 → 같은 사람이 두 레코드 — 창고 연락처를 npub
-      이웃에게 옮긴다("주소만 알던 껍데기"가 소개글 경로의 진짜 레코드에 합류).
-      옛 레코드는 남긴다(이웃 자동 삭제는 하지 않는다 — 판단은 사용자 몫).
-    npub 은 무서명 자기선언이라 절취 가능성이 이론상 있으나, 등록 자체가 사용자 행위이고
-    잘못 합쳐져도 옮겨지는 건 창고 연락처(구독)뿐 — 권한(레벨·키)은 안 움직인다."""
-    if not npub.startswith("npub"):
-        return
-    try:
-        bm = _bm()
-        owner = bm.get_neighbor_by_contact("warehouse", base)
-        if not owner:
-            return
-        claimed = bm.get_neighbor_by_contact("nostr", npub)
-        if claimed is None:
-            bm.add_contact(owner["id"], "nostr", npub)
-        elif claimed["id"] != owner["id"]:
-            ct = next((c for c in bm.get_warehouse_contacts()
-                       if normalize_base(c["url"]) == base
-                       and c["neighbor_id"] == owner["id"]), None)
-            if ct:
-                bm.delete_contact(ct["contact_id"])
-                bm.add_contact(claimed["id"], "warehouse", ct["url"])
-                memo = (ct.get("warehouse_memo") or "").strip()
-                if memo and not (claimed.get("warehouse_memo") or "").strip():
-                    bm.update_neighbor_warehouse(claimed["id"], warehouse_memo=memo)
-                print(f"[창고피드] 신원 치유: {base} 창고를 '{owner.get('name')}' → "
-                      f"'{claimed.get('name')}' 레코드로 이동 (npub 일치)")
-    except Exception as e:
-        print(f"[창고피드] 신원 치유 실패(무시): {e}")
 
 
 @runtime_work.tracked("warehouse-poll", defer=True)

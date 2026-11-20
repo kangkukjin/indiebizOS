@@ -261,6 +261,7 @@
     "datastore/ibl_signature_slot",
     "datastore/ibl_usage_db",
     "datastore/install_approvals",
+    "datastore/late_results",
     "datastore/media_store",
     "datastore/member_activity",
     "datastore/multi_chat_db",
@@ -270,7 +271,9 @@
     "datastore/notify_dispatch",
     "datastore/office_store",
     "datastore/onboarding_state",
+    "datastore/outbound_calls",
     "datastore/peer_cards",
+    "datastore/person_resolver",
     "datastore/project_manager",
     "datastore/pulse_db",
     "datastore/pursuit_history",
@@ -487,6 +490,9 @@
     "services/office_resources",
     "services/office_sessions",
     "services/oneshot_facade",
+    "services/outbound_call_requests",
+    "services/outbound_call_worker",
+    "services/outbound_sip",
     "services/phone_limb_transfer",
     "services/phone_native_control",
     "services/phone_notifications",
@@ -559,6 +565,7 @@
     "surface/api_nodes",
     "surface/api_notifications",
     "surface/api_onboarding",
+    "surface/api_outbound_calls",
     "surface/api_packages",
     "surface/api_pcmanager",
     "surface/api_phone",
@@ -661,8 +668,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 650,
-    "engine": 618,
+    "total": 657,
+    "engine": 625,
     "blocklist": 32
   }
 }

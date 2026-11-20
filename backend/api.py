@@ -167,6 +167,9 @@ except Exception as _e:
 async def lifespan(app: FastAPI):
     """앱 시작/종료 시 실행"""
 
+    import asyncio
+    import runtime_work
+    runtime_work.install_task_factory(asyncio.get_running_loop())
     from function_store import catalog
     catalog()  # 저장 형식은 서비스 시작 전에 검증한다. 이관은 설치 작업의 책임이다.
 
@@ -264,6 +267,19 @@ async def lifespan(app: FastAPI):
     system_ai_runner = start_system_ai_runner()
     import ibl_continuations
     ibl_continuations.start()
+    # 070 발신: 재기동 전에 접수한 통화를 원장에서 이어 간다(관찰 재개·미전달 보고). 실패해도 부팅은 간다.
+    try:
+        import outbound_call_requests
+        import outbound_call_worker
+        import asyncio as _asyncio
+        _outbound_recovery = _asyncio.get_running_loop().create_task(
+            outbound_call_worker.recover(outbound_call_requests.stores()))
+        outbound_call_worker.tasks.add(_outbound_recovery)
+        _outbound_recovery.add_done_callback(outbound_call_worker.tasks.discard)
+        with runtime_work.resident():
+            transcript_maintenance = _asyncio.create_task(outbound_call_worker.maintain_transcripts())
+    except Exception as e:
+        print(f"[전화 발신] 복구 시작 실패 (무시): {e}")
 
     # Cloudflare 터널 자동 시작 + 공개면 자가검증 — 한 백그라운드 스레드로(순서 보존).
     # ★기동을 lifespan 동기로 두면 내부 sleep(1.5+2)+프로세스 점검이 요청 수신을 막는다
@@ -395,6 +411,9 @@ async def lifespan(app: FastAPI):
         async with _mcp_ctx:
             yield
     finally:
+        if "transcript_maintenance" in locals():
+            transcript_maintenance.cancel()
+            await asyncio.gather(transcript_maintenance, return_exceptions=True)
         from tv_transport import shutdown as stop_tv_transport
         from asyncio import to_thread
         from code_analysis import shutdown as stop_code_analysis

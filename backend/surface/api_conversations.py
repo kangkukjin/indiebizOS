@@ -14,8 +14,10 @@ from conversation_db import ConversationDB
 router = APIRouter()
 from api_chat_sessions import router as sessions_router
 from api_voice_chat import router as voice_router
+from api_outbound_calls import router as outbound_calls_router
 router.include_router(sessions_router)
 router.include_router(voice_router)
+router.include_router(outbound_calls_router)
 
 # 매니저 인스턴스
 project_manager = None

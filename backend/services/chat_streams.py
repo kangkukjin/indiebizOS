@@ -500,6 +500,10 @@ async def handle_chat_message_stream(client_id: str, data: dict):
         final_evaluation = None
         stream_error = ""
         stream_cancelled = False
+        from conversation_sessions import current as current_session
+        from dataclasses import asdict
+        from late_results import deliver as deliver_late
+        source_binding = current_session()
         timed_out = False  # 타임아웃 발생 여부 (워커 스레드에서 확인)
         loop = asyncio.get_running_loop()
 
@@ -642,7 +646,12 @@ async def handle_chat_message_stream(client_id: str, data: dict):
                     if final_content and not stream_error and not stream_cancelled:
                         try:
                             filtered = final_content if final_evaluation else filter_internal_markers(final_content)
-                            msg_id = db.save_message_undelivered(target_agent_id, user_id, filtered)
+                            if source_binding:
+                                receipt = deliver_late(asdict(source_binding), 'timeout:'+task_id, filtered,
+                                                       kind='timeout_completion')
+                                msg_id = receipt['message_id']
+                            else:
+                                msg_id = db.save_message_undelivered(target_agent_id, user_id, filtered)
                             print(f"[WS run_stream] 타임아웃 후 미전달 메시지 저장 완료: message_id={msg_id}")
                         except Exception as save_err:
                             print(f"[WS run_stream] 타임아웃 후 메시지 저장 실패: {save_err}")
@@ -922,6 +931,10 @@ async def handle_system_ai_chat_stream(client_id: str, data: dict):
         turn_budget = {}  # 턴 토큰·캐시 적중 — _turn_meta 에서 수신, end 이벤트에 동봉(고정물이 읽음)
         tool_results_list = []  # 도구 실행 결과 기록용
         collected_tool_images = []  # 도구 결과 이미지 수집
+        from conversation_sessions import current as current_session
+        from dataclasses import asdict
+        from late_results import deliver as deliver_late
+        source_binding = current_session()
         timed_out = False  # 타임아웃 발생 여부 (워커 스레드에서 확인)
         loop = asyncio.get_running_loop()
 
@@ -991,18 +1004,21 @@ async def handle_system_ai_chat_stream(client_id: str, data: dict):
                     if final_content:
                         try:
                             filtered = final_content if final_evaluation else filter_internal_markers(final_content)
-                            message_id = save_conversation("assistant", filtered, source=conv_source)
-                            print(f"[WS run_stream] 시스템AI 타임아웃 후 대화 저장 완료")
-                            # ★저장만 하면 사용자는 결과를 영영 못 본다 — 창이 다시
-                            #  열려 있으면(재접속·다른 창) 밀어 준다. auto_report 는
-                            #  프론트가 response 와 같은 자리에 그린다.
-                            asyncio.run_coroutine_threadsafe(
-                                manager.send_to_system_ai_chat({
-                                    "type": "auto_report",
-                                    "content": filtered,
-                                    "evaluation": final_evaluation, "message_id": message_id,
-                                    "agent": "system_ai",
-                                }), loop)
+                            if source_binding:
+                                deliver_late(asdict(source_binding), 'timeout:'+task_id, filtered, kind='timeout_completion')
+                            else:
+                                message_id = save_conversation("assistant", filtered, source=conv_source)
+                                print(f"[WS run_stream] 시스템AI 타임아웃 후 대화 저장 완료")
+                                # ★저장만 하면 사용자는 결과를 영영 못 본다 — 창이 다시
+                                #  열려 있으면(재접속·다른 창) 밀어 준다. auto_report 는
+                                #  프론트가 response 와 같은 자리에 그린다.
+                                asyncio.run_coroutine_threadsafe(
+                                    manager.send_to_system_ai_chat({
+                                        "type": "auto_report",
+                                        "content": filtered,
+                                        "evaluation": final_evaluation, "message_id": message_id,
+                                        "agent": "system_ai",
+                                    }), loop)
                         except Exception as save_err:
                             print(f"[WS run_stream] 시스템AI 타임아웃 후 저장 실패: {save_err}")
                     # 태스크 정리 — 위임이 걸려 있으면 남긴다(결과를 기다리는 주인이 있다).

@@ -352,7 +352,8 @@ def find_member_by_email(portal: dict, email: str):
     if not e:
         return None
     bm = _bm()
-    nb = bm.get_neighbor_by_contact("email", e)
+    owners = bm.get_neighbors_by_contact("email", e)
+    nb = owners[0] if len(owners) == 1 else None
     if nb and nb.get("portal_login_id"):
         return _member_view(bm, nb)
     return None
@@ -394,7 +395,10 @@ def create_member(portal: dict, name: str, contact: str = "", level: int = 0,
     # 이메일로 기존 이웃 연결 (중복 방지)
     nb = None
     if email and valid_email(email):
-        nb = bm.get_neighbor_by_contact("email", email)
+        owners = bm.get_neighbors_by_contact("email", email)
+        if len(owners) > 1:
+            raise ValueError("이 이메일을 사용하는 이웃이 여러 명입니다")
+        nb = owners[0] if owners else None
     if nb is not None and lid and nb.get("portal_login_id") and not nb.get("portal_revoked"):
         raise ValueError("이미 가입된 이메일이에요 — 로그인하거나 비밀번호 찾기를 이용하세요")
     if nb is None:

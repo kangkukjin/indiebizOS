@@ -17,12 +17,14 @@ class WebSocketManager:
 
     def __init__(self):
         self.active_connections: Dict[str, WebSocket] = {}
+        self.session_targets = {}
         self._loop: Optional[asyncio.AbstractEventLoop] = None  # 서버 이벤트 루프 (워커 스레드 발신용)
 
     async def connect(self, websocket: WebSocket, client_id: str):
         """클라이언트 연결"""
         await websocket.accept()
         self._loop = asyncio.get_running_loop()
+        self.session_targets.pop(client_id, None)
         self.active_connections[client_id] = websocket
         print(f"[WS] 연결 등록: {client_id} (총 {len(self.active_connections)}개)")
 
@@ -31,6 +33,7 @@ class WebSocketManager:
         if expected is not None and self.active_connections.get(client_id) is not expected:
             return
         if client_id in self.active_connections:
+            self.session_targets.pop(client_id, None)
             del self.active_connections[client_id]
             print(f"[WS] 연결 해제: {client_id} (총 {len(self.active_connections)}개)")
 
@@ -63,6 +66,8 @@ class WebSocketManager:
         scoped = _connection_scope.get()
         if scoped is not None and scoped[0] == client_id and scoped[1] is not websocket:
             return False
+        if binding:
+            self.session_targets[client_id] = (binding.owner, binding.session_id)
         try:
             await websocket.send_json(message)
             return True
@@ -76,6 +81,22 @@ class WebSocketManager:
                 # 일시적 에러는 로그만 남기고 연결 유지
                 print(f"[WS 전송 에러] {client_id}: {e} (연결 유지)")
             return False
+
+    def push_late(self, owner, payload):
+        loop = self._loop
+        if loop is None or loop.is_closed() or not loop.is_running():
+            return
+        async def send():
+            target = (owner, payload['session_id'])
+            for client, ws in list(self.active_connections.items()):
+                if self.session_targets.get(client) == target:
+                    try:
+                        await ws.send_json({**payload, 'type': 'auto_report'})
+                    except Exception:
+                        self.disconnect(client, ws)
+        from runtime_work import resident
+        with resident():
+            asyncio.run_coroutine_threadsafe(send(), loop)
 
     async def send_message_safe(self, client_id: str, message: dict):
         """

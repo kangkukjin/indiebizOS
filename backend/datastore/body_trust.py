@@ -67,7 +67,10 @@ def link_body(device_id: str, neighbor_id) -> Dict[str, Any]:
     n = bm.get_neighbor(int(neighbor_id))
     if not n:
         return {"linked": False, "error": f"이웃 {neighbor_id} 없음"}
-    existing = bm.get_neighbor_by_contact(_CONTACT_TYPE, str(device_id))
+    owners = bm.get_neighbors_by_contact(_CONTACT_TYPE, str(device_id))
+    if len(owners) > 1:
+        return {'linked': False, 'error': '이 기기에는 여러 이웃이 연결되어 있습니다'}
+    existing = owners[0] if owners else None
     if existing and int(existing.get("id")) != int(neighbor_id):
         return {"linked": False, "error": f"이 기기는 이미 다른 이웃({existing.get('id')})에 결합돼 있습니다"}
     if not existing:
@@ -86,7 +89,10 @@ def grant_body(device_id: str, name: str, level: int = 4,
         return {"granted": False, "error": "device_id 없음"}
     from business_manager import BusinessManager
     bm = BusinessManager()
-    existing = bm.get_neighbor_by_contact(_CONTACT_TYPE, str(device_id))
+    owners = bm.get_neighbors_by_contact(_CONTACT_TYPE, str(device_id))
+    if len(owners) > 1:
+        return {'granted': False, 'error': '이 기기에는 여러 이웃이 연결되어 있습니다'}
+    existing = owners[0] if owners else None
     if existing:
         return {"granted": False, "existing": True,
                 "neighbor_id": existing.get("id"),

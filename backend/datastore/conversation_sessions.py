@@ -416,12 +416,31 @@ class SessionStore:
             return {"messages": messages, "has_older": len(rows) > limit}
 
     def begin(self, sid):
+        return self.begin_request(sid)[0]
+
+    def begin_request(self, sid, request_id=None, digest=None):
+        """턴을 열고 (Binding, 새로 열었는가)를 돌려준다. 같은 요청 키·같은 내용의 재전송은 최초 턴의 영수증이다.
+
+        키와 턴은 한 트랜잭션에 남는다 — 턴을 열지 못하면 키도 남지 않는다. 다른 내용에 같은 키는 거절한다."""
         tid = uuid.uuid4().hex
         with connection(self.path) as conn:
             conn.execute("BEGIN IMMEDIATE")
             self.require(conn, sid)
             import turn_checkpoints
+            if request_id:
+                conn.execute("""CREATE TABLE IF NOT EXISTS chat_request_keys (
+                    sid TEXT NOT NULL, request_id TEXT NOT NULL, digest TEXT NOT NULL, tid TEXT NOT NULL,
+                    revision INTEGER NOT NULL, PRIMARY KEY(sid, request_id))""")
+                old = conn.execute("SELECT digest,tid,revision FROM chat_request_keys WHERE sid=? AND request_id=?",
+                                   (sid, request_id)).fetchone()
+                if old:
+                    if old["digest"] != digest:
+                        raise ValueError("같은 요청 키로 다른 내용을 보낼 수 없습니다")
+                    return Binding(self.path, sid, self.owner, old["tid"], old["revision"]), False
             turn_checkpoints.assert_unlocked(conn, sid)
+            if request_id:
+                conn.execute("INSERT INTO chat_request_keys VALUES (?,?,?,?,?)",
+                             (sid, request_id, digest, tid, turn_checkpoints.revision(conn, sid)))
             try:
                 conn.execute("INSERT INTO conversation_turns(id,session_id,state,process,started_at,finished_at,error) VALUES (?,?,?,?,?,?,?)",
                              (tid, sid, "running", _PROCESS, now(), None, None))
@@ -429,10 +448,15 @@ class SessionStore:
                 raise ValueError("이 세션에는 이미 실행 중인 작업이 있습니다") from exc
             turn_checkpoints.capture(conn, self.table, sid, tid)
             revision = turn_checkpoints.revision(conn, sid)
-        return Binding(self.path, sid, self.owner, tid, revision)
+        return Binding(self.path, sid, self.owner, tid, revision), True
 
     def finish(self, binding, state="completed", error=None):
         with connection(self.path) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if state == 'failed' and conn.execute("""SELECT 1 FROM conversation_events WHERE turn_id=? AND session_id=?
+                    AND json_extract(payload, '$.late')=1 AND json_extract(payload, '$.type')='response' LIMIT 1""",
+                    (binding.turn_id, binding.session_id)).fetchone():
+                state, error = 'completed', None
             conn.execute("UPDATE conversation_turns SET state=?,finished_at=?,error=?,progress='' WHERE id=?",
                          (state, now(), error, binding.turn_id))
             touch(conn, binding.session_id)

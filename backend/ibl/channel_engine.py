@@ -190,20 +190,8 @@ def _load_owner_addresses(channel_type: str) -> list:
     return [a.strip() for a in raw.split(",") if a.strip()]
 
 
-def _norm_addr(channel_type: str, addr: str) -> str:
-    """비교용 주소 정규화. nostr 는 npub/hex 두 형식이 등가라 npub 소문자로 통일.
-
-    (주소록 contacts 는 npub 로 저장됨 — business_manager 마이그레이션 참조.)
-    """
-    a = (addr or "").strip().lower()
-    if channel_type == "nostr" and len(a) == 64:
-        try:
-            int(a, 16)
-            from nip17 import hex_to_npub
-            return (hex_to_npub(a) or a).lower()
-        except Exception:
-            return a
-    return a
+from common.contact_addresses import normalized as _norm_addr
+from person_resolver import public_candidates, resolve_person
 
 
 def _resolve_recipient(channel_type: str, to: str, confirmed: bool = False) -> dict:
@@ -243,12 +231,13 @@ def _resolve_recipient(channel_type: str, to: str, confirmed: bool = False) -> d
         if norm in owner_set:
             return {"value": to, "owner": True}
         try:
-            found = bm.get_neighbor_by_contact(channel_type, norm) or \
-                    bm.get_neighbor_by_contact(channel_type, to.strip())
-        except Exception:
-            found = None
-        if found:
+            result = resolve_person(bm, to, channel_type, address=True)
+        except Exception as exc:
+            return {"error": f"주소록 조회 실패: {exc}"}
+        if result['resolved']:
             return {"value": to}
+        if result['candidates']:
+            return {"error": "공유된 주소입니다. 수신자를 확인하세요.", "candidates": public_candidates(result)}
         if confirmed:
             return {"value": to, "unregistered": True}
         return {
@@ -260,26 +249,11 @@ def _resolve_recipient(channel_type: str, to: str, confirmed: bool = False) -> d
                       f"보내거나, 같은 발송을 confirmed: true 로 다시 실행하세요."),
         }
 
-    # 3) 이름 → 주소록 해소 (이름이 같은 이웃들의 해당 채널 연락처 수집)
-    matched = []
-    try:
-        for n in bm.get_neighbors():
-            if not values_equal(n.get("name"), to):
-                continue
-            for c in bm.get_contacts(n.get("id")):
-                if c.get("contact_type") == channel_type and c.get("contact_value"):
-                    matched.append(c["contact_value"])
-    except Exception as e:
-        return {"error": f"주소록 조회 실패: {e}"}
-
-    if not matched:
-        return {"error": f"주소록에서 '{to}'의 {channel_type} 주소를 찾지 못했습니다. "
-                         f"이름을 확인하거나, 주소를 직접 지정한 뒤 사용자 확인을 받으세요."}
-    uniq = list(dict.fromkeys(matched))
-    if len(uniq) > 1:
-        return {"error": f"'{to}'에 해당하는 {channel_type} 주소가 여러 개입니다. 어느 것인지 지정하세요.",
-                "candidates": uniq}
-    return {"value": uniq[0]}
+    result = resolve_person(bm, to, channel_type)
+    if result['resolved']:
+        return {"value": result['resolved']['value']}
+    return {"error": f"'{to}'의 {channel_type} 주소를 확정할 수 없습니다. 후보를 확인하세요.",
+            "candidates": public_candidates(result)}
 
 
 def _default_channel_for(to: str) -> Optional[str]:
@@ -306,12 +280,9 @@ def _default_channel_for(to: str) -> Optional[str]:
         try:
             from business_manager import BusinessManager
             bm = BusinessManager()
-            for n in bm.get_neighbors():
-                if not values_equal(n.get("name"), to):
-                    continue
-                for c in bm.get_contacts(n.get("id")):
-                    if c.get("contact_value") and c.get("contact_type") in CHANNEL_PREFERENCE:
-                        available.add(c["contact_type"])
+            result = resolve_person(bm, to)
+            if result['resolved']:
+                available = result['resolved']['hints']['contact_types']
         except Exception:
             return None
     return next((ch for ch in CHANNEL_PREFERENCE if ch in available), None)
@@ -349,6 +320,12 @@ def execute_channel_action(action: str, params: dict,
         # 코퍼스 다수가 channel_type 을 생략하므로, 이름/주소 어느 쪽으로 와도 해소한다.
         channel_type_raw = _default_channel_for(str(params.get("to", ""))) or ""
     if not channel_type_raw:
+        if action == 'send' and params.get('to'):
+            from business_manager import BusinessManager
+            result = resolve_person(BusinessManager(), params['to'])
+            if result['candidates']:
+                return {'error': '수신자의 사람·채널을 확인하세요. 후보의 to 로 다시 선택할 수 있습니다.',
+                        'candidates': public_candidates(result)}
         return {
             "error": "channel_type이 필요합니다.",
             "supported_channels": SUPPORTED_CHANNELS,

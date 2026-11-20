@@ -232,7 +232,9 @@ def _execute_schedule(params: dict, agent_id: str = None, project_path: str = No
 
         timer = threading.Timer(total_seconds, _delayed_run)
         timer.daemon = True
-        timer.start()
+        from runtime_work import resident
+        with resident():
+            timer.start()
 
         minutes = int(total_seconds // 60)
         seconds = int(total_seconds % 60)

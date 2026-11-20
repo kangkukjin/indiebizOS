@@ -194,7 +194,9 @@ class AutoResponseService:
         self._running = True
         self._stop_event.clear()
         self._thread = threading.Thread(target=self._run_loop, daemon=True)
-        self._thread.start()
+        from runtime_work import resident
+        with resident():
+            self._thread.start()
         self._log("자동응답 서비스 V3 시작 (Tool Use 통합)")
 
     def stop(self):

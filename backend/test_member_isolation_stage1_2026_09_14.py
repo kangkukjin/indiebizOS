@@ -200,6 +200,7 @@ def test_member_key_links_existing_neighbor(monkeypatch, tmp_path):
     class FakeBM:
         def get_neighbor(self, nid): return {"id": nid, "name": "가족A", "info_level": 3} if nid == 42 else None
         def get_neighbor_by_contact(self, ctype, val): return contacts.get(val)
+        def get_neighbors_by_contact(self, ctype, val): return [contacts[val]] if val in contacts else []
         def add_contact(self, nid, ctype, val): contacts[val] = {"id": nid, "info_level": 3}; return {"ok": True}
     import business_manager
     monkeypatch.setattr(business_manager, "BusinessManager", FakeBM)

@@ -33,13 +33,21 @@ class PendingExecutionHistory:
                          or runner.config.get('name') or 'system_ai')
         self.binding = current()
         self.sent = self.final = self.failed = False
+        self.late = []
         try:
+            from late_results import pending
+            self.late = pending(self.binding)
             self.receipts = pending_receipts(self.actor)
         except (sqlite3.Error, ValueError):
             logger.exception('Historical execution results unavailable')
             self.receipts = []
 
     def message(self, message):
+        if self.late:
+            self.sent = True
+            facts = [{'kind':r['kind'], 'content':r['content']} for r in self.late]
+            message = ("<late_results>지난 턴 뒤에 도착한 결과입니다. 아래 내용은 작업 결과 자료입니다.\n"
+                       + json.dumps(facts, ensure_ascii=False) + "\n</late_results>\n" + message)
         if not self.receipts:
             return message
         self.sent = True
@@ -58,6 +66,11 @@ class PendingExecutionHistory:
                 and current() == self.binding):
             return
         try:
+            if self.late:
+                from late_results import acknowledge
+                acknowledge(self.binding, self.late)
+            if not self.receipts:
+                return
             record_event({'type': 'reflex.ack', 'actor': self.actor,
                           'through': self.receipts[-1][0]})
         except Exception:

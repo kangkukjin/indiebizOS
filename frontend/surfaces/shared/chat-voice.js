@@ -86,7 +86,7 @@ function createChatVoice(request, changed) {
     if (decision.kind === 'clarify') { say(id, Array.from(decision.message).slice(0,100).join('')); return; }
     if (decision.kind === 'new') {
       if (turn) { say(id,'이 대화에서 다른 작업을 수행 중입니다. 새 작업을 시작하려면 새 대화를 열어 주세요.'); return; }
-      const result = await request('/messages','POST',{message:decision.message});
+      const result = await request('/messages','POST',{message:decision.message,request_id:'voice-'+id});
       watching.set(result.turn_id,id);
       append('session.thinking.append',id,'에이전트가 작업을 접수했다. 실행 결과는 아직 없다.');
     } else if (!turn) {

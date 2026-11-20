@@ -35,6 +35,8 @@ class Message(Target):
     documents: list = Field(default_factory=list, max_length=20)
     action_hint: str | None = None
     panel_action: Literal["answer", "approve", "reject"] | None = None
+    # 응답을 잃은 클라이언트의 재전송이 새 턴(과 그 턴의 외부 효과)을 만들지 않게 하는 요청 키.
+    request_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 def get_store(target="system_ai", project_id="", agent_id=""):
@@ -77,10 +79,19 @@ async def send(sid: str, req: Message):
     from websocket_manager import manager
     store, config = get_store(req.target, req.project_id, req.agent_id)
     try:
-        binding = store.begin(sid)
+        digest = None
+        if req.request_id:
+            import hashlib
+            import json
+            digest = hashlib.sha256(json.dumps(req.model_dump(exclude={"request_id"}), ensure_ascii=False,
+                                               sort_keys=True, default=str).encode()).hexdigest()
+        binding, fresh = store.begin_request(sid, req.request_id, digest)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
-    data = req.model_dump()
+    if not fresh:
+        # 같은 소유자·세션·키·내용 — 최초 턴의 영수증을 돌려주고 다시 실행하지 않는다.
+        return {"turn_id": binding.turn_id, "session_id": sid, "replayed": True}
+    data = req.model_dump(exclude={"request_id"})
     data.update(session_id=sid, _session_binding=binding)
     if req.target == "agent":
         data["agent_name"] = config["name"]

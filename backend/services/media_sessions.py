@@ -41,9 +41,10 @@ device_socket_handler: Optional[Callable] = None   # api_media 가 등록(LAN �
 
 
 class MediaError(ValueError):
-    def __init__(self, code: str, message: str = ""):
+    def __init__(self, code: str, message: str = "", candidates=None):
         super().__init__(code)
         self.code, self.message = code, message or code
+        self.candidates = candidates
 
 
 def _hub_key() -> bytes:
@@ -481,19 +482,15 @@ def resolve_contact(target: str) -> str:
     try:
         from business_manager import BusinessManager
         bm = BusinessManager()
-        hits = []
-        for n in bm.get_neighbors(search=t) or []:
-            if str(n.get("name") or "").strip() != t:
-                continue
-            for c in bm.get_contacts(n["id"]) or []:
-                if c.get("contact_type") == "nostr" and c.get("contact_value"):
-                    v = str(c["contact_value"]).strip()
-                    hits.append(resolve_contact(v) if v.startswith("npub1") else v.lower())
-        hits = sorted(set(hits))
-        if len(hits) == 1:
-            return hits[0]
-        if len(hits) > 1:
-            raise MediaError("ambiguous_target", f"'{t}' 에 nostr 주소가 {len(hits)}개입니다. npub 으로 지정하세요")
+        from person_resolver import resolve_person, public_candidates
+        result = resolve_person(bm, t, 'nostr')
+        if result['resolved']:
+            addr = result['resolved']['value']
+            if not addr.startswith('npub1') and not (len(addr) == 64 and all(c in '0123456789abcdef' for c in addr.lower())):
+                raise MediaError('invalid_target', '연락처의 공개 키 형식을 확인하세요')
+            return resolve_contact(addr)
+        if result['candidates']:
+            raise MediaError("ambiguous_target", "주소록 후보의 to로 선택하세요", public_candidates(result))
     except MediaError:
         raise
     except Exception as exc:  # noqa: BLE001

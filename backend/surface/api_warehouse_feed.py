@@ -104,8 +104,8 @@ async def _body(request: Request) -> dict:
 @router.post("/neighbors/add")
 async def add_warehouse_neighbor(request: Request):
     """창고 등록 = 창고 연락처 추가.
-    neighbor_id → 기존 이웃에 달기 / name → 그 이름 이웃(없으면 생성)에 달기 /
-    둘 다 없으면 → 창고 제목(매니페스트 title)·호스트명으로 이웃 생성(주소만 아는 상대)."""
+    명시한 이웃 ID 또는 공개키를 확인한다. 기존 이웃을 식별할 수 없으면
+    새 이웃을 만들고 이름·창고 제목·호스트명을 표시 이름으로 쓴다."""
     body = await _body(request)
     # 몸통은 warehouse_feed.register_neighbor 코어(2026-08-31 하강) — IBL 어휘
     # ([others:neighbor]{op:"save", warehouse})와 단일 로직. ★스레드로(자기교착 방지:
@@ -125,7 +125,7 @@ async def add_warehouse_neighbor(request: Request):
         raise HTTPException(status_code=404, detail=str(e))
     url = wf.normalize_base(body.get("url") or "")
     return {"neighbor": next((c for c in _cards() if c["warehouse_url"] == url), None),
-            "poll": r["poll"]}
+            "poll": r["poll"], "created_neighbor": r["created_neighbor"]}
 
 
 @router.post("/neighbors/remove")
@@ -201,23 +201,9 @@ async def set_warehouse_credentials(request: Request):
 
 def _auto_register_warehouse(url: str) -> bool:
     """등기부에 없으면 창고이웃 자동 등록 — 가입/로그인한 창고는 관계가 생긴 창고다.
-    add_warehouse_neighbor 의 '주소만 아는 상대' 분기와 같은 규칙(매니페스트 title·npub 앵커).
+    add_warehouse_neighbor 의 '주소만 아는 상대' 분기와 같은 규칙(매니페스트 제목으로 새 이웃 생성).
     반환 True=새로 등록."""
-    bm = _bm()
-    if bm.get_neighbor_by_contact("warehouse", url):
-        return False
-    poll = wf.poll_warehouse(url)
-    npub = (poll.get("npub") or "").strip()
-    npub = npub if npub.startswith("npub") else ""
-    n = bm.get_neighbor_by_contact("nostr", npub) if npub else None
-    if n is None:
-        name = (poll.get("title") or "").strip() or (urlparse(url).hostname or url)
-        matches = [x for x in bm.get_neighbors(search=name) if x["name"] == name]
-        n = matches[0] if matches else bm.create_neighbor(name=name, info_level=0)
-    bm.add_contact(n["id"], "warehouse", url)
-    if npub and not bm.get_neighbor_by_contact("nostr", npub):
-        bm.add_contact(n["id"], "nostr", npub)
-    return True
+    return not wf.register_neighbor(url)['already']
 
 
 @router.post("/capture")

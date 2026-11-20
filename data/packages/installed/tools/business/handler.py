@@ -409,8 +409,8 @@ def _ok(payload: dict, message: str = "") -> str:
     return json.dumps({"success": True, "message": message, **payload}, ensure_ascii=False)
 
 
-def _err(message: str) -> str:
-    return json.dumps({"success": False, "error": message}, ensure_ascii=False)
+def _err(message: str, **details) -> str:
+    return json.dumps({"success": False, "error": message, **details}, ensure_ascii=False)
 
 
 def _int_or(v, default=None):
@@ -441,7 +441,8 @@ def _nb_save(bm, ti: dict) -> str:
         nb = r["neighbor"]
         msg = (f"이미 등록된 창고입니다: {nb.get('name', '')}" if r.get("already")
                else f"창고이웃으로 등록했습니다: {nb.get('name', '')} — 이웃 탭 피드에 소식이 흐릅니다.")
-        return _ok({"neighbor": _neighbor_view(nb), "poll": r.get("poll")}, msg)
+        return _ok({"neighbor": _neighbor_view(nb), "poll": r.get("poll"),
+                    "created_neighbor": r["created_neighbor"]}, msg)
     nid = _int_or(ti.get("id") or ti.get("neighbor_id"))
     npub = (ti.get("npub") or "").strip()
     fields = {}
@@ -571,10 +572,11 @@ def _nb_detail(bm, ti: dict) -> str:
     nid = _int_or(ti.get("id") or ti.get("neighbor_id"))
     name = ti.get("name")
     if not nid and name:
-        ex = [n for n in bm.get_neighbors(search=name) if n["name"] == name]
-        if not ex:
-            return _err(f"'{name}' 이름의 이웃을 찾을 수 없습니다.")
-        nid = ex[0]["id"]
+        from person_resolver import resolve_person, public_candidates
+        result = resolve_person(bm, name)
+        if not result['resolved']:
+            return _err(f"'{name}' 이름을 확정할 수 없습니다.", candidates=public_candidates(result))
+        nid = result['resolved']['neighbor_id']
     if not nid:
         return _err("neighbor_id 또는 name 중 하나가 필요합니다.")
     nb = bm.get_neighbor(nid)

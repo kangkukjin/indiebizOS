@@ -45,6 +45,8 @@ def _tracked_modified(root):
 
 def pytest_sessionstart(session):
     """추적 파일을 바꾸는 시험 관문(2026-10-04): 세션 전 git 상태를 기억한다. xdist 워커는 제외."""
+    import runtime_work
+    runtime_work.install_worker_tracking()
     if hasattr(session.config, "workerinput"):
         return
     session.config._live_store_before = _tracked_modified(Path(__file__).resolve().parents[1])
@@ -298,3 +300,61 @@ def installed_functions(_installed_function_seed, isolated_runtime_stores, monke
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(contents)
     return target
+
+
+@pytest.fixture
+def live_registry(monkeypatch):
+    import runtime_work
+    registry = runtime_work.WorkRegistry('pytest')
+    registry.gate('ACTIVE')
+    monkeypatch.setattr(runtime_work, '_registry', registry)
+    yield registry
+    assert not registry.snapshot()['owners']
+
+
+@pytest.fixture
+def after_request(live_registry):
+    import asyncio
+    import runtime_work
+    async def run(spawn):
+        gate = asyncio.Event()
+        with runtime_work.scope('request'):
+            task = spawn(gate)
+        gate.set()
+        return await task
+    return run
+
+
+@pytest.fixture
+def uvloop_runner():
+    import asyncio
+    import runtime_work
+    uvloop = pytest.importorskip('uvloop')
+    def run(coro):
+        loop = uvloop.new_event_loop()
+        try:
+            runtime_work.install_task_factory(loop)
+            return loop.run_until_complete(coro)
+        finally:
+            loop.run_until_complete(loop.shutdown_default_executor())
+            loop.close()
+    return run
+
+
+@pytest.fixture
+def live_turn(tmp_path, monkeypatch, live_registry):
+    import conversation_db
+    import conversation_sessions as sessions
+    import runtime_work
+    monkeypatch.setattr(sessions, '_task_bindings', {})
+    monkeypatch.setattr(sessions, '_loaded_paths', set())
+    monkeypatch.setattr(conversation_db, '_ckpt_schedule', None)
+    monkeypatch.setattr(conversation_db, '_ckpt_apply', None)
+    db = conversation_db.ConversationDB(str(tmp_path / 'chat.db'))
+    user, agent = db.get_or_create_agent('user', 'human'), db.get_or_create_agent('agent')
+    store = sessions.SessionStore(db.db_path, 'messages', sessions.pair_owner(user, agent))
+    binding = store.begin(store.create()['id'])
+    with runtime_work.scope('request'), sessions.scope(binding), sessions.effect_scope(binding):
+        sessions.bind_task('script-repair')
+        yield binding
+    store.finish(binding)

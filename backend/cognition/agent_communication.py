@@ -1027,7 +1027,10 @@ class AgentCommunicationMixin:
                 if channel == 'gui':
                     # GUI 채널: WebSocket으로 직접 전송
                     ws_client_id = task.get('ws_client_id')
-                    if ws_client_id:
+                    from late_results import deliver_for_task
+                    if deliver_for_task(self.db.db_path, task_id, result_summary):
+                        pass
+                    elif ws_client_id:
                         self._send_to_gui(ws_client_id, result_summary)
                     else:
                         # ws_client_id가 없으면 발신자에게 응답

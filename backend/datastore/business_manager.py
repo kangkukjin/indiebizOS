@@ -934,19 +934,24 @@ class BusinessManager:
         conn.close()
         return self._row_to_dict(row)
 
-    def get_neighbor_by_contact(self, contact_type: str, contact_value: str) -> Optional[Dict]:
-        """연락처로 이웃 조회"""
+    def get_neighbors_by_contact(self, contact_type, contact_value):
+        from common.contact_addresses import normalized
+        value = normalized(contact_type, contact_value)
+        if not value:
+            return []
         conn = self._get_connection()
-        cursor = conn.cursor()
-        cursor.execute("""
-            SELECT n.* FROM neighbors n
-            JOIN contacts c ON n.id = c.neighbor_id
-            WHERE c.contact_type = ? AND c.contact_value = ?
-              AND (n.deleted IS NOT 1) AND (c.deleted IS NOT 1)
-        """, (contact_type, contact_value))
-        row = cursor.fetchone()
-        conn.close()
-        return self._row_to_dict(row)
+        try:
+            conn.create_function('contact_normalized', 1, lambda raw: normalized(contact_type, raw))
+            rows = conn.execute("""SELECT DISTINCT n.* FROM neighbors n JOIN contacts c ON n.id=c.neighbor_id
+                WHERE c.contact_type=? AND contact_normalized(c.contact_value)=?
+                AND n.deleted IS NOT 1 AND c.deleted IS NOT 1 ORDER BY n.id""", (contact_type, value))
+            return [self._row_to_dict(r) for r in rows]
+        finally:
+            conn.close()
+
+    def get_neighbor_by_contact(self, contact_type: str, contact_value: str) -> Optional[Dict]:
+        rows = self.get_neighbors_by_contact(contact_type, contact_value)
+        return rows[0] if len(rows) == 1 else None
 
     def find_neighbor_by_contact(self, contact_type: str, contact_value: str) -> Optional[Dict]:
         """연락처로 이웃 찾기 (get_neighbor_by_contact의 별칭)"""

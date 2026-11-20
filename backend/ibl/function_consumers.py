@@ -43,6 +43,12 @@ def stored_programs(root=None):
             for i, item in enumerate(value):
                 yield from walk(item, location + f'[{i}]', inherited)
 
+    from outbound_calls import unfinished
+    for db in [root / 'data/system_ai_memory.db', *(root / 'projects').glob('*/conversations.db')]:
+        if db.is_file() and not db.is_symlink():
+            for call in unfinished(db):
+                yield from walk(call['job'].get('followups', []), f"{db}:{call['call_id']}", 2)
+
     for path in paths:
         if path.is_file() and not path.is_symlink():
             value = yaml.safe_load(path.read_text()) if path.suffix == '.yaml' else json.loads(path.read_text())

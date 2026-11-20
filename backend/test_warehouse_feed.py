@@ -17,7 +17,6 @@ ADAPTER = {"protocol": "legacy-envelope", "value_path": ""}
 def store(tmp_path, monkeypatch):
     monkeypatch.setattr(wf, "DB_PATH", tmp_path / "warehouse.db")
     monkeypatch.setattr(wf, "_seed_scores_from_favorites", lambda: None)
-    monkeypatch.setattr(wf, "_reconcile_identity", lambda *args: None)
     return tmp_path
 
 

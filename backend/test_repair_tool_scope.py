@@ -96,7 +96,7 @@ def test_repair_session_reuses_target_and_quiesces(repair, monkeypatch, tmp_path
 
 
 @pytest.fixture
-def repair(tmp_path, monkeypatch, supervisor):
+def repair(tmp_path, monkeypatch, supervisor, live_turn):
     import repair_policy
     import workflow_store
     from thread_context import repair_workspace_scope
@@ -993,3 +993,101 @@ def test_host_indexes_new_candidate_for_builders_without_changing_canonical_inde
     st._candidate.collect(str(repo), session)
     assert any(row['rel'] == 'backend/test_existing.py' for row in session['files'].values())
     assert (repo / '.git/index').read_bytes() == index
+
+
+@pytest.fixture
+def chat_turn(live_turn):
+    return live_turn
+
+
+def test_session_bound_repair_turn_writes_program_files_into_its_candidate(repair, chat_turn):
+    """에피소드 6334: 대화 세션에 묶인 수리 턴의 평문 쓰기·편집·복사·이동·삭제가 사본에 착지한다."""
+    repo, wt, st, controller, call = repair
+    made = call('write_file', {'path': 'backend/new_module.py', 'content': 'VALUE = 1\n'})
+    assert made['success'] and made['staged'], made
+    assert (wt / 'backend/new_module.py').read_text() == 'VALUE = 1\n'
+    # 실행자가 사본의 절대 경로를 그대로 준 꼴(6334 의 첫 거절).
+    edit = json.loads(call('edit_file', {'path': str(wt / 'backend/cognition/victim.py'),
+                                         'old_string': 'original', 'new_string': 'repaired'}))
+    assert edit['success'] and edit['staged'], edit
+    assert (wt / 'backend/cognition/victim.py').read_text() == "VALUE = 'repaired'\n"
+    copied = call('copy_path', {'src': 'backend/new_module.py', 'dest': 'backend/copied.py'})
+    assert copied['success'], copied
+    moved = call('move_path', {'src': 'backend/copied.py', 'dest': 'backend/moved.py'})
+    assert moved['success'], moved
+    assert (wt / 'backend/moved.py').read_text() == 'VALUE = 1\n' and not (wt / 'backend/copied.py').exists()
+    removed = call('delete_path', {'path': 'backend/moved.py'})
+    assert removed['success'] and not (wt / 'backend/moved.py').exists(), removed
+    # 정본은 적용 전까지 그대로다.
+    assert (repo / 'backend/cognition/victim.py').read_text() == "VALUE = 'original'\n"
+    assert not (repo / 'backend/new_module.py').exists()
+
+
+def test_session_bound_repair_turn_keeps_protected_core_and_other_candidates_closed(repair, chat_turn, tmp_path):
+    """수리 사본으로 여는 문은 현재 사본의 일반 프로그램만 연다."""
+    import file_changes
+    repo, wt, st, controller, call = repair
+    # 보호 코어는 사본 안에서도 거절한다.
+    with pytest.raises(PermissionError):
+        file_changes.write_text(wt / 'AGENTS.md', 'FORGED')
+    assert not (wt / 'AGENTS.md').exists()
+    # 다른 수리 사본은 이 턴의 것이 아니다 — 거절 문구가 판정한 경로와 현재 사본을 말한다.
+    other = repo / '.worktrees/repair-other/backend'
+    other.mkdir(parents=True)
+    with pytest.raises(PermissionError) as refused:
+        file_changes.write_text(other / 'x.py', 'VALUE = 1\n')
+    assert '.worktrees/repair-other/backend/x.py' in str(refused.value)
+    assert wt.relative_to(repo).as_posix() in str(refused.value)
+    assert not (other / 'x.py').exists()
+    # 수리 턴이 아니면 사본 안이라도 열리지 않는다.
+    from thread_context import repair_workspace_scope
+    with repair_workspace_scope(None), pytest.raises(PermissionError):
+        file_changes.write_text(wt / 'backend/late.py', 'VALUE = 1\n')
+    assert not (wt / 'backend/late.py').exists()
+
+
+@pytest.mark.parametrize('bound', [False, True])
+def test_repair_turn_patch_edit_lands_in_candidate(repair, request, bound):
+    """패치 꼴 편집도 같은 문이다 — 사본을 일반 공간으로 열어 거절하지 않는다."""
+    if bound:
+        request.getfixturevalue('chat_turn')
+    repo, wt, st, controller, call = repair
+    result = json.loads(call('edit_file', {'patch': (
+        "*** Begin Patch\n*** Update File: backend/cognition/victim.py\n@@\n-VALUE = 'original'\n+VALUE = 'patched'\n"
+        "*** Add File: backend/added.py\n+VALUE = 2\n*** End Patch")}))
+    assert result['success'] and result['effect_scope'] == 'candidate' and result['staged'], result
+    assert (wt / 'backend/cognition/victim.py').read_text() == "VALUE = 'patched'\n"
+    assert (wt / 'backend/added.py').read_text() == 'VALUE = 2\n'
+    assert (repo / 'backend/cognition/victim.py').read_text() == "VALUE = 'original'\n"
+    assert not (repo / 'backend/added.py').exists()
+
+
+def test_rewind_restores_live_files_and_leaves_the_candidate_to_its_repair(repair, tmp_path, monkeypatch):
+    """수리 턴이 낀 대화의 되돌리기: 정본의 추적 변경은 복구하고 사본의 변경은 수리 절차에 남긴다."""
+    import conversation_db
+    import conversation_rewind as rewind
+    import conversation_sessions as sessions
+    monkeypatch.setattr(conversation_db, '_ckpt_schedule', None)
+    monkeypatch.setattr(conversation_db, '_ckpt_apply', None)
+    repo, wt, st, controller, call = repair
+    db = conversation_db.ConversationDB(str(tmp_path / 'chat.db'))
+    user, agent = db.get_or_create_agent('user', 'human'), db.get_or_create_agent('agent')
+    store = sessions.SessionStore(db.db_path, 'messages', sessions.pair_owner(user, agent))
+    sid = store.create()['id']
+    binding = store.begin(sid)
+    with sessions.scope(binding), sessions.effect_scope(binding):
+        db.save_message(user, agent, 'repair it')
+        assert call('write_file', {'path': 'backend/new_module.py', 'content': 'VALUE = 1\n'})['staged']
+        assert call('write_file', {'path': 'data/guides/report.md', 'content': 'NEW GUIDE'})['success']
+        db.save_message(agent, user, 'done')
+    store.finish(binding)
+    assert (repo / 'data/guides/report.md').read_text() == 'NEW GUIDE'
+    # 반영·폐기로 사본의 파일이 사라진 뒤에도 나머지 복구가 충돌로 막히지 않는다.
+    (wt / 'backend/new_module.py').unlink()
+    plan = rewind.preview(store, sid, rewind.list_checkpoints(store, sid)['items'][0]['id'])
+    assert not plan['conflicts'], plan
+    assert [f['path'] for f in plan['files']] == [str(repo / 'data/guides/report.md')]
+    assert plan['candidate_files'] == [str(wt / 'backend/new_module.py')]
+    assert '수리 사본' in plan['external_effects']
+    assert rewind.execute(store, sid, plan['id'])['state'] == 'completed'
+    assert (repo / 'data/guides/report.md').read_text() == 'OLD GUIDE'

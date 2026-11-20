@@ -1132,7 +1132,7 @@ python_libraries:
   timeout: 120
 블로그마을주간갱신:
   created_at: '2026-11-08T13:25:08.008167+00:00'
-  description: 3D 마을 블로그(blog3d.kangkukjin.workers.dev) 주간 갱신. 트리거가 [self:blog]{op:check_new}로
+  description: 3D 마을 블로그 주간 갱신. 트리거가 [self:blog]{op:check_new}로
     새 글을 먼저 수집한 뒤 부른다. 영상 목록·글 내보내기(layout.lock으로 기존 배치 고정)·바뀐 게 없으면 종료·글꼴·빌드·검사·배포·실서버
     확인·기록(outputs/3d-blog/measure/weekly). args {force:bool}. 실패 시 비정상 종료, 배포 전 실패는
     운영 사이트 불변.
@@ -1834,6 +1834,52 @@ python_libraries:
   interpreter: python
   registered_at: '2026-08-15T14:02:43'
   timeout: 300
+전화걸기:
+  callable_contract:
+    version: 1
+    adapter: {protocol: registered-json/1}
+    effects: [write_external]
+    params:
+      op: Text
+      recipient: Text
+      caller_name: Text
+      message: Text
+      questions: List<Text>
+      followups: List<Record>
+      number: Text
+      order: Number
+      call_id: Text
+      option: Number
+      transcript: Bool
+    enums: {op: [call, select, status, cancel, check]}
+    defaults: {op: call}
+    integers: [option, order]
+    minimum: {option: 0, order: 1}
+    variants:
+    - when: {op: call}
+      required: [recipient, caller_name, message]
+    - when: {op: select}
+      required: [call_id]
+      required_any: [[number, option]]
+      exclusive: [[number, option]]
+    - when: {op: status}
+      required: [call_id]
+    - when: {op: cancel}
+      required: [call_id]
+    required: []
+    result: {items: List<Record>, success: Bool}
+  description: '사용자의 070 번호로 일반 전화를 걸어 용건을 전하고 답을 받아 온다(docs/OUTBOUND_070_AI_ASSISTANT_DESIGN_2026_11_20.md)
+    — args: op(call 기본값|select|status|cancel|check)·recipient(받는 사람 이름)·caller_name(상대에게 소개할 사용자의 호칭)·message(전할
+    말)·questions(여쭤볼 것 목록)·followups(통화 뒤 할 일 목록 {description, code} — code 는 $answer·$report·$answers·$recipient
+    를 입력으로 받는 IBL)·number(주소록에 없을 때만, 사용자가 이 대화에서 직접 말한 번호)·order(같은 요청 안의 통화 순번, 기본
+    1)·call_id·option. 접수증 한 행(call_id·state·next)을 items 로 돌려준다. state 가 choosing 이면 candidates 의 구별 정보만으로
+    사용자에게 누구에게 걸지 묻고 select 한다. 통화는 허브가 하며 끝나면 결과를 원래 대화에 남긴다 — 접수증만으로 통화 결과를
+    말하지 않는다. 같은 요청의 재호출은 새로 걸지 않는다. 사용자가 다시 걸라고 한 전화는 새 요청이다. check 는 걸지 않고
+    회선 설정과 통화 판정을 점검한다.'
+  file: 전화걸기.py
+  interpreter: python
+  registered_at: '2026-11-20T16:00:00'
+  timeout: 60
 코드조사범위:
   description: '대상별좁혀읽기의 결정론적 값 처리. args.op(prepare|plan|finish)로 단계를 고른다. prepare:
     targets[{name,pattern}], before(2), after(29), limit(20)를 검증한다. plan: config·searches로

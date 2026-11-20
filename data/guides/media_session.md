@@ -2,6 +2,7 @@
 
 > 설계 정본 `docs/MEDIA_COMMUNICATION_DESIGN_2026_10_13.md`, 와이어 계약 `docs/MEDIA_SESSION_CONTRACT.md`.
 > 새 낱말은 없다. 제어는 `[self:script]{op:"run", id:"미디어세션", args:{...}}` 한 통로, 일반 통화는 메신저 이웃 목록, 확장 미디어는 조종실 손발 목록에서 연다.
+> 앱 없는 상대의 **일반 전화번호**로 거는 전화는 이것이 아니라 `outbound_call` 가이드(등록 스크립트 `전화걸기`)다.
 
 ## 두 가지 허가, 한 가지 엔진
 

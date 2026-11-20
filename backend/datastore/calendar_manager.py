@@ -479,7 +479,9 @@ class CalendarManagerBase:
             return
         self.running = True
         self.thread = threading.Thread(target=self._run_loop, daemon=True)
-        self.thread.start()
+        from runtime_work import resident
+        with resident():
+            self.thread.start()
         self._log("통합 스케줄러 시작됨")
 
     def stop(self):

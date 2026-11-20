@@ -15,18 +15,21 @@ _worker = None
 
 def remember(journal, request, project_path, agent_id, input_evidence=None):
     import principal
-    from thread_context import get_allowed_nodes, get_task_origin, get_current_task_id, snapshot
+    from thread_context import get_allowed_nodes, get_task_origin, get_current_task_id, get_current_agent_id, snapshot
     from ibl_v2_ir import pack
     journal.db.execute('CREATE TABLE IF NOT EXISTS continuation(request TEXT, result TEXT)')
     repairing = bool(getattr(journal, 'repair_plan', None))
     if not journal.resuming or repairing:
-        payload = {'request': pack({k: v for k, v in request.items() if k not in ('approval', 'resume', 'repair')}),
+        import conversation_sessions as sessions
+        from dataclasses import asdict
+        binding = sessions.effect_current()
+        payload = {'actor': get_current_agent_id(), 'conversation': asdict(binding) if binding else None, 'request': pack({k: v for k, v in request.items() if k not in ('approval', 'resume', 'repair')}),
                    'project_path': str(Path(project_path).resolve()), 'agent_id': agent_id,
                    'allowed': sorted(get_allowed_nodes()) if get_allowed_nodes() is not None else None,
                    'origin': get_task_origin(), 'task_id': get_current_task_id(),
                    'input_evidence': input_evidence,
                    'context': {k: v for k, v in snapshot().items() if k in (
-                       'project_id', 'agent_name', 'call_channel', 'delegation_chain')},
+                       'project_id', 'agent_id', 'agent_name', 'call_channel', 'delegation_chain')},
                    'automatic': principal.current() == principal.OWNER}
         if repairing:
             journal.db.execute('UPDATE continuation SET request=?,result=NULL', (json.dumps(payload),))
@@ -44,8 +47,19 @@ def finished(journal, result, project_path):
     wake = journal.root / (journal.run_id + '.wake')
     if result.get('suspended') and (result.get('diagnostic') or {}).get('code') == 'TASK_PENDING':
         wake.touch(mode=0o600)
-    else:
+    elif wake.exists():
+        saved = json.loads(journal.db.execute('SELECT request FROM continuation').fetchone()[0])
+        _report_resume(saved, result, journal.run_id)
         wake.unlink(missing_ok=True)
+
+
+def _report_resume(saved, result, run_id):
+    if saved.get('conversation') and not result.get('suspended'):
+        from late_results import deliver
+        from ibl_v2_ir import projection
+        value = result.get('value') if result.get('success') else result.get('error')
+        deliver(saved['conversation'], 'continuation:' + run_id,
+                json.dumps(projection(value), ensure_ascii=False), kind='continuation')
 
 
 def _read(path):
@@ -140,19 +154,26 @@ def sweep():
         if not row:
             continue
         saved, result = row
-        if not saved.get('automatic') or not result.get('suspended'):
+        if not saved.get('automatic'):
+            continue
+        if not result.get('suspended'):
+            _report_resume(saved, result, path.stem)
+            wake.unlink(missing_ok=True)
             continue
         diagnostic = result.get('diagnostic') or {}
         cancelled = path.with_suffix('.cancel').is_file()
         if diagnostic.get('code') != 'TASK_PENDING' and not cancelled:
             continue
         ref = (result.get('waiting') or {}).get('task_ref')
-        if not cancelled and (not ref or T.status(ref)['state'] not in T.TERMINAL | {T.UNKNOWN}):
-            continue
+        import conversation_sessions as sessions
+        binding = sessions.Binding(**saved['conversation']) if saved.get('conversation') else None
+        with sessions.scope(binding):
+            if not cancelled and (not ref or T.status(ref)['state'] not in T.TERMINAL | {T.UNKNOWN}):
+                continue
         before = snapshot()
         try:
             restore({**before, **saved.get('context', {})})
-            with principal.narrow(principal.OWNER), actor_context(agent_id=saved['agent_id'],
+            with sessions.scope(binding), principal.narrow(principal.OWNER), actor_context(agent_id=saved.get('actor', saved['agent_id']),
                     task_id=saved.get('task_id'), origin=saved.get('origin')):
                 set_allowed_nodes(set(saved['allowed']) if saved['allowed'] is not None else None)
                 if path.parent != journal_root(saved['project_path']):
@@ -168,6 +189,7 @@ def sweep():
                         with FileLock(str(path) + '.lock', timeout=0):
                             with sqlite3.connect(path, timeout=10) as db:
                                 db.execute('UPDATE continuation SET result=?', (json.dumps(resumed),))
+                            _report_resume(saved, resumed, path.stem)
                             wake.unlink(missing_ok=True)
                     except Timeout:
                         pass

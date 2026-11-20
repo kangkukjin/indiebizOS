@@ -200,21 +200,23 @@ def retry_deliveries(base):
 
 def _deliver_blocked(row):
     text = row["reason"] if row.get("completion_notice") else "[자기수리 미완료] " + row["reason"]
-    if row.get('awaiting_user'):
+    if row.get('conversation') and not str(row.get('agent_id', '')).startswith('research:'):
         import conversation_sessions as sessions
         bound = sessions.Binding(**row['conversation'])
         table = 'conversations' if row['system_ai'] else 'messages'
         with sessions.connection(bound.db_path) as conn:
             turn = conn.execute('SELECT state FROM conversation_turns WHERE id=? AND session_id=?',
                                 (bound.turn_id, bound.session_id)).fetchone()
-            if turn and turn[0] == 'running':
+            if row.get('awaiting_user') and turn and turn[0] == 'running':
                 return False  # 원래 응답이 이 질문을 먼저 전달할 수 있다.
             # 메시지 저장 뒤 전달 완료 기록 전에 재기동해도 같은 질문은 한 번만 보인다.
             if conn.execute(f'SELECT 1 FROM {table} WHERE session_id=? AND request_turn_id=? AND content=?',
                             (bound.session_id, bound.turn_id, text)).fetchone():
                 return
-        with sessions.scope(bound):
-            _save_notice(row, text, bound)
+        from late_results import deliver
+        import hashlib
+        key = 'repair:' + bound.turn_id + ':' + hashlib.sha256(text.encode()).hexdigest()
+        deliver(row['conversation'], key, text, kind='repair')
         return
     _save_notice(row, text)
 

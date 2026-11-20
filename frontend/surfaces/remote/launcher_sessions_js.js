@@ -67,7 +67,10 @@ async function apSessionSend(){
  const generation=s.generation,id=s.id,input=document.getElementById('apInput'),text=input.value,photos=apImages.slice();if(!text.trim()&&!photos.length)return;
  s.pending.add(id);apSessionControls(s);apSessionError(s,null);
  try{
-  await apSessionRequest(s,'/'+encodeURIComponent(id)+'/messages','POST',{message:text.trim()||'첨부한 사진을 봐줘.',images:photos.map(im=>({base64:im.b64,media_type:im.media_type}))});
+  // 응답을 잃고 다시 누른 전송이 새 턴(과 전화 같은 외부 효과)을 만들지 않게, 같은 글에는 같은 요청 키를 쓴다.
+  if(!s.sendKey||s.sendKey.id!==id||s.sendKey.text!==text||s.sendKey.photos!==photos.length)s.sendKey={id,text,photos:photos.length,key:crypto.randomUUID()};
+  await apSessionRequest(s,'/'+encodeURIComponent(id)+'/messages','POST',{message:text.trim()||'첨부한 사진을 봐줘.',images:photos.map(im=>({base64:im.b64,media_type:im.media_type})),request_id:s.sendKey.key});
+  s.sendKey=null;
   if(!apSessionLive(s,id)||s.generation!==generation)return;
   if(input.value===text)input.value='';apImages=apImages.filter(im=>!photos.includes(im));apRenderChips();
   await apSessionSnapshot(s,id);await apSessionList(s);

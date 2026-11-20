@@ -42,11 +42,18 @@ def get(store, sid, rid):
         return json.loads(row[0])
 
 
-def _journal(store, sid, point, db):
+def _journal(store, sid, point, db, candidate=None):
+    """복구점 이후 이 대화가 적용한 추적 변경. 수리 사본의 변경은 candidate 에 따로 모은다."""
     changes = []
     for p in db.list('workspace_proposal'):
         owner = p.get('attribution') or {}
         if owner.get('session_id') != sid or str(Path(owner.get('db_path', '')).resolve()) != str(Path(store.path).resolve()):
+            continue
+        if p.get('scope') == 'candidate':
+            # 수리 사본은 승인된 수리 턴만 바꾸고 반영·폐기 절차로 끝난다. 파일 복구가 되돌리지 않으며,
+            # 반영 뒤 사라진 사본이 나머지 파일의 복구까지 충돌로 막지 않게 한다.
+            if candidate is not None and p.get('state') == 'applied' and p.get('created_at', 0) >= point['created_at']:
+                candidate.append(p)
             continue
         if p.get('created_at', 0) >= point['created_at']:
             if p['state'] in ('applying', 'recovery_required'):
@@ -63,7 +70,8 @@ def preview(store, sid, checkpoint, mode='both', db=None):
         point = checkpoints.checkpoint(conn, sid, checkpoint)
         rev = checkpoints.revision(conn, sid)
         head = conn.execute(f'SELECT COALESCE(MAX(id),0) FROM {store.table} WHERE session_id=?', (sid,)).fetchone()[0]
-    changes = _journal(store, sid, point, db)
+    candidate = []
+    changes = _journal(store, sid, point, db, candidate)
     aggregate = {}
     if mode != 'conversation':
         for p in changes:
@@ -87,11 +95,14 @@ def preview(store, sid, checkpoint, mode='both', db=None):
         if file_changes.state(Path(path)) != item['after'] or file_changes.identity(item['root']) != item['root_identity']:
             conflicts.append(path)
         if item['before'] != item['after']: edits.append(item)
+    kept = sorted({str(Path(p['root']) / e['path']) for p in candidate for e in p['edits']}) if mode != 'conversation' else []
     plan = {'id': identifier('rewind'), 'session_id': sid, 'checkpoint': checkpoint, 'mode': mode,
             'state': 'prepared', 'created_at': time.time(), 'expires_at': time.time() + 600,
             'revision': rev, 'message_head': head, 'changes': [p['id'] for p in changes],
             'edits': edits, 'conflicts': conflicts, 'coverage': 'tracked_changes',
-            'external_effects': '네트워크·DB·관리되지 않은 셸 쓰기는 되돌리지 않습니다',
+            'external_effects': '네트워크·DB·관리되지 않은 셸 쓰기는 되돌리지 않습니다' + (
+                f'. 수리 사본의 변경 {len(kept)}개 파일도 되돌리지 않습니다(수리 반영·폐기 절차를 따릅니다)' if kept else ''),
+            'candidate_files': kept,
             'proposals': [], 'files': [{'path': str(Path(e['root']) / e['path']),
                                       'current': fingerprint(file_changes.decoded(e['after']['bytes'])),
                                       'restored': fingerprint(file_changes.decoded(e['before']['bytes']))} for e in edits]}
@@ -184,7 +195,8 @@ def execute(store, sid, rid, db=None):
             point = checkpoints.checkpoint(conn, sid, plan['checkpoint'])
         _claim(store, plan)
         if plan['state'] == 'quiescing':
-            _quiesce(store, sid, db)
+            with sessions.scope(sessions.Binding(str(store.path), sid, store.owner)):
+                _quiesce(store, sid, db)
             changes = _journal(store, sid, point, db)
             if [p['id'] for p in changes] != plan['changes']:
                 plan['state'] = 'prepared'; _save(store, plan)

@@ -26,15 +26,15 @@ def _ok(session: dict, **extra) -> dict:
     return {"success": True, "session": session, **extra}
 
 
-def _fail(code: str, message: str = "", status: int = 400):
-    return JSONResponse({"success": False, "error": {"code": code, "message": message or code}}, status_code=status)
+def _fail(code: str, message: str = "", status: int = 400, **details):
+    return JSONResponse({"success": False, "error": {"code": code, "message": message or code, **details}}, status_code=status)
 
 
 def _run(fn, *args, **kwargs):
     try:
         return _ok(fn(*args, **kwargs))
     except ms.MediaError as exc:
-        return _fail(exc.code, exc.message)
+        return _fail(exc.code, exc.message, **({'candidates': exc.candidates} if exc.candidates else {}))
     except (ValueError, KeyError, TypeError) as exc:
         return _fail("invalid_request", str(exc))
 
@@ -50,7 +50,7 @@ def capabilities(target: Optional[str] = None):
     try:
         return {"success": True, "capabilities": ms.capabilities(target)}
     except ms.MediaError as exc:
-        return _fail(exc.code, exc.message)
+        return _fail(exc.code, exc.message, **({'candidates': exc.candidates} if exc.candidates else {}))
 
 
 @router.get("/media/health")

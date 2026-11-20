@@ -88,7 +88,7 @@ async def voice_intent(sid: str, req: VoiceRequest):
         "마지막 사용자 발화만 대상으로 아래 JSON 객체 하나를 출력한다. "
         'kind는 new(새 업무/질문), status(기존 업무 진행 조회), steer(진행 중 업무에 대한 '
         '수정/추가 지시), cancel(실행 취소를 명시), clarify(모호함/실행 불필요) 중 하나다. '
-        'message는 사용자 말의 의미를 유지한 독립적인 한국어 요청, clarify면 사용자에게 해요체 존댓말로 묻는 짧은 질문이다. '
+        'message는 사용자 말의 의미를 유지한 독립적인 한국어 요청이다. 전화번호는 사용자가 말한 숫자를 그대로 숫자로 적는다.  clarify면 사용자에게 해요체 존댓말로 묻는 짧은 질문이다. '
         '기기명·곡명·대상·부정·수량을 보존하고 없는 내용을 보충하지 않는다. '
         '발화 중단이나 "잠깐"은 작업 취소가 아니다. 별개 업무를 기존 업무 수정으로 바꾸지 않는다.'
     )
@@ -123,11 +123,19 @@ def voice_state(sid: str, target: str = "system_ai", project_id: str = "",
             row = visible_turn(conn, sid, row)
             if row is None:
                 return {"turn_id": "", "state": "idle", "detail": ""}
+            import outbound_calls
+            call = outbound_calls.for_turn(conn, sid, row["id"])
+            if call and call["state"] != "choosing":
+                ready = conn.execute("SELECT state FROM outbound_call_effects WHERE call_id=? AND sequence=0",
+                                     (call["call_id"],)).fetchone()
+                if not ready or ready[0] != 'done':
+                    return {"turn_id": row["id"], "state":"running", "detail":call["progress"] or "전화를 준비하고 있어요"}
+            result_turn = call['turn_id'] if call and call['state'] != 'choosing' else row['id']
             kind = "tool_start" if row["state"] == "running" else "response"
             event = conn.execute(
                 "SELECT payload FROM conversation_events WHERE session_id=? AND turn_id=? "
                 "AND json_extract(payload,'$.type')=? ORDER BY id DESC LIMIT 1",
-                (sid, row["id"], kind)).fetchone()
+                (sid, result_turn, kind)).fetchone()
     except ValueError as exc:
         raise HTTPException(404, "대화 세션을 찾을 수 없습니다.") from exc
     payload = json.loads(event[0]) if event else {}
@@ -135,7 +143,7 @@ def voice_state(sid: str, target: str = "system_ai", project_id: str = "",
         progress = json.loads(row["progress"] or "{}")
         detail = progress.get("action") or payload.get("name") or ""
     else:
-        detail = row["error"] or payload.get("content") or ""
+        detail = payload.get("content") or row["error"] or ""
     # 전문은 채팅에 있다. 앞부분의 주장과 끝의 단서가 함께 전달되도록 한다.
     text = str(detail)
     if len(text) > 850:

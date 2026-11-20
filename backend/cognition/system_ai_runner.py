@@ -487,10 +487,18 @@ class SystemAIRunner:
 
         sid = row[0]
         # 대기 중 새 세션이 생겨도 이 실행의 대상은 바뀌지 않는다.
-        with sessions.scope(sessions.Binding(store.path, sid, store.owner)):
-            sessions.bind_task(task_id)
+        with sessions.connection(store.path) as conn:
+            conn.execute("""INSERT OR IGNORE INTO conversation_task_links(task_id,session_id,turn_id,revision)
+                            VALUES (?,?,?,?)""", (task_id,sid,'',0))
+        children = sorted(message.get('_report_children') or [])
+        fresh = True
         try:
-            binding = store.begin(sid)
+            if children:
+                import hashlib
+                key = hashlib.sha256(json.dumps([task_id, children]).encode()).hexdigest()
+                binding, fresh = store.begin_request(sid, 'delegation:' + key, key)
+            else:
+                binding = store.begin(sid)
         except ValueError:
             with sessions.connection(store.path) as conn:
                 busy = conn.execute("""SELECT 1 FROM conversation_turns
@@ -503,6 +511,9 @@ class SystemAIRunner:
             yield False
             return
 
+        if not fresh:
+            yield False
+            return
         try:
             with sessions.scope(binding), actor_context(task_id=task_id):
                 sessions.bind_task(task_id)
@@ -720,14 +731,18 @@ class SystemAIRunner:
         channel = task.get('requester_channel', 'gui')
         ws_client_id = task.get('ws_client_id')
 
-        if channel == 'gui' and ws_client_id:
+        from late_results import deliver_for_task
+        from system_ai_memory import MEMORY_DB_PATH
+        delivered = channel == 'gui' and deliver_for_task(MEMORY_DB_PATH, task_id, response)
+        if not delivered and channel == 'gui' and ws_client_id:
             self._send_to_gui(ws_client_id, response)  # 전체 응답 전송
         else:
             print(f"[SystemAIRunner] 최종 응답: {response[:200]}...")
 
         # 대화 히스토리에 저장 — 리허설 턴은 rehearsal 스레드(주인의 대화와 섞지 않음)
         from thread_context import in_rehearsal as _in_rehearsal
-        save_conversation("assistant", response, source=("rehearsal" if _in_rehearsal() else None))
+        if not delivered:
+            save_conversation("assistant", response, source=("rehearsal" if _in_rehearsal() else None))
 
         # 태스크 완료 (전문 저장 — 2026-10-05, 작업 조회가 요약밖에 못 주던 것 수리)
         from task_cancellation import requested

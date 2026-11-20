@@ -318,15 +318,15 @@ class CalendarActionsMixin:
     def _run_async(self, async_fn):
         """sync 스레드에서 async 함수 실행 헬퍼"""
         import asyncio
+        from runtime_work import submit_coroutine_threadsafe
         try:
-            loop = asyncio.get_event_loop()
-            if loop.is_running():
-                future = asyncio.run_coroutine_threadsafe(async_fn(), loop)
-                return future.result(timeout=30)
-            else:
-                return asyncio.run(async_fn())
+            from websocket_manager import manager
+            loop = manager._loop or asyncio.get_event_loop()
         except RuntimeError:
-            return asyncio.run(async_fn())
+            loop = None
+        if loop and loop.is_running():
+            return submit_coroutine_threadsafe(async_fn(), loop).result(timeout=30)
+        return asyncio.run(async_fn())
 
     def _open_window_and_wait_ws(self, project_id: str, agent_id: str,
                                   agent_name: str, is_system_ai: bool) -> str:
@@ -523,12 +523,14 @@ class CalendarActionsMixin:
 
             # fire-and-forget: 이벤트 루프에 코루틴 스케줄링 (완료를 기다리지 않음)
             try:
-                loop = asyncio.get_event_loop()
-                if loop.is_running():
-                    asyncio.run_coroutine_threadsafe(coro, loop)
-                else:
-                    asyncio.run(coro)
+                from websocket_manager import manager
+                loop = manager._loop or asyncio.get_event_loop()
             except RuntimeError:
+                loop = None
+            if loop and loop.is_running():
+                from runtime_work import submit_coroutine_threadsafe
+                submit_coroutine_threadsafe(coro, loop)
+            else:
                 asyncio.run(coro)
 
             self._log("WS 메시지 주입 완료 (에이전트 작업 시작됨)")

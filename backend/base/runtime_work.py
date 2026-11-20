@@ -154,6 +154,71 @@ def service_scope(*, own_processes=False):
         _current.reset(token)
 
 
+# 상주 루프를 시작한 요청이 끝나도 루프 자체는 요청 임대를 붙잡지 않는다.
+resident = service_scope
+_tasks = set()
+
+
+def outlive(label):
+    """나중에 돌릴 문맥에는 지금부터 실행이 끝날 때까지 임대를 둔다."""
+    if _registry and _registry.phase == 'STARTING' and not parent_token():
+        return _registry.reserve(label, kind='finalizer', bootstrap=True)
+    return reserve(label)
+
+
+def _owned_task(create, coro, lease):
+    try:
+        with lease.activate():
+            task = create(coro)
+    except BaseException:
+        coro.close()
+        lease.close()
+        raise
+    task.add_done_callback(lambda _: lease.close())
+    return task
+
+
+def spawn_task(coro, label, *, tasks=None):
+    try:
+        lease = outlive(label)
+    except BaseException:
+        coro.close()
+        raise
+    task = _owned_task(asyncio.get_running_loop().create_task, coro, lease)
+    held = _tasks if tasks is None else tasks
+    held.add(task)
+    def done(finished):
+        held.discard(finished)
+        if not finished.cancelled() and finished.exception():
+            import logging
+            logging.getLogger(__name__).error("%s: %s", label, finished.exception())
+    task.add_done_callback(done)
+    return task
+
+
+def install_task_factory(loop):
+    previous = loop.get_task_factory()
+    if getattr(previous, '_runtime_tracking', False):
+        return
+    def factory(loop, coro, **kwargs):
+        ctx = kwargs.get('context')
+        parent = ctx.get(_current) if ctx is not None else parent_token()
+        def create(value):
+            if previous:
+                return previous(loop, value, **kwargs)
+            return asyncio.Task(value, loop=loop, **kwargs)
+        if not _registry or not parent:
+            return create(coro)
+        try:
+            lease = reserve('async-task', parent=parent)
+        except AdmissionClosed:
+            coro.close()
+            raise
+        return _owned_task(create, coro, lease)
+    factory._runtime_tracking = True
+    loop.set_task_factory(factory)
+
+
 def tracked(label, *, defer=False, kind=None, bypass=None):
     """실제 본체와 finally를 감싼다. 폴러는 접수 전 보류해 다음 틱에 다시 읽는다."""
     def decorate(fn):
@@ -365,7 +430,7 @@ def install_worker_tracking():
         original_start(watcher)
 
     def create_task(loop, coro, **kwargs):
-        if not parent_token():
+        if not parent_token() or getattr(loop.get_task_factory(), '_runtime_tracking', False):
             return original_task(loop, coro, **kwargs)
         lease = reserve("async-task")
         async def invoke():

@@ -387,3 +387,31 @@ def test_history_invalid_page_size_is_explicit(project):
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__]))
+
+
+def test_late_project_report_preserves_owner_visibility_and_receipt(project, monkeypatch):
+    import late_results
+    from websocket_manager import manager
+    db, user, agent, store = project
+    target = store.begin(store.create()['id'])
+    with sessions.scope(target):
+        original = db.save_message(user, agent, '원래 요청')
+    store.finish(target, 'failed', '시간 초과')
+    destination = dict(db_path=store.path, owner=store.owner, session_id=target.session_id, turn_id=target.turn_id)
+    pushed = []
+    monkeypatch.setattr(manager, 'push_late', lambda owner, payload: pushed.append((owner, payload)))
+    with sessions.connection(store.path) as conn:
+        conn.execute('INSERT INTO conversation_hidden_messages VALUES (?,?)', (target.session_id, original))
+    saved = late_results.deliver(destination, 'child:123', '늦은 결과', kind='delegation')
+    assert saved['hidden'] and not pushed
+    replay = late_results.deliver(destination, 'child:123', '늦은 결과', kind='delegation')
+    assert replay['delivered_before'] and replay['message_id'] == saved['message_id']
+    for key in ('child:123', 'another'):
+        with pytest.raises(PermissionError):
+            late_results.deliver({**destination, 'owner': 'system_ai'}, key, '오배달', kind='delegation')
+    assert store.history(target.session_id)['messages'] == []
+    store.finish(target, 'failed', '시간 초과')
+    with sessions.connection(store.path) as conn:
+        assert conn.execute('SELECT state FROM conversation_turns WHERE id=?', (target.turn_id,)).fetchone()[0] == 'completed'
+        events = conn.execute('SELECT payload FROM conversation_events WHERE turn_id=?', (target.turn_id,)).fetchall()
+    assert [json.loads(row[0])['message_id'] for row in events if json.loads(row[0]).get('late')] == [saved['message_id']]

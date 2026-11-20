@@ -79,10 +79,16 @@ class Feedback:
                 return
             self.seen[str(path)] = version
             self.retries[str(path)] = 0
-            self.pending[str(path)] = (root, version, contextvars.copy_context(), snapshot())
+            from runtime_work import outlive
+            lease = outlive('code-diagnostics')
+            previous = self.pending.get(str(path))
+            if previous:
+                previous[-1].close()
+            with lease.activate():
+                self.pending[str(path)] = (root, version, contextvars.copy_context(), snapshot(), lease)
 
     def query(self, path, entry):
-        root, version, context, snapshot = entry
+        root, version, context, snapshot, lease = entry
 
         def run():
             from thread_context import restore, snapshot as take_snapshot
@@ -141,8 +147,12 @@ class Feedback:
                 if self.pool is None:
                     self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='code-diagnostics')
                 from runtime_work import service_scope
-                with service_scope(own_processes=True):
-                    future = self.pool.submit(self.query, path, entry)  # cc-ok: close cancels queued work; LSP requests are bounded
+                try:
+                    with service_scope(own_processes=True):
+                        future = self.pool.submit(self.query, path, entry)  # cc-ok: close cancels queued work; LSP requests are bounded
+                except BaseException:
+                    entry[-1].close()
+                    raise
                 self.jobs[path] = (future, entry)
             jobs = list(self.jobs.items())
         deadline = time.monotonic() + wait
@@ -160,8 +170,13 @@ class Feedback:
                     self.jobs.pop(path, None)
                     if (value and value['status'] in ('pending', 'stale', 'version_unconfirmed') and self.seen.get(path) == version
                             and self.retries.get(path, 0) < 2):
-                        self.pending.setdefault(path, entry)
-                        self.retries[path] = self.retries.get(path, 0) + 1
+                        if path not in self.pending and not self.closed.is_set():
+                            self.pending[path] = entry
+                            self.retries[path] = self.retries.get(path, 0) + 1
+                        else:
+                            entry[-1].close()
+                    else:
+                        entry[-1].close()
             if value is None or self.closed.is_set():
                 continue
             if self.seen.get(path) != version:
@@ -214,7 +229,14 @@ class Feedback:
 
     @optional_observation
     def close(self):
-        self.closed.set()
+        with self.lock:
+            self.closed.set()
+            for entry in self.pending.values():
+                entry[-1].close()
+            self.pending.clear()
+            for future, entry in self.jobs.values():
+                future.add_done_callback(lambda _, lease=entry[-1]: lease.close())
+            self.jobs.clear()
         if self.pool:
             self.pool.shutdown(wait=False, cancel_futures=True)
         self.close_views()

@@ -190,6 +190,8 @@ def wire_local_subsystems(profile: str = None, *, defer_catalog_updates=False) -
                                       "media_op": media_ops.media_op})
         task_receipts.register(media_ops.TRANSCODE_KIND, media_ops.task_status)
         task_receipts.register(media_ops.HLS_KIND, media_ops.task_status)
+        import outbound_call_requests as calls
+        task_receipts.register('outbound_call', calls.task_status, calls.task_cancel)
         from research_threads import install as install_research
         from research_runner import stream, summarize, install_search
         from research_library import ResearchLibrary

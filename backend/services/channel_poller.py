@@ -270,7 +270,9 @@ class ChannelPoller:
             self._log(f"{channel_type} 폴링 시작 (주기: {interval}초)")
 
         self.threads[channel_type] = thread
-        thread.start()
+        from runtime_work import resident
+        with resident():
+            thread.start()
 
     def _stop_channel(self, channel_type: str):
         """특정 채널의 수신 중지"""
@@ -923,11 +925,12 @@ class ChannelPoller:
 
             # 외부인 메시지 → 기존대로 DB 저장
             # 연락처로 이웃 찾기
-            neighbor = bm.find_neighbor_by_contact(contact_type, contact_value)
+            owners = bm.get_neighbors_by_contact(contact_type, contact_value)
+            neighbor = owners[0] if len(owners) == 1 else None
             neighbor_id = neighbor['id'] if neighbor else None
 
-            # 이웃이 없으면 자동 생성
-            if neighbor_id is None:
+            # 공유 연락처의 수신 내용은 누구에게도 귀속하지 않는다.
+            if not owners:
                 # 이름 추출
                 if contact_type == 'email':
                     name = contact_value.split('@')[0] if '@' in contact_value else contact_value

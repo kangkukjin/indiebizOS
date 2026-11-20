@@ -36,14 +36,14 @@
 
 한국AI통신 명세는 **SIP 서버 → 한국AI통신** 방향에서 `RTP/SAVP`와 `a=crypto`를 제안하면 별도 설정 없이 SRTP로 받는다고 설명한다. `mediaCrypto=sdes` 라우트 설정은 반대 방향인 착신 전달에 적용된다. 사업자의 공개 시험은 발신 Digest/TLS 연결과 착신 SDES 연결을 구분한다. 이 작업을 위해 기존 070 착신 라우팅을 바꿀 필요는 없다. [한국AI통신 SIP 트렁크](https://platform.koreaaitel.com/docs/sip-trunk) · [사업자 시험 기록과 국내·+82 From 표기](https://koreaaitel.com/blog/connect-own-voice-ai-korea-070-sip) · [OpenAI Telephony and SIP](https://developers.openai.com/api/docs/guides/voice-sip?api=live) · [OpenAI Create session](https://developers.openai.com/api/reference/resources/live/methods/create)
 
-**구현 세션에서 주입할 서버 설정**은 다음과 같다. `OPENAI_API_KEY`는 기존 이름이고 `KAT_SIP_*`는 제안 이름이다. 회선과 자격증명이 발급됐다는 사실은 이전 인계에서 왔다. 기존 대화에 노출된 비밀번호는 교체한 뒤 새 값을 서버 비밀 설정에만 넣는다. 문서, 커밋, 브라우저, 모델의 지시문, HTTP 본문 로그에 넣지 않는다. [사업자의 Username·Authentication ID 설명](https://platform.koreaaitel.com/docs/clients/sip)
+**설정 출처는 정본 저장소 루트의 `.env`다.** 허브는 이 파일에서 로드한 기존 환경변수를 아래와 같이 사용한다. 설정값은 서버에서만 읽고, 문서·커밋·브라우저·모델 지시문·HTTP 본문 로그에는 남기지 않는다. [사업자의 Username·Authentication ID 설명](https://platform.koreaaitel.com/docs/clients/sip)
 
-| 설정 이름 | 값의 출처와 용도 |
+| 기존 환경변수 | 발신 요청에서의 용도 |
 |---|---|
-| `OPENAI_API_KEY` | 허브의 Live 요청과 sideband 인증 |
-| `KAT_SIP_DOMAIN` | 콘솔에 표시된 계정 전용 도메인. 허브가 `sips:<도메인>:5061`을 구성해 `trunk.provider_url`에 전달한다. |
-| `KAT_SIP_CALLER_NUMBER` | 해당 자격증명에 허용된 070 번호. 단말 설정의 SIP Username과 From 역할이다. 국내 형식의 맨 앞 `0` 하나를 빼고 `+82`를 붙여 `trunk.caller_number`에 넣는다. 이미 E.164인 값은 재변환하지 않는다. |
-| `KAT_SIP_AUTH_ID`, `KAT_SIP_PASSWORD` | 콘솔의 Authentication ID와 재발급한 비밀번호. `trunk.auth.type=digest`, `auth.username=인증 ID`, `auth.password=비밀번호`로 대응한다. |
+| `OPENAI_API_KEY` | 허브의 Live 요청과 sideband 인증에 쓴다. |
+| `SIP_DOMAIN`, `SIP_PORT`, `SIP_TRANSPORT` | 접속 대상과 전송 방식을 읽는다. 이 회선의 TLS·5061 조건을 확인하고 `sips:<도메인>:<포트>`를 구성해 `transport.trunk.provider_url`에 넣는다. |
+| `SIP_USERNAME` | 회선의 발신번호다. 국내 형식이면 맨 앞 `0` 하나를 빼고 `+82`를 붙여 `transport.trunk.caller_number`에 넣는다. 이미 E.164 형식이면 그대로 쓴다. |
+| `SIP_AUTH_ID`, `SIP_PASSWORD` | Digest 인증에 쓴다. `transport.trunk.auth`의 `type`은 `digest`, `username`은 `SIP_AUTH_ID`, `password`는 `SIP_PASSWORD`에서 읽는다. |
 
 계정의 트렁크 부가서비스, `allowedNumbers`, IP ACL이 있다면 허용된 발신 경로를 확인한다. 인증이나 번호 설정 오류는 먼저 그 단계에서 해결한다. **게이트웨이 전환 조건**은 이 회선과의 직접 미디어 협상 또는 필수 첫 인사 전달이 실측상 성립하지 않고 그 원인이 확인될 때다. 그 경우 허브가 Asterisk ARI로 한 채널을 originate하고, Asterisk PJSIP가 한국AI통신에 TLS/Digest로 INVITE를 보낸다. 상대 응답 후 브리지에서 소개 음성을 먼저 재생하고 ARI External Media와 서버의 Live 오디오 WebSocket 사이에 양방향 코덱 변환·버퍼·끼어들기 처리를 둔다. 이 경로의 SIP 협상과 음성 품질도 별도 검증 대상이다. 동일 통화의 애매한 타임아웃에서 게이트웨이로 자동 재발신하지 않는다.
 
@@ -74,7 +74,7 @@
 | 1 · 로컬 대화·주소록 | 가짜 주소록과 임시 대화 DB로 음성 `new`와 글 요청이 같은 서비스에 도달하는지 본다. 동명이인, 한 사람의 복수 번호, 번호 없음, 선택 후 주소록 변경에서 확정 전 외부 호출은 0회다. 같은 수신자를 두 번 명시해 새로 주문한 경우와 최초 요청 재전송을 구별한다. 기존 [음성 API 시험](../backend/test_api_voice_chat.py)과 [세션 시험](../backend/test_chat_session_service.py)을 재사용한다. |
 | 2 · 모의 SIP 어댑터 | 가짜 HTTP·WebSocket으로 200/201 SIP 접수 → 벨 → 응답 → 전사·정정 → 종료를 공급한다. SDP 없는 접수가 통과하고 기존 WebRTC의 SDP 교환도 통과해야 한다. 자격 누락, 인증 거절, 비동기 실패, POST 응답 유실, 중복·순서 역전, attach 누락 구간을 주입한다. 발신 요청 수, 후속 효과 수와 보고 행 수를 직접 센다. |
 | 3 · 끝까지 모의 실행 | 위의 두부 예시, 부재중, 사서함, 잘못 받은 사람, 취소, 통화 중 추가 권한 요구를 실행한다. 창 닫기·새 대화 열기·워커 재시작·효과 직후 종료를 넣고 같은 `sid/turn_id`의 이력과 `voice-state?turn_id=…`를 확인한다. 목록 지시가 있을 때만 최신 답 한 건이 기록되고, 다른 턴·소유자에 결과가 나타나지 않아야 한다. |
-| 4 · 지정된 실회선 시험 | 구현 세션에서 재발급한 비밀과 사용자가 지정한 시험 수신번호를 사용한다. 수신 단말에 표시된 070 번호를 확인하고, 발신 방향 TLS/Digest·협상된 SRTP 및 코덱을 비밀 없는 진단 정보로 대조한다. 수화자가 들은 첫 인사와 용건, 허브에 들어온 상대의 답, 되물음과 정정까지 양쪽에서 확인한다. SDP의 키 자료는 기록하지 않는다. |
+| 4 · 지정된 실회선 시험 | 루트 `.env`의 기존 SIP 설정으로 사용자가 지정한 시험 수신번호에 건다. 수신 단말에 표시된 070 번호를 확인하고, 발신 방향 TLS/Digest·협상된 SRTP 및 코덱을 비밀 없는 진단 정보로 대조한다. 수화자가 들은 첫 인사와 용건, 허브에 들어온 상대의 답, 되물음과 정정까지 양쪽에서 확인한다. SDP의 키 자료는 기록하지 않는다. |
 | 5 · 지연과 사용자 결과 | 같은 시험에서 수화→첫 인사 첫 소리, 상대 발화 끝→응답 첫 소리를 수신측 동일 시계로 ms 단위로 측정한다. 허브에서는 접수→응답, 종료 관측→원 대화 결과 저장을 별도 측정한다. 시험별 값과 끼어들기·단방향·누락 여부를 남긴다. 수치 목표는 아직 정해지지 않았다. 실회선에서도 부재중과 중간 끊김을 확인하고 스마트폰 창을 다시 열어 최종 보고와 요청된 후속 효과를 대조한다. |
 
 구현 인계 시에는 **모의 시험에서 재현한 동작**과 **지정 번호에서 실제로 확인한 통화 결과**를 구체적으로 기록한다. 현재 단계의 산출물은 이 설계서다.

@@ -32,7 +32,7 @@ _UPLOAD_EXTS = {'.txt', '.md', '.csv', '.png', '.jpg', '.jpeg', '.webp', '.gif',
                 '.docx', '.pages', '.json', '.yaml', '.yml', '.xml', '.log', '.py', '.js', '.ts',
                 '.tsx', '.jsx', '.html', '.css', '.sql', '.sh', '.env', '.ini', '.conf', '.toml',
                 '.bmp', '.heic', '.heif', '.tiff', '.tif', '.avif'}
-_UPLOAD_MAX = 25 * 1024 * 1024
+_UPLOAD_MAX = 50 * 1024 * 1024
 _IMG_MAGIC = {  # 이미지 확장자는 매직바이트까지 검사 (bulletin/family-news 선례)
     '.png': (b'\x89PNG',), '.jpg': (b'\xff\xd8\xff',), '.jpeg': (b'\xff\xd8\xff',),
     '.webp': (b'RIFF',), '.gif': (b'GIF8',),
@@ -46,7 +46,7 @@ async def upload_instrument_file(request: Request, name: str = ""):
     if not body:
         return JSONResponse({"success": False, "error": "빈 파일"}, status_code=400)
     if len(body) > _UPLOAD_MAX:
-        return JSONResponse({"success": False, "error": f"파일이 너무 큽니다 (최대 {_UPLOAD_MAX // (1024*1024)}MB)"}, status_code=413)
+        return JSONResponse({"success": False, "error": f"파일이 너무 큽니다 (최대 {_UPLOAD_MAX // (1024 * 1024)}MiB)"}, status_code=413)
     base = os.path.basename(name or "file")
     ext = os.path.splitext(base)[1].lower()
     if ext not in _UPLOAD_EXTS:

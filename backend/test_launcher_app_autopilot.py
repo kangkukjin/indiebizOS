@@ -132,6 +132,9 @@ def test_pdf_picker_to_agent_document_input(browser_chat, tmp_path, monkeypatch)
     expect(page.locator('#apChips')).to_contain_text('전체조판.pdf')
     page.locator('#apSend').click()
     expect(page.locator('#apSessionError')).to_contain_text('다시 시도')
+    with page.expect_response('**/chat-sessions/a?*'):
+        pass
+    expect(page.locator('#apSessionError')).to_contain_text('다시 시도')
     assert not sent
     page.locator('#apSend').click()
     expect(page.locator('#apChips')).to_be_hidden()
@@ -240,6 +243,49 @@ def test_late_snapshot_does_not_replace_new_session(browser_chat):
     page.evaluate('void 0')
     expect(page.locator('#apMsgs')).not_to_contain_text('늦은 이전 응답')
     assert page.evaluate('apSessionContext.id')=='a1'
+
+def test_chat_poll_recovers_while_visiting_cockpit(browser_chat):
+    page, _, _ = browser_chat
+    expect(page.locator('#apSend')).to_be_enabled()
+    error = page.locator('#apSessionError')
+    page.route('**/chat-sessions/a?*', lambda route: route.abort())
+    expect(error).to_have_text('Failed to fetch')
+    page.locator('#t-manual').click()
+    page.unroute('**/chat-sessions/a?*')
+    expect(error).to_have_text('')
+    page.locator('#t-autopilot').click()
+    expect(error).to_be_hidden()
+    expect(page.locator('#apSend')).to_be_enabled()
+
+
+def test_initial_list_recovers_and_opens_saved_chat(browser_chat):
+    page, _, _ = browser_chat
+    expect(page.locator('#apSend')).to_be_enabled()
+    page.route('**/chat-sessions?*', lambda route: route.abort())
+    page.evaluate('apPickAgent(0)')
+    error = page.locator('#apSessionError')
+    expect(error).to_have_text('Failed to fetch')
+    page.unroute('**/chat-sessions?*')
+    expect(page.locator('#apSessionTitle')).to_have_text('기존 대화')
+    expect(page.locator('#apSend')).to_be_enabled()
+    expect(error).to_be_hidden()
+
+
+def test_late_poll_failure_is_scoped_to_selected_session(browser_chat):
+    page, _, _ = browser_chat
+    expect(page.locator('#apSend')).to_be_enabled()
+    held = []
+    page.route('**/chat-sessions/a?*', lambda route: held.append(route))
+    with page.expect_request('**/chat-sessions/a?*'):
+        pass
+    page.locator('#apSessionNew').click()
+    expect(page.locator('#apSessionTitle')).to_have_text('새 세션')
+    assert held
+    # The next poll starts only after the old request's catch handler returns.
+    with page.expect_request('**/chat-sessions?*'):
+        held[0].abort()
+    expect(page.locator('#apSessionError')).to_be_hidden()
+
 
 def test_switching_running_session_keeps_run_and_cancel_scoped(browser_chat):
     page,sent,_=browser_chat

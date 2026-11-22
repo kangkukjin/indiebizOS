@@ -23,18 +23,32 @@ async function apSessionRequest(s,path='',method='GET',body={}){
  const r=await jfetch('/chat-sessions'+path+(method==='GET'?'?'+query:''),{method,...(method==='GET'?{}:{body:JSON.stringify({...s.target,...body})})});
  const d=await r.json();if(!r.ok)throw Error(d.detail||d.error||('HTTP '+r.status));return d;
 }
-function apSessionError(s,error){if(apSessionLive(s))document.getElementById('apSessionError').textContent=error?error.message:''}
-
+function apSessionError(s,source,error,generation){
+ if(!apSessionLive(s)||s.generation!==generation)return;
+ if(error)s.errors.set(source,error.message);else s.errors.delete(source);
+ const box=document.getElementById('apSessionError');
+ const message=s.errors.values().next().value||'';
+ if(box.textContent!==message)box.textContent=message;
+}
 
 async function apSessionList(s){
- const data=await apSessionRequest(s);if(!apSessionLive(s))return;
- s.items=data.sessions||[];apRenderSessionList();
+ const generation=s.generation;
+ try{
+  const data=await apSessionRequest(s);
+  if(!apSessionLive(s)||s.generation!==generation)return false;
+  s.items=data.sessions||[];apRenderSessionList();
+  apSessionError(s,'list',null,generation);
+  return true;
+ }catch(e){apSessionError(s,'list',e,generation);return false}
 }
 
 async function apSessionSnapshot(s,id,before){
- const generation=s.generation;
- const d=await apSessionRequest(s,'/'+encodeURIComponent(id),'GET',before?{before}:{});
+ const generation=s.generation,source=before?'older':'messages';
+ let d;
+ try{d=await apSessionRequest(s,'/'+encodeURIComponent(id),'GET',before?{before}:{})}
+ catch(e){apSessionError(s,source,e,generation);return}
  if(!apSessionLive(s,id)||s.generation!==generation)return;
+ apSessionError(s,source,null,generation);
  const rows=new Map(s.messages.map(m=>[m.id,m]));for(const row of d.messages||[])rows.set(row.id,row);
  s.messages=[...rows.values()].sort((a,b)=>Number(a.id)-Number(b.id));
  if(before||!s.loaded)s.older=Boolean(d.has_older);
@@ -46,21 +60,22 @@ async function apSelectSession(id,preserveDraft=false){
  apStopVoice();apCloseSessionHistory();s.generation=(s.generation||0)+1;s.id=id;s.messages=[];s.loaded=false;s.running=false;s.older=false;s.reading=false;s.snapshot=null;s.signature='';s.rendered=false;
  try{localStorage.setItem(s.key,id)}catch(e){}
  if(!preserveDraft){document.getElementById('apInput').value='';apImages=[];apDocuments=[];apRenderChips();}document.getElementById('apMsgs').replaceChildren();
- apRenderSessionList();apSessionControls(s);apSessionError(s,null);
- try{await apSessionSnapshot(s,id)}catch(e){if(apSessionLive(s,id))apSessionError(s,e)}
+ s.errors.clear();document.getElementById('apSessionError').textContent='';
+ apRenderSessionList();apSessionControls(s);
+ await apSessionSnapshot(s,id);
 }
 async function apNewSession(){
  if(apChat.type==='research'){await apThreadCreate();return}
  const s=apSessionContext;if(!s||s.creating)return;s.creating=true;apSessionControls(s);
  const previous=s.id,generation=s.generation;
  try{const row=await apSessionRequest(s,'','POST');if(!apSessionLive(s))return;s.items.unshift(row);apRenderSessionList();if(s.id===previous&&s.generation===generation)await apSelectSession(row.id)}
- catch(e){apSessionError(s,e)}finally{s.creating=false;apSessionControls(s)}
+ catch(e){apSessionError(s,'create',e,generation)}finally{s.creating=false;apSessionControls(s)}
 }
 async function apSessionOlder(){
  const s=apSessionContext;if(!s||s.reading||!s.messages.length)return;
- const id=s.id;s.reading=true;apSessionControls(s);
- try{await apSessionSnapshot(s,id,s.messages[0].id)}catch(e){if(apSessionLive(s,id))apSessionError(s,e)}
- finally{if(apSessionLive(s,id)){s.reading=false;apSessionControls(s)}}
+ const id=s.id,generation=s.generation;s.reading=true;apSessionControls(s);
+ try{await apSessionSnapshot(s,id,s.messages[0].id)}
+ finally{if(apSessionLive(s,id)&&s.generation===generation){s.reading=false;apSessionControls(s)}}
 }
 async function apUploadDocument(doc){
  if(!doc.attachment){
@@ -76,7 +91,7 @@ async function apSessionSend(){
  const generation=s.generation,id=s.id,input=document.getElementById('apInput'),text=input.value;
  const photos=apImages.slice(),docs=apDocuments.slice(),attachments=[...photos,...docs];
  if(!text.trim()&&!attachments.length)return;
- s.pending.add(id);apSessionControls(s);apSessionError(s,null);
+ s.pending.add(id);apSessionControls(s);
  try{
   // 응답을 잃고 다시 누른 전송이 새 턴(과 전화 같은 외부 효과)을 만들지 않게, 같은 글에는 같은 요청 키를 쓴다.
   const documents=[];
@@ -97,32 +112,40 @@ async function apSessionSend(){
    ...(documents.length?{documents}:{}),request_id:s.sendKey.key
   });
   if(!apSessionLive(s,id)||s.generation!==generation)return;
-  s.sendKey=null;
+  apSessionError(s,'send',null,generation);s.sendKey=null;
   if(input.value===text)input.value='';
   apImages=apImages.filter(im=>!photos.includes(im));
   apDocuments=apDocuments.filter(doc=>!docs.includes(doc));apRenderChips();
-  await apSessionSnapshot(s,id);await apSessionList(s);
- }catch(e){if(apSessionLive(s,id))apSessionError(s,e)}finally{s.pending.delete(id);apSessionControls(s)}
+  await apSessionSnapshot(s,id);if(apSessionLive(s,id)&&s.generation===generation)await apSessionList(s);
+ }catch(e){apSessionError(s,'send',e,generation)}finally{s.pending.delete(id);apSessionControls(s)}
 }
 async function apSessionCancel(){
- const s=apSessionContext;if(!s||!s.running)return;const id=s.id;
- try{await apSessionRequest(s,'/'+encodeURIComponent(id)+'/cancel','POST');if(apSessionLive(s,id))await apSessionSnapshot(s,id)}catch(e){if(apSessionLive(s,id))apSessionError(s,e)}
+ const s=apSessionContext;if(!s||!s.running)return;const id=s.id,generation=s.generation;
+ try{
+  await apSessionRequest(s,'/'+encodeURIComponent(id)+'/cancel','POST');
+  if(!apSessionLive(s,id)||s.generation!==generation)return;
+  apSessionError(s,'cancel',null,generation);await apSessionSnapshot(s,id);
+ }catch(e){apSessionError(s,'cancel',e,generation)}
 }
 async function apStartSessions(){
  getConversation().arrange(document.getElementById('apSessions'),{older:'apSessionOlder',history:'apHistory',new:'apSessionNew',dictionary:'apDictionary'});
  apStopSessions();
  const target=apChat.type==='agent'?{target:'agent',project_id:apChat.projectId,agent_id:String(apChat.agentId)}:{target:'system_ai'};
- const s={target,key:'remote-conversation:'+JSON.stringify(target),id:'',items:[],messages:[],pending:new Set(),loaded:false,running:false,older:false};apSessionContext=s;
- apSessionError(s,null);apSessionControls(s);apRenderSessionList();
- try{await apSessionList(s);if(!apSessionLive(s))return;
-  let saved='';try{saved=localStorage.getItem(s.key)||''}catch(e){}
-  const row=s.items.find(x=>x.id===saved)||s.items[0];
-  if(row&&!s.id&&!s.creating)await apSelectSession(row.id,true);
- }catch(e){apSessionError(s,e)}
- const poll=async()=>{if(!apSessionLive(s))return;
-  try{await apSessionList(s);if(s.id)await apSessionSnapshot(s,s.id)}catch(e){apSessionError(s,e)}
+ const s={target,key:'remote-conversation:'+JSON.stringify(target),id:'',items:[],messages:[],pending:new Set(),errors:new Map(),generation:0,loaded:false,running:false,older:false};apSessionContext=s;
+ apSessionControls(s);apRenderSessionList();
+ const poll=async()=>{
+  if(!apSessionLive(s))return;
+  if(await apSessionList(s)){
+   if(s.id)await apSessionSnapshot(s,s.id);
+   else if(s.items.length&&!s.creating){
+    let saved='';try{saved=localStorage.getItem(s.key)||''}catch(e){}
+    const row=s.items.find(x=>x.id===saved)||s.items[0];
+    await apSelectSession(row.id,true);
+   }
+  }
   if(apSessionLive(s))s.timer=setTimeout(poll,1500);
- };if(apSessionLive(s))s.timer=setTimeout(poll,1500);
+ };
+ await poll();
 }
 
 

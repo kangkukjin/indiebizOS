@@ -96,6 +96,53 @@ def test_draft_does_not_cross_chat_targets(browser_chat, source, target):
     assert not sent
 
 
+def test_pdf_picker_to_agent_document_input(browser_chat, tmp_path, monkeypatch):
+    import fitz
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    import api_launcher_web
+    from chat_streams import _process_documents
+
+    page, sent, _ = browser_chat
+    app = FastAPI()
+    app.include_router(api_launcher_web.router)
+    client = TestClient(app)
+    monkeypatch.setattr(api_launcher_web, '_UPLOAD_DIR', str(tmp_path / 'uploads'))
+    attempts = []
+
+    def upload(route):
+        attempts.append(route.request.post_data_buffer)
+        if len(attempts) == 1:
+            route.fulfill(status=503, json={'error': '다시 시도해 주세요'})
+            return
+        response = client.post('/launcher/upload', params={'name': '전체조판.pdf'},
+                               content=route.request.post_data_buffer)
+        route.fulfill(status=response.status_code, json=response.json())
+
+    page.route('**/launcher/upload?*', upload)
+    phrase = 'The violet clock struck thirteen.'
+    with fitz.open() as pdf:
+        pdf.new_page().insert_text((72, 72), phrase)
+        raw = pdf.tobytes()
+    expect(page.locator('#apSend')).to_be_enabled()
+    with page.expect_file_chooser() as chosen:
+        page.locator('#apAttach').click()
+    assert 'application/pdf' in chosen.value.element.get_attribute('accept')
+    chosen.value.set_files({'name': '전체조판.pdf', 'mimeType': 'application/pdf', 'buffer': raw})
+    expect(page.locator('#apChips')).to_contain_text('전체조판.pdf')
+    page.locator('#apSend').click()
+    expect(page.locator('#apSessionError')).to_contain_text('다시 시도')
+    assert not sent
+    page.locator('#apSend').click()
+    expect(page.locator('#apChips')).to_be_hidden()
+    assert attempts == [raw, raw]
+    [(path, body)] = sent
+    assert path == '/chat-sessions/a/messages' and body['agent_id'] == 'a'
+    assert phrase not in body['message'] and body['images'] == []
+    assert body['documents'][0]['fileName'] == '전체조판.pdf'
+    assert phrase in _process_documents(body['documents'], body['message'])
+
+
 def test_analysis_draft_cannot_leak_to_agent(browser_chat):
     page, sent, prompt = browser_chat
     page.evaluate('jAnalyze(123)')
@@ -105,6 +152,7 @@ def test_analysis_draft_cannot_leak_to_agent(browser_chat):
     page.locator('#apInput').press_sequentially('현재 사용자 메시지')
     page.locator('#apSend').click()
     expect(page.locator('#apMsgs')).to_contain_text('응답 완료')
+    assert len(sent) == 1 and sent[0][1].pop('request_id')
     assert sent == [('/chat-sessions/a/messages',
                      {'target':'agent','project_id':'p','agent_id':'a','message':'현재 사용자 메시지','images':[]})]
 

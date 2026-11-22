@@ -56,11 +56,13 @@ function apCard(ic,nm,ds,onclick,chev){
 }
 function apRenderChips(){
   const box=document.getElementById('apChips'); if(!box) return;
-  if(!apImages.length){ box.style.display='none'; box.innerHTML=''; return; }
+  if(!apImages.length&&!apDocuments.length){ box.style.display='none'; box.innerHTML=''; return; }
   box.style.display='flex';
   box.innerHTML=apImages.map((im,i)=>
     '<div class="ap-chip"><img src="'+im.dataUrl+'"><button onclick="apRemoveChip('+i+')">✕</button></div>'
-  ).join('');
+  ).concat(apDocuments.map((doc,i)=>
+    '<div class="ap-chip ap-document">'+esc(doc.file.name)+'<button aria-label="첨부 제거" onclick="apRemoveChip('+i+',true)">✕</button></div>'
+  )).join('');
 }
 function apImgObjs(paths){
   return (paths||[]).map(p=>{

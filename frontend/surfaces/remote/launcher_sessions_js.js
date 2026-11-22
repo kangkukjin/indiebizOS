@@ -45,7 +45,7 @@ async function apSelectSession(id,preserveDraft=false){
  const s=apSessionContext;if(!s)return;
  apStopVoice();apCloseSessionHistory();s.generation=(s.generation||0)+1;s.id=id;s.messages=[];s.loaded=false;s.running=false;s.older=false;s.reading=false;s.snapshot=null;s.signature='';s.rendered=false;
  try{localStorage.setItem(s.key,id)}catch(e){}
- if(!preserveDraft){document.getElementById('apInput').value='';apImages=[];apRenderChips();}document.getElementById('apMsgs').replaceChildren();
+ if(!preserveDraft){document.getElementById('apInput').value='';apImages=[];apDocuments=[];apRenderChips();}document.getElementById('apMsgs').replaceChildren();
  apRenderSessionList();apSessionControls(s);apSessionError(s,null);
  try{await apSessionSnapshot(s,id)}catch(e){if(apSessionLive(s,id))apSessionError(s,e)}
 }
@@ -62,17 +62,45 @@ async function apSessionOlder(){
  try{await apSessionSnapshot(s,id,s.messages[0].id)}catch(e){if(apSessionLive(s,id))apSessionError(s,e)}
  finally{if(apSessionLive(s,id)){s.reading=false;apSessionControls(s)}}
 }
+async function apUploadDocument(doc){
+ if(!doc.attachment){
+  const response=await fetch('/launcher/upload?name='+encodeURIComponent(doc.file.name),{method:'POST',body:doc.file});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||!result.success||!result.path)throw Error(doc.file.name+' — '+(result.error||'업로드 실패 ('+response.status+')'));
+  doc.attachment={filePath:result.path,fileName:doc.file.name};
+ }
+ return doc.attachment;
+}
 async function apSessionSend(){
  const s=apSessionContext;if(!s||!s.id||!s.loaded||s.running||s.pending.has(s.id))return;
- const generation=s.generation,id=s.id,input=document.getElementById('apInput'),text=input.value,photos=apImages.slice();if(!text.trim()&&!photos.length)return;
+ const generation=s.generation,id=s.id,input=document.getElementById('apInput'),text=input.value;
+ const photos=apImages.slice(),docs=apDocuments.slice(),attachments=[...photos,...docs];
+ if(!text.trim()&&!attachments.length)return;
  s.pending.add(id);apSessionControls(s);apSessionError(s,null);
  try{
   // 응답을 잃고 다시 누른 전송이 새 턴(과 전화 같은 외부 효과)을 만들지 않게, 같은 글에는 같은 요청 키를 쓴다.
-  if(!s.sendKey||s.sendKey.id!==id||s.sendKey.text!==text||s.sendKey.photos!==photos.length)s.sendKey={id,text,photos:photos.length,key:crypto.randomUUID()};
-  await apSessionRequest(s,'/'+encodeURIComponent(id)+'/messages','POST',{message:text.trim()||'첨부한 사진을 봐줘.',images:photos.map(im=>({base64:im.b64,media_type:im.media_type})),request_id:s.sendKey.key});
-  s.sendKey=null;
+  const documents=[];
+  for(const doc of docs){
+   documents.push(await apUploadDocument(doc));
+   if(!apSessionLive(s,id)||s.generation!==generation)return;
+  }
+  const previous=s.sendKey;
+  if(!previous||previous.id!==id||previous.text!==text||previous.attachments.length!==attachments.length||
+     attachments.some((item,i)=>item!==previous.attachments[i])){
+   // LAN HTTP에서도 쓸 수 있는 난수 키로 동일 요청의 재전송을 식별한다.
+   const key=crypto.getRandomValues(new Uint32Array(4)).join('-');
+   s.sendKey={id,text,attachments,key};
+  }
+  const message=text.trim()||(documents.length?'첨부 자료를 확인해주세요.':'첨부한 사진을 봐줘.');
+  await apSessionRequest(s,'/'+encodeURIComponent(id)+'/messages','POST',{
+   message, images:photos.map(im=>({base64:im.b64,media_type:im.media_type})),
+   ...(documents.length?{documents}:{}),request_id:s.sendKey.key
+  });
   if(!apSessionLive(s,id)||s.generation!==generation)return;
-  if(input.value===text)input.value='';apImages=apImages.filter(im=>!photos.includes(im));apRenderChips();
+  s.sendKey=null;
+  if(input.value===text)input.value='';
+  apImages=apImages.filter(im=>!photos.includes(im));
+  apDocuments=apDocuments.filter(doc=>!docs.includes(doc));apRenderChips();
   await apSessionSnapshot(s,id);await apSessionList(s);
  }catch(e){if(apSessionLive(s,id))apSessionError(s,e)}finally{s.pending.delete(id);apSessionControls(s)}
 }

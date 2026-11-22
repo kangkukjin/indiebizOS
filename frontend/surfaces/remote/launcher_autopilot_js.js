@@ -3,6 +3,7 @@ let apAgents=[]; let apAgProject=null;
 let apThreads=[]; let apThreadProject=null;
 /* 첨부 사진 (전송 대기) — {b64, media_type, dataUrl}. 시스템 AI·프로젝트 에이전트 공통. */
 let apImages=[];
+let apDocuments=[];
 async function apLoad(){
   try{ await apLoadProjects(); await apLoadSwitches(); apBrowseRoot(); }
   catch(e){
@@ -252,7 +253,7 @@ function apOpenChat(title,sub){
   document.getElementById('apSessionTitle').textContent=title;document.getElementById('apSessionTitle').title=title;
   document.getElementById('apMsgs').innerHTML='<div class="empty">메시지를 입력해 시작하세요.</div>';
   document.getElementById('apAttach').style.display='';
-  apImages=[]; apRenderChips();
+  apImages=[]; apDocuments=[]; apRenderChips();
   apShowChat();
   const sessions=apSessionsEnabled();
   document.getElementById('apSessions').hidden=!sessions&&apChat.type!=='research';
@@ -263,7 +264,6 @@ function apOpenChat(title,sub){
 }
 /* ── 사진 첨부: 갤러리 선택(input file) → canvas 긴 변 1600px 다운스케일(JPEG q0.85 —
    폰 원본 수 MB 를 그대로 보내면 업로드·비전 양쪽이 무겁다) → 미리보기 칩 → 전송 시 base64 동봉 */
-function apPickImage(){ document.getElementById('apFile').click(); }
 function apReadImage(file){
   return new Promise((res,rej)=>{
     const rd=new FileReader();
@@ -287,14 +287,22 @@ function apReadImage(file){
 }
 async function apFileChosen(e){
   const files=Array.prototype.slice.call(e.target.files||[]); e.target.value='';
-  for(const f of files){
-    if(apImages.length>=4){ alert('사진은 한 번에 4장까지입니다.'); break; }
-    try{ apImages.push(await apReadImage(f)); }catch(err){ alert('사진 처리 실패: '+err.message); }
+  const photos=apImages, documents=apDocuments;
+  for(const file of files){
+    if(/\.(pdf|docx|pages)$/i.test(file.name)){
+      if(documents.length>=20){ alert('문서는 한 번에 20개까지 첨부할 수 있습니다.'); continue; }
+      documents.push({file});
+    }else if(file.type.startsWith('image/')){
+      if(photos.length>=4){ alert('사진은 한 번에 4장까지입니다.'); continue; }
+      try{ photos.push(await apReadImage(file)); }catch(err){ alert('사진 처리 실패: '+err.message); }
+    }else{ alert('사진, PDF, Word(.docx), Pages 문서를 선택해 주세요.'); }
   }
   apRenderChips();
 }
 
-function apRemoveChip(i){ apImages.splice(i,1); apRenderChips(); }
+function apRemoveChip(i,documentChip=false){
+  (documentChip?apDocuments:apImages).splice(i,1); apRenderChips();
+}
 /* 대화 이력의 이미지 상대 경로 → 렌더/다운로드 URL (dl=1 = Content-Disposition attachment
    → 폰 브라우저 다운로드 = 폰 저장) */
 

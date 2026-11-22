@@ -36,14 +36,14 @@
           <div id="apVoiceControls" hidden style="padding:4px 12px"><button type="button" class="btn2" id="apVoice" aria-pressed="false" onclick="apToggleVoice()">음성대화 시작</button> <span role="status" id="apVoiceNotice"></span></div>
           <p id="apSessionError" role="alert"></p>
       <div class="msgs" id="apMsgs"></div>
-      <!-- 첨부 사진 미리보기 칩 (전송 전) -->
+      <!-- 전송 전 첨부 목록 -->
       <div class="ap-chips" id="apChips" style="display:none"></div>
       <div class="composer" id="apComposer">
-        <button class="ap-attach" id="apAttach" onclick="apPickImage()" title="사진 첨부">📷</button>
+        <button class="ap-attach" id="apAttach" onclick="document.getElementById('apFile').click()" title="파일 첨부" aria-label="파일 첨부">📎</button>
         <textarea id="apInput" rows="1" placeholder="메시지..." onkeydown="apKey(event)"></textarea>
         <button class="go" id="apSend" onclick="apSend()">전송</button>
       </div>
-      <input type="file" id="apFile" accept="image/*" multiple style="display:none" onchange="apFileChosen(event)">
+      <input type="file" id="apFile" accept="image/*,application/pdf,.pdf,.docx,.pages" multiple style="display:none" onchange="apFileChosen(event)">
         </div>
       </div>
     </div>

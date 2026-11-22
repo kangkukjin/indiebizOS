@@ -72,6 +72,11 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         })
 
+        root.addView(Button(this).apply {
+            text = "폴더 읽기 허용"
+            setOnClickListener { startActivity(Intent(this@MainActivity, FolderReadActivity::class.java)) }
+        })
+
         if (!batteryExempt()) {
             root.addView(Button(this).apply {
                 text = "배터리 최적화 제외"

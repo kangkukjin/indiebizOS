@@ -40,12 +40,15 @@ class LauncherActivity : Activity() {
     private companion object { const val FILE_CHOOSER_REQUEST = 1001 }
 
     override fun onCreateOptionsMenu(menu: android.view.Menu): Boolean {
-        if (!getSystemService(android.app.admin.DevicePolicyManager::class.java).isDeviceOwnerApp(packageName)) {
-            return super.onCreateOptionsMenu(menu)
-        }
-        menu.add("업데이트 관리").setOnMenuItemClickListener {
-            startActivity(Intent(this, com.indiebiz.phoneagent.update.UpdateManagementActivity::class.java))
+        menu.add("폴더 읽기 허용").setOnMenuItemClickListener {
+            startActivity(Intent(this, FolderReadActivity::class.java))
             true
+        }
+        if (getSystemService(android.app.admin.DevicePolicyManager::class.java).isDeviceOwnerApp(packageName)) {
+            menu.add("업데이트 관리").setOnMenuItemClickListener {
+                startActivity(Intent(this, com.indiebiz.phoneagent.update.UpdateManagementActivity::class.java))
+                true
+            }
         }
         return true
     }

@@ -130,8 +130,21 @@ input,textarea,select{ font-family:inherit; }
 .av{ width:30px; height:30px; border-radius:50%; background:var(--bg3); display:flex; align-items:center; justify-content:center; flex-shrink:0; font-size:15px; }
 .bub{ max-width:82%; background:var(--bg2); border:1px solid var(--line); padding:10px 14px; border-radius:16px; border-top-left-radius:5px; font-size:14px; line-height:1.6; white-space:pre-wrap; word-break:break-word; box-shadow:var(--shadow); }
 .msg.user .bub{ background:var(--acc-grad); border-color:transparent; border-radius:16px; border-top-right-radius:5px; color:#fff; }
-.ap-msg-copy{ display:block; margin:4px 0 -4px auto; min-height:32px; min-width:44px; padding:2px 8px; border:1px solid currentColor; border-radius:8px; background:transparent; color:inherit; font:inherit; font-size:12px; cursor:pointer; }
-.ap-msg-copy:focus-visible{ outline:2px solid currentColor; outline-offset:2px; }
+.ap-msg-copy{ position:relative; display:flex; align-items:center; justify-content:center; width:24px; height:24px; margin:2px -4px -5px auto; padding:0; border:0; border-radius:4px; color:var(--dim); background:transparent; cursor:pointer; }
+.msg.user .ap-msg-copy{ color:rgba(255,255,255,.85); }
+.ap-msg-copy:focus-visible{ outline:2px solid currentColor; outline-offset:1px; }
+.ap-copy-label{ position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.ap-msg-copy .copy-check,.ap-msg-copy .copy-error,.ap-msg-copy[data-state] .copy-icon{ display:none; }
+.ap-msg-copy[data-state="copied"] .copy-check,.ap-msg-copy[data-state="failed"] .copy-error{ display:inline; }
+@media (hover:hover) and (pointer:fine){
+  .ap-msg-copy{ opacity:0; }
+  .msg:hover .ap-msg-copy,.ap-msg-copy:focus-visible,.ap-msg-copy[data-state]{ opacity:1; }
+  .ap-msg-copy:hover{ background:rgba(0,0,0,.05); }
+  .msg.user .ap-msg-copy:hover{ background:rgba(255,255,255,.15); }
+}
+@media (pointer:coarse){
+  .ap-msg-copy{ width:32px; height:32px; margin-right:-8px; margin-bottom:-8px; }
+}
 /* 버블 안 마크다운(경량 렌더) */
 .bub .mdh{ display:inline; font-weight:700; color:#292524; }
 .msg.user .bub .mdh{ color:#fff; }

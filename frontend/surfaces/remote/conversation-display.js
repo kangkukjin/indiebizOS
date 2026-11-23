@@ -82,17 +82,25 @@ function apRenderBubble(bubble,role,text,imgs,{pending=false,statusLabel=''}={})
   const button=document.createElement('button');
   button.type='button';button.className='ap-msg-copy';
   button.setAttribute('aria-live','polite');
-  button.textContent='복사';
+  button.innerHTML='<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+
+    '<g class="copy-icon"><rect x="8" y="8" width="14" height="14" rx="2"/><path d="M16 4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2"/></g>'+
+    '<path class="copy-check" d="M20 6 9 17l-5-5"/><path class="copy-error" d="m6 6 12 12M18 6 6 18"/></svg>';
+  const label=document.createElement('span');
+  label.className='ap-copy-label';
+  label.textContent='복사';
+  button.appendChild(label);
   let reset;
   button.onclick=async()=>{
     try{
       await apCopyText(text);
-      button.textContent='복사됨';
+      button.dataset.state='copied';
+      label.textContent='복사됨';
     }catch{
-      button.textContent='복사 실패';
+      button.dataset.state='failed';
+      label.textContent='복사 실패';
     }
     clearTimeout(reset);
-    reset=setTimeout(()=>{button.textContent='복사';},2000);
+    reset=setTimeout(()=>{delete button.dataset.state;label.textContent='복사';},1500);
   };
   bubble.appendChild(button);
 }

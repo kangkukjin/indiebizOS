@@ -692,3 +692,21 @@ def test_products_preserved_before_the_gate_are_relabelled_from_stored_facts(lib
     assert {h['title'] for h in local.search('교육', 12)['items']} == {'옛문서.md', 'rows'}
     assert [local.version(r['version_ref'])['coverage'] for r in (output, written, kept, envelope)] == ['produced', 'produced', 'full', 'unknown']
     assert lib.sweep_index() == 2
+
+
+def test_paged_locator_spans_use_original_paragraph_coordinates(lib):
+    quote = '원문😊'
+    text = '가' * 97 + quote + '나'
+    version = lib.capture('same sentence twice', title='서로 다른 문단', paragraphs=[('a', quote), ('b', text)])['version_ref']
+    cursor, recovered, pages = 0, '', []
+    while True:
+        page = lib.read(version, cursor, 7, 1, locator='b')
+        for span in page['locator_spans']:
+            assert span['paragraph'] == 1
+            recovered += page['text'][span['start']:span['end']]
+            pages.append(cursor)
+        if not page['next_cursor']:
+            break
+        cursor = int(page['next_cursor'])
+    assert recovered == text and pages[0] > 0 and len(pages) > 1
+    assert 'locator_spans' not in lib.read(version)

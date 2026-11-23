@@ -69,6 +69,10 @@
             "type": "integer",
             "description": "옵션 — ask 발췌 수(기본 12) / search 결과 수(기본 8)"
           },
+          "locator": {
+            "type": "string",
+            "description": "연구 read에서 선택한 문단의 페이지 내 문자 범위(locator_spans)를 함께 반환"
+          },
           "max_chars": {
             "type": "integer",
             "description": "연구 read의 반환 문자 수(인용 표식 포함), 1~12000 정수·기본 12000. next_cursor와 extraction_revision으로 이어 읽기"

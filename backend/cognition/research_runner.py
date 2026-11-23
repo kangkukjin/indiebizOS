@@ -179,7 +179,13 @@ cursor로 앞선 기록도 읽어 필요한 주장을 복원한다. 기존 메�
 판본 확인만을 위해 thread_messages를 호출하지 않는다. 충돌 후 조회의 필드도 notes와 revision이며 notes_revision이 아니다.
 """
 
-QUESTIONS_ROLE = """
+JUDGMENT_ROLE = """도구 관측이나 사용자 정정이 다음 선택을 바꾸면 questions[].change에 판단 주체·대상·
+시도 상태와 이유의 인용을 기록한다(guides/research_questions.md). 저장 영수증이나 인계된 관련 판본을
+다음 선택 직전에 연구판단보기로 읽는다. 예정된 되돌아보기의 evidence에 판본과 변경 이유를, progress에
+다음 선택을 붙인다. 완료한 시도는 결과를 이어 쓴다. 단순 조회에는 이 절차를 추가하지 않는다.
+"""
+
+QUESTIONS_ROLE = JUDGMENT_ROLE + """
 research_questions는 이 대화에서 이어가는 연구 질문의 작은 목록이다. 일회성 질문까지 기록하지 말고,
 계속 조사할 질문·잠정 답변·반박·미확인 사항이 생기거나 달라지면 답변 전에 기존 실행 모델이 저장한다.
 [self:project]{op:"thread_messages",project_ref:"현재 project_ref",thread_ref:"현재 thread_ref",

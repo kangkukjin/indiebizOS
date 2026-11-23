@@ -679,3 +679,54 @@ def test_harness_substitute_delivers_a_last_round_closing_check(tmp_path, monkey
     assert de.reflect(controller, de._state(controller)) is True
     assert controller.pending and "끝내기 전에 확인할 것: 표의 합계가 본문 수치와 같은지 확인한다" in json.dumps(
         controller.pending, ensure_ascii=False)
+
+
+def test_saved_judgment_reaches_existing_checkpoint_without_an_extra_round(tmp_path, monkeypatch, scope):
+    import runpy
+    from pathlib import Path
+    from research_store import ResearchStore
+    from research_questions import ResearchQuestions
+    folder = tmp_path / 'research-case'
+    folder.mkdir()
+    store = ResearchStore(folder, 'chart-test')
+    tid = store.create_thread('연구')['id']
+    saved = ResearchQuestions(store, tid).apply([{'expected_revision': 0, 'text': '다음에 무엇을 확인할까?',
+        'provisional_answer': '설치 수요만 관측함', 'next_probes': ['새 상품을 조사한다'],
+        'change': {'nodes': [{'id': 'j', 'kind': 'judgment', 'field': 'provisional_answer',
+                              'subject': '설치 상품', 'actor': '연구자', 'state': 'interpretation'}],
+                   'links': []}}])['items'][0]
+    render = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'data/scripts/연구판단보기.py'))['project']
+    view = render({'selected': saved, 'history': [saved]})
+    _, controller = make(tmp_path, monkeypatch, scope, framing={'task_framing': '후속 조사', 'deep_execution': 1})
+    seen = script(monkeypatch, {'reflect': ['설치 수요까지 확인했다', KEEP_LAST]})
+    result = json.loads(controller.reframe({'kind': 'checkpoint', 'evidence': view['text'],
+                                            'progress': saved['next_probes'][0]}))
+    assert result['round'] == '1/1' and len(seen) == 2
+    assert saved['revision_digest'] in seen[0][1] and '설치 수요만 관측함' in seen[0][1]
+    assert '새 상품을 조사한다' in seen[1][1]
+
+
+def test_working_chart_is_used_for_the_next_choice_and_direct_execution_skips_it(tmp_path, monkeypatch, scope):
+    from reframe import execute_reframe
+    import supervision_bus
+    from prompt_builder import compile_user_command
+
+    assert '문제공간차트' not in compile_user_command('현재 가격은?', {})
+    _, controller = make(tmp_path, monkeypatch, scope, framing={'task_framing': '납기 비교', 'deep_execution': 1})
+    assert '문제공간차트' in compile_user_command('납기 비교', controller.framing)
+    monkeypatch.setattr(supervision_bus, 'current', lambda *args: controller)
+    def chart(subject, evidence, judgment, action):
+        result = execute_reframe({'kind': 'chart', 'chart': {'subject': subject, 'judgment': judgment},
+                                  'evidence': evidence, 'progress': action}, controller.owner, controller.task)
+        return json.loads(result)['branches']
+    chart('보통판', '제작표 A: 2일', '기한 내 가능', '검토 완료')
+    chart('점자판', '접수 메모: 견적 없음', '기한 미확인', '생산표 조회')
+    rows = chart('점자판', '생산표 B: 6일', '4일 내 불가', '대안 검색')
+    assert [r['next'] for r in rows] == ['검토 완료', '대안 검색']
+    assert json.loads(execute_reframe({'kind': 'chart', 'evidence': ''}, controller.owner, controller.task))['branches'] == rows
+    seen = script(monkeypatch, {'reflect': ['대안만 조사한다', KEEP_LAST]})
+    result = json.loads(controller.reframe({'kind': 'checkpoint', 'evidence': '공급자 C: 3일',
+        'progress': 'C 견적 요청', 'chart': {'subject': '대안', 'judgment': '기한 내 가능'}}))
+    assert result['round'] == '1/1' and len(seen) == 2
+    assert all(s in seen[0][1] for s in ('제작표 A: 2일', '생산표 B: 6일', '공급자 C: 3일', 'C 견적 요청'))
+    assert '생산표 B: 6일' in (controller.store.directory / 'deep_memo.md').read_text()

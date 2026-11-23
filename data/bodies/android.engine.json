@@ -295,6 +295,7 @@
     "datastore/research_lifecycle",
     "datastore/research_measurement",
     "datastore/research_plans",
+    "datastore/research_question_change",
     "datastore/research_questions",
     "datastore/research_store",
     "datastore/schema_migrations",
@@ -668,8 +669,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 657,
-    "engine": 625,
+    "total": 658,
+    "engine": 626,
     "blocklist": 32
   }
 }

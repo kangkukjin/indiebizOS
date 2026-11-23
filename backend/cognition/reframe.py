@@ -27,7 +27,7 @@ TOOL_SCHEMA = {
         "사소한 오류·재시도로 풀리는 실패에는 쓰지 않는다. 한 턴에 최대 2회. "
         "심층실행의 되돌아보기도 이 도구로 한다: 정해진 지점에서 kind=\"checkpoint\" 로 부르고 evidence 에 "
         "지금까지 알게 된 것, progress 에 다음에 하려는 것을 적으면 방향에 대한 판단과 다음에 돌아올 지점을 "
-        "돌려준다(재규정 횟수에 세지 않는다)."
+        "돌려준다(재규정 횟수에 세지 않는다). kind=chart는 현재 턴의 문제공간차트를 읽거나 갱신한다. "
     ),
     "input_schema": {
         "type": "object",
@@ -44,9 +44,17 @@ TOOL_SCHEMA = {
                 "type": "string",
                 "description": "지금까지 확보한 사실·산출물 요약 (새 규정이 제약으로 흡수한다)"
             },
+            "chart": {
+                "type": "object",
+                "properties": {"subject": {"type": "string"}, "judgment": {"type": "string"}},
+                "required": ["subject", "judgment"],
+                "additionalProperties": False,
+                "description": "이번 관측이 바꾼 판단 대상과 판단. evidence에 관측·출처, progress에 다음 선택. "
+                               "kind=chart에서 chart를 생략하고 evidence를 비우면 현재 차트를 읽는다. checkpoint와 함께 갱신할 수 있다."
+            },
             "kind": {
                 "type": "string",
-                "enum": ["impossible", "dangerous", "wrong_problem", "other", "checkpoint"],
+                "enum": ["impossible", "dangerous", "wrong_problem", "other", "checkpoint", "chart"],
                 "description": "impossible=이 틀 안에서 풀 수 없음 · dangerous=그대로 하면 위해 · wrong_problem=문제가 다른 것이었음 "
                                "· checkpoint=심층실행의 되돌아보기(broken_assumption 은 비운다)"
             },
@@ -76,6 +84,7 @@ class TurnChannel:
         self.current = project_framing(consciousness_output) or {}
         self.repair = bool(repair)
         self.registry_key = registry_key or "default"
+        self.problem_chart = {}  # 분기별 최신 판단. 턴 밖으로 공유하지 않는다.
         self.revisions = 0
         self.log: list = []          # [{trigger, broken, kind, ts}]
         self.opened_at = time.time()
@@ -315,11 +324,40 @@ def render_for_executor(env: dict, deep_plan: dict = None) -> str:
                        "content": "\n\n".join(lines)}, ensure_ascii=False, indent=2)
 
 
+def turn_chart(channel, payload):
+    """한 시도의 근거와 판단을 같은 갈래에 기록하고, 다음 선택에 쓸 현재 차트를 반환한다."""
+    if channel is None:
+        raise ValueError("현재 작업의 판단 채널이 없습니다")
+    with channel.lock:
+        if channel.closed or not channel.current:
+            raise ValueError("현재 작업의 판단 채널이 닫혀 있거나 규정이 없습니다")
+        delta = payload.get("chart")
+        if delta is not None:
+            if not isinstance(delta, dict) or set(delta) != {"subject", "judgment"}:
+                raise ValueError("chart에는 subject와 judgment가 필요합니다")
+            row = {"subject": delta["subject"], "judgment": delta["judgment"],
+                   "evidence": payload.get("evidence"), "next": payload.get("progress")}
+            if any(not isinstance(v, str) or not v.strip() for v in row.values()):
+                raise ValueError("판단 대상·판단·관측 근거·다음 선택을 적으세요")
+            row = {k: v.strip() for k, v in row.items()}
+            channel.problem_chart[row["subject"]] = row
+        elif payload.get("evidence") or payload.get("progress"):
+            raise ValueError("갱신에는 chart가 필요합니다. 조회는 evidence를 비우세요")
+        return {"goal": channel.current.get("task_framing") or channel.message,
+                "branches": list(channel.problem_chart.values())}
+
+
 def execute_reframe(tool_input: dict, agent_id: str, task_id: str = None) -> str:
     """도구 진입점(두 경로 공용). 반환 = JSON 문자열."""
     tool_input = tool_input or {}
     from supervision_bus import current as supervisor_current
     supervisor = supervisor_current(agent_id, task_id)
+    if tool_input.get("kind") == "chart":
+        channel = supervisor._framing_channel if supervisor else current(agent_id or "", task_id)
+        try:
+            return json.dumps(turn_chart(channel, tool_input), ensure_ascii=False)
+        except ValueError as exc:
+            return json.dumps({"error": str(exc)}, ensure_ascii=False)
     if supervisor:
         return supervisor.reframe(tool_input)
     if tool_input.get("kind") == "checkpoint":  # 감독이 없는 턴에는 되돌아보기도 없다

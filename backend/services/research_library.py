@@ -442,7 +442,7 @@ class ResearchLibrary:
             rows = db.execute(f'SELECT v.* FROM research_versions v WHERE source_id=? AND {visible} ORDER BY rowid DESC', (source, *args)).fetchall()
         return {'items': [self._receipt(dict(r)) | {'created_at': r['created_at']} for r in rows]}
 
-    def read(self, version, offset=0, limit=12000, revision=None):
+    def read(self, version, offset=0, limit=12000, revision=None, locator=None):
         """고정 추출 판본을 문자 단위로 읽고 실제 반환한 본문만 근거로 남긴다."""
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 12000:
             raise ValueError('max_chars는 1~12000 사이의 정수여야 합니다')
@@ -459,14 +459,19 @@ class ResearchLibrary:
         visible = text[offset:offset + limit]
         # 실제 반환한 문장만 근거 원장에 남긴다. 전체 문서를 읽었다고 승격하지 않는다.
         position = 0
-        for loc, body in paras:
+        spans = []
+        for paragraph, (loc, body) in enumerate(paras):
             body_start = position + len(f'[자료:{version}:{loc}] ')
             start = max(offset, body_start) - body_start
             end = min(offset + limit, body_start + len(body)) - body_start
             if start < end:
                 self.access(version, revision, loc, body[start:end])
+                if locator == loc:
+                    spans.append({"paragraph": paragraph, "start": body_start + start - offset,
+                                  "end": body_start + end - offset})
             position = body_start + len(body) + 2
         return {**self._receipt(v), 'title': v['title'], 'origin': v['origin'], 'excluded': bool(v['excluded']), 'extraction_revision': revision,
+                **({'locator_spans': spans} if locator is not None else {}),
                 'text': visible, 'next_cursor': str(offset + limit) if len(text) > offset + limit else None,
                 'total_chars': len(text), 'offset': offset, 'max_chars': limit,
                 'controls': [{**self._receipt(v), 'title': '자료 관리'}],

@@ -285,3 +285,73 @@ def test_budget_stop_does_not_close_unresolved_discriminating_question(world):
         update(questions, q, resolution={'disposition': 'answered', 'rationale': '시간 소진'})
     saved = questions.read(question_id=q['question_id'])['items'][0]
     assert saved['status'] == 'open' and saved['next_probes'] == q['next_probes']
+
+
+def test_change_is_revision_local_and_preserves_resolution(world):
+    store, tid, questions = world
+    ref = reference(store, tid)
+    old = create(questions, provisional_answer='첫 판단', supporting=[ref],
+                 resolution={'disposition': 'withdrawn', 'rationale': '보류'})
+    pin = {k: old[k] for k in ('question_id', 'revision', 'revision_digest')}
+    node = {'id': 'obs', 'kind': 'observation', 'subject': '첫 시도', 'text': ref['quote'],
+            'actor': '실행자', 'sources': [old['supporting'][0]['evidence_id']]}
+    change = {'nodes': [node], 'links': [{'from': 'obs', 'to': {**pin, 'field': 'provisional_answer'},
+                                         'verb': '재검토한다', 'scope': '이 시도의 관측 범위'}]}
+    revision = update(questions, old, change=change)
+    assert revision['status'] == 'resolved'
+    assert revision['change']['nodes'][0]['sources'] == old['supporting']
+    assert questions.context()['items'][0]['change_omitted']
+    new = update(questions, revision, provisional_answer='두 번째 판단')
+    assert 'change' not in new and new['status'] == 'open'
+    assert questions.revision(old['question_id'], 1) == {k: v for k, v in old.items() if k != 'duplicate_candidates'}
+    assert questions.revision(old['question_id'], 2)['change'] == revision['change']
+    foreign = ResearchQuestions(store, store.create_thread('다른 대화')['id'])
+    for invalid in (
+        {**change, 'nodes': [node, node]}, {**change, 'nodes': [{**node, 'sources': [{**ref, 'quote': '잘못된 인용'}]}]},
+        {**change, 'links': [{**change['links'][0], 'from': 'missing'}]},
+        {**change, 'links': [{**change['links'][0], 'to': {**pin, 'field': 'gaps[1]'}}]},
+        {**change, 'links': [{**change['links'][0], 'to': {**pin, 'field': 'text', 'revision_digest': '0'*64}}]},
+    ):
+        with pytest.raises(ValueError):
+            questions.apply([{'expected_revision': 0, 'text': '롤백'}, {'question_id': new['question_id'],
+                             'expected_revision': new['revision'], 'change': invalid}])
+    with pytest.raises(ValueError, match='같은 대화'):
+        create(foreign, change={**change, 'nodes': [{**node, 'sources': []}]})
+    assert len(questions.read()['items']) == 1
+
+
+def test_two_views_share_only_the_selected_revision_and_its_direct_edges(world):
+    import runpy
+    from pathlib import Path
+    project = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'data/scripts/연구판단보기.py'))['project']
+    store, tid, questions = world
+    sales = reference(store, tid, '설치 상품의 누적 후기 105건·32건')
+    user = reference(store, tid, '가르친다면 정보 트리 구조를 알려주겠다.')
+    author = reference(store, tid, '자료 정리와 첫 자동화를 제안한다. 크몽·숨고 유사 상품 조사는 미실행.')
+    first = create(questions, text='첫 매출 후보는?', provisional_answer='설치 코칭', supporting=[sales])
+    pin = {k: first[k] for k in ('question_id', 'revision', 'revision_digest')}
+    nodes = [{'id':'user', 'kind':'observation', 'text': user['quote'], 'subject':'교육 의향', 'actor':'사용자',
+              'sources':[user]}, {'id':'proposal', 'kind':'judgment', 'field':'provisional_answer',
+              'subject':'새 납품물', 'actor':'연구자', 'state':'proposed', 'sources':[author]},
+             {'id':'probe', 'kind':'attempt', 'field':'next_probes[0]', 'subject':'새 수요', 'actor':'연구자',
+              'state':'unknown', 'sources':[author]}]
+    second = update(questions, first, provisional_answer='자료 정리와 첫 자동화 <em>제안</em>',
+                    gaps=['새 수요 미확인'], next_probes=['크몽·숨고 유사 상품 조사'], change={
+                        'nodes':nodes, 'links':[{'from':'user','to':'proposal','verb':'수정을 제안하게 한다',
+                        'scope':'교육 의향에 대한 해석','sources':[user,author]},
+                        {'from':'proposal','to':{**pin,'field':'provisional_answer'},'verb':'수정을 제안한다',
+                         'scope':'판매 근거는 기존 설치 상품에 한정','sources':[sales]}]})
+    history = [second, first]
+    def render(q, rows):
+        return project({'selected':q, 'history':rows, 'view':'html'})
+    before, after = render(first, history), render(second, history)
+    assert '새 납품물' not in before['html'] and '크몽' not in before['text']
+    for text in [after['html'], after['text']]:
+        assert all(word in text for word in ('사용자', '교육 의향', '연구자', '제안', '새 수요 미확인',
+                                             '실행 여부 미확인', '크몽·숨고', '105건·32건', '판본 1 · 설치 코칭'))
+    assert '<em>제안' not in after['html'] and after['selected']['revision_digest'] in after['html']
+    assert len(after['links']) == 2 and len(after['sources']) == 3 and not after['missing']
+    assert render(second, [second])['missing'] == [{**pin, 'field':'provisional_answer'}]
+    later = update(questions, second, provisional_answer='후속 답')
+    assert '이유 미기록' in render(later, [later, *history])['text']
+    assert questions.context()['items'][0]['last_change_ref']['revision_digest'] == second['revision_digest']

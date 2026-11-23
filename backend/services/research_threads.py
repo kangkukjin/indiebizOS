@@ -306,7 +306,7 @@ def notebook_operation(params):
         max_chars = params.get('max_chars')
         return lib.read(params.get('version_ref'), int(params.get('cursor') or 0),
                         limit=12000 if max_chars is None else max_chars,
-                        revision=params.get('extraction_revision'))
+                        revision=params.get('extraction_revision'), locator=params.get('locator'))
     if op == 'remove':
         return lib.exclude(params.get('source_ref'), params.get('excluded', True))
     if op == 'add':

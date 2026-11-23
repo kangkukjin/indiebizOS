@@ -428,9 +428,21 @@ def memo_text(state, framing):
     return "\n".join(lines)
 
 
+def _decision_memo(controller, state):
+    memo = memo_text(state, controller.framing)
+    channel = getattr(controller, "_framing_channel", None)
+    if channel:
+        with channel.lock:
+            if channel.problem_chart:
+                from reframe import turn_chart
+                chart = turn_chart(channel, {})
+                memo += "\n\n## 문제공간차트 (실행자의 현재 판단)\n" + json.dumps(chart, ensure_ascii=False)
+    return memo
+
+
 def _save_memo(controller, state):
     try:
-        (controller.store.directory / "deep_memo.md").write_text(memo_text(state, controller.framing), encoding="utf-8")
+        (controller.store.directory / "deep_memo.md").write_text(_decision_memo(controller, state), encoding="utf-8")
     except OSError:
         pass  # 메모 파일은 관측용이다. 못 써도 되돌아보기는 이어진다.
 
@@ -545,7 +557,7 @@ def _round(controller, state, *, note, by, stated=""):
         if note is None:
             note = _ask(controller, NOTE.format(message=controller.message, framing=task, k=k, trace=trace))
         rethink = _ask(controller, R1.format(message=controller.message, framing=task, criteria=_criteria_text(framing),
-                                             memo=memo_text(state, framing), note=note,
+                                             memo=_decision_memo(controller, state), note=note,
                                              by="실행자가 적음" if by == "executor" else "하네스가 실행 기록에서 적음"))
         judgment = _ask(controller, R2.format(message=controller.message, r1=rethink, k=k, errors=errors,
                                               actions=actions or "(아직 없음)", stated=stated or "(적지 않음)",
@@ -648,6 +660,12 @@ def checkpoint(controller, payload):
         return reply(checkpoint=False, reason="evidence 에 지금까지 알게 된 것을 적어야 한다")
     with controller.review_lock:  # 하네스의 대신 되돌아보기·중간검토가 끝나기를 기다린다
         _drop_own_notice(controller)  # 스스로 돌아왔다. 청도, 전달을 기다리던 판단도 여기서 직접 답한다
+        if payload.get("chart") is not None:
+            from reframe import turn_chart
+            try:
+                turn_chart(controller._framing_channel, payload)
+            except ValueError as exc:
+                return reply(checkpoint=False, reason=str(exc))
         substitute = _unanswered(state)
         if substitute is not None:
             # 하네스가 방금 대신 되돌아봤다. 그 판단을 이 요청의 답으로 준다(같은 판단을 두 번 전하지 않는다).

@@ -1,18 +1,22 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { researchCall } from './api';
-import { runIBL } from '../generic/manifest';
+import { JudgmentView, type SavedRevision, type Source as Evidence } from './JudgmentView';
+import { ResearchQuote } from './ResearchQuote';
 
-type Evidence = { evidence_id: string; version_ref: string; extraction_revision: number; locator: string; quote: string };
 type Resolution = { disposition: string; rationale: string; objections: { evidence_id: string; rationale: string }[] };
-type Question = { question_id: string; revision: number; text: string; scope: string; provisional_answer: string;
+type Question = SavedRevision & { question_id: string; revision: number; text: string; scope: string; provisional_answer: string;
   supporting: Evidence[]; contradicting: Evidence[]; gaps: string[]; next_probes: string[];
   status: string; resolution: Resolution | null; origin?: string; created_at?: string };
-const blank = (): Question => ({ question_id: '', revision: 0, text: '', scope: '', provisional_answer: '', supporting: [],
+const blank = (): Question => ({ project_ref: '', thread_ref: '', revision_digest: '', question_id: '', revision: 0, text: '', scope: '', provisional_answer: '', supporting: [],
   contradicting: [], gaps: [], next_probes: [], status: 'open', resolution: null });
 const field = 'w-full rounded border border-[#D5CBBB] bg-white p-2 text-sm';
 const button = 'px-3 py-2 rounded border border-[#D5CBBB] text-sm disabled:opacity-40';
 
-export function ResearchQuestions({ project, thread, onBack }: { project: string; thread: string; onBack: () => void }) {
+type Props = { project: string; thread: string; onBack: () => void };
+export function ResearchQuestions(props: Props) {
+  return <ThreadQuestions key={JSON.stringify([props.project, props.thread])} {...props} />;
+}
+function ThreadQuestions({ project, thread, onBack }: Props) {
   const [items, setItems] = useState<Question[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [draft, setDraft] = useState<Question | null>(null);
@@ -20,8 +24,13 @@ export function ResearchQuestions({ project, thread, onBack }: { project: string
   const [historyCursor, setHistoryCursor] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [source, setSource] = useState('');
-  const [sourceNext, setSourceNext] = useState<{ ref: Evidence; cursor: string } | null>(null);
+  const [source, setSource] = useState<Evidence | null>(null);
+  const historyRequest = useRef(0);
+  const sourceButton = useRef<HTMLElement | null>(null);
+  const readSource = (ref: Evidence) => {
+    sourceButton.current = document.activeElement as HTMLElement;
+    setSource(ref);
+  };
   const [gapText, setGapText] = useState('');
   const [probeText, setProbeText] = useState('');
   const [saved, setSaved] = useState('');
@@ -36,7 +45,7 @@ export function ResearchQuestions({ project, thread, onBack }: { project: string
   useEffect(() => { void load().catch(e => setError(String(e))); }, [load]);
   const select = (q: Question) => {
     setDraft(structuredClone(q)); setGapText(q.gaps.join('\n')); setProbeText(q.next_probes.join('\n'));
-    setHistory([]); setHistoryCursor(null); setSource(''); setSourceNext(null); setError(''); setSaved('');
+    historyRequest.current++; setHistory([]); setHistoryCursor(null); setSource(null); setError(''); setSaved('');
   };
   const patch = (value: Partial<Question>) => setDraft(q => q ? { ...q, ...value } : q);
   const save = async () => {
@@ -54,20 +63,13 @@ export function ResearchQuestions({ project, thread, onBack }: { project: string
   };
   const readHistory = async (next?: string) => {
     if (!draft?.question_id) return;
+    const request = ++historyRequest.current;
     try {
       const result = await call({ question_id: draft.question_id, question_history: true, cursor: next || '0', limit: 20 });
-      setHistory(old => next ? [...old, ...(result.items as Question[])] : result.items as Question[]);
+      if (request !== historyRequest.current) return;
+      setHistory(old => Array.from(new Map([...(next ? old : []), ...result.items as Question[]]
+        .map(row => [row.revision_digest, row])).values()));
       setHistoryCursor(result.next_cursor as string | null);
-    } catch (e) { setError(String(e)); }
-  };
-  const readSource = async (ref: Evidence, cursor = '0') => {
-    try {
-      const inputs = { project_ref: project, thread_ref: thread, version_ref: ref.version_ref, extraction_revision: ref.extraction_revision, cursor };
-      const result = await runIBL({ code: '[self:notebook]{op:"read",project_ref:$project_ref,thread_ref:$thread_ref,version_ref:$version_ref,extraction_revision:$extraction_revision,cursor:$cursor}',
-        edition: 2, inputs, declared_inputs: Object.keys(inputs) });
-      if (result.error || result.success === false) throw new Error(String(result.error || '원문 조회 실패'));
-      setSource(String(result.text || JSON.stringify(result.items, null, 2)));
-      setSourceNext(result.next_cursor ? { ref, cursor: String(result.next_cursor) } : null);
     } catch (e) { setError(String(e)); }
   };
   return <section className="flex flex-col flex-1 min-h-0 bg-[#F7F4EE]">
@@ -109,7 +111,8 @@ export function ResearchQuestions({ project, thread, onBack }: { project: string
         <div className="flex gap-2"><button className={button} onClick={() => void save()}>{busy ? '저장 중…' : '저장'}</button>
           {draft.question_id && <button className={button} onClick={() => void readHistory()}>최신 기록·변경 이력 비교</button>}</div>
       </fieldset>}
-      {history.map(q => <details key={q.revision} className="border rounded p-3"><summary>판본 {q.revision} · {q.origin === 'agent' ? 'AI' : '사용자'} · {q.created_at}</summary>
+      {history.map(q => <details key={q.revision_digest} className="border rounded p-3"><summary>판본 {q.revision} · {q.origin === 'agent' ? 'AI' : '사용자'} · {q.created_at}</summary>
+        <JudgmentView row={q} history={history} readSource={readSource} />
         <p>{q.text} · {q.scope}</p><p className="whitespace-pre-wrap">{q.provisional_answer}</p>
         <p>남은 확인: {q.gaps.join(' / ') || '없음'}</p><p>다음 조사: {q.next_probes.join(' / ') || '없음'}</p>
         {[...q.supporting.map(r => ({ ...r, label: '지지' })), ...q.contradicting.map(r => ({ ...r, label: '반박' }))].map(r => <p key={r.evidence_id}>{r.label}: {r.quote} ({r.locator})</p>)}
@@ -118,7 +121,8 @@ export function ResearchQuestions({ project, thread, onBack }: { project: string
         <button className={button} disabled={busy} onClick={() => { if (window.confirm('작성 중인 내용을 이 판본으로 교체할까요?')) select(q); }}>편집기에 불러오기</button>
       </details>)}
       {historyCursor && <button className={button} onClick={() => void readHistory(historyCursor)}>이력 더 보기</button>}
-      {source && <section className="border rounded p-3"><h3>보존 원문 · 현재 페이지</h3><p className="whitespace-pre-wrap text-sm">{source}</p>{sourceNext && <button className={button} onClick={() => void readSource(sourceNext.ref, sourceNext.cursor)}>다음 부분 읽기</button>}<button className={button} onClick={() => { setSource(''); setSourceNext(null); }}>닫기</button></section>}
+      {source && <ResearchQuote key={source.evidence_id} project={project} thread={thread} source={source}
+        close={() => { setSource(null); sourceButton.current?.focus(); }} />}
     </div>
   </section>;
 }

@@ -113,6 +113,11 @@ class ResearchQuestions:
                               'AND revision=(SELECT MAX(revision) FROM research_questions h WHERE h.question_id=q.question_id) '
                               "ORDER BY (json_extract(body,'$.status')='open') DESC,rowid DESC", (self.tid,)).fetchall()
             decoded = [self._decode(row, db) for row in rows]
+            latest_changes = {r['question_id']: dict(r) for r in db.execute(
+                "SELECT question_id,revision,revision_digest FROM research_questions q WHERE thread_id=? "
+                "AND json_type(body,'$.change')='object' AND NOT EXISTS (SELECT 1 FROM research_questions n "
+                "WHERE n.question_id=q.question_id AND n.thread_id=q.thread_id AND n.revision>q.revision "
+                "AND json_type(n.body,'$.change')='object')", (self.tid,))}
             if query or question_ids:
                 from recall_relevance import lexical_evidence
                 explicit = set(question_ids) | {q['question_id'] for q in decoded if q['question_id'] in query}
@@ -141,6 +146,9 @@ class ResearchQuestions:
                     item[role + '_refs'] = [{k: e[k] for k in
                         ('evidence_id', 'version_ref', 'extraction_revision', 'locator')}
                         for e in q[role][:3]]
+                if q['question_id'] in latest_changes:
+                    item['change_omitted'] = True
+                    item['last_change_ref'] = latest_changes[q['question_id']]
                 size = len(canonical(item))
                 if used + size > content_budget:
                     omitted.append(q)
@@ -172,6 +180,7 @@ class ResearchQuestions:
             thread = self.store.thread(self.tid, db)
             if origin == 'agent' and thread['active_run'] != run:
                 raise ResearchConflict('종료된 연구 실행은 질문을 수정할 수 없습니다')
+            committed_through = db.execute('SELECT COALESCE(MAX(sequence),0) FROM research_events').fetchone()[0]
             for change in changes:
                 if not isinstance(change, dict):
                     raise ValueError('질문 변경은 객체여야 합니다')
@@ -186,6 +195,9 @@ class ResearchQuestions:
                 if not current and db.execute('SELECT 1 FROM research_questions WHERE question_id=?', (qid,)).fetchone():
                     raise ValueError('다른 대화의 질문은 변경할 수 없습니다')
                 body = self._body(db, change, current, run if origin == 'agent' else None)
+                if 'change' in change:
+                    from research_question_change import validate_change
+                    body['change'] = validate_change(self, db, change['change'], body, run, committed_through)
                 stamp = now()
                 previous = current['revision_digest'] if current else None
                 revision = expected + 1
@@ -206,8 +218,8 @@ class ResearchQuestions:
 
     def _body(self, db, change, current, run):
         fields = {'text', 'scope', 'provisional_answer', 'supporting', 'contradicting', 'gaps', 'next_probes', 'resolution'}
-        if set(change) - fields - {'question_id', 'expected_revision'}:
-            raise ValueError('지원하지 않는 질문 변경 필드입니다')
+        if set(change) - fields - {'question_id', 'expected_revision', 'change'}:
+            raise ValueError('지원하지 않는 질문 변경 필드입니다. 판단 관계는 change:{nodes,links}로 지정하세요')
         body = {k: current[k] for k in fields} if current else {
             'text': '', 'scope': '', 'provisional_answer': '', 'supporting': [], 'contradicting': [],
             'gaps': [], 'next_probes': [], 'resolution': None}

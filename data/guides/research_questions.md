@@ -90,3 +90,35 @@ next_probes에는 남은 불확실성, 가를 설명·선택, 필요한 자료�
 extraction_revision을 보존하며 서로 연속된 문장이라는 뜻이 아니다. reading_verified는
 의미 승인이 아니며, question_links의 included=false나 partial은 필요한 상세 회수의 단서다.
 평가 중 질문·읽기 근거가 바뀌면 이전 평가 입력을 그대로 승인하지 않는다.
+
+### 판단을 바꾼 관측과 시도
+
+변화가 있는 판본의 questions[]에만 `change:{nodes,links}`를 넣는다.
+예를 들어 질문의 잠정 답을 바꿀 때 함께 기록할 수 있다.
+
+```json
+{"nodes":[{"id":"o","kind":"observation","text":"첫 카드에서 Enter 입력 후에도 답이 숨겨져 있었다.","subject":"첫 카드","actor":"시험자","sources":[]},{"id":"j","kind":"judgment","field":"provisional_answer","subject":"첫 카드","actor":"실행자","state":"proposed"}],"links":[{"from":"o","to":"j","verb":"수정을 제안한다","scope":"첫 카드의 키보드 동작","sources":[]}]}
+```
+
+칸은 question/observation/judgment/attempt 중 하나다. 문구는 text 또는 field 하나로 지정한다.
+원요청이나 착수 메모가 있으면 question 칸 하나에 role:"goal"과 출처를 붙인다.
+field에는 text, provisional_answer, gaps[0], next_probes[0] 등의 불변 위치를 쓴다.
+actor는 실제 발언자·제안자·실행자다. 판본의 origin은 기록자다. 시도의 state는 proposed,
+started, observed, failed, unknown이다. 착수·관측 결과·실패에는 그 상태를 입증하는 인용을 붙인다.
+근거 없는 해석은 interpretation, 사후 재구성은 retrospective다. 각 sources에는 같은 판본의
+검증된 evidence_id 문자열이나 위의 원문 인용 객체를 넣는다. 칸 ID는 판본 안에서만 유효하다.
+이전 판단을 가리키는 선의 끝점은 {question_id,revision,revision_digest,field} 또는
+{question_id,revision,revision_digest,node}다. 당시 판본을 고정하고 직접 연결된 끝점만 회수한다.
+요약의 last_change_ref는 마지막으로 관계를 기록한 판본의 주소다. 최신 답의 변경 이유는 해당 판본에서만 읽는다.
+응답이 유실되면 재작성 전에 이력에서 이전 해시와 저장한 본문을 대조한다.
+
+```ibl
+[self:script]{op:"run",id:"연구판단보기",args:{selection:{selected:$pin,history:$rows,goal:$goal,view:"html"}}}
+```
+
+pin은 project_ref, thread_ref, question_id, revision, revision_digest다. rows에는 같은 대화의
+저장 영수증 또는 question_history 이력 중 핀과 직접 연결된 판본만 넣는다. missing의 참조는
+해당 질문 이력의 next_cursor를 따라 해시까지 일치할 때 회수한다. 새 판본이나 다른 대화로
+대체하지 않는다. goal과 goal_sources는 확인한 원래 목표와 보존 인용이 있을 때 전달한다.
+text는 실행자 인계용이며 HTML은 같은 관계와 검증된 인용을 로컬에서 읽는 용도다.
+일반 프로젝트에서 인계할 때 HTML을 프로젝트 outputs에 저장하고 파일 링크를 돌려준다.

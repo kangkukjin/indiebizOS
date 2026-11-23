@@ -27,6 +27,7 @@ nodes:
           source_ref: string
           version_ref: string
           extraction_revision: integer
+          locator: string  # read — 현재 페이지에서 이 원문 위치의 문자 범위
           cursor: string
           max_chars: integer  # read — 반환 문자 수 1~12000, 생략 시 12000
           excluded: boolean
@@ -329,6 +330,9 @@ tool_json:
         top_k:
           type: integer
           description: 옵션 — ask 발췌 수(기본 12) / search 결과 수(기본 8)
+        locator:
+          type: string
+          description: 연구 read에서 선택한 문단의 페이지 내 문자 범위(locator_spans)를 함께 반환
         max_chars:
           type: integer
           description: 연구 read의 반환 문자 수(인용 표식 포함), 1~12000 정수·기본 12000. next_cursor와 extraction_revision으로 이어 읽기

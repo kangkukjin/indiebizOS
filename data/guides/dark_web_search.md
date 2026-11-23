@@ -20,7 +20,8 @@ Tor Project Forum을 조사할 때 바로 쓸 수 있는 기본 주소는 `https
 - **게시판 안에서 검색.** 예를 들어 Tor Project Forum의 브리지 관련 언급을 찾을 때는 운영자가 안내한 포럼의 onion 기본 주소를 넣는다. 저장소 루트에서 쓰는 형식은 `python3 projects/정보센터/outputs/onion_read.py '<포럼 onion 기본 URL>' --search 'bridge'`다. 공개 Discourse의 검색 응답 한 번에서 JSON 행 목록을 받는다. `title`은 주제 제목, `posted_at`은 개별 글 게시 시각, `url`은 그 글의 링크, `search_excerpt`는 검색 발췌다. 호출 한 번의 범위는 게시판 한 곳·검색어 한 개·응답 한 페이지다.
 - **일반 웹 미러와 추적 자료.** 운영자 안내와 공개 기록은 `sense:search`로 찾고 `sense:crawl`로 읽는다. 일반 웹 주소가 여럿이면 관용구 `주소마다읽기`에 주소 목록과 개수를 주고 주소별 성공·실패를 확인한다. 수집한 본문 문단에서 인용을 찾을 때는 `본문에서찾기`에 문단 목록·검색 패턴·개수·앞뒤 문맥 폭을 준다. 결과의 `items`에서 문맥을 읽고 `match_info`에서 일치 범위를 확인한다.
 - **같은 게시판의 본문 여러 건.** 열람기에 같은 onion 호스트의 UTF-8 본문 주소를 위치 인자로 나열하면 Tor를 한 번 띄운다. 주소마다 완료되는 즉시 한 줄의 JSON에 `url`과 `body` 또는 `error`를 받는다. 일부 실패해도 다음 주소를 읽고 마지막에 실패 종료 코드를 낸다. 주소 하나로 호출하면 기존처럼 원문 바이트를 받는다.
-- **검증 범위.** 위 확인일에 Tor Project Forum에서 `Korea order:latest` 검색 첫 페이지와 게시글 본문을 열람했다. Raddle은 일반 웹에서 한국 게시판 및 FAQ 요청에 HTTP 403을 반환했다. FAQ의 검색 발췌에서 찾은 onion 주소로 한국 게시판에 접속했을 때는 Tor가 서비스 주소를 해소하지 못했다. 두 경로 모두 게시글 수는 미확인이다. Dread 본문 접근도 미확인이다. [Raddle FAQ](https://raddle.me/wiki/Tor_faq)
+- **검증 범위.** 위 확인일에 Tor Project Forum에서 `Korea order:latest` 검색 첫 페이지와 게시글 본문을 열람했다. Raddle 일반 웹은 Anubis 봇 검사가 앞에 있다. UA에 Mozilla가 들어간 요청과 브라우저를 흉내 내는 `sense:crawl`은 `/.within.website/` 챌린지로 보내져 403이나 챌린지 페이지를 받는다. 반면 브라우저가 아닌 기본 UA로 보낸 `curl`은 `https://raddle.me/f/Korea/new` 글 목록을 HTTP 200으로 받았다. FAQ에 적힌 onion 주소(`c32zjegh…rrjtid.onion`)는 Tor가 오류 0xF0(서비스 descriptor 없음)으로 거절했다. 같은 세션에서 DuckDuckGo onion은 열렸으므로, 원인은 Raddle onion이 서비스 정보를 게시하지 않는 쪽이다. [Raddle FAQ](https://raddle.me/wiki/Tor_faq)
+- **Dread(확인일 2026-11-23).** 옛 주소 `dreadytofat…zubrad.onion`은 2026-10-07 자 이전 공지만 보여 준다. 공지에 적힌 새 주소는 `dreadohblesmagfagqup24vw7catlvmqhhce5itz7wxr4vffgemjzaad.onion`이다. 공지의 서명은 dark.fail의 Dread 페이지에 게시된 HugBunter 키(지문 `6133ACE1…F9A6E922`)로 `gpg --verify` 했을 때 Good signature가 나왔다. Dread는 HTTPS 자체 서명 인증서를 쓰므로 onion 주소를 인증 수단으로 삼아 인증서 검증을 끈다. 첫 응답은 접속 대기열 페이지다. 같은 쿠키 저장소로 `Refresh` 헤더가 지정한 초만큼 기다려 두세 번 다시 요청하면 `dcap`·`dread` 쿠키가 생기고, 그 뒤에는 로그인 없이 글 목록·`/post/<id>/` 본문과 `/search/?q=<검색어>`(전체 검색, 최신순)를 읽을 수 있다. 열람기 `onion_read.py`는 인증서 검증과 쿠키 유지를 하지 않아 Dread에서 실패한다. dark.fail 일반 웹판은 봇 확인 전이라 모든 사이트를 Offline으로 표시하므로 상태 판단 근거로 쓰지 않는다.
 
 ## 결과의 범위 밝히기
 
@@ -29,3 +30,9 @@ Tor Project Forum을 조사할 때 바로 쓸 수 있는 기본 주소는 `https
 조사한 게시판, 검색어, 기간과 실제 읽은 경로를 글 링크에 붙여 전달한다. ‘최근’이라면 게시일이 확인된 결과를 기준으로 기간을 표시한다. 검색 응답이 일부이면 “확인한 결과 중 가장 최근”으로 범위를 한정한다.
 
 정상 응답이 빈 목록이면 “해당 게시판에서 이 검색어로 받은 결과 0건”이라고 쓴다. 접속 실패·로그인 요구·응답 형식 오류는 “해당 출처 확인 불가”로 남긴다. 다른 경로에서 근거를 찾았다면 그 경로에서 확인한 내용까지 답한다.
+
+## 실측 기록 (자동 누적)
+
+> 실행 에이전트가 턴 종료 후 덧붙인다.
+- 2026-11-23 실측: 직전 검색에서 게시일·링크·발췌를 확보한 때는 접수 후 52.71초였고, 첫 결과가 대화에 기록된 때는 140.88초였다. 다른 출처와 본문 두 건을 확인하는 동안 첫 전달까지 88.17초가 걸렸다.
+- 2026-11-23 실측: Tor Project Forum에서 `Korea order:latest`를 다시 검색했을 때 열람기 시작 후 9.39초에 첫 페이지 26건에서 한국 이용자의 Tor VPN 장애 제보를 확인했다. 재검색에서 요청 접수부터 첫 답변까지의 시간은 측정하지 않았다.

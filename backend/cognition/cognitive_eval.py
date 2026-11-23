@@ -25,13 +25,33 @@ _VERDICT_WORD_RE = re.compile(r"\bNOT[\s_-]?ACHIEVED\b|\bACHIEVED\b|\bUNKNOWN\b"
 _SEVERITY_RE = re.compile(r"SEVERITY\s*[:：]\s*([123])", re.IGNORECASE)
 
 
+def _goal_outcome_object(text):
+    """판정 근거 객체를 찾는다 — 표식 뒤의 객체가 여러 줄로 들여 써졌거나 표식 없이 객체만 와도 읽는다.
+
+    한 줄 `GOAL_OUTCOME: {...}` 만 읽던 때에는 같은 입력 12회 중 2회가 판정은 났는데 사유가
+    '목표 판정 근거 없음'으로 비었다(2026-11-20 ep6331 재생: 들여 쓴 여러 줄 1회, 표식 누락 1회).
+    형식 지시로는 못 막으므로 판정 줄과 마찬가지로 파서가 흡수한다."""
+    marker = re.search(r"(?m)^[\s*_#>`]*GOAL_OUTCOME\s*[:：]", text)
+    starts = [marker.end()] if marker else [m.start() for m in re.finditer(r"(?m)^\{", text)]
+    for start in starts:
+        brace = text.find("{", start)
+        if brace < 0:
+            continue
+        try:
+            value, _ = json.JSONDecoder().raw_decode(text[brace:])
+        except ValueError:
+            continue
+        if isinstance(value, dict) and "status" in value:
+            return value
+    return None
+
+
 def parse_goal_outcome(text):
     """응답 검수 표식과 별개인 원래 목표의 관측. 누락된 옛 판정은 미확정이다."""
     result = {"goal_status": "UNKNOWN", "goal_reason": "목표 판정 근거 없음",
               "goal_evidence": [], "remaining": []}
-    match = re.search(r"(?m)^GOAL_OUTCOME:\s*(\{.*\})\s*$", text or "")
     try:
-        value = json.loads(match[1]) if match else None
+        value = _goal_outcome_object(text or "")
         if (isinstance(value, dict) and value.get("status") in {"ACHIEVED", "NOT_ACHIEVED", "UNKNOWN"}
                 and isinstance(value.get("reason"), str) and value["reason"].strip()
                 and isinstance(value.get("evidence"), list) and all(isinstance(x, str) for x in value["evidence"])
@@ -398,10 +418,13 @@ class CognitiveEvalMixin:
                                evaluation_context: str = "", evaluation_policy: str = "",
                                full_response: bool = False,
                                conversation_history: list = None,
-                               evaluation_attachments: list = None) -> tuple:
+                               evaluation_attachments: list = None,
+                               goal_documents: list = None) -> tuple:
         """사용자 목표와 최종 결과의 부합성을 한 번 비교한다.
 
         실행 원장·인용·내부 계획은 재조사하거나 별도 완료 조건으로 삼지 않는다.
+        goal_documents 는 사용자가 요청에서 가리킨 문서의 원문이다 — 목표 쪽에 싣는다
+        (final_evaluator.capture_goal_documents).
 
         Returns:
             (achieved: bool|None, feedback: str, severity: int). None은 검수 미완료.
@@ -419,6 +442,12 @@ class CognitiveEvalMixin:
         prompt = "## 사용자 원래 목표\n" + user_message
         if user_turns:
             prompt += "\n\n## 사용자가 명시한 이전 요청·정정\n" + json.dumps(user_turns, ensure_ascii=False)
+        documents = [d for d in goal_documents or [] if isinstance(d, dict) and d.get("path")]
+        if documents:
+            prompt += "\n\n## 사용자가 가리킨 문서\n" + "\n\n".join(
+                f"### {d['path']}\n" + (d["text"] if isinstance(d.get("text"), str)
+                                        else "이 문서를 읽지 못했습니다: " + str(d.get("error") or "원문 없음"))
+                for d in documents)
         prompt += "\n\n## 최종 응답\n" + response
         if created_files:
             prompt += "\n\n## 최종 제출물 본문\n" + created_files
@@ -434,8 +463,10 @@ class CognitiveEvalMixin:
         evaluator_system_prompt = self._load_evaluator_prompt() + "\n\n" + POLICY + FINAL_POLICY
         self.evaluation_sources = []
         self.evaluation_metrics = {'scope': 'goal_result', 'chars': len(prompt),
-                                   'submission_chars': len(created_files), 'truncated': False}
-        self._log(f"[GoalEval] 목표–결과 비교: prompt={len(prompt)}자, 제출물={len(created_files)}자")
+                                   'submission_chars': len(created_files), 'truncated': False,
+                                   'goal_documents': len(documents)}
+        self._log(f"[GoalEval] 목표–결과 비교: prompt={len(prompt)}자, 제출물={len(created_files)}자"
+                  + (f", 가리킨 문서={len(documents)}건" if documents else ""))
         from evaluation_input import CompleteInput
         prompt = CompleteInput(prompt)
 
@@ -510,7 +541,8 @@ class CognitiveEvalMixin:
                 achieved, feedback, severity = self._evaluate_achievement(
                     user_message, packet['criteria'], initial_response, packet['files'],
                     visual_artifacts=packet['images'], conversation_history=history,
-                    evaluation_context=json.dumps(packet['context'], ensure_ascii=False))
+                    evaluation_context=json.dumps(packet['context'], ensure_ascii=False),
+                    goal_documents=packet.get('goal_documents'))
                 if cancel_check and cancel_check():
                     achieved, feedback = None, '사용자 중단'
                     self.goal_outcome = parse_goal_outcome('')

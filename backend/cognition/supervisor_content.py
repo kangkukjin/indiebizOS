@@ -4,6 +4,9 @@ from pathlib import Path
 from supervision_store import digest
 
 SUBMISSION_ROLES = ("submission", "supporting_evidence")
+#: 평가자에게 본문을 글자로 실을 수 있는 형식 — 제출물과 사용자가 가리킨 문서가 같은 목록을 쓴다.
+TEXT_SUFFIXES = frozenset({".md", ".txt", ".html", ".json", ".csv", ".tsv", ".py", ".js", ".ts", ".tsx", ".jsx",
+                           ".css", ".yaml", ".yml", ".sh", ".sql", ".toml", ".xml", ".svg", ".log"})
 
 
 def _result_value(value):
@@ -101,8 +104,7 @@ def discover(controller, response, tool_calls=None, *, submitted=()):
         if path in seen:
             continue
         seen.add(path)
-        if path.suffix.lower() not in {".md", ".txt", ".html", ".json", ".csv", ".tsv", ".py", ".js", ".ts", ".tsx", ".jsx",
-                                       ".css", ".yaml", ".yml", ".sh", ".sql", ".toml", ".xml", ".svg", ".log"}:
+        if path.suffix.lower() not in TEXT_SUFFIXES:
             continue
         try:
             content = path.read_bytes().decode('utf-8')

@@ -428,7 +428,10 @@ def spawn(lecture_id: str, opts: dict) -> dict:
         env=env, cwd=str(lecture_dir_path),
         start_new_session=True,      # ★프로세스 그룹 분리 = 부모(워커)가 죽어도 안 딸려간다
     )
-    proc.stdin.write(json.dumps({"lecture_id": lecture_id, "opts": opts},
+    # ★덱이 놓인 루트를 같이 넘긴다 — 쓰기/검색 루트는 요청 문맥(contextvar)에만 있어서 새 프로세스는
+    #   전역 outputs/lectures 만 안다. 프로젝트 에이전트의 덱은 자식이 "강의 데이터가 없습니다"로 죽었다(ep6331).
+    proc.stdin.write(json.dumps({"lecture_id": lecture_id, "opts": opts,
+                                 "root": str(lecture_dir_path.parent)},
                                 ensure_ascii=False).encode("utf-8"))
     proc.stdin.close()
     write_state(lecture_id, {"status": "building", "stage": "start", "pid": proc.pid,
@@ -436,11 +439,18 @@ def spawn(lecture_id: str, opts: dict) -> dict:
     return {"pid": proc.pid, "log": str(log_path)}
 
 
+def _use_root(root) -> None:
+    """이 문맥의 강의 루트를 덱이 실제로 놓인 곳으로 맞춘다(읽기는 전역으로 폴백). 없으면 그대로 둔다."""
+    if root:
+        lecture_store.set_roots(root, [root, lecture_store._global_lectures_root()])
+
+
 def _child_main() -> int:
     payload = json.loads(sys.stdin.read() or "{}")
     lecture_id = payload.get("lecture_id") or ""
     opts = payload.get("opts") or {}
     pid = os.getpid()
+    _use_root(payload.get("root"))
 
     def _hb(stage, index=0, total=0, detail=""):
         write_state(lecture_id, {"status": "building", "pid": pid, "stage": stage,
@@ -471,7 +481,13 @@ _TASK_STATES = {"building": "running", "done": "succeeded", "error": "failed", "
 
 def task_status(ref: dict) -> dict:
     import task_receipts as T
-    st = status(ref["task_id"])   # 죽은 렌더는 여기서 interrupted 로 확정된다
+    import contextvars
+    # 조회는 강의 낱말 밖([self:task])에서 오므로 요청 문맥에 강의 루트가 없다 — 접수증의 owner(덱이 놓인
+    # 루트)로 찾는다. 부른 쪽의 문맥은 건드리지 않게 사본 문맥에서 돈다.
+    def _read():
+        _use_root(ref.get("owner"))
+        return status(ref["task_id"])   # 죽은 렌더는 여기서 interrupted 로 확정된다
+    st = contextvars.copy_context().run(_read)
     if not st:
         return T.view(ref, T.UNKNOWN, error=f"강의 '{ref['task_id']}' 의 렌더 상태 기록이 없습니다")
     state = _TASK_STATES.get(st.get("status"), T.UNKNOWN)

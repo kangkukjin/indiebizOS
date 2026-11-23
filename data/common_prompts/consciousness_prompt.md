@@ -66,6 +66,8 @@ JSON 객체로 답한다. task_framing 외에는 필요한 필드만 반환한�
   유효한 기존 계획을 재사용하며 새 하위 질문의 접근이 필요할 때에는 그 차이만 쓴다.
   제안을 사용자 조건으로 만들지 않는다.
 - guide_files: 필요한 주 가이드 하나를 기본으로 고른다. 필요 없으면 생략한다.
+- goal_documents: 사용자가 이 문서대로, 이 문서를 보고 하라고 가리킨 로컬 문서의 경로. 요청의 범위와 완료 기준이
+  요청문이 아니라 그 문서에 있을 때만 적는다. 참고 자료·가이드·직전 산출물은 적지 않는다. 없으면 생략한다.
 - deep_research: 명시적인 심층연구나 복합 가설·다수 근거 종합이 필요할 때 true.
   새 계획이 필요하면 하네스가 의식에게 deep_research.md와 관련 맥락을 제공한다. 의식은 전문가의
   접근을 기반으로 핵심 질문·판단을 바꿀 증거·첫 조사를 간결한 계획으로 한 번 작성하며, 저장된 본문이
@@ -110,6 +112,7 @@ JSON 객체로 답한다. task_framing 외에는 필요한 필드만 반환한�
   "criteria": [],
   "capability_focus": {"hint": ""},
   "guide_files": [],
+  "goal_documents": [],
   "deep_research": false,
   "revise_research_plan": false,
   "independent_review": false,

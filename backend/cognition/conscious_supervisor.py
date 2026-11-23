@@ -347,6 +347,7 @@ class Supervisor:
     def _framing_changed(self, framing):
         from supervisor_handoff import criteria_contract
         self._final_criteria_contract = criteria_contract(self.message, framing)
+        self._capture_goal_documents(framing)
         self.last_decision = None
         self.enabled = bool(framing)
         changed = self._revise_request_intent(framing)
@@ -382,8 +383,21 @@ class Supervisor:
                  evaluation_enabled=self.evaluation_enabled,
                  framing_source=(framing or {}).get("_framing_source", "unobserved"),
                  evidence=self.store.evidence(framing or {}))
+        self._capture_goal_documents(framing)
         from deep_execution import prepare as deep_prepare
         deep_prepare(self)  # 심층실행: 이 턴에 몇 번 되돌아볼지 이 스레드에서 정해 둔다(인계 기록이 여기 있다)
+
+    def _capture_goal_documents(self, framing):
+        """사용자가 가리킨 문서를 규정이 선 지금 떠 둔다 — 실행이 손대기 전의 판본이 평가의 목표가 된다."""
+        if not (framing or {}).get("goal_documents"):
+            return
+        from final_evaluator import capture_goal_documents
+        before = len(getattr(self, "_goal_documents", None) or {})
+        kept = capture_goal_documents(self, framing)
+        if len(kept) > before:
+            self.log("goal.documents", role="harness", documents=[
+                {k: v for k, v in row.items() if k in ("path", "chars", "hash", "error")}
+                for row in kept.values()])
 
     def deep_record(self):
         """수리 인계 기록에 실을 심층실행의 횟수와 작업 메모(repair_continuation 이 부른다)."""

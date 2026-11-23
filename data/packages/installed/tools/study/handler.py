@@ -23,19 +23,22 @@ _OP_DEFAULTS = {"paper_op": "search", "researcher_op": "find"}
 # raise_for_status() 로 즉사했다 → 503 한 번이면 그 호의 논문 채널이 통째로 죽고,
 # 보고서엔 "arXiv 장애, 우리 쪽 문제 아님"으로 적혔다(2026-08-12 호). 근거가 없던 단정이다.
 # 연락처(공손한 UA 규약)는 몸의 명사가 아니다 — INDIEBIZ_CONTACT_EMAIL 이 있을 때만 붙인다.
+# OpenAlex 인증은 선택 사항이다. study 패키지 전체의 필수 키(needs_key)와 구분한다.
+_OPTIONAL_OPENALEX_KEY_ENV = "OPENALEX_API_KEY"
 _CONTACT = os.environ.get("INDIEBIZ_CONTACT_EMAIL", "").strip()
 _ARXIV_UA = "indiebizOS/1.0 (personal research agent" + (f"; mailto:{_CONTACT}" if _CONTACT else "") + ")"
 
 
 def _polite_get(url: str, params: Optional[dict] = None, timeout: int = 20, tries: int = 3,
-                max_wait: float = 10.0, get=None, deadline=None):
+                max_wait: float = 10.0, get=None, deadline=None, headers=None):
     """공개 학술 API 요청 — 설명형 UA + 429/5xx 백오프 재시도. 마지막 응답을 그대로 돌려준다.
     대기 = Retry-After(초) 가 있으면 그것, 없으면 3s·6s·9s…, 어느 쪽이든 max_wait 상한
     (호출자 타임아웃 안에 끝나야 한다 — 골든 파이프 1호 45s)."""
     get = get or requests.get
+    headers = {"User-Agent": _ARXIV_UA, **(headers or {})}
     last = None
     for attempt in range(tries):
-        last = get(url, params=params, headers={"User-Agent": _ARXIV_UA}, timeout=timeout)
+        last = get(url, params=params, headers=headers, timeout=timeout)
         if getattr(last, "status_code", 200) not in (429, 500, 502, 503, 504):
             return last
         if attempt < tries - 1:
@@ -934,7 +937,9 @@ def _search_openalex(tool_input: dict) -> str:
         # OpenAlex 는 아침(00:00 UTC 한도 리셋 직후) 에 수십 초짜리 429 폭주를 상습적으로 낸다
         # (2026-09-22~28 골든 파이프 paper>>take>>document 거짓 FAIL, 09:34 KST 전후) — 단발
         # 호출이면 그 창 안의 호가 통째로 죽는다. arXiv 와 같은 백오프로 창을 넘긴다(대기 합 ≤19s).
-        response = _polite_get(url, params=params, timeout=30, tries=4)
+        key = os.environ.get(_OPTIONAL_OPENALEX_KEY_ENV, "").strip()
+        headers = {"Authorization": f"Bearer {key}"} if key else {}
+        response = _polite_get(url, params=params, timeout=30, tries=4, headers=headers)
         if getattr(response, "status_code", 200) == 429:
             from common.api_client import rate_limited_failure
             body = (getattr(response, "text", "") or "").strip().replace("\n", " ")[:200]

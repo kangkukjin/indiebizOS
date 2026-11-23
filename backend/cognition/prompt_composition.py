@@ -478,7 +478,8 @@ def _assemble_consciousness(sample: str) -> Dict[str, Any]:
                      "(_load_prompt + _build_input); 감독이 살아 있으면 supervisor.plan 으로 위임",
             "output_keys": ["task_framing", "criteria", "capability_focus",
                             "guide_files", "assumptions", "needs_clarification", "needs_repair",
-                            "history_summary", "deep_research", "revise_research_plan", "independent_review"]}
+                            "history_summary", "deep_research", "revise_research_plan", "independent_review",
+                            "goal_documents"]}
 
 
 def _agent_block(name: str, role: str, notes: str) -> str:

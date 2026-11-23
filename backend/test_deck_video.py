@@ -143,3 +143,63 @@ def test_all_missing_does_not_replace_previous_video(render_fixture):
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__]))
+
+
+@pytest.fixture
+def project_deck(tmp_path, monkeypatch):
+    """프로젝트 에이전트가 만든 덱 — 전역 루트가 아니라 프로젝트 outputs/lectures 아래에 있다."""
+    store = deck_video.lecture_store
+    project_root, global_root = tmp_path / "project/outputs/lectures", tmp_path / "global/outputs/lectures"
+    (project_root / "deck-a").mkdir(parents=True)
+    global_root.mkdir(parents=True)
+    (project_root / "deck-a/deck.json").write_text("{}")
+    monkeypatch.setattr(store, "_global_lectures_root", lambda: global_root)
+    return project_root
+
+
+def _without_request_roots(fn):
+    """강의 낱말의 요청 문맥 밖 — 새 프로세스와 [self:task] 조회가 서는 자리."""
+    import contextvars
+    def run():
+        deck_video.lecture_store._write_root_var.set(None)
+        deck_video.lecture_store._search_roots_var.set(None)
+        return fn()
+    return contextvars.copy_context().run(run)
+
+
+def test_render_child_finds_a_project_deck(project_deck, monkeypatch):
+    """ep6331: 자식 프로세스가 전역 루트만 알아 프로젝트 덱을 "강의 데이터가 없습니다"로 못 찾고 죽었다."""
+    import io
+    seen = {}
+    monkeypatch.setattr(deck_video, "build", lambda lecture_id, opts, on_progress=None: seen.update(
+        dir=deck_video.lecture_store.lecture_dir(lecture_id)) or {"output": "v.mp4", "skipped": []})
+    payload = {"lecture_id": "deck-a", "opts": {}, "root": str(project_deck)}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    assert _without_request_roots(deck_video._child_main) == 0
+    assert seen["dir"] == project_deck / "deck-a"
+    assert json.loads((project_deck / "deck-a/video_state.json").read_text())["status"] == "done"
+
+
+def test_spawn_hands_the_deck_root_to_the_child(project_deck, monkeypatch):
+    sent = {}
+
+    class Proc:
+        pid = 4242
+        class stdin:  # noqa: N801
+            write = staticmethod(lambda data: sent.update(json.loads(data.decode())))
+            close = staticmethod(lambda: None)
+
+    monkeypatch.setattr(deck_video.subprocess, "Popen", lambda *a, **kw: Proc)
+    deck_video.lecture_store.set_roots(project_deck, [project_deck])
+    deck_video.spawn("deck-a", {"width": 720})
+    assert sent == {"lecture_id": "deck-a", "opts": {"width": 720}, "root": str(project_deck)}
+
+
+def test_task_receipt_finds_a_project_deck_outside_the_lecture_context(project_deck):
+    state = {"status": "done", "output": "v.mp4", "skipped": [], "errors": []}
+    (project_deck / "deck-a/video_state.json").write_text(json.dumps(state))
+    with_owner = T.ref(deck_video.TASK_KIND, "deck-a", owner=str(project_deck))
+    assert _without_request_roots(lambda: deck_video.task_status(with_owner))["state"] == T.SUCCEEDED
+    # owner 없는 옛 접수증은 전과 같이 요청 문맥의 루트에서만 찾는다
+    legacy = T.ref(deck_video.TASK_KIND, "deck-a")
+    assert _without_request_roots(lambda: deck_video.task_status(legacy))["state"] == T.UNKNOWN

@@ -28,6 +28,25 @@ def test_openalex_bad_request_preserves_reason_without_retry(monkeypatch, data, 
     assert len(calls) == 1 and calls[0]['params']['search'] == 'Who is AI replacing?'
 
 
+@pytest.mark.parametrize("key", ["", "test-only-openalex-key"])
+def test_openalex_uses_optional_bearer_header(monkeypatch, key):
+    mod = load("study")
+    monkeypatch.setenv("OPENALEX_API_KEY", key)
+    sent = []
+    def get(url, **kwargs):
+        sent.append((url, kwargs))
+        return SimpleNamespace(status_code=200, raise_for_status=lambda: None,
+                               json=lambda: {"results": [], "meta": {"count": 0}})
+    monkeypatch.setattr(mod.requests, "get", get)
+    assert mod._search_openalex({"query": "biology"})["items"] == []
+    url, request = sent.pop()
+    assert url == "https://api.openalex.org/works"
+    assert "api_key" not in request["params"]
+    assert request["headers"].get("Authorization") == (f"Bearer {key}" if key else None)
+    mod._polite_get("https://example.test/other")
+    assert "Authorization" not in sent[0][1]["headers"]
+
+
 def test_openalex_error_detail_is_bounded(monkeypatch):
     mod = load('study')
     monkeypatch.setattr(mod, '_polite_get', lambda *a, **kw: SimpleNamespace(

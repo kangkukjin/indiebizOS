@@ -1,5 +1,6 @@
 """최종 결과 비교는 한 번으로 끝나며 사용자 목표·공개·기억 계약을 보존한다."""
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -673,3 +674,67 @@ def test_requested_comparison_does_not_require_generated_criteria(supervisor, mo
     monkeypatch.setattr('consciousness_agent.system_ai_call', lambda prompt, **kw: seen.append(prompt) or 'ACHIEVED')
     finish(supervisor, '최종 결과')
     assert len(seen) == 1 and supervisor.message in seen[0]
+
+
+def test_document_the_user_pointed_to_is_part_of_the_goal(supervisor, tmp_path, monkeypatch):
+    """ep6331: "설계서를 보고 구현해줘"의 설계서를 평가자가 못 봐, 요청 한 줄의 제목으로 범위를 읽었다."""
+    spec = tmp_path / '첫실험_설계서.md'
+    spec.write_text('# 첫 실험 설계서\n표본 한 건으로 두 판형을 만든다. 여러 매체 입력은 전체 구축 때 한다.')
+    supervisor.message = '영상 자동생성 설계서를 보고 구현해줘'
+    supervisor.configure({'task_framing': '의식이 좁힌 내부 규정', 'independent_review': True,
+                          'goal_documents': ['첫실험_설계서.md']})
+    spec.write_text('실행 중에 고쳐 쓴 판본')   # 실행이 목표 문서를 고쳐도 평가자는 처음 가리킨 판본을 본다
+    seen = []
+    monkeypatch.setattr('consciousness_agent.system_ai_call',
+                        lambda prompt, **kw: seen.append(str(prompt)) or 'ACHIEVED')
+    finish(supervisor, '표본 한 건의 두 판형을 만들었습니다.')
+    assert len(seen) == 1
+    assert '여러 매체 입력은 전체 구축 때 한다.' in seen[0] and '실행 중에 고쳐 쓴 판본' not in seen[0]
+    assert seen[0].index('## 사용자 원래 목표') < seen[0].index('## 사용자가 가리킨 문서') < seen[0].index('## 최종 응답')
+    assert '의식이 좁힌 내부 규정' not in seen[0]   # 문서 원문만 나른다. 의식의 규정은 여전히 평가에 안 들어간다
+    assert tc.get_goal_eval_outcome()['status'] == 'ACHIEVED'
+
+
+def test_pointed_document_missing_at_framing_is_reported_and_never_read_later(supervisor, tmp_path, monkeypatch):
+    supervisor.configure({'task_framing': '요청 처리', 'independent_review': True,
+                          'goal_documents': ['없는_설계서.md']})
+    (tmp_path / '없는_설계서.md').write_text('실행자가 나중에 써 넣은 기준')
+    seen = []
+    monkeypatch.setattr('consciousness_agent.system_ai_call',
+                        lambda prompt, **kw: seen.append(str(prompt)) or 'ACHIEVED')
+    finish(supervisor, '최종 결과')
+    assert '없는_설계서.md' in seen[0] and '이 문서를 읽지 못했습니다' in seen[0]
+    assert '실행자가 나중에 써 넣은 기준' not in seen[0]
+
+
+def test_request_without_a_pointed_document_has_no_document_section(supervisor, monkeypatch):
+    supervisor.configure({'task_framing': '요청 처리', 'independent_review': True})
+    seen = []
+    monkeypatch.setattr('consciousness_agent.system_ai_call',
+                        lambda prompt, **kw: seen.append(str(prompt)) or 'ACHIEVED')
+    finish(supervisor, '최종 결과')
+    assert '사용자가 가리킨 문서' not in seen[0]
+
+
+def test_standalone_comparison_reads_the_pointed_document(tmp_path, monkeypatch):
+    """감독 없이 도는 평가(prepare_standalone)도 같은 구획을 싣는다 — 보존본이 없으니 그때 읽는다."""
+    from final_evaluator import prepare_standalone
+    (tmp_path / 'spec.md').write_text('범위: 첫 실험 한 건')
+    runner = SimpleNamespace(project_path=str(tmp_path))
+    prepared = prepare_standalone(runner, '최종 결과', '설계서대로 해줘',
+                                  {'task_framing': '요청', 'goal_documents': ['spec.md']})
+    rows = prepared._evaluation_packet['goal_documents']
+    assert [(Path(r['path']).name, r['text']) for r in rows] == [('spec.md', '범위: 첫 실험 한 건')]
+
+
+def test_pointed_document_written_from_the_repository_root_is_found(supervisor, tmp_path, monkeypatch):
+    """의식이 프로젝트 기준이 아니라 저장소 기준(projects/이름/…)으로 경로를 적은 판단이 실제로 있었다."""
+    from final_evaluator import capture_goal_documents
+    repo = tmp_path / 'repo'
+    (repo / 'projects/demo/outputs').mkdir(parents=True)
+    (repo / 'projects/demo/outputs/spec.md').write_text('저장소 기준 경로의 설계서')
+    monkeypatch.setattr('runtime_utils.get_base_path', lambda: repo)
+    supervisor.configure({'task_framing': '요청', 'independent_review': True,
+                          'goal_documents': ['projects/demo/outputs/spec.md']})
+    rows = list(capture_goal_documents(supervisor).values())
+    assert len(rows) == 1 and rows[0]['chars'] == len('저장소 기준 경로의 설계서') and 'error' not in rows[0]

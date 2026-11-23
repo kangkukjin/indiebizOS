@@ -55,7 +55,7 @@ def _fill(keys) -> dict:
     for key in keys:
         head, _, sub = key.partition(".")
         target, name = (out["capability_focus"], sub) if sub else (out, head)
-        if name in ("assumptions", "guide_files"):
+        if name in ("assumptions", "guide_files", "goal_documents"):
             target[name] = [_sentinel(key)]
         elif name == "criteria":
             target[name] = [{"text": _sentinel(key), "user_quote": "", "fallback": "한계를 명시"}]
@@ -129,6 +129,15 @@ def _assembled_text(co: dict) -> str:
     plain = {k: v for k, v in co.items() if k not in ("needs_clarification", "deep_research", "deep_execution")}
     with patch.object(deep_execution, "_file_settings", lambda: {}):
         parts.append(compile_user_command("표식 요청", plain))
+    # goal_documents — 사용자가 가리킨 문서가 최종 평가자 입력의 목표 쪽에 실리는 경로(실제 보존·조립 함수)
+    from types import SimpleNamespace
+    from final_evaluator import Evaluator, goal_document_sections
+    from model_result_view import evidence_store
+    seen = []
+    with patch("consciousness_agent.system_ai_call", lambda prompt, **kw: seen.append(str(prompt)) or "ACHIEVED"):
+        Evaluator()._evaluate_achievement("표식 요청", "", "응답", "", goal_documents=goal_document_sections(
+            SimpleNamespace(framing=co, project_path=".", store=evidence_store())))
+    parts.extend(seen)
     return "\n".join(p for p in parts if p)
 
 

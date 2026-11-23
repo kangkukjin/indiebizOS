@@ -265,6 +265,7 @@ class ConsciousnessAgent:
                 "task_framing": str,       # 지금 풀어야 할 문제 정의
                 "criteria": list,          # 실행자가 참고할 결과 메모
                 "independent_review": bool, # 별도 검토가 필요하다고 판단한 경우만 True
+                "goal_documents": list[str], # 사용자가 요청에서 가리킨 문서의 경로 — 평가자가 목표로 읽는다
                 "capability_focus": {
                     "hint": str                # 입력·출력·의존 관계·불확실성
                 },

@@ -32,6 +32,63 @@ def comparison_goal(message, history):
             if isinstance(m, dict) and m.get('role') == 'user' and m.get('content')]}
 
 
+def capture_goal_documents(controller, framing=None):
+    """사용자가 요청에서 가리킨 문서의 원문을, 의식이 그 경로를 적은 시점에 보존한다.
+
+    "이 설계서를 보고 구현해줘"의 목표는 요청문이 아니라 그 문서 안에 있다(ep6331: 평가자가 요청 한 줄의
+    제목으로 범위를 읽어, 설계서가 첫 실험 밖으로 둔 일을 빠진 요구로 셌다). 어느 문서인지는 의식이
+    goal_documents 로 적고, 하네스는 원문만 나른다 — 의식의 해석·조건은 여전히 평가에 들어가지 않는다.
+    실행이 끝난 뒤가 아니라 규정이 선 때 뜬다: 실행 중에 문서가 고쳐지거나 새로 생겨도 평가자는 사용자가
+    가리킨 판본과 결과를 비교한다(같은 경로는 처음 본 것이 남고, 그때 읽지 못한 경로를 나중에 다시 읽지 않는다).
+    """
+    import unicodedata
+    from runtime_utils import get_base_path
+    from supervisor_content import TEXT_SUFFIXES
+    kept = getattr(controller, "_goal_documents", None)
+    if kept is None:
+        kept = controller._goal_documents = {}
+    names = ((controller.framing if framing is None else framing) or {}).get("goal_documents")
+    if not isinstance(names, list):
+        return kept
+    # 의식은 경로를 프로젝트 기준으로도, 저장소 기준(projects/이름/…)으로도 적는다. 프로젝트를 먼저 본다.
+    roots = list(dict.fromkeys((Path(getattr(controller, "project_path", None) or ".").resolve(),
+                                Path(get_base_path()).resolve())))
+    for name in names:
+        if not isinstance(name, str) or not name.strip().strip("`'\""):
+            continue
+        name = name.strip().strip("`'\"")
+        # 한글 파일명은 디스크의 자모 분해 여부가 볼륨마다 다르다. 적힌 꼴 그대로를 먼저 본다.
+        forms = dict.fromkeys((name, unicodedata.normalize("NFC", name), unicodedata.normalize("NFD", name)))
+        paths = [(root / form).resolve() for root in roots for form in forms]
+        path = next((p for p in paths if p.is_file()), paths[0])
+        key = str(path)
+        if key in kept:
+            continue
+        try:
+            if path.suffix.lower() not in TEXT_SUFFIXES:
+                raise ValueError("본문을 글자로 실을 수 있는 형식이 아닙니다")
+            content = path.read_bytes().decode("utf-8")
+            ref = controller.store.evidence(content)
+            kept[key] = {"path": key, "evidence_id": ref["id"], "hash": digest(content), "chars": len(content)}
+        except (OSError, UnicodeError, ValueError) as exc:
+            kept[key] = {"path": key, "error": str(exc)}
+    return kept
+
+
+def goal_document_sections(controller):
+    """평가자에게 건넬 '사용자가 가리킨 문서'. 감독 없이 도는 평가는 보존본이 없어 여기서 처음 읽는다."""
+    from cognitive_eval import bounded_attachment
+    rows = []
+    for record in capture_goal_documents(controller).values():
+        if record.get("error"):
+            rows.append({"path": record["path"], "error": record["error"]})
+            continue
+        text = controller.store.read_evidence(record["evidence_id"], 0, None)["text"]
+        rows.append({"path": record["path"], "text": bounded_attachment(record["path"], text),
+                     "hash": record["hash"], "chars": record["chars"]})
+    return rows
+
+
 def runtime_calls(store, shown_result):
     """실행 결과의 원 증거에서 실제로 호출된 액션과 넘어간 대상을 읽는다(ep4211).
 
@@ -245,6 +302,7 @@ def prepare(controller, tool_calls=None):
         "images": images, "calls": [], "context": context,
         "criteria": json.dumps(criteria, ensure_ascii=False),
         "conversation_history": copy.deepcopy(getattr(controller, "history", [])),
+        "goal_documents": goal_document_sections(controller),
     }
     controller._evaluation_snapshot = {"response": controller.store.manifest(), "files": snapshots,
                                        "visuals": copy.deepcopy(context['visual_evidence']),
@@ -352,6 +410,7 @@ def invoke(controller, prompt="", *, phase="final"):
         evaluation_context=json.dumps(packet["context"], ensure_ascii=False),
         evaluation_policy=POLICY + FINAL_POLICY,
         full_response=True, evaluation_attachments=packet.get('attachments'),
+        goal_documents=packet.get('goal_documents'),
     )
     packet["selection_sources"] = getattr(evaluator, "evaluation_sources", [])
     if phase == 'final':

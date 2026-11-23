@@ -213,3 +213,18 @@ def test_extra_round_budget_keeps_original_goal_without_reframing(evaluation_cas
     case.run(rounds=3)
     assert len(case.calls) == 1
     assert 'CSV와 PDF 저장' in case.calls[0] and case.runner.ai.stream_calls == 0
+
+
+def test_goal_outcome_survives_pretty_printed_and_unmarked_objects():
+    """2026-11-20 ep6331 재생: 같은 입력 12회 중 2회가 판정은 났는데 사유 칸이 비었다."""
+    outcome = {"status": "ACHIEVED", "reason": "첫 실험을 구현했다", "evidence": ["두 판형"], "remaining": ["실물 미측정"]}
+    pretty = "ACHIEVED\n\nGOAL_OUTCOME: " + json.dumps(outcome, ensure_ascii=False, indent=2)
+    unmarked = "UNKNOWN\n\n" + json.dumps({**outcome, "status": "UNKNOWN"}, ensure_ascii=False)
+    fenced = "ACHIEVED\nGOAL_OUTCOME:\n```json\n" + json.dumps(outcome, ensure_ascii=False) + "\n```"
+    for text, status in ((pretty, "ACHIEVED"), (unmarked, "UNKNOWN"), (fenced, "ACHIEVED")):
+        parsed = cognitive_eval.parse_goal_outcome(text)
+        assert parsed["goal_status"] == status and parsed["goal_reason"] == "첫 실험을 구현했다"
+        assert parsed["remaining"] == ["실물 미측정"]
+    # 판정 객체의 꼴이 아닌 것은 여전히 미확정이다
+    assert cognitive_eval.parse_goal_outcome('ACHIEVED\n{"note": "다른 객체"}')["goal_status"] == "UNKNOWN"
+    assert cognitive_eval.parse_goal_outcome('GOAL_OUTCOME: {"status":"ACHIEVED"}')["goal_status"] == "UNKNOWN"

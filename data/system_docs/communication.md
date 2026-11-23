@@ -2,7 +2,7 @@
 title: 통신·연동
 scope: 채널 추상화, Gmail/Nostr, 자동응답 V3, 에이전트 위임 체인(구 delegation.md)
 owner_code: channel_engine.py, channel_poller.py, auto_response.py, indienet.py, gmail.py, agent_communication.py, agent_runner.py, calendar_manager.py, chat_streams.py, chat_runs.py, execution_workers.py, vocabulary_state.py, vocabulary_lifecycle.py
-last_updated: 2026-11-19
+last_updated: 2026-11-24
 see_also: [architecture.md, scheduler_guide.md, technical.md]
 ---
 
@@ -230,6 +230,12 @@ Nostr 키는 IndieNet identity와 연동 가능:
 구체적인 설치·권한·파일 전송 범위는 [헬퍼](../../helper/README.md), [원격폰](../guides/remote_phone.md), [기기 작업 전달과 재기동](technical.md#기기-작업-전달과-재기동)을 따른다.
 
 **앱·AI의 공용 제어**: PC·Android OS와 브라우저 창·탭 조작은 등록된 제어 드라이버로 연결한다. `PC제어`·`Android제어`의 후속 확인은 최초 접수증·요청 ID를 그대로 사용한다. 원격 상태는 실행마다 새로 읽고 접수 뒤 미확인을 실패로 단정해 재전송하지 않는다. [대상별 진입점·검증 범위](architecture.md#조작면-제어-드라이버).
+
+### 070 회선으로 전화 걸기
+
+`전화걸기` 스크립트는 국내 전화 발신 요청을 접수한다. 수신자는 주소록에서 찾거나 사용자가 그 턴에 직접 알려 준 번호로 지정한다. 동명이인이거나 번호가 여럿이면 `choosing`으로 후보를 돌려주고 사용자가 고른 뒤 발신한다. 상대가 본인이라고 확인하면 통화 비서가 용건을 전한다.
+
+허브가 통화를 맡으므로 대화창을 닫아도 원래 턴에 최종 보고가 남는다. `task_ref`로 기다리거나 같은 접수증으로 상태를 조회한다. 발신 여부가 불명인 `unknown`에서는 자동 재발신하지 않는다. 회선 설정과 실회선 검증 범위는 [발신 가이드](../guides/outbound_call.md)와 [구현 기록](../../docs/SEAM_REPAIRS_DESIGN_2026_11_21.md)을 따른다.
 
 ### 미디어 통신 — 통화와 확장관계의 카메라·마이크·스피커 (2026-10-13)
 

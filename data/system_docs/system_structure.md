@@ -2,7 +2,7 @@
 title: 시스템 구조 가이드
 scope: 의식·실행에 주입하는 자기 소개와 능력 지도. 코드 트리는 필요할 때 조회한다.
 owner_code: prompt_builder.py, consciousness_agent.py
-last_updated: 2026-11-19
+last_updated: 2026-11-24
 see_also: [anatomy.md, vision.md, architecture.md, technical.md, memory.md, ibl.md]
 ---
 
@@ -24,8 +24,8 @@ IndieBiz OS는 사용자의 의도와 판단을 돕는 **인지 외골격**이�
 
 ## 생각과 실행의 흐름
 
-시스템 AI와 프로젝트 에이전트는 기억을 회상한 뒤 요청을 분류한다. 조회·소개는 기존 EXECUTE 문맥에서 수행하고, THINK와 사용자가 요청한 수리는 의식이 이번 문제를 새로 규정한다. 일반 THINK의 심층실행에서 실행자는 첫 결과를 얻은 뒤 의식과 방향을 다시 본다.
-실행자가 결과를 확인하고, 의식이 독립 검토를 선택한 경우 평가자가 사용자 목표와 최종 답변·제출물을 한 번 비교한다. 응답 전달 후에는 장기 기억에 남길 내용을 선별한다.
+시스템 AI와 프로젝트 에이전트는 기억을 회상한 뒤 요청을 분류한다. 조회·소개는 기존 EXECUTE 문맥에서 수행하고, THINK와 사용자가 요청한 수리는 의식이 이번 문제를 새로 규정한다. 일반 THINK의 심층실행에서 실행자는 첫 결과를 얻은 뒤 의식과 방향을 다시 본다. 선택지가 갈리면 현재 턴의 문제공간차트에 관측·선택 이유·다음 행동을 기록한다.
+실행자가 결과를 확인하고, 의식이 독립 검토를 선택한 경우 평가자가 사용자 목표(요청에서 기준으로 지목해 보존한 문서 포함)와 최종 답변·제출물을 한 번 비교한다. 응답 전달 후에는 장기 기억에 남길 내용을 선별한다.
 모델은 역할과 현재 기어·핀으로 정해진다. 실제 배정은 `data/model_gear.json`과 모델 리졸버에서 확인한다.
 
 ## 더 알아볼 곳
@@ -155,7 +155,7 @@ indiebizOS/
 │   │   ├── warehouse_likes.py   # 좋아요·창고 점수(0~3)
 │   │   │  # === 런처 웹 표면 (기질/정체 분리, 2026-07-22) ===
 │   │   ├── launcher_app_*.py    # 탭별 기질 모듈 (common/warehouse/autopilot/manual/appmode)
-│   │   ├── launcher_surface_remote.py # 원격 런처 조립 (PC의 일부, 5탭)
+│   │   ├── launcher_surface_remote.py # 원격 런처 조립 (PC의 웹 표면)
 │   │   ├── launcher_surface_phone.py  # 폰 네이티브 조립 (독립 시스템, 3탭)
 │   │   └── launcher_web_shell.py / launcher_web_render.py / launcher_render_core.py
 │   │

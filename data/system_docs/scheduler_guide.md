@@ -2,7 +2,7 @@
 title: 스케줄러 가이드
 scope: 정기 작업 스케줄, 트리거 엔진, 워크플로우, 캘린더 연동
 owner_code: scheduler.py, trigger_engine.py, workflow_engine.py, workflow_contract.py, calendar_actions.py, calendar_manager.py
-last_updated: 2026-11-19
+last_updated: 2026-11-24
 see_also: [architecture.md, communication.md, memory.md]
 ---
 
@@ -73,7 +73,7 @@ see_also: [architecture.md, communication.md, memory.md]
 
 **시스템 AI 예약 위임의 세션**: 예약 문장이 `[others:delegate]{scope:"system"}`으로 맡긴 새 작업은 시스템 AI의 **가장 최근에 생성한 세션**에서 실행·기록하고 그 세션의 대화 맥락을 읽는다. 예약 응답이 갱신하는 수정 시각은 선택 기준으로 쓰지 않는다. 새 세션이 없을 때만 ‘기존 대화’를 사용한다. 선택은 작업 ID에 영속 보존하며, 후속 결과·재기동 후 재개는 그 사이 새 세션이 생겨도 원래 세션으로 돌아온다. 선택한 세션에서 다른 턴이 실행 중이면 대기한다. 앱메이커·리허설 대화는 선택 대상이 아니다. 과거 기록을 옮기지는 않는다.
 
-**원격 실행을 예약할 때**: 저장할 IBL 원문과 원격으로 하달할 `code` 문자열 각각에 현재 판본을 고정한다. 긴 기기 작업은 접수증을 받아 같은 작업의 상태·결과를 회수한다. 스케줄 발화, 기기 접수, 실제 출력 완료는 다른 사건이며 응답 지연만으로 새 실행을 예약하지 않는다. 폰 영상·음성은 장치의 권한·준비·실제 출력 상태를 확인한다. [원격폰](../guides/remote_phone.md) · [미디어 세션](../guides/media_session.md).
+**원격 실행을 예약할 때**: 예약에 저장할 IBL 원문에는 판본을 명시한다. 그 안에서 등록 PC·폰에 `op:ibl`로 보내는 `code`의 판본은 전송할 때 허브가 고정하므로 내부 헤더는 생략할 수 있다. 긴 기기 작업은 접수증을 받아 같은 작업의 상태·결과를 회수한다. 스케줄 발화, 기기 접수, 실제 출력 완료는 다른 사건이며 응답 지연만으로 새 실행을 예약하지 않는다. 폰 영상·음성은 장치의 권한·준비·실제 출력 상태를 확인한다. [원격폰](../guides/remote_phone.md) · [미디어 세션](../guides/media_session.md).
 
 ### 3. 요일 코드 (weekdays)
 weekly 타입에서 사용합니다. 리스트로 여러 요일 지정 가능:

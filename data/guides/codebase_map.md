@@ -117,7 +117,7 @@ indiebizOS/
 │   │   ├── warehouse_likes.py   # 좋아요·창고 점수(0~3)
 │   │   │  # === 런처 웹 표면 (기질/정체 분리, 2026-07-22) ===
 │   │   ├── launcher_app_*.py    # 탭별 기질 모듈 (common/warehouse/autopilot/manual/appmode)
-│   │   ├── launcher_surface_remote.py # 원격 런처 조립 (PC의 일부, 5탭)
+│   │   ├── launcher_surface_remote.py # 원격 런처 조립 (PC의 웹 표면)
 │   │   ├── launcher_surface_phone.py  # 폰 네이티브 조립 (독립 시스템, 3탭)
 │   │   └── launcher_web_shell.py / launcher_web_render.py / launcher_render_core.py
 │   │

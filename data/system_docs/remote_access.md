@@ -2,7 +2,7 @@
 title: 원격 접속
 scope: Cloudflare Tunnel, 원격 Finder/런처, 세션 인증, 상주 PC·폰 손발, 미디어 연결, NAS 연동
 owner_code: api_tunnel.py, api_nas.py, api_launcher_web.py, launcher_surface_remote.py, launcher_react.py, nas_*.py
-last_updated: 2026-11-19
+last_updated: 2026-11-24
 see_also: [architecture.md, technical.md, ibl.md]
 ---
 
@@ -95,6 +95,8 @@ Windows에서 사용자 세션 헬퍼와 무인 관리 서비스를 같은 PC의
 상주 PC는 USB를 빼도 사용자 로그인 때 다시 연결한다. Windows 신규 설치는 HKCU Run을 쓰고 기존 예약 작업 설치는 유지한다. 최소 연결에는 선택 미디어 설치가 필요하지 않다. 미디어 도구 누락이나 자동 시작 설정 경고는 현재 연결과 구분해 로컬 관리 화면·중앙의 능력 보고에서 확인한다. 구형 설치는 헬퍼 교체가 필요하다. [설치와 OS별 조건](../../helper/README.md).
 
 AI의 원격 실행은 대상 device_id·workspace·작업 접수증을 보존한다. 시간 초과는 실행 실패와 다르므로 같은 접수증으로 회수한다. Windows 출력은 새 헬퍼에서 UTF-8 경로를 사용하고, 셸 인용·종료 코드·부팅 확인은 [원격 PC 설정 검증](../../docs/REMOTE_PC_SETUP_VERIFICATION.md)을 따른다. 폰에는 `op:ibl` 또는 info에서 계약1을 확인한 뒤 `op:shell/python`을 보낸다. 폰은 별도 프로세스의 앱 UID로 실행하며 원격 참조를 중앙 참조처럼 읽지 않는다. [원격폰 기능 범위](../guides/remote_phone.md).
+
+폰의 문서를 읽으려면 Android 앱에서 **폴더 읽기 허용**을 누르고 시스템 선택기에서 폴더를 고른다. 앱은 선택한 폴더의 읽기 권한을 보존한다. 폰의 Python 모듈 `phone_document_folders`에서 `readable_folders()`로 승인된 폴더를 찾고, `folder_documents(folder)`가 돌려준 문서 ID를 `open_document(folder, document_id)`에 넘겨 읽는다.
 
 중앙 AI의 `connected_limbs`는 장치 이름·ID·OS·종류·어댑터, 기기가 능력 보고로 신고한 몸(`body` — 응답하는 IndieBiz OS)과
 헬퍼 수준 실행 수단(`own`), 사용자가 알려준 배치·용도와 공유 드라이버 참조를 소개한다. `body`가 있는 기기에는 IBL 문장을
@@ -256,7 +258,7 @@ Cloudflare 발급(`cdn_provision`)은 터널뿐 아니라 R2 캐시 Worker 까�
 외부에서 시스템 AI와 프로젝트 에이전트를 제어합니다.
 
 ### 기능
-- **시스템 AI 채팅**: IndieBiz OS 전체 제어
+- **시스템 AI 채팅**: 자율주행 대화에서 현재 세션이 실행자에게 보내는 문맥 크기(토큰)를 확인한다. 발화 옆 복사 아이콘으로 사용자 메시지와 완료된 답변의 원문을 복사할 수 있다.
 - **프로젝트 에이전트 채팅**: 개별 프로젝트 AI와 대화
 - **스위치 실행**: 원클릭으로 자동화 작업 실행
 - **조종실 정보**: 기존 모델 기어·주행기록·IBL 실행 아래, 맨 하단에 손발 기기/업데이트

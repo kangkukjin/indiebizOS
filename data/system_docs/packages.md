@@ -2,7 +2,7 @@
 title: 도구 패키지 시스템
 scope: 패키지 구조(handler/tool.json), 설치 절차, 설치 패키지 목록(수·표=빌드 파생). IBL 어휘는 코어 `ibl_nodes_src`와 패키지 `ibl_actions.yaml`이 소유권별 정본이며, op 분기 패키지는 `_OP_DISPATCHERS` 표준 채택.
 owner_code: package_manager.py, tool_loader.py
-last_updated: 2026-11-19
+last_updated: 2026-11-24
 see_also: [architecture.md, ibl.md]
 ---
 
@@ -362,6 +362,8 @@ POST /packages/{id}/uninstall은 사람의 요청임(`api_vocabulary.human_autho
 | 기능 | 기존 어휘·구현 | 상세 계약 |
 | --- | --- | --- |
 | 연구 자료실·질문 | `notebook`의 `self:notebook` + 코어 `self:project`의 대화 연산 | [연구](../guides/research_project.md) · [질문](../guides/research_questions.md) |
+| 웹 원문·학술 검색 | `web`의 `sense:crawl`은 정적 404·410을 `not_found`로 반환한다. 보관본은 별도로 조회한다. 논문 검색은 `study`의 `sense:paper`를 사용한다. | [검색과 보관본 인용](../guides/web_search.md) |
+| 070 전화 발신 | `self:script`의 `전화걸기`가 접수하고 허브가 회선을 통해 발신한다. | [발신 설정과 접수증](../guides/outbound_call.md) |
 | 내장 브라우저 | `browser-action`의 `limbs:browser`, `driver:embedded` | [브라우저](../guides/browser_action.md) |
 | 상주 PC·폰 손발 | `guest-helper`의 `limbs:guestpc`, PC 명령/폰 `op:ibl` 어댑터 | [헬퍼](../guides/guest_helper.md) · [폰](../guides/remote_phone.md) |
 | 미디어 세션 | backend 세션 서비스 + 기존 `self:script`의 `미디어세션` | [미디어](../guides/media_session.md) |

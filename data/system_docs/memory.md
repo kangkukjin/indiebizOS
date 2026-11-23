@@ -10,7 +10,7 @@ owner_code: >
   final_evaluator.py, distill_queue.py, execution_identity.py, pursuit_history.py, execution_trace.py,
   tree_recall.py, associative_recall.py, cognitive_recall.py,
   unified_distill.py, distill_route.py, distill_health_audit.py, recurring_failure_audit.py
-last_updated: 2026-11-19
+last_updated: 2026-11-24
 see_also: [architecture.md, ibl.md]
 ---
 
@@ -157,6 +157,8 @@ see_also: [architecture.md, ibl.md]
 
 `self:project`의 `thread_update`·`thread_messages`로 질문을 갱신·조회하고, `self:notebook`으로 해당 대화의 자료를 검색·이어 읽는다. 낡은 `expected_revision`은 충돌로 반환하며 이력을 덮어쓰지 않는다. 질문의 `answered` 종결에는 잠정 답변·지지 근거·빈 gaps와 반박별 검토 판단이 필요하다. 종결은 참 인증이 아니며 새 발견을 반영하면 다시 열린다. 다음 턴에는 작은 질문 요약만 자동 회수하고 세부 근거는 필요할 때 읽는다.
 
+연구 질문의 `change`에는 그 판본에서 달라진 관측·판단·시도의 관계와 인용을 기록할 수 있다. 다음 시험이 이미 인계됐으면 그 시험부터 진행하고, 이유나 근거가 빠졌으면 같은 대화의 해당 판본을 연다. [연구 질문과 판단 이력](../guides/research_questions.md)
+
 질문 요약에는 주체·판본 지문(`revision_digest`)과 생략 필드·근거 참조를 남긴다. 상세 회수는 요약과 같은 판본을 선택하며 최신 질문을 옛 요약에 섞지 않는다. 실행자는 보고서를 작성할 때 질문에 연결된 판본으로 주장을 확인한다. 선택된 독립 검토에서는 사용자 목표와 최종 답변·제출물을 대조한다. 일반 프로젝트 심층연구도 실제 대화/과제 신원으로 자료를 보존하지만 시스템 AI·회원 대화의 자동 연결은 아직 지원하지 않는다. [구현 범위와 검증](../../docs/RESEARCH_ABILITY_REPAIR_2026_11_04.md).
 
 이는 모든 대화의 심층 기억에 자료 전문을 쌓는 경로가 아니다. 연구의 자료 모드·대화 경계와 최종 응답 후 장기 기억 선별은 각각 유지한다. [연구 프로젝트](../guides/research_project.md) · [질문 사용법](../guides/research_questions.md) · [근거 계약](../../docs/RESEARCH_QUESTION_EVIDENCE_CONTRACT_2026_10_13.md).
@@ -217,7 +219,8 @@ IBL 유무 대조가 없으므로 언어 도입 자체가 순비용 증가의 �
 - **조인(2026-08-21)**: 에피소드에 `task_id` 가 실려 **쓰기 관문 원장(`write_ledger`) ↔ episode ↔ tasks** 3중 조인이 닫혔다 — "이 파일이 왜 바뀌었나"를 요청 원문까지 한 호출로 거슬러 오른다(`[self:body]{op:"writes"}`).
 - **실행 통합 조회(2026-09-11, `docs/EXECUTION_TRACE_VIEW_DESIGN_2026_09_11.md` §11–14)**: 에피소드·궤적·쓰기 원장·과제 원장·감독 작업대를 **읽기 전용**으로 한 페이지에 합쳐 보는 통로 — 원장 물리 통합이 아니라 소유자별 strict reader 의 조합이다(`backend/services/execution_trace.py`, 범위 해소 `execution_trace_scope.py`, 읽기 원시 `base/trace_read.py`·`base/episode_trace_reader.py`). HTTP `GET/POST /world-pulse/episodes/{id}/trace`·`/document`, task/run 은 `POST /world-pulse/execution-trace`(`backend/surface/api_execution_trace.py`); 소비처는 조종실 주행기록의 요청 행 펼치기. 로컬/원격 런처 인증 뒤이며 공개 경로가 아니다. 개요에는 원문을 싣지 않고 서버 발행 참조의 별도 페이지로 열며, 비용은 `model.usage` 의 `accounting=billable_usage` 만 합산한다(snapshot·boundary·cost.json 미합산). 범위를 증명 못하는 옛 run/write·FK 없는 옛 메시지는 `ambiguous`/`missing`/`partial` 로 드러내고 추정 조인하지 않는다. 새 IBL 낱말 없음(`[self:body]{op:"trajectory"}` 호환 유지).
 - **태스크 명시 바인딩(2026-09-06 ep2905)**: 이벤트 루프 *한 스레드*에서 여러 턴이 동시에 열리므로 thread-local task_id 를 시작 시점에 상속하면 *이웃 턴의* 태스크를 물려받는다(시스템 AI 턴이 설계 에이전트의 진행 중 task 를 받아 run 공유·조기 종료, 30일 12건). WebSocket 스트림 핸들러는 `start_episode(…, task_id=)` 로 자기 태스크를 먼저 정해 넘기고, None 일 때만 상속(동기 워커 진입점). 관문 `test_episode_task_binding_2026_09_06.py`.
-- **개별 회상**: 턴 시작에 현재 요청으로 과거 요청을 검색해 번호·날짜·행위자·발췌를 최대 3건 제시한다. 실행 중에는 `[self:body]{op:"trajectory",view:"search",query:"대상이나 작업명"}`으로 찾고 해당 번호의 원문을 연다. 상세가 만료되면 요청 요약만 남았다고 표시한다.
+- **개별 회상**: 검색 대상은 보존된 실사용 요청문이다. 원장에서 드문 대상 이름은 한 낱말로도 찾을 수 있다. 결과에만 등장한 이름은 검색에서 빠질 수 있으므로 당시 작업의 결과는 `trace_args`로 원문을 열어 확인한다. [과거 요청 검색](../guides/body.md)
+  - 턴 시작에 현재 요청으로 과거 요청을 검색해 번호·날짜·행위자·발췌를 최대 3건 제시한다. 실행 중에는 `[self:body]{op:"trajectory",view:"search",query:"대상이나 작업명"}`으로 찾고 해당 번호의 원문을 연다. 상세가 만료되면 요청 요약만 남았다고 표시한다.
   - (단, 프로젝트 에이전트에는 `attempt_log` 테이블에 라운드별 시도·교훈을 적는 더 미세한 메커니즘이 별도로 존재.)
 
 ## 4. 절차 기억 — IBL 액션 + 워크플로우 + 해마 (핵심 학습 루프)

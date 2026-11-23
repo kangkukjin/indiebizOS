@@ -122,5 +122,41 @@ def test_content_only_snapshot_is_not_reused_for_metadata(monkeypatch, tmp_path)
     assert len(calls) == 2
 
 
+@pytest.mark.parametrize("status", [404, 410])
+def test_missing_response_ends_collection_before_browser_or_cache(monkeypatch, tmp_path, status):
+    crawl = load_sibling(WEB, "tool_webcrawl")
+    from types import SimpleNamespace
+    monkeypatch.setattr(crawl, "_http_get", lambda url: SimpleNamespace(status_code=status, url=url))
+    monkeypatch.setattr(crawl, "has_curl_cffi", lambda: False)
+    monkeypatch.setattr(crawl, "_decode_body", lambda *a: pytest.fail("오류 본문 해석"))
+    load = crawl.load_sibling
+
+    def sibling(anchor, name):
+        assert name != "webcrawl_embedded"
+        return load(anchor, name)
+
+    monkeypatch.setattr(crawl, "load_sibling", sibling)
+    result = crawl.crawl_website("https://example.test/missing", project_path=str(tmp_path))
+    assert result["success"] is False and "source_ref" not in result
+    assert result["http_status"] == status and result["error_type"] == "not_found"
+    assert "Wayback" in result["error"] and result["methods_tried"] == ["requests"]
+
+
+@pytest.mark.parametrize("status", [403, 429, 503])
+def test_browser_recovery_preserves_observed_static_status(monkeypatch, status):
+    from types import SimpleNamespace
+    crawl = load_sibling(WEB, "tool_webcrawl")
+    monkeypatch.setattr(crawl, "_crawl_static", lambda *a: {
+        "success": False, "method": "requests", "http_status": status})
+    async def collect(*args):
+        return {"success": True, "method": "embedded", "text": "rendered", "length": 8}
+    monkeypatch.setattr(crawl, "load_sibling", lambda *a: SimpleNamespace(prepare=lambda: True, collect=collect))
+    monkeypatch.setattr(crawl, "_run_async", asyncio.run)
+    result = crawl._crawl_website_impl("https://example.test/recovered")
+    assert result["success"] and result["text"] == "rendered"
+    assert result["static_http_status"] == result["stages"][0]["http_status"] == status
+    assert result["stages"][-1]["stage"] == "내장 브라우저"
+
+
 if __name__ == '__main__':
     raise SystemExit(pytest.main([__file__]))

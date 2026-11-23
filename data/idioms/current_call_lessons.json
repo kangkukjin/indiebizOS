@@ -76,8 +76,8 @@
     {
       "name": "검색묶음추리기",
       "source_edition": 2,
-      "source_sha256": "39ac8328c1e251e1e7e15c5c031f64acc248de91609e00688d604fbb6fe7da00",
-      "inputs": "질의들은 {source,query} 목록이며 section·type·sort·days를 더할 수 있다. 기간은 모든 질의에 적용할 일수이고 생략·0이면 기간 제한이 없다. 게시일을 주지 않는 출처는 기간을 받지 못하므로 날짜가 필요한 질의에만 days를 준다. 개수는 질의당 상한(기본 6)이다. 반환 Record의 items는 section·source·query·title·url·summary·dates 행, queries는 질의별 ok·received·shown·error, failed는 실패한 질의 수다. 한 질의의 실패가 다른 질의를 막지 않는다.",
+      "source_sha256": "19356bd09325a980eaeaa496e2b8e9a68cce3f828c657bf835515a62af9e1e4d",
+      "inputs": "질의들은 {source,query} 목록이며 section·type·sort·days를 더할 수 있다. 기간은 모든 질의에 적용할 일수이고 생략·0이면 기간 제한이 없다. 게시일을 주지 않는 출처는 기간을 받지 못하므로 날짜가 필요한 질의에만 days를 준다. 개수는 질의당 상한(기본 6)이다. 선택 순서기준은 행에서 숫자를 계산하는 순수 람다다. 주면 모든 후보에 rank를 붙여 오름차순으로 읽는다. 반환 Record의 items는 section·source·query·title·url·summary·dates 행, queries는 질의별 ok·received·shown·error, failed는 실패한 질의 수다. 한 질의의 실패가 다른 질의를 막지 않는다.",
       "example": "#!ibl edition=2\nreturn [fn:검색묶음추리기]{질의들:[{source:\"naver\",query:\"도서관 휴관일\",type:\"news\",days:30},{source:\"ddg\",query:\"library closed days\"}],개수:5}",
       "returns": "Record",
       "intent": "출처가 다른 여러 질의를 한 번에 검색해 제목·주소·요약·날짜를 같은 열로 모으고 질의별 성공·실패를 볼 때. 같은 출처의 여러 질의는 search의 queries로 충분하다. 요약·판정은 하지 않는다.",

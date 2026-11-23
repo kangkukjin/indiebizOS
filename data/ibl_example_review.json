@@ -1760,7 +1760,7 @@
    "fields": {
     "description": "a7e2a6285c10",
     "target_description": "97783fe8f197",
-    "implementation": "84a9fe71d7c4",
+    "implementation": "5a7e8729cafe",
     "returns": "3c22349f8d0b",
     "target_key": "0cacf69ab63c",
     "params": "d0374971be33",
@@ -1769,8 +1769,8 @@
     "router": "ebbb1532efbc",
     "tool": "6b90f82ab8ac"
    },
-   "reviewed": "2026-10-20",
-   "examples": 55
+   "reviewed": "2026-11-23",
+   "examples": 10
   },
   "sense:crypto": {
    "fields": {

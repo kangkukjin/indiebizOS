@@ -294,6 +294,19 @@ def test_deleted_derived_index_rebuilds_from_saved_bytes(lib):
     assert lib.search('교육')['items'][0]['version_ref'] == receipt['version_ref']
 
 
+def test_missing_crawl_is_logged_without_a_full_material(lib):
+    from research_capture import capture
+    tid = lib.store.create_thread('404 연구')['id']
+    run, _ = lib.store.begin_run(tid, '원문', '1')
+    ctx = dict(project_uid=lib.store.uid, epoch=lib.store.epoch, path=str(lib.store.path),
+               thread_id=tid, run_id=run)
+    failure = {"success": False, "http_status": 404, "error_type": "not_found", "error": "HTTP 404"}
+    result = capture(ctx, {"tool": "crawl_website", "research_coverage": "full"},
+                     {"url": "https://example.test/missing"}, failure, '1')
+    assert result == failure
+    assert ResearchLibrary(lib.store, tid).sources()['items'] == []
+
+
 def test_capture_copies_expiring_source_and_ignores_display_changes(lib, monkeypatch):
     import research_capture
     from common.spill import spill_write

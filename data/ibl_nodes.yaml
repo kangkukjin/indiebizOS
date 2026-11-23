@@ -2658,8 +2658,8 @@ nodes:
               - queries
         lands_on: hub
         path_audited:
-          at: '2026-11-17'
-          impl: 586b08719009bd92
+          at: '2026-11-23'
+          impl: 194aed1d8b212672
         aliases:
           limit:
           - count
@@ -2776,8 +2776,8 @@ nodes:
               items: List<Record>
         lands_on: hub
         path_audited:
-          at: '2026-11-17'
-          impl: 586b08719009bd92
+          at: '2026-11-23'
+          impl: 194aed1d8b212672
         returns: items
         side_effect: false
         fixture: '[sense:crawl]{url: "https://example.com"}'
@@ -2786,7 +2786,7 @@ nodes:
         target_description: 'url 필수(http/https). op=content(기본): 전문·문단 items(url·paragraph_index), 제목은 봉투 title(주소마다읽기는 각 문단에 title도 보존). links: items(text·url·href·source_url·title·rel·link_index), 상대 링크를 해소하며 HTTP(S)만 수집한다. metadata: 관측별 items(field·value·raw·source·source_url·url·title), 날짜 normalized는 ISO 파싱 가능할 때만, 없으면 null. 서로 다른 발행일은 각각 보존하고 일반 time은 date로 남겨 발행일로 추정하지 않는다. PDF는 내장 정보(source pdf.info.*)와 첫 쪽 최대 글꼴 줄(pdf.page[1].largest_font)을 제목 관측으로, 문서 안 URI를 links로 낸다. 파일명은 제목으로 내지 않으며 관측이 없으면 title은 빈 문자열. 부분 구조 수집은 structure_errors로 알린다. max_length는 모델 표시 예산(기본 60000)이며 원문·후속 처리량을 자르지 않는다. 캐시 만료·미완성 또는 refresh:true면 재수집, 더 읽기는 저장 변수·source_ref.path. 본문 대목 발췌: >> [fn:본문에서찾기]{패턴:"수영|사우나",문맥:1,개수:5}. content_selection은 자동 선택한 본문 범위를 알린다. 표준 main/article와 일반 편집기의 명시 본문을 우선하고 불명확하면 body를 유지한다. content에서 selector(CSS)를 지정하면 해당 영역의 본문만 선택한다(불일치 실패). include_images:true는 선택 영역 이미지(기본 main/article·명시 본문 컨테이너/body)의 실제 픽셀을 첨부한다. image_limit=1~4(기본4), image_offset=0부터, next_image_offset이 있으면 같은 URL·selector로 이어 읽는다. 전체 원문은 source_ref에 남으며 선택은 원천 누락을 뜻하지 않는다. 이미지 다운로드 실패는 성공으로 숨기지 않는다.'
         router: handler
         tool: crawl_website
-        implementation: 정적 curl_cffi → 본문은 연결된 소유자 내장 브라우저의 임시 탭·고정 커서·프레임 수집. 내장 미연결/구조·CSS·이미지 수집은 Chrome MCP/Playwright. 내장 수집 시작 후 실패는 다른 로그인 세션으로 전환하지 않는다. 부분 수집·캡처 상한·탭 정리 실패를 명시한다.
+        implementation: 정적 HTTP 404·410은 not_found와 보관본 안내로 종료. 그 밖의 폴백은 static_http_status와 stages에 최초 관측을 보존. 정적 curl_cffi → 본문은 연결된 소유자 내장 브라우저의 임시 탭·고정 커서·프레임 수집. 내장 미연결/구조·CSS·이미지 수집은 Chrome MCP/Playwright. 내장 수집 시작 후 실패는 다른 로그인 세션으로 전환하지 않는다. 부분 수집·캡처 상한·탭 정리 실패를 명시한다.
         target_key: op
         params:
           url: string

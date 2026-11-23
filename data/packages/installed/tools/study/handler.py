@@ -1,5 +1,6 @@
 import os
 from common.currency import bounded_selection
+from common.pkg_utils import load_singleton
 import time
 import threading
 import json
@@ -27,13 +28,14 @@ _ARXIV_UA = "indiebizOS/1.0 (personal research agent" + (f"; mailto:{_CONTACT}" 
 
 
 def _polite_get(url: str, params: Optional[dict] = None, timeout: int = 20, tries: int = 3,
-                max_wait: float = 10.0):
+                max_wait: float = 10.0, get=None, deadline=None):
     """공개 학술 API 요청 — 설명형 UA + 429/5xx 백오프 재시도. 마지막 응답을 그대로 돌려준다.
     대기 = Retry-After(초) 가 있으면 그것, 없으면 3s·6s·9s…, 어느 쪽이든 max_wait 상한
     (호출자 타임아웃 안에 끝나야 한다 — 골든 파이프 1호 45s)."""
+    get = get or requests.get
     last = None
     for attempt in range(tries):
-        last = requests.get(url, params=params, headers={"User-Agent": _ARXIV_UA}, timeout=timeout)
+        last = get(url, params=params, headers={"User-Agent": _ARXIV_UA}, timeout=timeout)
         if getattr(last, "status_code", 200) not in (429, 500, 502, 503, 504):
             return last
         if attempt < tries - 1:
@@ -42,7 +44,10 @@ def _polite_get(url: str, params: Optional[dict] = None, timeout: int = 20, trie
                 wait = float(last.headers.get("Retry-After", wait))
             except (TypeError, ValueError, AttributeError):
                 pass
-            time.sleep(max(0.0, min(wait, max_wait)))
+            wait = max(0.0, min(wait, max_wait))
+            if deadline is not None and time.monotonic() + wait >= deadline:
+                break
+            time.sleep(wait)
     return last
 
 
@@ -64,8 +69,14 @@ def _eutils_get(url: str, params=None, timeout: int = 15):
 
 
 def _arxiv_get(url: str, timeout: int = 20, tries: int = 3):
-    """arXiv 요청 — _polite_get 그대로(3s·6s)."""
-    return _polite_get(url, timeout=timeout, tries=tries)
+    """검색·다운로드 메타 조회·재시도 모두 같은 프로세스의 API 간격을 쓴다."""
+    gate = load_singleton(__file__, "study_arxiv_gate")
+    deadline = time.monotonic() + 45.0
+
+    def get(url, **kwargs):
+        return gate.request(requests.get, url, deadline, **kwargs)
+
+    return _polite_get(url, timeout=timeout, tries=tries, get=get, deadline=deadline)
 
 
 # arXiv 는 all:AND 결합에서 불용어(the·of·in…)와 구두점 붙은 낱말을 0건으로 돌린다 — 제목을 그대로 넣으면

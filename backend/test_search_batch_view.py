@@ -41,5 +41,28 @@ return {ok:$검색.ok,items:$후보,queries:$검색.queries,failed:$검색.faile
                                 dict.fromkeys(["date", "pubDate", "published_at", "published"]))
 
 
+def test_optional_rank_keeps_every_row_and_query_receipt():
+    definition = (ROOT / "data/idioms/search_batch_view.ibl").read_text()
+    registry = load_registry()
+    registry["sense:search"] = Adapter(registry["sense:search"].contract, lambda rt, args: {
+        "items": [{"title": title} for title in ["first", "primary", "last"]]})
+
+    def search(criteria):
+        call = '[fn:검색묶음추리기]{질의들:[{source:"ddg",query:"q"}]' + criteria + '}'
+        plan = compile_program(definition + "\n" + call, registry, {})
+        assert not plan.issues, plan.report()
+        result = Runtime(plan, {}).run()
+        assert result["success"], result
+        return result["value"]
+
+    original = search("")
+    ranked = search(',순서기준:($행)=>$행.title=="primary" ? 0 : 1')
+    assert [row["title"] for row in original["items"]] == ["first", "primary", "last"]
+    assert all("rank" not in row for row in original["items"])
+    assert ranked["items"] == [{**original["items"][i], "rank": rank}
+                               for i, rank in [(1, 0), (0, 1), (2, 1)]]
+    assert ranked["queries"] == original["queries"] and ranked["failed"] == 0
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__]))

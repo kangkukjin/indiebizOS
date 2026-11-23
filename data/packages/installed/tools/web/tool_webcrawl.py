@@ -12,7 +12,7 @@ tool_webcrawl.py - 웹사이트 크롤링 도구
   5. 전부 실패 시 reason(bot_blocked/login_required/...)을 명시 — 모델이 "정보가 없다"가
      아니라 "왜 못 가져왔는지"를 정확히 보고하고 우회할 수 있게 한다.
 
-에스컬레이션 발동: HTTP 에러·짧은 본문만이 아니라 로그인 벽/봇차단 페이지 시그니처,
+정적 HTTP 404·410은 보관본 안내와 함께 종료한다. 그 밖의 HTTP 오류·짧은 본문·로그인 벽/봇차단 페이지 시그니처,
 iframe 전용 호스트(정적 텍스트가 본문이 아닌 사이트)도 감지한다.
 """
 
@@ -436,6 +436,11 @@ def _crawl_static(url: str, max_length: int, *, op="content") -> dict:
         status = response.status_code
         final_url = str(getattr(response, 'url', '') or url)
 
+        if status in (404, 410):
+            return {"success": False, "url": url, "resolved_url": final_url,
+                    "http_status": status, "method": method, "reason": "http_error",
+                    "error": f"HTTP {status}"}
+
         # 직접 PDF 응답 — HTML 파서에 바이너리를 먹이지 않고 self:read의 추출기로 보낸다.
         if status < 400 and _is_pdf_response(response):
             return _extract_pdf_response(
@@ -845,6 +850,7 @@ def _resolve_google_news(url: str) -> str | None:
 
 # 최종 실패 시 모델에게 전달할 사유별 안내 (정확한 보고 + 다음 행동 힌트)
 _REASON_HINTS = {
+    "not_found": "Wayback 보관본에서 원래 주소와 관심 시각의 스냅샷을 확인하세요.",
     "http_error": "서버가 HTTP 오류를 반환했습니다.",
     "http_status_unverified": "브라우저에서 HTTP 상태를 확인하지 못했습니다.",
     "login_required": (
@@ -858,7 +864,7 @@ _REASON_HINTS = {
     # 실제 단계 내역은 결과의 stages 가 나른다 (2026-08-22).
     "bot_blocked": (
         "봇 차단으로 본문을 가져오지 못했습니다. "
-        "내장 브라우저(driver:embedded)의 navigate→snapshot→content로 확인하거나 다른 소스를 시도하세요."
+        "내장 브라우저(driver:embedded)의 navigate→snapshot→content로 확인하거나 다른 원천과 시각이 표시된 보관본을 확인하세요."
     ),
     "insufficient_content": "본문을 충분히 추출하지 못했습니다.",
     "browser_timeout": "브라우저 수집을 시작했지만 제한 시간 안에 완료하지 못했습니다. 단계 내역을 확인하고 다른 원천 또는 사용 가능한 브라우저에서 확인하세요.",
@@ -890,7 +896,7 @@ def crawl_website(url: str, max_length: int = 60000, *, refresh: bool = False,
     if not url.startswith(('http://', 'https://')):
         url = 'https://' + url
     from common.pkg_utils import load_singleton
-    store = load_singleton(__file__, "webcrawl_store")
+    store = load_singleton(__file__, "webcrawl_store", module_key="webcrawl_store:" + os.path.realpath(__file__))
     try:
         # Image-only notices are valid HTML even when the textual body is short.
         fetch_op = "links" if include_images or selector else op
@@ -947,6 +953,21 @@ def _crawl_website_impl(url: str, max_length: int | None = None, *, op="content"
     attempts.append(static)
     _note("정적(curl_cffi)", True,
           static.get("error") or static.get("reason") or f"본문 {static.get('length', 0)}자")
+    static_status = static.get("http_status")
+    if static_status is not None:
+        stages[-1]["http_status"] = static_status
+
+    def finish(result):
+        result["stages"] = stages
+        if static_status is not None:
+            result["static_http_status"] = static_status
+        return result
+
+    if static_status in (404, 410):
+        return finish({"success": False, "url": url, "resolved_url": static.get("resolved_url") or url,
+                       "http_status": static_status, "reason": "http_error", "error_type": "not_found",
+                       "error": f"HTTP {static_status}: {_REASON_HINTS['not_found']}",
+                       "methods_tried": [static["method"]]})
     if static.get("success") and not static.get("reason"):
         return static
 
@@ -964,13 +985,10 @@ def _crawl_website_impl(url: str, max_length: int | None = None, *, op="content"
                           "error": f"내장 브라우저 수집 실패: {type(exc).__name__}"}
             if result.pop("fallback_safe", False):
                 _note("내장 브라우저", False, "건너뜀 — 탭 생성 전 연결 불가")
-            elif not result.get("success"):
-                result["stages"] = stages + [{"stage": "내장 브라우저", "ran": True,
-                                             "detail": result.get("error", "수집 실패")}]
-                result["methods_tried"] = [static.get("method"), "embedded"]
-                return result
             else:
-                return result
+                _note("내장 브라우저", True, result.get("error") or f"본문 {result.get('length', 0)}자")
+                result["methods_tried"] = [static.get("method"), "embedded"]
+                return finish(result)
 
     # 2단계: Chrome MCP가 "이미 연결돼 있으면" 우선 사용 (실제 크롬 로그인 세션·쿠키 활용).
     #        연결돼 있지 않으면 외부 서버(12306)가 필요하므로 건너뛴다 — 자동 연결하지 않음.
@@ -985,7 +1003,7 @@ def _crawl_website_impl(url: str, max_length: int | None = None, *, op="content"
                   chrome_result.get("error") or chrome_result.get("reason")
                   or f"본문 {chrome_result.get('length', 0)}자")
             if chrome_result.get("success") and not chrome_result.get("reason"):
-                return chrome_result
+                return finish(chrome_result)
         except Exception as e:
             attempts.append({"success": False, "method": "chrome_mcp",
                              "reason": "browser_timeout" if isinstance(e, TimeoutError) else "browser_failed"})
@@ -1003,7 +1021,7 @@ def _crawl_website_impl(url: str, max_length: int | None = None, *, op="content"
                   pw_result.get("error") or pw_result.get("reason")
                   or f"본문 {pw_result.get('length', 0)}자")
             if pw_result.get("success") and not pw_result.get("reason"):
-                return pw_result
+                return finish(pw_result)
         except Exception as e:
             # ★예전엔 pass — 단계가 죽은 이유가 사라지고 methods_tried 에서도 빠져서
             # "브라우저도 시도했는데 안 됐다"는 거짓 신고가 됐다.
@@ -1035,9 +1053,8 @@ def _crawl_website_impl(url: str, max_length: int | None = None, *, op="content"
             if reason:
                 best["reason"] = reason
                 best["note"] = "본문이 짧거나 완전하지 않을 수 있습니다 (JS 렌더링/iframe 폴백이 더 나은 결과를 얻지 못함)."
-                best["stages"] = stages
                 best["methods_tried"] = [a["method"] for a in attempts if a.get("method")]
-            return best
+            return finish(best)
 
     reason = reason or "insufficient_content"
     hint = _REASON_HINTS.get(reason, "크롤 실패")
@@ -1058,7 +1075,6 @@ def _crawl_website_impl(url: str, max_length: int | None = None, *, op="content"
         "reason": reason,
         "error": hint,
         "methods_tried": [a.get("method") for a in attempts if a.get("method")],
-        "stages": stages,
     }
     observed = next((a for a in reversed(attempts)
                      if a.get("reason") == reason and a.get("http_status") is not None), None)
@@ -1067,11 +1083,12 @@ def _crawl_website_impl(url: str, max_length: int | None = None, *, op="content"
         result["resolved_url"] = observed.get("resolved_url", url)
         if observed["http_status"] >= 400:
             result["error"] = f"HTTP {observed['http_status']}: {hint}"
-            if observed["http_status"] == 404:
+            if observed["http_status"] in (404, 410):
                 result["error_type"] = "not_found"
+                result["error"] += " " + _REASON_HINTS["not_found"]
     if static.get("error"):
         result["detail"] = static["error"]
-    return result
+    return finish(result)
 
 
 def use_tool(tool_input: dict) -> dict:

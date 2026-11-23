@@ -40,8 +40,8 @@ def fetch_once(url, fetch, *, refresh=False, project_path=None, op="content"):
     """
     from common.spill import spill_dir, spill_write
     ttl = max(0, int(_policy()["reuse_seconds"]))
-    # 본문 선택·들여쓰기·프레임 누락 판정 이전의 브라우저 캐시는 재사용하지 않는다.
-    key = hashlib.sha256(f"v8|{_scope(project_path)}|{url}".encode()).hexdigest()
+    # 정적 404·410을 브라우저 성공으로 보관할 수 있었던 옛 캐시를 재사용하지 않는다.
+    key = hashlib.sha256(f"v9|{_scope(project_path)}|{url}".encode()).hexdigest()
     index = os.path.join(spill_dir(), f"crawl_cache_{key}.json")
     with _LOCKS[int(key[:8], 16) % len(_LOCKS)]:
         now = time.time()

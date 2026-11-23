@@ -181,8 +181,8 @@
       "package": "web",
       "side_effect": false,
       "path_audited": {
-        "at": "2026-11-17",
-        "impl": "586b08719009bd92"
+        "at": "2026-11-23",
+        "impl": "194aed1d8b212672"
       }
     },
     "sense:here": {
@@ -198,8 +198,8 @@
       "package": "web",
       "side_effect": false,
       "path_audited": {
-        "at": "2026-11-17",
-        "impl": "586b08719009bd92"
+        "at": "2026-11-23",
+        "impl": "194aed1d8b212672"
       }
     }
   }

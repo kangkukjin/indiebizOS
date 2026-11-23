@@ -36,5 +36,45 @@ def test_openalex_error_detail_is_bounded(monkeypatch):
     assert len(result['error']) < 700
 
 
+def test_arxiv_parallel_requests_and_retry_share_one_gate(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    import time
+    handlers = [load("study"), load("study")]
+    # 같은 프로세스에서 별도로 로드한 handler들도 같은 gate를 가져야 한다.
+    shared = [h.load_singleton(h.__file__, "study_arxiv_gate") for h in handlers]
+    assert shared[0] is shared[1]
+    gate = shared[0]
+    assert gate.INTERVAL == 3
+    monkeypatch.setattr(gate, "INTERVAL", 0.05)
+    monkeypatch.setattr(gate, "_next_start", 0)
+    starts = []
+
+    def get(*args, **kwargs):
+        starts.append(time.monotonic())
+        return SimpleNamespace(status_code=429 if len(starts) == 1 else 200,
+                               headers={"Retry-After": "0"})
+
+    monkeypatch.setattr(handlers[0].requests, "get", get)
+    with ThreadPoolExecutor(2) as pool:
+        responses = list(pool.map(lambda h: h._arxiv_get("https://example.test"), handlers))
+    assert all(r.status_code == 200 for r in responses)
+    assert len(starts) == 3 and all(b-a >= 0.049 for a, b in zip(starts, starts[1:]))
+
+
+def test_arxiv_rejects_overflow_and_expired_queue_without_sending():
+    import threading
+    import time
+    from requests.exceptions import Timeout
+    gate = load("study", "study_arxiv_gate")
+    def unsent(*args, **kwargs):
+        pytest.fail("대기 한도를 넘긴 요청 전송")
+    gate._slots = threading.BoundedSemaphore(1)
+    with gate._slots, pytest.raises(Timeout, match="로컬"):
+        gate.request(unsent, "url", time.monotonic() + 45, timeout=20)
+    gate._next_start = time.monotonic() + 3
+    with pytest.raises(Timeout, match="로컬"):
+        gate.request(unsent, "url", time.monotonic() + 0.1, timeout=20)
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))

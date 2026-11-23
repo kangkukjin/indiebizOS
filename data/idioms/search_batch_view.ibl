@@ -1,5 +1,5 @@
 #!ibl edition=2
-[def:검색묶음추리기]($질의들,$기간=0,$개수=6) {
+[def:검색묶음추리기]($질의들,$기간=0,$개수=6,$순서기준=null) {
   [if:$기간<0 or $개수<1] { return {ok:false,error:"기간은 0 이상(0은 제한 없음), 개수는 1 이상이어야 합니다",items:[],queries:[],failed:0} }
   $결과 = $질의들 >> [table:each]{parallel:4} {
     $질의 = $it
@@ -20,5 +20,10 @@
   $항목 = $결과 >> [table:each]{mode:"flat_map"} { return $it.items }
   $관측 = $결과 >> [table:select]{columns:($행)=>{query:$행.query,ok:$행.ok,received:$행.received,shown:$행.shown,error:get($행,"error",null)}}
   $실패 = $결과 >> [table:filter]{where:($행)=>$행.ok==false}
-  return {ok:len($실패)==0,items:$항목,queries:$관측,failed:len($실패)}
+  $묶음 = {ok:len($실패)==0,items:$항목,queries:$관측,failed:len($실패)}
+  [if:$순서기준!=null] {
+    $순서 = $항목 >> [table:compute]{set:($행)=>{rank:$순서기준($행)}} >> [table:sort]{by:"rank"}
+    return {**$묶음,items:$순서}
+  }
+  return $묶음
 }

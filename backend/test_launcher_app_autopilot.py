@@ -78,6 +78,25 @@ def browser_chat():
         browser.close()
 
 
+def test_copy_one_message_from_history_in_lan_browser(browser_chat):
+    page, _, _ = browser_chat
+    question = '첫 줄 <원문> & "인용"\n두 번째 줄'
+    page.locator('#apInput').fill(question)
+    page.locator('#apSend').click()
+    messages = page.locator('#apMsgs')
+    expect(messages).to_contain_text('응답 완료')
+    # HTTP LAN 주소에서 브라우저가 실제로 발생시킨 copy 이벤트의 선택 본문을 관측한다.
+    page.evaluate("""document.addEventListener('copy', () => {
+        const field = document.activeElement;
+        window.copiedText = field.value.slice(field.selectionStart, field.selectionEnd);
+    })""")
+    for role, content in [('user', question), ('assistant', '응답 완료')]:
+        button = messages.locator('.msg.' + role).get_by_role('button', name='복사', exact=True)
+        button.click()
+        expect(messages.locator('.msg.' + role)).to_contain_text('복사됨')
+        assert page.evaluate('window.copiedText') == content
+
+
 @pytest.mark.parametrize('source,target', [('system', 'a'), ('a', 'system'), ('a', 'b')])
 def test_draft_does_not_cross_chat_targets(browser_chat, source, target):
     page, sent, _ = browser_chat

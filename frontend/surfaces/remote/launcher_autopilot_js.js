@@ -126,7 +126,7 @@ function apPickThread(i){
 async function apResearchMsgs(){
   const d=await apResearch(apChat.projectId,'thread_messages',{thread_ref:apChat.threadRef,limit:40});
   return {items:(d.items||[]).map(m=>({id:m.id,role:m.role==='user'?'user':'assistant',status:m.status,
-    content:(m.content||'')+(m.status_label&&m.status!=='running'?'\n\n*('+m.status_label+')*':'')})), active:!!d.active_run};
+    content:m.content||'',statusLabel:m.status!=='running'?m.status_label:''})), active:!!d.active_run};
 }
 /* 에이전트 생성/삭제 — POST/DELETE /projects/{id}/agents 는 catch-all 로 맥 (패리티) */
 async function apAgentCreate(pid){
@@ -331,7 +331,7 @@ async function apLoadHistory(){
     }else return;
     if(!convs.length) return;  // 이력 없으면 안내문 유지
     const c=document.getElementById('apMsgs'); c.innerHTML='';
-    convs.forEach(m=>{ apAddMsg(m.role, m.content, apImgObjs(m.images)); });
+    convs.forEach(m=>{ apAddMsg(m.role, m.content, apImgObjs(m.images), {statusLabel:m.statusLabel}); });
     const sep=document.createElement('div'); sep.className='ap-hist-sep'; sep.textContent='― 여기부터 새 대화 ―';
     c.appendChild(sep); c.scrollTop=c.scrollHeight;
   }catch(e){}
@@ -410,7 +410,7 @@ async function apResearchSend(message,bub){
     let v; try{ v=await apResearchMsgs(); }catch(e){ continue; }
     const fresh=v.items.filter(m=>m.role==='assistant'&&m.id>before);
     const last=fresh[fresh.length-1];
-    if(!v.active&&last){ bub.innerHTML=mdChat(last.content); const mc=document.getElementById('apMsgs'); mc.scrollTop=mc.scrollHeight; return; }
+    if(!v.active&&last){ apRenderBubble(bub,'assistant',last.content,[],{statusLabel:last.statusLabel}); const mc=document.getElementById('apMsgs'); mc.scrollTop=mc.scrollHeight; return; }
     bub.textContent=(last&&last.content)?last.content:dots[i%dots.length];
   }
   bub.textContent='⏳ 아직 조사 중입니다. 잠시 후 이 주제를 다시 열어 확인해 주세요.';
@@ -422,7 +422,7 @@ async function apSend(){
   const sendImgs=apImages.slice(); apImages=[]; apRenderChips();
   apAddMsg('user',msg||'(사진)',sendImgs.map(im=>({src:im.dataUrl}))); inp.value='';
   const btn=document.getElementById('apSend'); btn.disabled=true;
-  apAddMsg('assistant','…'); const last=document.getElementById('apMsgs').lastChild.querySelector('.bub');
+  const last=apAddMsg('assistant','…',[],{pending:true});
   if(apChat.type==='research'){ try{ await apResearchSend(msg,last); }catch(e){ last.textContent='오류: '+e.message; } finally{ btn.disabled=false; } return; }
   try{
     // 시스템 AI·에이전트 공통: 영상 생성처럼 수 분짜리 작업이 Cloudflare 터널 100초 타임아웃(524)에
@@ -443,10 +443,30 @@ async function apSend(){
     const acc=await r.json().catch(()=>({}));
     last.textContent='작업 중…';
     const fin=await apPollAssistant(baselineId,last,acc&&acc.status_url);
-    last.innerHTML=mdChat(fin.content||'');
-    apAppendImgs(last,apImgObjs(fin.images));  // AI 생성 이미지(tool_images) 렌더 + ⬇ 저장
+    apRenderBubble(last,'assistant',fin.content||'',apImgObjs(fin.images));  // AI 생성 이미지(tool_images) 렌더 + ⬇ 저장
     const mc=document.getElementById('apMsgs'); mc.scrollTop=mc.scrollHeight;
   }catch(e){ last.textContent='연결 오류: '+e.message; }
   finally{ btn.disabled=false; }
 }
 
+
+async function apCopyText(text){
+  if(navigator.clipboard?.writeText){
+    try{await navigator.clipboard.writeText(text);return;}catch{}
+  }
+  // LAN HTTP나 클립보드 API를 제한하는 브라우저에서도 같은 원문을 선택해 복사한다.
+  const previous=document.activeElement;
+  const field=document.createElement('textarea');
+  field.value=text;field.readOnly=true;
+  field.style.cssText='position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+  document.body.appendChild(field);
+  try{
+    field.focus({preventScroll:true});
+    field.select();
+    field.setSelectionRange(0,field.value.length);
+    if(!document.execCommand('copy'))throw new Error('copy');
+  }finally{
+    field.remove();
+    previous?.focus({preventScroll:true});
+  }
+}

@@ -42,7 +42,7 @@ function apRenderSessionMessages(s,prepend=false){
   apAddMsg(row.role,row.content,apImgObjs(row.images));
  }
  const turn=s.snapshot?.turn;
- if(s.running)apAddMsg('assistant',turn.stream_content||'작업 중…');
+ if(s.running)apAddMsg('assistant',turn.stream_content||'작업 중…',[],{pending:true});
  else if(turn&&['failed','interrupted','cancelled'].includes(turn.state)){
   const notice=document.createElement('p');notice.className='ap-hist-sep';notice.textContent=turn.error||'작업이 중단됐습니다. 기록을 확인하고 이어서 요청하세요.';box.append(notice);
  }
@@ -73,11 +73,36 @@ function apImgObjs(paths){
     return {src:u, dl:u+'&dl=1'};
   });
 }
-function apAddMsg(role,text,imgs){
+function apRenderBubble(bubble,role,text,imgs,{pending=false,statusLabel=''}={}){
+  const displayText=statusLabel?text+'\n\n*('+statusLabel+')*':text;
+  bubble.innerHTML=role==='user'?esc(displayText):mdChat(displayText);
+  apAppendImgs(bubble,imgs);
+  if(pending||!text)return;
+
+  const button=document.createElement('button');
+  button.type='button';button.className='ap-msg-copy';
+  button.setAttribute('aria-live','polite');
+  button.textContent='복사';
+  let reset;
+  button.onclick=async()=>{
+    try{
+      await apCopyText(text);
+      button.textContent='복사됨';
+    }catch{
+      button.textContent='복사 실패';
+    }
+    clearTimeout(reset);
+    reset=setTimeout(()=>{button.textContent='복사';},2000);
+  };
+  bubble.appendChild(button);
+}
+function apAddMsg(role,text,imgs,options){
   const c=document.getElementById('apMsgs');
   const ph=c.querySelector('.empty'); if(ph) ph.remove();
   const el=document.createElement('div'); el.className='msg '+role;
-  el.innerHTML='<div class="av">'+(role==='user'?'🧑':'🤖')+'</div><div class="bub">'+(role==='user'?esc(text):mdChat(text))+'</div>';
-  apAppendImgs(el.querySelector('.bub'),imgs);
+  el.innerHTML='<div class="av">'+(role==='user'?'🧑':'🤖')+'</div><div class="bub"></div>';
+  const bubble=el.querySelector('.bub');
+  apRenderBubble(bubble,role,text,imgs,options);
   c.appendChild(el); c.scrollTop=c.scrollHeight;
+  return bubble;
 }

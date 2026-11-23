@@ -631,6 +631,25 @@
       "topic": "웹 검색·크롤링"
     },
     {
+      "id": "dark_web_search",
+      "name": "다크웹 공개 자료 검색",
+      "description": "다크웹 언급을 조사할 때 공개 onion 게시판·운영자 미러·추적 기록을 고르고 현재 열람 수단과 근거 범위를 확인한다.",
+      "keywords": [
+        "다크웹",
+        "다크 웹",
+        "다크웹 찾아줘",
+        "다크넷",
+        "어니언 게시판",
+        "토르 게시판",
+        "dark web",
+        "darknet",
+        "onion",
+        "Tor forum"
+      ],
+      "file": "dark_web_search.md",
+      "topic": "웹 검색·크롤링"
+    },
+    {
       "id": "web_landmarks",
       "name": "웹 랜드마크 지도",
       "aliases": [

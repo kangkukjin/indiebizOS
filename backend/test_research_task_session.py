@@ -24,12 +24,18 @@ def workspace(tmp_path, monkeypatch):
 
 
 def test_only_deep_research_activates_and_mcp_cannot_cross_project(workspace):
+    from prompt_builder import compile_user_command
+    from research_runner import JUDGMENT_ROLE, QUESTIONS_ROLE
+
     runner, path = workspace
     with TurnResearch() as turn:
         assert turn.activate(runner, {}, '안녕') == ''
         assert not (path / 'research').exists()
-        guidance = turn.activate(runner, {'_research_plan': {'path': 'plan.md'}}, '연구해')
-        assert 'self:notebook' in guidance
+        framing = {'task_framing': '후속 시험', '_research_plan': {'path': 'plan.md'}}
+        guidance = turn.activate(runner, framing, '연구해')
+        assert 'self:notebook' in guidance and JUDGMENT_ROLE in guidance
+        assert JUDGMENT_ROLE in QUESTIONS_ROLE
+        assert 'reframe(kind=chart' not in compile_user_command('연구해', framing)
         ctx = dict(current())
         with adopt_execution('agent', 'task', str(path)):
             assert current()['thread_id'] == ctx['thread_id']

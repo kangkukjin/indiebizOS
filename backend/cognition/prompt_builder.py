@@ -716,10 +716,13 @@ def compile_user_command(user_message: str, consciousness_output: dict, *,
     if task_framing:
         aug.append("현재 수행할 요청:\n" + internal_plan_field("task_framing", task_framing))
         if not co.get("_research_plan") and not co.get("deep_research"):
-            aug.append("선택이 갈리는 일은 첫 관측부터 문제공간차트에 적고 그 차트를 보고 다음 행동을 고른다. "
-                       "reframe(kind=chart, chart={subject,judgment}, evidence=관측과 출처, progress=다음 선택). "
-                       "반환된 갈래에서 이어가며 정정·새 결과로 달라진 갈래만 갱신한다. 예정된 checkpoint에 함께 "
-                       "적어도 된다. 바로 끝나는 실행에는 쓰지 않는다.")
+            aug.append("다음 행동이 하나면 바로 실행한다. 선택이 갈리면 첫 관측부터 문제공간차트에 적는다. "
+                       "reframe(kind=chart, chart={subject,judgment}, evidence=대상·시도·결과·출처, progress=첫 행동). "
+                       "judgment에 그 행동을 먼저 택한 이유를, progress에 선택을 바꿀 조건이 있으면 함께 적는다. "
+                       "도구 호출 대상은 다음 판단에 필요한 미확인 자료로 좁힌다. 이미 확인한 결과는 재사용하고, 남은 독립 조회만 묶는다. "
+                       "닫은 후보는 progress에 종료와 다음 후보를 적고 모든 조회 대상에서 뺀다. 그 판단을 뒤집는 "
+                       "새 근거가 들어왔을 때만 다시 연다. 정정은 해당 subject만 조회·갱신하고 다른 후보의 근거는 "
+                       "그대로 쓴다. 예정된 checkpoint에 함께 적어도 된다.")
 
     from supervisor_handoff import criteria_contract
     if co.get("criteria"):

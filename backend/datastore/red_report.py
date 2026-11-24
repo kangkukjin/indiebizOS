@@ -15,6 +15,7 @@ IndieBiz OS Core
 import hashlib
 import json
 import os
+import re
 import stat
 import time
 from pathlib import Path
@@ -66,12 +67,43 @@ def owner_key(agent_id: str = "", project_id: str = "") -> str:
 
 
 def current_owner() -> str:
-    """지금 이 스레드가 누구인가 — 스레드 컨텍스트에서 읽는다(없으면 시스템 AI)."""
+    """등록된 감독 역할은 같은 작업을 맡은 에이전트의 수리 소유권을 쓴다."""
+    from supervision_bus import current
+    from thread_context import get_current_agent_id, get_current_project_id
+    agent = get_current_agent_id()
+    controller = current()
+    if agent and agent == getattr(controller, "supervisor_id", None):
+        agent = controller.owner
+    return owner_key(agent, get_current_project_id())
+
+
+def staging_owner(session, repo):
+    """미완료 옛 사본은 원래 작업의 인계 기록이 감독 역할을 입증할 때만 복원한다."""
+    owner = session.get("owner")
+    if (session.get("status") != "staging" or not isinstance(owner, str) or ":conscious:" not in owner
+            or session.get("resumed_from") or session.get("reused_by") or session.get("sealed")):
+        return owner
+    from repair_continuation import read
     try:
-        from thread_context import get_current_agent_id, get_current_project_id
-        return owner_key(get_current_agent_id() or "", get_current_project_id() or "")
-    except Exception:
-        return OWNER_SYSTEM_AI
+        row = read(session.get("key"), repo) or {}
+    except (ValueError, OSError, AttributeError, TypeError):
+        return owner
+    if (row.get("authorized_origin") != "user" or not row.get("agent_id")
+            or row.get("staging_task_id") != session["key"] or not row.get("worktree")
+            or row["worktree"] != session.get("worktree")):
+        return owner
+    store = row.get("store")
+    if not isinstance(store, str):
+        return owner
+    turn = Path(store).name
+    if not re.fullmatch(r"[0-9a-f]{32}", turn):
+        return owner
+    agent, project = row["agent_id"], row.get("project_id")
+    role = f"{agent}:conscious:{turn}"
+    # 시스템 AI의 채팅 턴에는 프로젝트가 비어 있을 수 있다.
+    if owner == owner_key(role, project) or (agent == OWNER_SYSTEM_AI and owner == role):
+        return owner_key(agent, project)
+    return owner
 
 
 def _owner_of(record: dict) -> str:
@@ -268,7 +300,7 @@ def collect_unapplied(repo: str, min_age_s: float = 60.0, owner: str = None) -> 
         status = s.get("status")
         if status not in ("staging", "apply_scheduled") or not (s.get("files") or {}):
             continue
-        if owner is not None and _owner_of(s) != owner:
+        if owner is not None and (staging_owner(s, repo) or OWNER_SYSTEM_AI) != owner:
             continue
         try:
             age = now - os.path.getmtime(path)

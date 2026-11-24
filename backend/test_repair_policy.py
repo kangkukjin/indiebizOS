@@ -12,6 +12,35 @@ import api_repair_continuation as consumer
 from supervisor_handoff import criteria_contract
 
 
+def test_supervisor_opens_workspace_and_executor_applies(setup, supervisor, monkeypatch):
+    import red_apply
+    import thread_context as tc
+    from test_repair_workspace_completion import module
+
+    root = setup[0]
+    st = module("repair_staging")
+    monkeypatch.setattr('runtime_utils.get_base_path', lambda: root)
+    post_verify = red_apply._run_post_verify
+    monkeypatch.setattr(red_apply, '_run_post_verify',
+                        lambda *a, **kw: post_verify(*a, **kw, live_read=False))
+    supervisor.configure(policy.direct_framing(supervisor.message), repair=True)
+    tc.set_current_project_id("연구실")
+    with tc.actor_context(agent_id=supervisor.supervisor_id):
+        session = st.ensure_session(str(root), supervisor.task)
+    assert session["owner"] == "연구실:worker"
+    (root / session["worktree"] / "a.txt").write_text("fixed")
+    args = {"_repo_root": str(root), "_grant_key": supervisor.task}
+    assert st.op_status(args)["repair_policy"] == policy.VERSION
+    tc.set_current_project_id("다른프로젝트")
+    rejected = st.op_apply(args)
+    assert rejected["stage"] == "ownership" and not rejected["applied"]
+    assert (root / "a.txt").read_text() == "before"
+    tc.set_current_project_id("연구실")
+    result = st.op_apply(args)
+    assert result["applied"] and result["commit"]["success"], result
+    assert (root / "a.txt").read_text() == "fixed"
+
+
 def test_retry_keeps_activation_plan_and_applied_repair_accepts_missing_probe(repair):
     from test_repair_receipt_flow import command
     root, wt, st, session, controller = repair

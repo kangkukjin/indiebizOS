@@ -63,8 +63,10 @@ def prepare(controller, repo, session, verify, candidate):
         controller._repair_failure = None if result.get("success") else result
         return result
 
-    if controller.cancelled() or session.get("owner") != current_owner():
-        return finish(failure("ownership", "취소됐거나 수리 소유자가 일치하지 않습니다"))
+    if controller.cancelled():
+        return finish(failure("ownership", "수리가 취소됐습니다"))
+    if session.get("owner") != current_owner():
+        return finish(failure("ownership", "수리 사본과 호출자의 소유자가 일치하지 않습니다"))
     contract = copy.deepcopy(getattr(controller, "_final_criteria_contract", None)
                              or criteria_contract(controller.message, controller.framing))
     # 명시한 명령은 이번 호출에서만 실행한다. 다음 apply에 옛 실패·계획을 강제하지 않는다.

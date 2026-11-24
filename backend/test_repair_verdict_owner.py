@@ -67,6 +67,58 @@ def test_o1_owner_key_rule():
     assert rr.owner_key("system_ai", "") == rr.OWNER_SYSTEM_AI
 
 
+def test_only_registered_supervisor_on_its_task_shares_the_system_owner():
+    from types import SimpleNamespace
+    from supervision_bus import register, unregister
+    from thread_context import actor_context
+
+    role = "system_ai:conscious:" + "a" * 32
+    controller = SimpleNamespace(task="owner-test", owner="system_ai", supervisor_id=role)
+    register(controller, [controller.owner, role])
+    try:
+        with actor_context(agent_id=role, task_id=controller.task):
+            assert rr.current_owner() == controller.owner
+        with actor_context(agent_id=role, task_id="different-task"):
+            assert rr.current_owner() != controller.owner
+        with actor_context(agent_id=role + "x", task_id=controller.task):
+            assert rr.current_owner() != controller.owner
+    finally:
+        unregister(controller)
+
+
+@pytest.mark.parametrize("agent,project,role_project", [
+    ("system_ai", "system", ""), ("system_ai", "system", "system"), ("worker", "연구실", "연구실")])
+def test_legacy_staging_owner_requires_matching_handoff(tmp_path, monkeypatch, agent, project, role_project):
+    from repair_continuation import resuming, save, staging_session
+    from thread_context import actor_context
+    from test_repair_workspace_completion import module
+    st = module("repair_staging")
+    turn = "a" * 32
+    role = rr.owner_key(f"{agent}:conscious:{turn}", role_project)
+    key, workspace = "original-task", ".worktrees/repair-original-task"
+    _put_session(tmp_path, key, role)
+    session = st.read_session(tmp_path, key)
+    session["worktree"] = workspace
+    st._save_session(tmp_path, session)
+    row = dict(task_id=key, staging_task_id=key, worktree=workspace, store=f"supervision/{turn}",
+               agent_id=agent, project_id=project, authorized_origin="user")
+    for changes in ({"store": "supervision/" + "b" * 32}, {"staging_task_id": "other"},
+                    {"worktree": ".worktrees/other"}, {"agent_id": "other"}):
+        save({**row, **changes}, base=tmp_path)
+        assert st.read_session(tmp_path, key)["owner"] == role
+    save(row, base=tmp_path)
+    owner = rr.owner_key(agent, project)
+    assert st.read_session(tmp_path, key)["owner"] == owner
+    assert [s["key"] for s in rr.collect_unapplied(tmp_path, 0, owner)] == [key]
+    (tmp_path / workspace).mkdir(parents=True)
+    monkeypatch.setattr("thread_context.get_current_project_id", lambda: project)
+    with actor_context(agent_id=agent, task_id="next", origin="user"):
+        with resuming({**row, "resume_task_id": "next", "phase": "execution"}):
+            resumed = st.load_session(tmp_path, "next")
+    assert resumed["worktree"] == workspace and resumed["owner"] == owner
+    assert staging_session(key, tmp_path)["key"] == "next"
+
+
 def test_o2_collect_pending_is_owner_scoped(tmp_path):
     repo = str(tmp_path)
     _put_result(repo, "t_sys", owner=None)                       # 옛 기록 — 표식 없음

@@ -126,9 +126,13 @@ def read_session(repo: str, key: str):
     """
     try:
         with open(_session_path(repo, key), encoding="utf-8") as f:
-            return json.load(f)
+            session = json.load(f)
     except Exception:
         return None
+    if isinstance(session, dict) and session.get("owner"):
+        from red_report import staging_owner
+        session["owner"] = staging_owner(session, repo)
+    return session
 
 
 def load_session(repo: str, key: str):

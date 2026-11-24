@@ -446,7 +446,7 @@ Safari 응답 시간 초과, 폰 APK별 UI 실기, 기기별 미확인 기능은
 
 이 시스템은 공개면·계기·외부 배포로 웹앱을 계속 낳는데, 정작 그것들의 목록을 갖고 있지 않았다. `[self:webapp]{op: list/status/register/remove}`(system_essentials, `webapp_registry.py`)가 그 등기부다.
 
-- **파생 우선**(수동 원장은 드리프트한다): 진실 소스 7곳 — 포털(`portal_state`)·게시판·가족신문·공개파일 바스켓·정기보고 발행면·web-builder `sites.json`·`outputs/web-projects/*/wrangler.toml`(야생 Worker) — 에서 **매 호출 재계산** + 고정 2면(런처·NAS PWA). 파생 밖 예외만 `data/webapps.json` 에 수동 보충.
+- 포털·게시판·가족신문·공개파일·정기보고·web-builder 사이트·Worker는 각 배포 설정에서 매번 목록을 읽는다. 런처·NAS(경량판 포함)와 회원용 웹앱은 접속 설정에서 주소를 가져온다. 회원용 웹앱은 외부사용자 관리 화면과 같은 주소를 사용한다. 수동 등록한 항목은 `data/webapps.json`에서 보충한다.
 - `status`=전 함대 **병렬 HTTP 생존 실측**(🟢/🔴·응답코드·지연). 🕸️ 계기 3탭(함대/생존/등록)이라 전 표면에 자동 등장.
 - 판단 기준은 가이드 `webapp.md`: 웹앱 4부류 결정 트리(몸 공개면 / 포털 계기 대여 / 외부 서버리스 / 자족 단일 HTML)·몸 공개면 5조각 레시피·PWA 함정(★같은 origin 다중 PWA 는 알림 권한이 한쪽 WebAPK 로 위임된다 — 알림 권한은 앱이 아니라 **origin 단위**).
 

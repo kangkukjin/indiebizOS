@@ -9,6 +9,7 @@ import json
 import threading
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlsplit
 
 _ROOT = Path(__file__).resolve().parent.parent.parent
 _CONFIG_PATH = _ROOT / "data" / "public_face.json"
@@ -66,6 +67,19 @@ def save_config(cfg: dict) -> dict:
 
 def get_public_base() -> str:
     return (load_config().get("public_base") or "").rstrip("/")
+
+
+def member_address():
+    """/m/*를 서빙하는 직결 호스트를 우선한다. 미설정 주소는 추측하지 않는다."""
+    cfg = load_config()
+    base = (cfg.get("public_base") or "").rstrip("/")
+    direct = [h for h in cfg.get("direct_hosts", []) if h]
+    parsed = urlsplit(base)
+    if parsed.scheme in {"http", "https"} and parsed.netloc in direct:
+        return {"url": base + "/m/app", "warning": ""}
+    if direct:
+        return {"url": "https://" + direct[0] + "/m/app", "warning": ""}
+    return {"url": "", "warning": "외부 접속 주소가 설정되지 않았습니다. 설정에서 터널의 직접 서빙 주소를 확인하세요."}
 
 
 def get_moved_to() -> str:

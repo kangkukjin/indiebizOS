@@ -1,7 +1,6 @@
 """런처의 외부사용자 관리창. 주인이 직접 조작하는 HTTP 표면(IBL 등록 없음)."""
 import json
 import time
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
@@ -9,6 +8,7 @@ from pydantic import BaseModel, Field
 import limb_keys
 import principal
 from api_vocabulary import human_authority
+from face_config import member_address
 
 
 def owner_access(request: Request, response: Response):
@@ -19,20 +19,6 @@ def owner_access(request: Request, response: Response):
 
 
 router = APIRouter(prefix="/external-users", dependencies=[Depends(owner_access)])
-
-
-def member_address():
-    """/m/*를 서빙하는 직결 호스트를 우선한다. 미설정 주소는 추측하지 않는다."""
-    from face_config import load_config
-    cfg = load_config()
-    base = (cfg.get("public_base") or "").rstrip("/")
-    direct = [h for h in cfg.get("direct_hosts", []) if h]
-    parsed = urlsplit(base)
-    if parsed.scheme in {"http", "https"} and parsed.netloc in direct:
-        return {"url": base + "/m/app", "warning": ""}
-    if direct:
-        return {"url": "https://" + direct[0] + "/m/app", "warning": ""}
-    return {"url": "", "warning": "외부 접속 주소가 설정되지 않았습니다. 설정에서 터널의 직접 서빙 주소를 확인하세요."}
 
 
 @router.get("")

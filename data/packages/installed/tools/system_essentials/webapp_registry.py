@@ -1,7 +1,7 @@
 """webapp_registry.py — 내 웹앱 등기부 ([self:webapp]{op: list/status/register/remove}).
 
 원칙 = **파생 우선**: 수동 원장을 하나 더 만들면 반드시 드리프트한다. 몸 공개면
-(런처·NAS·포털·게시판·가족신문·공개파일·정기보고)과 web-builder 사이트는 각자의
+(런처·NAS·회원용 웹앱·포털·게시판·가족신문·공개파일·정기보고)과 web-builder 사이트는 각자의
 진실 소스(state 파일)가 이미 있으므로 매 호출 때 거기서 **파생**한다. 수동 등록
 (data/webapps.json)은 파생 밖의 예외(야생 Worker·수제 배포)만 담는다.
 
@@ -26,6 +26,7 @@ _file_io = load_sibling(__file__, "essentials_file_io")
 file_lock, atomic_write_text = _file_io.file_lock, _file_io.atomic_write_text
 from common.currency import items  # IBL 단일 통화 생성자
 from common.value_semantics import values_equal
+from face_config import member_address
 
 _DATA = _ROOT / "data"
 _MANUAL_PATH = _DATA / "webapps.json"
@@ -100,6 +101,9 @@ def _derived() -> list:
             "경량 Finder — iOS 10.3 급 낡은 WebKit 용")
         add("원격NAS · 라이트2 (초구형 기기)", f"{origin}/nas/lite2", "몸 공개면", "고정",
             "순수 ES5 — iOS 5.1.1 아이패드 1세대 급. TLS 한계 시 LAN http://<맥IP>:8765/nas/lite2")
+
+    member = member_address()
+    add("회원용 웹앱", member["url"], "몸 공개면", "고정", member["warning"])
     # 2) 포털
     for p in _read_json(_DATA / "portal_state.json").get("portals") or []:
         slug = p.get("slug")

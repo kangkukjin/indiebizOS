@@ -122,6 +122,7 @@ class ReframeRequest(BaseModel):
     progress: str = ""
     kind: str = "other"
     chart: Optional[dict] = None
+    unchanged_reason: str = ""
     agent_id: Optional[str] = None
     task_id: Optional[str] = None
     ticket: Optional[str] = None
@@ -465,6 +466,8 @@ async def reframe_bridge(req: ReframeRequest):
         try:
             payload = {"broken_assumption": req.broken_assumption, "evidence": req.evidence,
                        "progress": req.progress, "kind": req.kind}
+            if req.unchanged_reason:
+                payload["unchanged_reason"] = req.unchanged_reason
             if req.chart is not None:
                 payload["chart"] = req.chart
             raw = execute_reframe(payload, req.agent_id or "system_ai", req.task_id or "")

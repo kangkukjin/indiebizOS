@@ -16,8 +16,10 @@ import boot_paths  # noqa: E402,F401
 import anyio
 from mcp.server.fastmcp import FastMCP, Context
 from pydantic import Field
+from reframe import TOOL_SCHEMA as REFRAME_SCHEMA
 from result_read_contract import read_result_schema, is_observation_request
 
+ChartDelta = Annotated[dict, Field(json_schema_extra=REFRAME_SCHEMA["input_schema"]["properties"]["chart"])]
 ResultRead = Annotated[dict, Field(json_schema_extra=read_result_schema())]
 
 mcp = FastMCP("indiebiz")
@@ -523,7 +525,8 @@ async def todo_write(todos: List[dict], ctx: Context = None):
 
 @mcp.tool()
 async def reframe(evidence: str, broken_assumption: str = "", progress: str = "",
-                  kind: str = "other", ctx: Context = None, chart: dict | None = None) -> str:
+                  kind: str = "other", ctx: Context = None, chart: ChartDelta | None = None,
+                  unchanged_reason: str = "") -> str:
     """규정(현재 태스크·이 계획의 전제)이 실행 중 사실이 아니게 됐을 때 의식에게 재규정을 요청합니다.
 
     전제가 깨졌거나, 이 틀 안에서는 풀 수 없거나, 그대로 하면 위험하다는 것을 알게 됐을 때 부르세요.
@@ -542,6 +545,7 @@ async def reframe(evidence: str, broken_assumption: str = "", progress: str = ""
         progress: 재규정이면 지금까지 확보한 사실·산출물 요약. 되돌아보기면 다음에 하려는 것.
         kind: impossible(이 틀 안에서 불가) · dangerous(그대로 하면 위해) · wrong_problem(문제가 다른 것) · other
             · checkpoint(심층실행의 되돌아보기) · chart(의식 호출 없이 이번 턴의 문제공간차트 읽기·쓰기).
+        unchanged_reason: checkpoint에서 새로 기록할 갈래 판단이 없을 때 그 이유.
         chart: subject와 judgment. evidence에 관측과 출처, progress에 다음 선택을 적습니다.
             kind=chart에서 chart를 생략하고 evidence=""로 읽습니다. checkpoint와 함께 갱신할 수 있습니다.
 
@@ -555,6 +559,8 @@ async def reframe(evidence: str, broken_assumption: str = "", progress: str = ""
         "agent_id": h_agent or DEFAULT_AGENT_ID or None,
         "task_id": h_task or DEFAULT_TASK_ID or None,
     }
+    if unchanged_reason:
+        payload["unchanged_reason"] = unchanged_reason
     if chart is not None:
         payload["chart"] = chart
     # 통신 대기와 의식의 호출 한도는 별개다. 재제출 없이 같은 결과를 회수한다.

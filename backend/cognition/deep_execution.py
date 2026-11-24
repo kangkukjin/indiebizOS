@@ -169,6 +169,15 @@ def turn_plan(framing, cfg, *, repair=False, handoff=None):
     return {**NO_PLAN, "depth": depth_of(framing, cfg), "ordered": order is not None}
 
 
+def checkpoint_chart_instruction(research):
+    action = ("다음 턴에도 이어 갈 판단은 self:project thread_update로 같은 연구 질문의 questions[].change에 "
+              "근거·선택 이유와 next_probes를 저장한다. 이번 구간의 저장 판본은 자동 전달된다."
+              if research else
+              "갈래를 고르면 chart={subject:대상,judgment:선택 이유}를 함께 보낸다. "
+              "이번 구간에 kind=chart로 갱신한 갈래는 자동 전달된다.")
+    return action + " 이번 구간에 해당 기록을 갱신할 이유가 없으면 unchanged_reason에 그 이유를 적는다."
+
+
 def execution_block(framing, *, repair=False, plan=None):
     """실행자에게 전하는 안내. 이 턴에 도는 단계가 없으면 빈 문자열이다.
 
@@ -187,7 +196,9 @@ def execution_block(framing, *, repair=False, plan=None):
             return (f"사용자가 심층실행 {plan['asked']}단계를 주문했다.{earlier} "
                     f"이 턴에는 되돌아보기가 없다 — {plan['why']}.")
         return ""
-    first = str((framing or {}).get("first_step") or "").strip()
+    framing = framing or {}
+    research = framing.get("_research_plan") and (framing.get("_research_coverage") or {}).get("library_attached") is not False
+    first = str(framing.get("first_step") or "").strip()
     lines = [f"심층실행 {depth}단계: 실행 도중 {depth}번, 정해진 지점에서 방향 담당자에게 돌아가 방향을 다시 받는다."]
     if plan["done"]:
         lines.append(f"이 수리는 앞선 턴에서 되돌아보기를 {plan['done']}번 마쳤다. 남은 {depth}번을 이 턴에서 잇는다.")
@@ -200,7 +211,7 @@ def execution_block(framing, *, repair=False, plan=None):
         "때가 아니다. 본 문제에 대한 첫 결과(첫 표본·첫 후보·첫 시도가 돌려준 것)를 얻은 때가 첫 걸음의 끝이다. "
         "첫 걸음에서 요청이 다 끝나는 가벼운 일이면 돌아가지 않고 마친다.",
         "첫 걸음을 마치면 reframe 도구를 kind=\"checkpoint\" 로 부른다. evidence 에 지금까지 알게 된 것"
-        "(확인된 사실·수치·상태와 막힌 것), progress 에 다음에 하려는 것을 적는다. broken_assumption 은 비워 둔다.",
+        "(확인된 사실·수치·상태와 막힌 것), progress 에 다음에 하려는 것을 적는다. " + checkpoint_chart_instruction(research),
         "답이 올 때까지 다음 작업을 시작하지 않는다. 답에는 방향에 대한 판단과 다음에 돌아올 지점이 들어 있다. "
         "남은 횟수만큼 그 지점에서 같은 방법으로 돌아간다.",
         "판단은 지금 상태에 비춰 확인한다. 따르지 않으면 최종 보고에 이유를 적는다. "
@@ -326,6 +337,7 @@ def _state(controller):
         eligible = (getattr(controller, "enabled", False)
                     and getattr(controller, "request_intent", "task") == "task")
         state = controller._deep = {
+            "chart_revision": 0, "question_offset": 0,
             "cfg": cfg, "depth": plan["depth"] if eligible else 0, "done": plan["done"] if eligible else 0,
             "ordered": plan["ordered"], "last_calls": 0, "next": "",
             # 앞선 턴의 되돌아보기. 그 판단은 그 턴에서 이미 전했거나 그 턴과 함께 끝났다
@@ -546,9 +558,21 @@ def _criteria_text(framing):
     return "\n".join("- " + (r.get("text", "") if isinstance(r, dict) else str(r)) for r in rows) or "(없음)"
 
 
-def _round(controller, state, *, note, by, stated=""):
+def _decision_records(controller, state):
+    from research_context import question_decisions_since
+    channel = controller._framing_channel
+    with channel.lock:
+        revision = channel.chart_revision
+    pins = question_decisions_since(controller.context.get("research"), state["question_offset"])
+    return revision, pins
+
+
+def _round(controller, state, *, note, by, stated="", records=None):
     """되돌아보기 한 번. 잠금은 부르는 쪽이 쥔다. note 가 None 이면 하네스가 실행 기록에서 대신 적는다."""
     state["done"] += 1  # 호출이 실패해도 같은 지점을 되풀이하지 않는다
+    revision, pins = records if records is not None else _decision_records(controller, state)
+    state["chart_revision"] = revision
+    state["question_offset"] += len(pins)
     cfg, framing = state["cfg"], controller.framing or {}
     task = str(framing.get("task_framing") or "")
     k, errors, trace, actions = trace_of(controller, cfg, per_result=None if note is None else 0)
@@ -556,6 +580,8 @@ def _round(controller, state, *, note, by, stated=""):
     try:
         if note is None:
             note = _ask(controller, NOTE.format(message=controller.message, framing=task, k=k, trace=trace))
+        if pins:
+            note += "\n연구 질문 저장 판본: " + json.dumps(pins, ensure_ascii=False)
         rethink = _ask(controller, R1.format(message=controller.message, framing=task, criteria=_criteria_text(framing),
                                              memo=_decision_memo(controller, state), note=note,
                                              by="실행자가 적음" if by == "executor" else "하네스가 실행 기록에서 적음"))
@@ -660,23 +686,37 @@ def checkpoint(controller, payload):
         return reply(checkpoint=False, reason="evidence 에 지금까지 알게 된 것을 적어야 한다")
     with controller.review_lock:  # 하네스의 대신 되돌아보기·중간검토가 끝나기를 기다린다
         _drop_own_notice(controller)  # 스스로 돌아왔다. 청도, 전달을 기다리던 판단도 여기서 직접 답한다
-        if payload.get("chart") is not None:
-            from reframe import turn_chart
-            try:
-                turn_chart(controller._framing_channel, payload)
-            except ValueError as exc:
-                return reply(checkpoint=False, reason=str(exc))
+        if controller.cancelled() or controller.finalizing:
+            return reply(checkpoint=False, directive="실행이 끝나는 중이다. 새 작업을 시작하지 않는다.")
         substitute = _unanswered(state)
+        finished = state["done"] >= state["depth"]
+        research = controller.context.get("research")
+        chart_revision, pins = _decision_records(controller, state)
+        unchanged = payload.get("unchanged_reason")
+        unchanged = unchanged.strip() if isinstance(unchanged, str) else ""
+        delta = payload.get("chart")
+        recorded = bool(pins) if research else delta is not None or chart_revision > state["chart_revision"]
+        if not (substitute or finished or recorded or unchanged):
+            return reply(checkpoint=False, reason="이번 구간의 선택 근거가 빠졌습니다.",
+                         directive=checkpoint_chart_instruction(research) + " 같은 관측으로 다시 점검하세요.")
+        if delta is not None:
+            from reframe import turn_chart
+            channel = controller._framing_channel
+            with channel.lock:
+                try:
+                    turn_chart(channel, payload)
+                except ValueError as exc:
+                    return reply(checkpoint=False, reason=str(exc))
+                chart_revision = channel.chart_revision
         if substitute is not None:
-            # 하네스가 방금 대신 되돌아봤다. 그 판단을 이 요청의 답으로 준다(같은 판단을 두 번 전하지 않는다).
+            # 이미 수행한 하네스 차례를 회수한다. 함께 제출한 새 차트는 다음 선택에 남긴다.
             substitute["answered"] = True
             return reply(checkpoint=True, round=f"{substitute['round']}/{state['depth']}",
                          verdict=substitute["verdict"], content=_guidance(substitute, state))
-        if state["done"] >= state["depth"]:
-            return reply(checkpoint=False,
-                         directive="되돌아보기를 모두 마쳤다. 끝까지 진행한다.")
-        if controller.cancelled() or controller.finalizing:
-            return reply(checkpoint=False, directive="실행이 끝나는 중이다. 새 작업을 시작하지 않는다.")
+        if finished:
+            return reply(checkpoint=False, directive="되돌아보기를 모두 마쳤다. 끝까지 진행한다.")
+        if unchanged:
+            learned += "\n판단을 유지한 이유: " + unchanged
         state["busy"].set()
         with controller.lock:
             paused = controller.executor_paused
@@ -684,7 +724,8 @@ def checkpoint(controller, payload):
         try:
             with _turn_context(controller):
                 try:
-                    row = _round(controller, state, note=learned, by="executor", stated=stated)
+                    row = _round(controller, state, note=learned, by="executor", stated=stated,
+                                 records=(chart_revision, pins))
                 except Exception as exc:  # 되돌아보기가 실패해도 실행은 그대로 간다
                     controller.log("deep.error", role="consciousness", stage="checkpoint", error=str(exc))
                     return reply(checkpoint=False, reason="되돌아보기를 하지 못했다: " + str(exc),
@@ -773,7 +814,7 @@ def nudge(controller, state, calls):
                 reason=f"심층실행 되돌아보기 {state['done'] + 1}/{state['depth']} — 돌아올 지점을 지났다",
                 instruction=("지금 reframe 도구를 kind=\"checkpoint\" 로 불러, evidence 에 지금까지 알게 된 것"
                              "(확인된 사실·수치·상태와 막힌 것)을, progress 에 다음에 하려는 것을 적어 돌아온다. "
-                             "돌아오지 않으면 하네스가 실행 기록으로 대신 되돌아본다."))
+                             + checkpoint_chart_instruction(controller.context.get("research"))))
     controller.log("deep.nudged", role="harness", round=state["done"] + 1, depth=state["depth"], calls=calls)
 
 

@@ -44,6 +44,7 @@ TOOL_SCHEMA = {
                 "type": "string",
                 "description": "지금까지 확보한 사실·산출물 요약 (새 규정이 제약으로 흡수한다)"
             },
+            "unchanged_reason": {"type": "string", "description": "checkpoint에서 새로 기록할 갈래 판단이 없을 때 그 이유."},
             "chart": {
                 "type": "object",
                 "properties": {"subject": {"type": "string"}, "judgment": {"type": "string"}},
@@ -85,6 +86,7 @@ class TurnChannel:
         self.repair = bool(repair)
         self.registry_key = registry_key or "default"
         self.problem_chart = {}  # 분기별 최신 판단. 턴 밖으로 공유하지 않는다.
+        self.chart_revision = 0
         self.revisions = 0
         self.log: list = []          # [{trigger, broken, kind, ts}]
         self.opened_at = time.time()
@@ -340,7 +342,9 @@ def turn_chart(channel, payload):
             if any(not isinstance(v, str) or not v.strip() for v in row.values()):
                 raise ValueError("판단 대상·판단·관측 근거·다음 선택을 적으세요")
             row = {k: v.strip() for k, v in row.items()}
-            channel.problem_chart[row["subject"]] = row
+            if channel.problem_chart.get(row["subject"]) != row:
+                channel.problem_chart[row["subject"]] = row
+                channel.chart_revision += 1
         elif payload.get("evidence") or payload.get("progress"):
             raise ValueError("갱신에는 chart가 필요합니다. 조회는 evidence를 비우세요")
         return {"goal": channel.current.get("task_framing") or channel.message,

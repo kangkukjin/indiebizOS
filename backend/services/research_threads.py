@@ -246,8 +246,12 @@ def project_operation(params):
             if any(k in params for k in ('notes', 'title', 'mode')):
                 raise ValueError('질문 변경은 대화 메모·설정 변경과 별도로 요청하세요')
             from research_questions import ResearchQuestions
-            return ResearchQuestions(store, tid).apply(params['questions'],
+            result = ResearchQuestions(store, tid).apply(params['questions'],
                 origin='agent' if context else 'user', run=context.get('run_id'))
+            if context:
+                from research_context import remember_question_decisions
+                remember_question_decisions(context, result['items'])
+            return result
         changes = {k: params[k] for k in ('title', 'mode', 'notes') if k in params}
         if 'notes' in changes:
             notes = changes['notes']

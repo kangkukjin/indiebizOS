@@ -106,7 +106,7 @@ def test_switched_off_leaves_the_turn_as_before(tmp_path, monkeypatch, scope):
     work(controller, 1, 10)
     controller.tick()
     assert seen == [] and controller.pending is None
-    told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "알게 된 것"}))
+    told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "알게 된 것", "unchanged_reason": "예정한 확인을 이어간다"}))
     assert told["checkpoint"] is False and seen == []
 
 
@@ -125,7 +125,7 @@ def test_executor_comes_back_and_gets_direction_before_continuing(tmp_path, monk
     seen = script(monkeypatch, {"reflect": ["1. 없음\n2. 음원을 찾는다 / 합성음을 다듬는다\n3. 음원 후보", SWITCH]})
     work(controller, 1, 1)
     told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "음원 파일이 없다는 것을 확인했다",
-                                          "progress": "합성음을 더 다듬으려 한다"}))
+                                          "progress": "합성음을 더 다듬으려 한다", "chart": {"subject": "합성음", "judgment": "음원 부재로 합성음을 택함"}}))
     assert [phase for phase, _ in seen] == ["reflect", "reflect"]     # 알게 된 것은 실행자가 적었다
     first, second = seen[0][1], seen[1][1]
     assert "음원 파일이 없다는 것을 확인했다" in first and "먼저 현황을 본다" in first
@@ -147,14 +147,14 @@ def test_three_rounds_accumulate_one_memo_and_set_the_next_point(tmp_path, monke
     runner, controller = make(tmp_path, monkeypatch, scope, framing={"task_framing": "문제", "deep_execution": 3})
     seen = script(monkeypatch, {"reflect": ["길 하나", KEEP, "길 둘", SWITCH, "길 셋", KEEP]})
     work(controller, 1, 1)
-    one = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "첫 번째로 알게 된 것"}))
+    one = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "첫 번째로 알게 된 것", "unchanged_reason": "예정한 확인을 이어간다"}))
     assert one["round"] == "1/3" and one["verdict"] == "KEEP"
     assert "초안이 나오면 돌아온다" in one["content"] and "남은 되돌아보기 2번" in one["content"]
     work(controller, 2, 1)
-    two = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "두 번째로 알게 된 것"}))
+    two = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "두 번째로 알게 된 것", "unchanged_reason": "예정한 확인을 이어간다"}))
     assert two["round"] == "2/3" and "남은 되돌아보기 1번" in two["content"]
     assert "첫 번째로 알게 된 것" in seen[2][1] and "판정: KEEP" in seen[2][1]   # 지난 되돌아보기를 메모에서 읽는다
-    three = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "세 번째로 알게 된 것"}))
+    three = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "세 번째로 알게 된 것", "unchanged_reason": "예정한 확인을 이어간다"}))
     assert three["round"] == "3/3" and "되돌아보기를 모두 마쳤다" in three["content"]
     assert len(seen) == 6 and len(controller._deep["memo"]) == 3
 
@@ -193,7 +193,7 @@ def test_executor_returning_after_being_asked_uses_its_own_note(tmp_path, monkey
     work(controller, 1, 2)
     controller.tick()
     assert de._own_pending(controller) == "nudge"
-    told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "공식 안내와 포스터를 확인했다"}))
+    told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "공식 안내와 포스터를 확인했다", "unchanged_reason": "예정한 확인을 이어간다"}))
     assert told["checkpoint"] is True and told["round"] == "1/1"
     assert [phase for phase, _ in seen] == ["reflect", "reflect"]     # 실행자가 적었으므로 대신 적는 호출이 없다
     assert "공식 안내와 포스터를 확인했다" in seen[0][1]
@@ -208,7 +208,7 @@ def test_executor_arriving_after_harness_substitute_gets_that_judgment(tmp_path,
     work(controller, 1, 2)
     assert de.reflect(controller, de._state(controller)) is True      # 한 번뿐인 되돌아보기를 하네스가 썼다
     assert controller.pending is None                                 # 전할 것이 없는 마지막 차례의 '계속'은 따로 전달하지 않는다
-    told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "공식 안내와 포스터를 확인했다"}))
+    told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "공식 안내와 포스터를 확인했다", "unchanged_reason": "예정한 확인을 이어간다"}))
     assert told["checkpoint"] is True and told["round"] == "1/1" and told["verdict"] == "KEEP"
     assert "지금 길로 계속한다" in told["content"] and len(seen) == 3  # 모델을 다시 부르지 않는다
     again = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "더 알게 된 것"}))
@@ -233,7 +233,7 @@ def test_keep_still_carries_the_branches_and_questions(tmp_path, monkeypatch, sc
     runner, controller = make(tmp_path, monkeypatch, scope)
     script(monkeypatch, {"reflect": ["길", KEEP_WITH_POINTS]})
     work(controller, 1, 2)
-    told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "요구를 확인했다"}))
+    told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "요구를 확인했다", "unchanged_reason": "예정한 확인을 이어간다"}))
     assert told["verdict"] == "KEEP" and "지금 길로 계속한다" in told["content"]
     assert "입력 출처 예비" in told["content"] and "회의록 Q&A는 과업의 어느 항목에 쓰이는가?" in told["content"]
     assert "모두 마쳤다. 끝까지 진행한다." in told["content"] and "확인받는다" not in told["content"]
@@ -265,7 +265,7 @@ def test_failed_call_carries_what_it_actually_returned(tmp_path, monkeypatch, sc
     fail_on(controller, {2}, "Exit code 1 ## 7. 유지할 것과 바꿀 것 " + "본문 " * 300 + "(eval):2: ==== not found")
     seen = script(monkeypatch, {"reflect": ["길", KEEP]})
     work(controller, 1, 3)
-    controller.reframe({"kind": "checkpoint", "evidence": "알게 된 것"})
+    controller.reframe({"kind": "checkpoint", "evidence": "알게 된 것", "unchanged_reason": "예정한 확인을 이어간다"})
     first, second = seen[0][1], seen[1][1]
     assert "유지할 것과 바꿀 것" not in first                          # 첫 걸음은 한 일을 보지 않는다
     listed = second.split("[지금까지 한 일")[1].split("[실행자가 다음에 하려는 것]")[0]
@@ -281,7 +281,7 @@ def test_failure_excerpts_stay_within_one_budget(tmp_path, monkeypatch, scope):
     fail_on(controller, set(range(1, 7)), "원인 " * 400)
     seen = script(monkeypatch, {"reflect": ["길", KEEP]})
     work(controller, 1, 6)
-    controller.reframe({"kind": "checkpoint", "evidence": "알게 된 것"})
+    controller.reframe({"kind": "checkpoint", "evidence": "알게 된 것", "unchanged_reason": "예정한 확인을 이어간다"})
     listed = seen[1][1].split("[지금까지 한 일")[1].split("[실행자가 다음에 하려는 것]")[0]
     assert listed.count(" — 앞: ") == 2 and listed.count("(싣지 않음)") == 4   # 가까운 실패부터 싣고 나머지는 크기만
     assert "(싣지 않음)" in listed.split("[1] inspect 실패")[1].split("[2] inspect")[0]
@@ -305,7 +305,7 @@ def test_failed_reflection_never_stops_the_turn(tmp_path, monkeypatch, scope):
     work(controller, 1, 2)
     assert de.reflect(controller, de._state(controller)) is True      # 예외가 밖으로 나오지 않는다
     assert controller.pending is None and controller.phase == "execute"
-    told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "알게 된 것"}))
+    told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "알게 된 것", "unchanged_reason": "예정한 확인을 이어간다"}))
     assert told["checkpoint"] is False and "하던 방향으로 진행" in told["directive"]
     assert controller.executor_paused is False and not controller._deep["busy"].is_set()
     assert work(controller, 3, 1)[0]["success"] is True
@@ -345,7 +345,7 @@ def test_reflection_that_did_not_happen_is_not_reported_as_keep(tmp_path, monkey
     script(monkeypatch, {})                                            # 의식이 아무 답도 내지 못한다
     controller.call_stop = {"kind": "budget", "reason": "의식 호출 토큰 예산을 소진했습니다"}
     work(controller, 1, 3)
-    told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "알게 된 것", "progress": "다음에 할 것"}))
+    told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "알게 된 것", "progress": "다음에 할 것", "unchanged_reason": "다음 단계가 정해져 있다"}))
     assert told["checkpoint"] is False and "verdict" not in told
     assert "토큰 예산" in told["reason"] and "이루어지지 않았다고 적는다" in told["directive"]
     logged = [json.loads(line) for path in (tmp_path / "store").rglob("events.jsonl")
@@ -521,7 +521,7 @@ def test_fresh_repair_turn_gets_the_same_guidance_as_the_harness_runs(tmp_path, 
     assert block == de.execution_block(FRESH_REPAIR) and block.startswith("심층실행 1단계")  # THINK 와 글자까지 같다
     seen = script(monkeypatch, {"reflect": ["길 하나", KEEP]})
     work(controller, 1, 1)
-    told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "고장이 재현됐다"}))
+    told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "고장이 재현됐다", "unchanged_reason": "예정한 확인을 이어간다"}))
     assert told["checkpoint"] is True and told["round"] == "1/1" and len(seen) == 2
     assert logged(controller, "deep.started")[0]["depth"] == 1 and not logged(controller, "deep.not_applied")
 
@@ -532,7 +532,7 @@ def test_reflection_is_not_asked_once_the_copy_stage_is_over(tmp_path, monkeypat
     seen = script(monkeypatch, {"reflect": ["길 하나", KEEP]})
     copy_session(controller.task, "staging")
     work(controller, 1, 1)
-    one = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "사본에서 고쳤다"}))
+    one = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "사본에서 고쳤다", "unchanged_reason": "예정한 확인을 이어간다"}))
     assert one["round"] == "1/3"
     for status in ("apply_scheduled", "applied"):
         copy_session(controller.task, status)
@@ -572,7 +572,7 @@ def test_automatic_repair_turn_says_so_when_ordered_steps_do_not_run(tmp_path, m
     rows = logged(controller, "deep.not_applied")
     assert len(rows) == 1 and (rows[0]["ordered"], rows[0]["done"], rows[0]["unmet"]) == (5, 2, 3)
     script(monkeypatch, {})
-    told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "확인했다"}))
+    told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "확인했다", "unchanged_reason": "예정한 확인을 이어간다"}))
     assert told["checkpoint"] is False and "되돌아보기가 없다" in told["directive"]
     assert controller.deep_record() == row["deep"]            # 이 턴이 쓰지 않은 기록은 그대로 다음으로 넘어간다
     # 주문이 없던 수리(기본 1단계)는 아무 말도 붙지 않고 사건도 없다
@@ -595,7 +595,7 @@ def test_user_resumed_repair_continues_the_count_and_reads_the_earlier_memo(tmp_
     assert "남은 검사를 돌린다" in block and not logged(controller, "deep.not_applied")
     seen = script(monkeypatch, {"reflect": ["길 하나", KEEP, "길 둘", KEEP]})
     work(controller, 1, 1)
-    two = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "검사가 통과했다"}))
+    two = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "검사가 통과했다", "unchanged_reason": "예정한 확인을 이어간다"}))
     assert two["round"] == "2/3" and "남은 되돌아보기 1번" in two["content"]
     assert "원인은 캐시였다" in seen[0][1] and "앞선 턴" in seen[0][1]      # 앞선 턴의 되돌아보기를 메모에서 읽는다
     carried = controller.deep_record()
@@ -639,10 +639,10 @@ def test_last_round_carries_what_to_confirm_before_finishing(tmp_path, monkeypat
     runner, controller = make(tmp_path, monkeypatch, scope, framing={"task_framing": "문제", "deep_execution": 2})
     seen = script(monkeypatch, {"reflect": ["길 하나", KEEP, "길 둘", WRAP_WITH_CLOSING]})
     work(controller, 1, 1)
-    one = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "첫 결과"}))
+    one = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "첫 결과", "unchanged_reason": "예정한 확인을 이어간다"}))
     assert "다음 지점: 초안이 나오면 돌아온다" in one["content"] and "끝내기 전에 확인할 것" not in one["content"]
     work(controller, 2, 1)
-    two = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "완성했다"}))
+    two = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "완성했다", "unchanged_reason": "예정한 확인을 이어간다"}))
     assert two["verdict"] == "WRAP" and "한계를 밝히고 마무리한다" in two["content"]
     assert "끝내기 전에 확인할 것: 전달문에 설계 완성과 납품 완성의 구분" in two["content"]
     assert "계획 234개·완성 예시 6개" in two["content"] and "다음 지점" not in two["content"]
@@ -658,7 +658,7 @@ def test_last_round_keep_also_delivers_the_closing_check(tmp_path, monkeypatch, 
     runner, controller = make(tmp_path, monkeypatch, scope)
     script(monkeypatch, {"reflect": ["길", KEEP_WITH_CLOSING]})
     work(controller, 1, 1)
-    told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "표를 만들었다"}))
+    told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "표를 만들었다", "unchanged_reason": "예정한 확인을 이어간다"}))
     assert told["round"] == "1/1" and "되돌아보기를 모두 마쳤다. 끝까지 진행한다." in told["content"]
     assert "끝내기 전에 확인할 것: 표의 합계가 본문 수치와 같은지 확인한다" in told["content"]
     # 확인할 것이 '없음'이면 그 줄은 붙지 않는다
@@ -700,7 +700,7 @@ def test_saved_judgment_reaches_existing_checkpoint_without_an_extra_round(tmp_p
     _, controller = make(tmp_path, monkeypatch, scope, framing={'task_framing': '후속 조사', 'deep_execution': 1})
     seen = script(monkeypatch, {'reflect': ['설치 수요까지 확인했다', KEEP_LAST]})
     result = json.loads(controller.reframe({'kind': 'checkpoint', 'evidence': view['text'],
-                                            'progress': saved['next_probes'][0]}))
+                                            'progress': saved['next_probes'][0], 'unchanged_reason': '이전 판본의 다음 시험을 그대로 진행한다'}))
     assert result['round'] == '1/1' and len(seen) == 2
     assert saved['revision_digest'] in seen[0][1] and '설치 수요만 관측함' in seen[0][1]
     assert '새 상품을 조사한다' in seen[1][1]
@@ -730,3 +730,67 @@ def test_working_chart_is_used_for_the_next_choice_and_direct_execution_skips_it
     assert result['round'] == '1/1' and len(seen) == 2
     assert all(s in seen[0][1] for s in ('제작표 A: 2일', '생산표 B: 6일', '공급자 C: 3일', 'C 견적 요청'))
     assert '생산표 B: 6일' in (controller.store.directory / 'deep_memo.md').read_text()
+
+
+@pytest.mark.parametrize('surface', ['native', 'mcp'])
+def test_checkpoint_requires_the_current_decision_before_consuming_a_round(tmp_path, monkeypatch, scope, surface):
+    import asyncio
+    import mcp_server
+    from api_ibl import router
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from system_tools import execute_tool
+    _, controller = make(tmp_path, monkeypatch, scope, framing={'task_framing': '배송 방법 비교', 'deep_execution': 2})
+    seen = script(monkeypatch, {'reflect': ['택배가 늦다', KEEP, '픽업을 계속한다', KEEP_LAST]})
+    payload = {'kind': 'checkpoint', 'evidence': '배송표에서 택배 3일·픽업 당일을 확인', 'progress': '픽업 재고 조회'}
+
+    app = FastAPI()
+    app.include_router(router)
+    monkeypatch.setattr(mcp_server, '_http_identity', lambda ctx: (controller.owner, '', controller.task, ''))
+    with TestClient(app) as client:
+        monkeypatch.setattr(mcp_server, '_post_backend', lambda path, body, timeout: client.post(path, json=body).text)
+
+        def submit(**changes):
+            args = {**payload, **changes}
+            if surface == 'mcp':
+                return json.loads(asyncio.run(mcp_server.reframe(**args)))
+            return json.loads(execute_tool('reframe', args, str(tmp_path), controller.owner))
+
+        missing = submit()
+        assert missing['checkpoint'] is False and 'chart' in missing['directive']
+        assert not seen and de._state(controller)['done'] == 0
+        submit(kind='chart', chart={'subject': '택배', 'judgment': '기한 초과여서 픽업부터 본다'})
+        assert submit()['round'] == '1/2' and '기한 초과' in seen[0][1]
+        assert submit()['checkpoint'] is False  # 직전 차례의 기록이 새 분기 판단을 대신하지 않는다.
+        assert submit(unchanged_reason='픽업 재고의 회신만 기다린다')['round'] == '2/2'
+
+
+def test_research_checkpoint_uses_committed_decisions_from_its_run(tmp_path, monkeypatch, scope):
+    import research_context
+    from research_threads import project_operation
+    from research_store import ResearchStore
+    from research_runner import _context
+
+    folder = tmp_path / 'project'
+    folder.mkdir()
+    store = ResearchStore(folder, 'research-chart')
+    tid = store.create_thread('배송 방법')['id']
+    run, _ = store.begin_run(tid, '납기 비교', 'request')
+    identity = dict(path=str(folder), project_uid=store.uid, project_id='project', thread_id=tid,
+                    run_id=run, epoch=store.epoch, attached=True)
+    with research_context.scope(identity):
+        _, controller = make(tmp_path, monkeypatch, scope, framing={'task_framing': '납기 비교', 'deep_execution': 2})
+        evidence = {'kind': 'checkpoint', 'evidence': '배송표에서 택배 3일·픽업 당일을 확인', 'progress': '픽업 재고 조회'}
+        seen = script(monkeypatch, {'reflect': ['재고 확인', KEEP, '기존 판단 유지', KEEP_LAST]})
+        missing = json.loads(controller.reframe(evidence))
+        assert not missing['checkpoint'] and 'questions[].change' in missing['directive'] and not seen
+        row = {'text': '기한에 맞는 방법은?', 'expected_revision': 0, 'provisional_answer': '픽업부터 본다',
+               'next_probes': ['픽업 재고 조회'], 'change': {'nodes': [
+                   {'id': 'pick', 'kind': 'judgment', 'subject': '픽업', 'field': 'provisional_answer'}], 'links': []}}
+        pin = project_operation(dict(op='thread_update', project_ref=store.uid, thread_ref=tid, questions=[row]))['items'][0]
+        with research_context.scope(None):  # MCP 재진입 스레드에서 연구 신원을 보내지 않는다.
+            assert json.loads(controller.reframe(evidence))['round'] == '1/2'
+            assert pin['revision_digest'] in seen[0][1] and '픽업부터 본다' in seen[0][1]
+            assert not json.loads(controller.reframe(evidence))['checkpoint']
+        monkeypatch.setattr('research_runner._search', None)
+        assert pin['revision_digest'] in _context(store, store.thread(tid), '다음 조사')

@@ -49,6 +49,22 @@ def current():
     return getattr(thread_context._thread_local, 'research', None)
 
 
+def remember_question_decisions(context, rows):
+    """정본에 커밋된 이번 실행의 판단 영수증을 점검 스레드에 전달한다."""
+    pins = [dict(question_id=row['question_id'], revision=row['revision'], revision_digest=row['revision_digest'],
+                 answer_excerpt=row['provisional_answer'][:600], next_probes=row['next_probes'][:1])
+            for row in rows if row.get('change') and row['run_id'] == context['run_id']
+            and row['project_ref'] == context['project_uid'] and row['thread_ref'] == context['thread_id']]
+    if pins:
+        with _lock:
+            context.setdefault('checkpoint_decisions', []).extend(pins)
+
+
+def question_decisions_since(context, offset):
+    with _lock:
+        return (context or {}).get('checkpoint_decisions', [])[offset:]
+
+
 def library_only():
     return (current() or {}).get('mode') == 'library'
 

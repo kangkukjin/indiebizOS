@@ -2,6 +2,7 @@
 import asyncio
 import json
 import os
+import re
 
 import httpx
 from fastapi import APIRouter, HTTPException
@@ -47,6 +48,49 @@ def check_owner(sid, req):
     return store
 
 
+def _check_openai_response(response):
+    if response.is_error:
+        reason = {401: "OpenAI 키 인증에 실패했습니다.", 403: "GPT-Live 사용 권한을 확인해 주세요.",
+                  429: "OpenAI API 크레딧 또는 사용 한도를 확인해 주세요."}.get(response.status_code)
+        raise HTTPException(502, reason or f"OpenAI가 음성 연결을 거절했습니다 (HTTP {response.status_code}).")
+
+
+async def _live_models(client):
+    response = await client.get("https://api.openai.com/v1/models")
+    _check_openai_response(response)
+    try:
+        rows = response.json()["data"]
+        if not isinstance(rows, list):
+            raise TypeError
+        versions = {}
+        for row in rows:
+            model = row["id"]
+            match = re.fullmatch(r"gpt-live-([0-9]+(?:\.[0-9]+)*)", model)
+            if match:
+                versions[model] = tuple(map(int, match[1].split(".")))  # path-ok: GPT-Live의 숫자 버전 비교
+    except (KeyError, ValueError, TypeError) as exc:
+        raise HTTPException(502, "OpenAI 음성 모델 목록을 해석할 수 없습니다.") from exc
+    return sorted(versions, key=versions.__getitem__, reverse=True)
+
+
+def _model_rejected(response):
+    if response.status_code not in (400, 403, 404, 422):
+        return False
+    try:
+        error = response.json()["error"]
+    except (KeyError, ValueError, TypeError):
+        return False
+    if not isinstance(error, dict):
+        return False
+    if error.get("code") in ("model_not_found", "unsupported_model", "model_not_supported"):
+        return True
+    if error.get("param") in ("model", "session.model"):
+        return True
+    # 후속 버전이 현재 목소리나 클라이언트 위임을 지원하지 않으면 이전 버전을 시도한다.
+    return response.status_code in (400, 422) and error.get("param") in (
+        "session.audio.output.voice", "session.delegation", "session.delegation.type")
+
+
 @router.post("/{sid}/voice")
 async def create_voice(sid: str, req: Offer):
     store = await asyncio.to_thread(check_owner, sid, req)
@@ -59,19 +103,22 @@ async def create_voice(sid: str, req: Offer):
               "content": [{"type": "input_text" if m["role"] == "user" else "output_text",
                            "text": m["content"][:600]}]} for m in history["messages"]
              if m["role"] in ("user", "assistant") and isinstance(m.get("content"), str)]
-    payload = {"session": {"model": "gpt-live-1", "delegation": {"type": "client"},
+    payload = {"session": {"delegation": {"type": "client"},
                            "audio": {"output": {"voice": "noeul"}}, "store": False,
                            "instructions": VOICE_INSTRUCTIONS, "input": prior},
                "transport": {"type": "webrtc", "sdp": req.sdp}}
     try:
-        async with httpx.AsyncClient(timeout=20) as client:
-            result = await client.post(LIVE_URL, headers={"Authorization": "Bearer " + key}, json=payload)
+        async with httpx.AsyncClient(timeout=20, headers={"Authorization": "Bearer " + key}) as client:
+            for model in await _live_models(client):
+                payload["session"]["model"] = model
+                result = await client.post(LIVE_URL, json=payload)
+                if not _model_rejected(result):
+                    break
+            else:
+                raise HTTPException(503, "현재 OpenAI 계정에서 연결 가능한 GPT-Live 대화 모델을 찾지 못했습니다.")
     except httpx.HTTPError as exc:
         raise HTTPException(502, "OpenAI 음성 서버에 연결할 수 없습니다.") from exc
-    if result.is_error:
-        reason = {401: "OpenAI 키 인증에 실패했습니다.", 403: "GPT-Live 사용 권한을 확인해 주세요.",
-                  429: "OpenAI API 크레딧 또는 사용 한도를 확인해 주세요."}.get(result.status_code)
-        raise HTTPException(502, reason or f"OpenAI가 음성 연결을 거절했습니다 (HTTP {result.status_code}).")
+    _check_openai_response(result)
     try:
         return {"sdp": result.json()["transport"]["sdp"]}
     except (KeyError, ValueError, TypeError) as exc:

@@ -1,4 +1,8 @@
 """음성 화면은 같은 대화의 턴만 제어하며 최근 다른 작업을 대신 읽거나 중단하지 않는다."""
+import json
+from functools import partial
+
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -61,3 +65,64 @@ def test_missing_key_or_wrong_owner_never_opens_paid_session(voice_client, monke
     url = '/chat-sessions/'+sid+'/voice'
     assert client.post(url,json={**payload,'target':'appmaker'}).status_code == 404
     assert client.post(url,json=payload).status_code == 503
+
+
+@pytest.mark.parametrize('models,first_error,expected,status', [
+    (['gpt-live-1', 'gpt-live-transcribe', 'gpt-live-9-preview', 'gpt-live-1.9',
+      'gpt-live-1-2026-11-01', 'gpt-live-1.10'], None, ['gpt-live-1.10'], 200),
+    (['gpt-live-1.1', 'gpt-live-2'], (404, {'code': 'model_not_found'}),
+     ['gpt-live-2', 'gpt-live-1.1'], 200),
+    (['gpt-live-1.1', 'gpt-live-2'], (400, {'param': 'session.audio.output.voice'}),
+     ['gpt-live-2', 'gpt-live-1.1'], 200),
+    (['gpt-live-transcribe'], None, [], 503),
+    (['gpt-live-1', 'gpt-live-2'], (429, {'code': 'rate_limit_exceeded'}), ['gpt-live-2'], 502),
+    (['gpt-live-1', 'gpt-live-2'], (400, {'param': 'transport.sdp'}), ['gpt-live-2'], 502),
+])
+def test_voice_selects_available_live_model(voice_client, monkeypatch, models, first_error, expected, status):
+    store, client = voice_client
+    attempted = []
+    lookups = []
+
+    def upstream(request):
+        assert request.headers['Authorization'] == 'Bearer fixture'
+        if request.method == 'GET':
+            assert request.url.path == '/v1/models'
+            lookups.append(request.url)
+            return httpx.Response(200, json={'data': [{'id': model} for model in models]})
+        assert request.method == 'POST' and str(request.url) == voice.LIVE_URL
+        payload = json.loads(request.content)
+        assert payload['session']['audio']['output']['voice'] == 'noeul'
+        assert payload['session']['delegation'] == {'type': 'client'}
+        assert payload['transport'] == {'type': 'webrtc', 'sdp': 'v=0 fixture offer'}
+        attempted.append(payload['session']['model'])
+        if first_error and len(attempted) == 1:
+            return httpx.Response(first_error[0], json={'error': first_error[1]})
+        return httpx.Response(200, json={'transport': {'sdp': 'fixture answer'}})
+
+    monkeypatch.setenv('OPENAI_API_KEY', 'fixture')
+    monkeypatch.setattr(voice.httpx, 'AsyncClient', partial(httpx.AsyncClient, transport=httpx.MockTransport(upstream)))
+    response = client.post('/chat-sessions/' + store.create()['id'] + '/voice', json={'sdp': 'v=0 fixture offer'})
+    assert response.status_code == status
+    assert len(lookups) == 1 and attempted == expected
+    if status == 200:
+        assert response.json() == {'sdp': 'fixture answer'}
+
+
+def test_new_voice_session_picks_up_new_release(voice_client, monkeypatch):
+    store, client = voice_client
+    models = ['gpt-live-1.1']
+    selected = []
+
+    def upstream(request):
+        if request.method == 'GET':
+            return httpx.Response(200, json={'data': [{'id': m} for m in models]})
+        selected.append(json.loads(request.content)['session']['model'])
+        return httpx.Response(200, json={'transport': {'sdp': 'fixture answer'}})
+
+    monkeypatch.setenv('OPENAI_API_KEY', 'fixture')
+    monkeypatch.setattr(voice.httpx, 'AsyncClient', partial(httpx.AsyncClient, transport=httpx.MockTransport(upstream)))
+    url = '/chat-sessions/' + store.create()['id'] + '/voice'
+    assert client.post(url, json={'sdp': 'v=0 fixture offer'}).is_success
+    models.extend(['gpt-live-2', 'gpt-live-transcribe'])
+    assert client.post(url, json={'sdp': 'v=0 fixture offer'}).is_success
+    assert selected == ['gpt-live-1.1', 'gpt-live-2']

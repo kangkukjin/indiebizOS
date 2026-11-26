@@ -626,6 +626,7 @@
     "surface/portal_warehouse",
     "surface/public_face",
     "surface/record_app_page",
+    "surface/response_images",
     "surface/surface_assets",
     "surface/surface_display",
     "surface/warehouse_likes"
@@ -670,8 +671,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 659,
-    "engine": 627,
+    "total": 660,
+    "engine": 628,
     "blocklist": 32
   }
 }

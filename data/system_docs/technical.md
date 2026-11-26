@@ -46,7 +46,7 @@ see_also: [architecture.md, ibl.md]
 ### 시스템 AI
 - `GET /system-ai` - 시스템 AI 설정 조회
 - `PUT /system-ai` - 시스템 AI 설정 업데이트
-- `POST /system-ai/chat` - 시스템 AI와 대화. 본문 `origin:"training"` = 리허설 턴(에피소드·궤적 source `training`, 대화는 `rehearsal` 스레드, CLI 세션 `…@rehearsal`, 증류·RED 그랜트 없음). 다른 값은 400. 응답에 `task_id`·`status_url`(2026-10-05); `background:true` 면 접수증(`state:"queued"`)만 즉시 반환하고 예외는 작업을 `failed` 로 남긴다
+- `POST /system-ai/chat` - 시스템 AI와 대화. 본문 `origin:"training"` = 리허설 턴(에피소드·궤적 source `training`, 대화는 `rehearsal` 스레드, CLI 세션 `…@rehearsal`, 증류·RED 그랜트 없음). 다른 값은 400. 리허설 턴은 본문 `session`으로 예행 대화를 고른다(2026-11-26): 생략 = 기존 예행 대화, `"new"` = 새 예행 대화(앞선 예행 문답도 CLI 세션도 물려받지 않는다 — 서로 독립이어야 하는 시험 과제마다), 그 밖 = 응답의 `session_id`로 받은 예행 대화를 잇는다(없으면 404). 리허설이 아닌 요청에 실으면 400(실제 대화의 세션은 `/chat-sessions`). 응답에 `task_id`·`status_url`(2026-10-05); `background:true` 면 접수증(`state:"queued"`)만 즉시 반환하고 예외는 작업을 `failed` 로 남긴다
 - `GET /system-ai/tasks/{task_id}` - 접수한 작업의 상태·결과 조회(`?wait=`초 제한 대기, 상한 30). 종료 상태에서만 `result` 전문(실패면 `error`). 완료 상태와 업무 달성 판정은 별개
 - `GET /system-ai/prompts/config` - 프롬프트 설정 조회
 - `PUT /system-ai/prompts/config` - 프롬프트 설정 업데이트 (역할 프롬프트 토글)
@@ -451,7 +451,7 @@ PYTHONPATH=backend .venv/bin/python3 scripts/migrate_forage_evidence.py --backup
 
 <!-- IBL_STATS:START -->
 - `backend/`: 서버 소스 코드 — **층=디렉토리**(2026-08-05 물리 이동). 의존은 아래→위 한 방향:
-  `base`(123) → `datastore`(102) → `ibl`(100) → `cognition`(102) → `services`(116) → `surface`(105). `.py` 총 727개(test 제외).
+  `base`(123) → `datastore`(102) → `ibl`(100) → `cognition`(102) → `services`(116) → `surface`(106). `.py` 총 728개(test 제외).
   - ★**모듈 이름은 평면**(`import ibl_engine`) — `backend/boot_paths.py` 가 층 경로를 `sys.path` 에 얹는다.
   - 새 backend 모듈 = 층 폴더 바로 아래에 둔다. `scripts/check_backend_layers.py`가 실제 경로에서 소속을 파생하며 동명·중첩·잘못된 위치를 거절한다. 독립 스크립트는 맨 위에 `import boot_paths`.
   - 층 밖 공용: `backend/common/`(33) · `backend/providers/`(16, AI 프로바이더 스트리밍) · `backend/channels/`(4) · `backend/drivers/`(3)

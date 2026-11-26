@@ -243,3 +243,61 @@ def test_tool_reentry_adopts_the_parent_turn_instead_of_opening_a_conversation_t
     adopted, origin = seen[0]
     assert adopted and origin["basis"] == "execution_turn" and origin["conversation"]["owner"] == "rehearsal"
     assert origin["conversation"]["turn_id"]
+
+
+def test_rehearsal_turn_can_open_a_fresh_conversation_and_continue_it(http_chat):
+    """시험 과제는 서로 독립이어야 한다 — 새 예행 대화는 앞선 예행 문답을 물려받지 않는다.
+
+    2026-11-26, 에피소드 6654: 시스템 AI 가 ShellBench 과제 셋을 예행 표식으로 돌렸는데 예행 대화가 하나뿐이라
+    셋째 과제가 앞 두 과제의 문답과 CLI 문맥을 보며 돌았다(10-28 훈련 101회차 L101-1 과 같은 한계).
+    """
+    first = api.chat_with_system_ai(api.ChatMessage(message="기존 예행 문답", origin="training"))
+    legacy = http_chat[0]["binding"].session_id
+    assert first.session_id == legacy
+    fresh = api.chat_with_system_ai(api.ChatMessage(message="독립 과제 하나", origin="training", session="new"))
+    assert fresh.session_id and fresh.session_id != legacy
+    assert http_chat[1]["binding"].session_id == fresh.session_id
+    assert http_chat[1]["history"] == []                                  # 앞선 예행 문답이 딸려 오지 않는다
+    again = api.chat_with_system_ai(api.ChatMessage(message="같은 과제의 후속", origin="training",
+                                                    session=fresh.session_id))
+    assert again.session_id == fresh.session_id
+    continued = [row["content"] for row in http_chat[2]["history"]]
+    assert len(continued) == 2 and continued[0].endswith("독립 과제 하나") and continued[1] == "저장 확인"
+    other = api.chat_with_system_ai(api.ChatMessage(message="다른 독립 과제", origin="training", session="new"))
+    assert other.session_id not in (legacy, fresh.session_id) and http_chat[3]["history"] == []
+    later = api.chat_with_system_ai(api.ChatMessage(message="기존 예행 대화의 후속", origin="training"))
+    assert later.session_id == legacy                                     # 생략하면 지금처럼 기존 예행 대화다
+    assert not any("독립 과제" in row["content"] for row in http_chat[4]["history"])
+    assert any(row["content"].endswith("기존 예행 문답") for row in http_chat[4]["history"])
+    with sessions.connection(memory.MEMORY_DB_PATH) as conn:
+        owners = {row[0] for row in conn.execute("SELECT owner FROM conversation_sessions WHERE id IN (?,?,?)",
+                                                 (legacy, fresh.session_id, other.session_id))}
+        sources = {row[0] for row in conn.execute("SELECT source FROM conversations WHERE session_id=?",
+                                                  (fresh.session_id,))}
+    assert owners == {"rehearsal"} and sources == {"rehearsal"}          # 주인의 실제 대화와 섞이지 않는다
+
+
+def test_session_handle_is_for_rehearsal_only_and_unknown_session_is_refused(http_chat):
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as real:
+        api.chat_with_system_ai(api.ChatMessage(message="실제 대화", session="new"))
+    assert real.value.status_code == 400 and "/chat-sessions" in real.value.detail
+    with pytest.raises(HTTPException) as missing:
+        api.chat_with_system_ai(api.ChatMessage(message="없는 대화", origin="training", session="0" * 32))
+    assert missing.value.status_code == 404
+    assert http_chat == []                                                # 둘 다 모델을 부르기 전에 끝난다
+
+
+def test_fresh_rehearsal_conversation_is_not_blocked_by_a_running_one(http_chat):
+    """새 예행 대화는 자기 턴을 갖는다 — 기존 예행 대화에서 도는 턴이 막지 않는다."""
+    store, running = sessions.open_turn(memory.MEMORY_DB_PATH, "conversations", "rehearsal")
+    try:
+        from fastapi import HTTPException
+        with pytest.raises(HTTPException) as busy:
+            api.chat_with_system_ai(api.ChatMessage(message="같은 대화", origin="training"))
+        assert busy.value.status_code == 409
+        fresh = api.chat_with_system_ai(api.ChatMessage(message="다른 대화", origin="training", session="new"))
+        assert fresh.session_id != running.session_id and fresh.response == "저장 확인"
+    finally:
+        store.finish(running)
+

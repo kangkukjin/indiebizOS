@@ -139,7 +139,8 @@ class TurnUnavailable(Exception):
     """대화 턴을 열지 못했다 — 그 요청은 실행하지 않는다(무소유 실행 없음).
 
     kind 'busy': 같은 세션의 실행 중 턴·판본 잠금·소유 불일치. 세션 채팅 입구와 같은 409 다.
-    kind 'storage': 대화 저장소 장애. 다시 시도할 수 있는 서버 오류(503)다."""
+    kind 'storage': 대화 저장소 장애. 다시 시도할 수 있는 서버 오류(503)다.
+    kind 'missing': 지정한 세션이 이 소유자의 것이 아니거나 없다(404)."""
 
     def __init__(self, kind, reason):
         super().__init__(reason)
@@ -147,17 +148,33 @@ class TurnUnavailable(Exception):
 
     @property
     def status_code(self):
-        return 409 if self.kind == "busy" else 503
+        return {"busy": 409, "missing": 404}.get(self.kind, 503)
 
 
-def open_turn(path, table, owner):
-    """같은 소유자의 현재(legacy) 세션에 턴을 연다. 반환 (store, binding).
+NEW_SESSION = "new"
 
-    세션 id 를 받지 않는 표면(HTTP 채팅)이 모델 호출·작업 접수 **전에** 부른다. 새 자동 세션이나 별도 큐는 만들지 않는다."""
+
+def open_turn(path, table, owner, session=None):
+    """같은 소유자의 세션에 턴을 연다. 반환 (store, binding).
+
+    세션 id 를 받지 않는 표면(HTTP 채팅)이 모델 호출·작업 접수 **전에** 부른다. session 을 주지 않으면 현재(legacy)
+    세션이고, 새 자동 세션이나 별도 큐는 만들지 않는다. session="new" 는 부른 쪽이 청한 새 대화를 만들어 그 첫 턴을
+    열고, 그 밖의 값은 그 id 의 세션에 잇는다(같은 소유자의 것만). 새 대화는 앞선 대화의 이력도 CLI 세션도 물려받지
+    않는다 — 열쇠가 대화 세션마다 갈린다. (2026-11-26: 예행 턴이 legacy 세션 하나뿐이라, 서로 독립이어야 할 시험
+    과제들이 앞 과제의 문답과 CLI 문맥을 보며 돌았다. 10-28 훈련 101회차 L101-1 과 같은 한계다.)"""
     try:
         store = SessionStore(path, table, owner)
-        with connection(store.path) as conn:
-            sid = resolve(conn, store.path, owner, table)
+        if session == NEW_SESSION:
+            sid = store.create()["id"]
+        elif session:
+            with connection(store.path) as conn:
+                try:
+                    sid = store.require(conn, str(session))["id"]
+                except ValueError as exc:
+                    raise TurnUnavailable("missing", str(exc)) from exc
+        else:
+            with connection(store.path) as conn:
+                sid = resolve(conn, store.path, owner, table)
         return store, store.begin(sid)
     except ValueError as exc:
         raise TurnUnavailable("busy", str(exc)) from exc

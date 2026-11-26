@@ -122,6 +122,10 @@ class ChatMessage(BaseModel):
     # "training" = 리허설(상상행동·긴문장 훈련의 시스템 AI 실행). 에피소드·건강 원장에서 실사용과 갈리고,
     # 대화는 rehearsal 스레드·별도 CLI 세션에 남으며 증류와 RED 수리 그랜트는 없다. 생략 = 주인의 직접 명령.
     origin: Optional[str] = None
+    # 리허설 전용: 어느 예행 대화에서 도는가. 생략 = 기존 예행 대화(앞선 예행 문답과 CLI 문맥을 잇는다).
+    # "new" = 새 예행 대화(이력도 CLI 세션도 물려받지 않는다 — 서로 독립이어야 하는 시험 과제마다 쓴다).
+    # 그 밖의 값 = 응답의 session_id 로 받은 예행 대화를 잇는다. 실제 대화의 세션은 /chat-sessions 가 맡는다.
+    session: Optional[str] = None
 
 
 class ChatResponse(BaseModel):
@@ -133,6 +137,8 @@ class ChatResponse(BaseModel):
     task_id: Optional[str] = None
     state: Optional[str] = None
     status_url: Optional[str] = None
+    # 리허설 턴이 돈 예행 대화. 같은 대화를 이으려면 다음 요청의 session 에 싣는다.
+    session_id: Optional[str] = None
 
 
 class SteerMessage(BaseModel):
@@ -169,35 +175,7 @@ class RolePromptUpdate(BaseModel):
 # ============ 시스템 문서 초기화 플래그 ============
 _docs_initialized = False
 
-# 응답 본문 속 이미지 파일 경로 (claude_code 경로의 tool_images 폴백 수확용)
-_IMG_PATH_RE = re.compile(r"/[^\s`'\"()\[\]]+\.(?:png|jpe?g)", re.IGNORECASE)
-
-
-def _images_from_response_paths(text: str, since_ts: float, cap: int = 2) -> list:
-    """응답 텍스트에서 이 턴에 만들어진 이미지 파일을 수확 → [{base64, media_type}].
-
-    claude_code(아웃오브프로세스) 실행 경로는 도구 결과가 CLI 로 텍스트만 오가서
-    image_data 봉투 수확(get_last_tool_images)이 항상 빈다 — 대신 AI 가 응답에 적는
-    결과 경로(예: data/outputs/gemini_image_x.png)를 읽어 채팅에 그림으로 싣는다.
-    이 턴 시작 이후 mtime 인 실존 파일만(과거 산출물 재수확 방지), 5MB 상한."""
-    out = []
-    if not text:
-        return out
-    for p in dict.fromkeys(_IMG_PATH_RE.findall(text)):
-        if len(out) >= cap:
-            break
-        try:
-            f = Path(p)
-            if not f.is_file() or f.stat().st_mtime < since_ts - 5:
-                continue
-            raw = f.read_bytes()
-            if len(raw) > 5_000_000:
-                continue
-            media_type = "image/jpeg" if f.suffix.lower() in (".jpg", ".jpeg") else "image/png"
-            out.append({"base64": base64.b64encode(raw).decode(), "media_type": media_type})
-        except Exception:
-            continue
-    return out
+from response_images import images_from_response_paths as _images_from_response_paths  # noqa: E402
 
 
 # ============ 채팅 API ============
@@ -242,6 +220,9 @@ def chat_with_system_ai(chat: ChatMessage):
     if chat.origin is not None and chat.origin not in REHEARSAL_ORIGINS:
         raise HTTPException(status_code=400, detail="origin은 'training'만 지정할 수 있습니다(생략 = 주인의 직접 명령).")
     rehearsal = chat.origin is not None
+    if chat.session is not None and not rehearsal:
+        raise HTTPException(status_code=400, detail="session은 리허설(origin:'training') 턴에서만 지정합니다. "
+                                                    "실제 대화의 세션은 /chat-sessions 로 엽니다.")
     conv_thread = "rehearsal" if rehearsal else "system_ai"
     conv_source = "rehearsal" if rehearsal else None
 
@@ -271,7 +252,9 @@ def chat_with_system_ai(chat: ChatMessage):
     from conversation_entry import open_turn, abandon
     import system_ai_memory as _memory
     _memory.init_memory_db()
-    opened = open_turn(_memory.MEMORY_DB_PATH, "conversations", conv_thread, "system-ai/chat")
+    opened = open_turn(_memory.MEMORY_DB_PATH, "conversations", conv_thread, "system-ai/chat",
+                       session=(chat.session or None) if rehearsal else None)
+    session_id = opened[1].session_id if rehearsal else None
     task_id = f"task_sysai_{uuid.uuid4().hex[:8]}"
     ws_client_id = chat.context.get("ws_client_id") if chat.context else None
     try:
@@ -448,7 +431,7 @@ def chat_with_system_ai(chat: ChatMessage):
             timestamp=datetime.now().isoformat(),
             provider=provider,
             model=model,
-            task_id=task_id, state="queued", status_url=_url,
+            task_id=task_id, state="queued", status_url=_url, session_id=session_id,
         )
 
     try:
@@ -462,7 +445,7 @@ def chat_with_system_ai(chat: ChatMessage):
         timestamp=datetime.now().isoformat(),
         provider=provider,
         model=model,
-        task_id=task_id, state=None, status_url=_url,
+        task_id=task_id, state=None, status_url=_url, session_id=session_id,
     )
 
 

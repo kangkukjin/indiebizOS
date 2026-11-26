@@ -426,13 +426,17 @@
     {
       "id": "guide_registration",
       "name": "가이드 등록 가이드",
-      "description": "시스템에 새로운 작업 가이드를 등록하고 DB를 업데이트하는 방법.",
+      "description": "가이드를 새로 쓰거나 고치거나 등록할 때. 쓰이게 쓰는 법과 guide_db 등록 절차.",
       "keywords": [
         "가이드",
         "등록",
         "추가",
+        "작성",
+        "업무지침",
+        "지침",
         "guide",
         "registration",
+        "writing",
         "시스템",
         "DB"
       ],

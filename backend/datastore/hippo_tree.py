@@ -105,8 +105,9 @@ def seed_guides(topic: str) -> str:
     """가이드 씨앗 — guide_db.json 의 `topic` 필드(추적되는 데이터)로 가지↔가이드를 나른다 (2026-09-03).
 
     가지 문서(data/hippocampus_tree/)는 몸-사적(gitignore)이라 `guide:` 줄만으로는 빈 몸(새 설치)의
-    지도에 가이드가 하나도 안 실린다. 문서의 `guide:` 줄이 정본(사람·AI 가 고친 것이 이긴다)이고,
-    문서가 없거나 줄이 비었을 때만 이 씨앗이 채운다. 반환은 문서와 같은 꼴 — 쉼표 목록.
+    지도에 가이드가 하나도 안 실린다. 등록(이 `topic`)이 곧 노출이다 — 문서의 `guide:` 줄은 순서를
+    정하고 다른 가지의 가이드를 덧붙일 뿐, 등록된 가이드를 가리지 못한다(merge_guides, 2026-11-26).
+    반환은 문서와 같은 꼴 — 쉼표 목록.
     """
     return _guide_seed_index().get(norm_topic(topic), "")
 
@@ -138,17 +139,44 @@ def _read_guide_seeds(path: str) -> Dict[str, str]:
     return {t: ", ".join(v) for t, v in idx.items()}
 
 
-def guide_links(tree_dir=None, index_path=None) -> Dict[str, Dict[str, str]]:
-    """실행 지도와 생명주기가 공유하는 유효 가이드 링크. 명시 가지가 씨앗을 대체한다."""
+def _guide_names(text: str) -> List[str]:
+    return [x for x in (p.strip().strip("`") for p in (text or "").split(",")) if x]
+
+
+def merge_guides(line: str, seed: str) -> Tuple[str, List[str]]:
+    """가지 문서 `guide:` 줄과 등록부 씨앗의 합 — (쉼표 목록, 씨앗에서만 온 이름들).
+
+    2026-11-26: 줄이 씨앗을 통째로 대체하던 규칙을 합침으로 바꿨다. 줄은 껍데기를 만들 때 등록부에서
+    한 번 베껴 적힐 뿐 갱신되지 않아, 그 뒤 등록된 가이드가 지도에서 빠졌다(등록 104편 중 19편 실측).
+    줄에 적힌 것이 먼저 오고(순서·덧붙임은 문서가 정한다) 줄에 없는 등록 가이드가 뒤에 붙는다.
+    가이드를 지도에서 내리는 길은 등록부의 `topic` 을 고치는 것 하나다.
+    """
+    names = _guide_names(line)
+    seen = {os.path.basename(x) for x in names}
+    seeded = []
+    for x in _guide_names(seed):
+        if os.path.basename(x) not in seen:
+            seen.add(os.path.basename(x))
+            seeded.append(x)
+    return ", ".join(names + seeded), seeded
+
+
+def guide_links(tree_dir=None, index_path=None) -> Dict[str, Dict[str, Any]]:
+    """실행 지도와 생명주기가 공유하는 유효 가이드 링크 — 가지 문서 줄과 등록부 씨앗의 합.
+
+    `source` 는 가지 문서에 줄이 있으면 tree, 없으면 tree-seed. `seeded` 는 씨앗에서만 온 이름들로,
+    생명주기가 그 이름의 출처를 tree-seed 로 센다."""
     seeds = _guide_seed_index() if index_path is None else _read_guide_seeds(str(index_path))
-    links = {t: {"guide": guide, "source": "tree-seed"} for t, guide in seeds.items()}
+    links = {t: {"guide": guide, "source": "tree-seed", "seeded": _guide_names(guide)}
+             for t, guide in seeds.items()}
     root = Path(tree_dir or doc_dir())
     if root.is_dir():
         for path in sorted(root.rglob(DOC_NAME)):
-            guide = guide_of(str(path))
-            if guide:
+            line = guide_of(str(path))
+            if line:
                 topic = norm_topic(str(path.parent.relative_to(root)))
-                links[topic] = {"guide": guide, "source": "tree"}
+                guide, seeded = merge_guides(line, seeds.get(topic, ""))
+                links[topic] = {"guide": guide, "source": "tree", "seeded": seeded}
     return links
 
 
@@ -1191,7 +1219,8 @@ def recall(topic: str, db_path: Optional[str] = None, expand: Optional[str] = No
     text = render_names_first(topic, rows, phrases + inherited, full, exp)
     opened = exp in ("all", "전문")
     visible = rows + phrases + inherited
-    return {"success": True, "topic": topic, "doc": path, "guide": guide_of(path) or seed_guides(topic),
+    return {"success": True, "topic": topic, "doc": path,
+            "guide": merge_guides(guide_of(path), seed_guides(topic))[0],
             "text": text, "expand": exp or None, "expand_hint": EXPAND_HINT,
             "items": visible if opened else [_hide_body(r) for r in visible], "count": len(visible),
             "example_count": len(rows),

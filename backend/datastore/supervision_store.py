@@ -646,3 +646,26 @@ def read_trace_response_link(root, store_id):
                                                 "reason": availability.get("reason")}])
 
     return guarded("supervision_response", read)
+
+
+def read_trace_chart_link(root, store_id):
+    """문제공간차트의 마지막 판본 위치만 읽는다. 차트를 적지 않은 턴에는 없고 그것이 정상이다.
+
+    차트 글은 근거 문서로 저장되고(내용 주소), 이 손잡이는 deep_execution.save_chart 가 갈아 끼운다.
+    """
+    from trace_read import ReadFault, guarded, result, safe_child
+
+    def read():
+        path = safe_child(trace_directory(root, store_id), "problem_chart.json")
+        if path.stat().st_size > 16 * 1024:
+            raise ReadFault("malformed", "invalid_chart_pointer")
+        pointer = json.loads(path.read_text(encoding="utf-8"))
+        key = pointer.get("id") if isinstance(pointer, dict) else None
+        if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{64}", key):
+            raise ReadFault("malformed", "invalid_chart_pointer")
+        name = key + ".txt"
+        availability = inspect_trace_document(root, store_id, name)
+        return result("supervision_chart", [{"name": name, "status": availability["status"],
+                                             "reason": availability.get("reason")}])
+
+    return guarded("supervision_chart", read)

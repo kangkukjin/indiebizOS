@@ -700,14 +700,22 @@ def internal_plan_field(field: str, text: str) -> str:
 
 
 def compile_user_command(user_message: str, consciousness_output: dict, *,
-                         repair: bool = False, deep_plan: dict = None) -> str:
+                         repair: bool = False, deep_plan: dict = None, research=None) -> str:
     """현재 규정을 중심 명령으로 전달한다. 원문은 목적·조건·권한의 근거다.
 
     repair = 이 턴에 수리 권한이 있는가. deep_plan = 감독이 이미 정해 둔 심층실행 단계(턴 도중의 재규정).
     둘 다 심층실행 안내가 하네스와 같은 단계를 말하게 하려는 것이다(deep_execution.turn_plan).
+    research = 이 턴에 연구 자료실이 붙어 있는가. 차트 안내와 점검 안내가 같은 답을 쓴다. 건네지 않으면
+    deep_plan 에 적힌 값, 그것도 없으면 지금 스레드의 연구 문맥이다(처음 조립할 때는 자료실 연결 직후다).
     """
     from consciousness_agent import project_framing
     co = project_framing(consciousness_output) or {}
+    attached = research
+    if attached is None:
+        attached = (deep_plan or {}).get("research")
+    if attached is None:
+        from research_context import current as research_current
+        attached = bool(research_current())
 
     # 최초 인계와 재규정이 같은 명령 표현을 사용한다.
     aug = []
@@ -715,14 +723,9 @@ def compile_user_command(user_message: str, consciousness_output: dict, *,
     task_framing = (co.get("task_framing") or "").strip()
     if task_framing:
         aug.append("현재 수행할 요청:\n" + internal_plan_field("task_framing", task_framing))
-        if not co.get("_research_plan") and not co.get("deep_research"):
-            aug.append("다음 행동이 하나면 바로 실행한다. 선택이 갈리면 첫 관측부터 문제공간차트에 적는다. "
-                       "reframe(kind=chart, chart={subject,judgment}, evidence=대상·시도·결과·출처, progress=첫 행동). "
-                       "judgment에 그 행동을 먼저 택한 이유를, progress에 선택을 바꿀 조건이 있으면 함께 적는다. "
-                       "도구 호출 대상은 다음 판단에 필요한 미확인 자료로 좁힌다. 이미 확인한 결과는 재사용하고, 남은 독립 조회만 묶는다. "
-                       "닫은 후보는 progress에 종료와 다음 후보를 적고 모든 조회 대상에서 뺀다. 그 판단을 뒤집는 "
-                       "새 근거가 들어왔을 때만 다시 연다. 정정은 해당 subject만 조회·갱신하고 다른 후보의 근거는 "
-                       "그대로 쓴다. 예정된 checkpoint에 함께 적어도 된다.")
+        # 문제공간차트 안내. 연구 자료실이 붙은 턴은 판단을 연구 질문에 적으므로 차트를 읽는 법만 알린다.
+        from problem_chart import executor_guide
+        aug.append(executor_guide(bool(attached)))
 
     from supervisor_handoff import criteria_contract
     if co.get("criteria"):
@@ -765,7 +768,7 @@ def compile_user_command(user_message: str, consciousness_output: dict, *,
     # 심층실행(기본 켜짐): 이 턴에 도는 단계가 있으면 첫 걸음과 되돌아보기를 실행자에게 알린다.
     # 사용자가 주문한 단계가 돌지 않는 턴이면 그 사실 한 문장을 알린다.
     from deep_execution import execution_block as deep_execution_block
-    deep = deep_execution_block(co, repair=repair, plan=deep_plan)
+    deep = deep_execution_block(co, repair=repair, plan=deep_plan, research=bool(attached))
     if deep:
         aug.append(deep)
 

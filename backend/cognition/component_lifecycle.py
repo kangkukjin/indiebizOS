@@ -223,11 +223,14 @@ def collect_references(inv: Dict[str, Dict]) -> Dict[str, Set[str]]:
             for t in _refs_in_text(text, inv):
                 _add(t, k)
 
-    # 지도에 실제로 노출되는 링크만 지지다. 가지에서 교체된 옛 씨앗을 중복 계수하지 않는다.
+    # 지도에 실제로 노출되는 링크만 지지다 — 지도와 같은 함수를 쓴다. 가지 문서 줄에 적힌 이름은
+    # tree, 등록부(guide_db topic)에서만 온 이름은 tree-seed 로 센다(합침 규칙, 2026-11-26).
     from hippo_tree import guide_links
     for topic, link in guide_links(HIPPO_TREE_DIR, GUIDE_INDEX_PATH).items():
+        seeded = {Path(g).name for g in link.get("seeded", [])}
         for guide in link["guide"].split(","):
-            _add(f"guide:{Path(guide.strip().strip('`')).name}", f"{link['source']}:{topic}")
+            name = Path(guide.strip().strip('`')).name
+            _add(f"guide:{name}", f"{'tree-seed' if name in seeded else link['source']}:{topic}")
 
     # 어휘 카탈로그의 guides: 목록 → 가이드 (낱말이 교재를 지목한다)
     nodes = _load_yaml(NODES_PATH) or {}

@@ -243,7 +243,9 @@ def test_unrooted_cycle_becomes_candidate_without_being_prelabelled(env):
     assert not {"guide:a.md", "guide:b.md"} & _candidates(result)
 
 
-def test_tree_override_and_lifecycle_count_the_same_effective_guide(env, monkeypatch):
+def test_tree_line_and_registry_seed_are_both_exposed_and_counted(env, monkeypatch):
+    """합침 규칙(2026-11-26): 가지 문서 줄은 가이드를 덧붙일 뿐 등록된 가이드를 가리지 못한다 —
+    지도와 생명주기가 같은 유효 링크를 세고 출처만 tree / tree-seed 로 갈린다."""
     import hippo_tree
     _guide(env, "seed.md", "씨앗")
     _guide(env, "override.md", "직접 선택")
@@ -258,16 +260,20 @@ def test_tree_override_and_lifecycle_count_the_same_effective_guide(env, monkeyp
     monkeypatch.setattr(hippo_tree, "topic_counts", lambda *_: {})
     monkeypatch.setattr(hippo_tree, "phrase_counts", lambda *_: {})
     rows = hippo_tree.map_lines()
-    assert next(r for r in rows if r["topic"] == "한 가지")["guide"] == "override.md"
+    assert next(r for r in rows if r["topic"] == "한 가지")["guide"] == "override.md, seed.md"
     _seed_state(env)
     result = CL.compute_transitions(today=TODAY, apply=False, include_details=True)
     observed = result["observations"]
     assert observed["guide:override.md"]["live_references"] == ["tree:한 가지"]
-    assert observed["guide:seed.md"]["live_references"] == []
+    assert observed["guide:seed.md"]["live_references"] == ["tree-seed:한 가지"]
+    assert "guide:seed.md" not in _candidates(result)
+    # 가이드를 지도에서 내리는 길은 등록부의 topic 을 고치는 것 — 노출과 지지가 함께 사라진다
+    index["guides"][0]["topic"] = ""
+    CL.GUIDE_INDEX_PATH.write_text(json.dumps(index))
+    result = CL.compute_transitions(today=TODAY, apply=False, include_details=True)
+    assert result["observations"]["guide:seed.md"]["live_references"] == []
     assert "guide:seed.md" in _candidates(result)
-    doc.unlink()
-    refs = CL.collect_references(CL.collect_inventory())
-    assert refs["guide:seed.md"] == {"tree-seed:한 가지"}
+    assert result["observations"]["guide:override.md"]["live_references"] == ["tree:한 가지"]
 
 
 def test_dry_run_does_not_advance_candidates_or_write_any_file(env):

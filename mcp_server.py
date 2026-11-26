@@ -524,7 +524,7 @@ async def todo_write(todos: List[dict], ctx: Context = None):
 
 
 @mcp.tool()
-async def reframe(evidence: str, broken_assumption: str = "", progress: str = "",
+async def reframe(evidence: str = "", broken_assumption: str = "", progress: str = "",
                   kind: str = "other", ctx: Context = None, chart: ChartDelta | None = None,
                   unchanged_reason: str = "") -> str:
     """규정(현재 태스크·이 계획의 전제)이 실행 중 사실이 아니게 됐을 때 의식에게 재규정을 요청합니다.
@@ -538,16 +538,23 @@ async def reframe(evidence: str, broken_assumption: str = "", progress: str = ""
     지금까지 알게 된 것, progress 에 다음에 하려는 것을 적으면, 방향에 대한 판단과 다음에 돌아올 지점이
     돌아옵니다(재규정 횟수에 세지 않습니다. broken_assumption 은 비웁니다).
 
+    문제공간차트도 이 도구로 씁니다(kind="chart", 의식을 부르지 않습니다). 차트에는 지나온 걸음, 닫은 길과
+    가지 않은 길, 지난 되돌아보기가 순서대로 쌓입니다. chart 를 주면 걸음 하나를 적고 영수증 한 줄을 받습니다.
+    chart 없이 evidence·progress 를 비우면 차트 전체를 읽습니다.
+
     Args:
         evidence: 재규정이면 전제가 깨졌음을 보여주는 근거(실제 도구 결과·오류·수치를 3줄 안팎으로).
             되돌아보기면 지금까지 알게 된 것(확인된 사실·수치·상태와 막힌 것).
+            차트의 걸음이면 본 것(대상·시도·결과·출처). 차트를 읽을 때는 비웁니다.
         broken_assumption: 깨진 전제 또는 틀린 규정 한 문장('이 계획의 전제' 줄을 그대로 인용하면 좋다). 재규정에는 꼭 적는다.
-        progress: 재규정이면 지금까지 확보한 사실·산출물 요약. 되돌아보기면 다음에 하려는 것.
+        progress: 재규정이면 지금까지 확보한 사실·산출물 요약. 되돌아보기와 차트의 걸음이면 다음에 하려는 것.
         kind: impossible(이 틀 안에서 불가) · dangerous(그대로 하면 위해) · wrong_problem(문제가 다른 것) · other
             · checkpoint(심층실행의 되돌아보기) · chart(의식 호출 없이 이번 턴의 문제공간차트 읽기·쓰기).
-        unchanged_reason: checkpoint에서 새로 기록할 갈래 판단이 없을 때 그 이유.
-        chart: subject와 judgment. evidence에 관측과 출처, progress에 다음 선택을 적습니다.
-            kind=chart에서 chart를 생략하고 evidence=""로 읽습니다. checkpoint와 함께 갱신할 수 있습니다.
+        unchanged_reason: checkpoint에서 이번 구간에 적을 걸음이 없을 때 그 이유.
+        chart: 걸음 하나. branch(길의 이름. 이미 있는 길이면 번호 "길2"도 됩니다)와 judgment(그 길을 가는 이유나
+            닫는 이유)는 꼭 적습니다. 길을 닫으면 state="closed" 와 reopen(무엇이 확인되면 다시 여는가),
+            그 자리에서 보였지만 지금 가지 않는 길은 others=[{branch, why}]. 걸음은 쌓입니다.
+            checkpoint와 함께 적어도 됩니다.
 
     ※ in-process 프로바이더는 같은 도구를 자기 프로세스에서 직접 갖는다(system_tools 'reframe').
       이 MCP 노출은 아웃오브프로세스인 Claude Code 가 같은 능력을 갖게 하는 통로다(read_guide 와 동형).

@@ -183,6 +183,7 @@
     "cognition/memory_evidence",
     "cognition/model_result_view",
     "cognition/model_value_preview",
+    "cognition/problem_chart",
     "cognition/prompt_builder",
     "cognition/prompt_composition",
     "cognition/recovery_observation",
@@ -669,8 +670,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 658,
-    "engine": 626,
+    "total": 659,
+    "engine": 627,
     "blocklist": 32
   }
 }

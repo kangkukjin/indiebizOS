@@ -134,7 +134,7 @@ def test_executor_comes_back_and_gets_direction_before_continuing(tmp_path, monk
     assert told["checkpoint"] is True and told["round"] == "1/1" and told["verdict"] == "SWITCH"
     assert "음원 후보 조사" in told["content"] and "VERDICT" not in told["content"]
     assert "되돌아보기를 모두 마쳤다" in told["content"]
-    memo = (controller.store.directory / "deep_memo.md").read_text(encoding="utf-8")
+    memo = (controller.store.directory / "problem_chart.md").read_text(encoding="utf-8")   # 작업 메모 = 문제공간차트
     assert "먼저 현황을 본다" in memo and "실행자가 적음" in memo and "판정: SWITCH" in memo
     again = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "더 알게 된 것"}))
     assert again["checkpoint"] is False and len(seen) == 2            # 주문한 횟수를 넘겨 부르지 않는다
@@ -183,7 +183,7 @@ def test_harness_first_asks_then_steps_in_only_if_executor_still_does_not_come_b
     instruction = blocked["supervisor_instruction"]["instruction"]
     assert blocked["not_executed"] is True and "돌아오지 않아" in instruction and "음원 후보 조사" in instruction
     assert "남은 되돌아보기 1번" in instruction
-    assert "하네스가 적음" in (controller.store.directory / "deep_memo.md").read_text(encoding="utf-8")
+    assert "하네스가 적음" in (controller.store.directory / "problem_chart.md").read_text(encoding="utf-8")
     assert len(controller.calls) == 4                                 # 청과 판단을 받은 두 호출은 실행되지 않았다
 
 
@@ -320,7 +320,7 @@ def test_checkpoint_needs_what_was_learned_and_reframe_still_needs_its_premise(t
     plain = json.loads(controller.reframe({"kind": "other", "evidence": "근거만 있다"}))
     assert plain["revised"] is False and seen == []                   # 재규정은 여전히 깨진 전제가 있어야 한다
     assert "checkpoint" in TOOL_SCHEMA["input_schema"]["properties"]["kind"]["enum"]
-    assert TOOL_SCHEMA["input_schema"]["required"] == ["evidence"]
+    assert TOOL_SCHEMA["input_schema"]["required"] == []      # 차트를 읽을 때는 evidence 도 없다. 나머지는 실행부가 검사한다
     routed = json.loads(execute_reframe({"kind": "checkpoint", "evidence": ""}, "worker", "task-deep-test"))
     assert routed["checkpoint"] is False and "evidence" in routed["reason"]   # 감독이 있으면 감독에게 간다
     alone = json.loads(execute_reframe({"kind": "checkpoint", "evidence": "x"}, "nobody", "no-task"))
@@ -352,8 +352,9 @@ def test_reflection_that_did_not_happen_is_not_reported_as_keep(tmp_path, monkey
               for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
     kinds = [row["kind"] for row in logged]
     assert "deep.error" in kinds and "deep.reflection" not in kinds
-    memo = de.memo_text(controller._deep, controller.framing)
+    memo = de._decision_memo(controller, controller._deep)
     assert "되돌아보기 1/2" in memo and "이루어지지 않음" in memo          # 다음 되돌아보기가 이 사실을 읽는다
+    assert "알게 된 것" in memo                                          # 적어 온 것은 버리지 않는다
 
 
 def test_ordered_reflections_are_not_starved_by_the_planning_share(tmp_path, monkeypatch, scope):
@@ -715,21 +716,23 @@ def test_working_chart_is_used_for_the_next_choice_and_direct_execution_skips_it
     _, controller = make(tmp_path, monkeypatch, scope, framing={'task_framing': '납기 비교', 'deep_execution': 1})
     assert '문제공간차트' in compile_user_command('납기 비교', controller.framing)
     monkeypatch.setattr(supervision_bus, 'current', lambda *args: controller)
-    def chart(subject, evidence, judgment, action):
-        result = execute_reframe({'kind': 'chart', 'chart': {'subject': subject, 'judgment': judgment},
+    def chart(branch, evidence, judgment, action):
+        result = execute_reframe({'kind': 'chart', 'chart': {'branch': branch, 'judgment': judgment},
                                   'evidence': evidence, 'progress': action}, controller.owner, controller.task)
-        return json.loads(result)['branches']
+        return json.loads(result)['recorded']
     chart('보통판', '제작표 A: 2일', '기한 내 가능', '검토 완료')
     chart('점자판', '접수 메모: 견적 없음', '기한 미확인', '생산표 조회')
-    rows = chart('점자판', '생산표 B: 6일', '4일 내 불가', '대안 검색')
-    assert [r['next'] for r in rows] == ['검토 완료', '대안 검색']
-    assert json.loads(execute_reframe({'kind': 'chart', 'evidence': ''}, controller.owner, controller.task))['branches'] == rows
+    told = chart('점자판', '생산표 B: 6일', '4일 내 불가', '대안 검색')
+    assert '걸음 3 기록' in told and '길2 점자판' in told and '접수 메모' not in told   # 쓰기의 응답은 영수증 한 줄이다
+    view = json.loads(execute_reframe({'kind': 'chart'}, controller.owner, controller.task))['chart']
+    assert all(s in view for s in ('접수 메모: 견적 없음', '기한 미확인', '생산표 B: 6일', '4일 내 불가'))  # 같은 길의 앞선 걸음이 남는다
     seen = script(monkeypatch, {'reflect': ['대안만 조사한다', KEEP_LAST]})
     result = json.loads(controller.reframe({'kind': 'checkpoint', 'evidence': '공급자 C: 3일',
-        'progress': 'C 견적 요청', 'chart': {'subject': '대안', 'judgment': '기한 내 가능'}}))
+        'progress': 'C 견적 요청', 'chart': {'branch': '대안', 'judgment': '기한 내 가능'}}))
     assert result['round'] == '1/1' and len(seen) == 2
     assert all(s in seen[0][1] for s in ('제작표 A: 2일', '생산표 B: 6일', '공급자 C: 3일', 'C 견적 요청'))
-    assert '생산표 B: 6일' in (controller.store.directory / 'deep_memo.md').read_text()
+    assert seen[0][1].count('공급자 C: 3일') == 1               # 점검과 함께 낸 걸음은 관측문을 다시 싣지 않는다
+    assert '생산표 B: 6일' in (controller.store.directory / 'problem_chart.md').read_text()
 
 
 @pytest.mark.parametrize('surface', ['native', 'mcp'])

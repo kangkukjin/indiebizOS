@@ -16,7 +16,9 @@
   대신 되돌아보고 한 번뿐인 횟수를 써 버린 일이 있었다 — 에피소드 6110.)
 - 갈래를 그만두라는 지시는 하지 않는다(시험 T1에서 그 지시는 16건 중 9건이 틀렸다). 값이
   의심되는 일은 질문으로 전한다.
-- 착수 메모와 되돌아보기는 작업 메모 하나에 쌓인다. 다음 되돌아보기가 읽는다.
+- 착수 메모와 되돌아보기는 작업 메모 하나에 쌓인다. 다음 되돌아보기가 읽는다. 그 작업 메모가 문제공간차트다
+  (problem_chart.py, 2026-11-26): 실행자가 적은 걸음과 닫은 길·가지 않은 길, 의식이 되돌아볼 때마다 다시 꼽은
+  길이 한 문서에 차례로 쌓인다. 처음에는 작업 메모 끝에 차트를 JSON 으로 덧붙였다.
 - 끝에서는 의식을 따로 부르지 않는다. 결과를 볼 필요가 있으면 의식이 규정 때 고른 독립 검토(평가)가
   본다. (2026-11-16 사용자 결정: 처음에는 끝내기 직전에 실행 기록 전체를 의식에게 주고 한 번
   확인했다. 14번 불려 입력 211만 토큰을 쓰고 보완 요구는 1번이었으며, 하는 일은 평가와 겹쳤다.
@@ -55,6 +57,7 @@ DEFAULTS = {
     "failure_head": 150,      # 실패로 표시된 호출이 실제로 돌려준 것의 앞
     "failure_tail": 110,      # … 과 끝(원인 문구는 흔히 끝에 있다)
     "failure_budget": 2600,   # 한 번의 되돌아보기에 붙이는 실패 결과의 합. 넘으면 오래된 실패는 크기만 적는다
+    "chart_chars": 12000,     # 판단 앞에 놓는 문제공간차트의 글자 수. 넘으면 앞선 기록을 한 줄씩으로 줄인다(빼지 않는다)
 }
 
 _cache = {"mtime": None, "value": {}}
@@ -126,7 +129,8 @@ def handoff_facts():
         carried = row.get("deep") if isinstance(row.get("deep"), dict) else {}
         return {"resumed": user_resumed(), "copy_stage": before_canonical(row),
                 "depth": int(carried.get("depth") or 0), "done": int(carried.get("done") or 0),
-                "ordered": bool(carried.get("ordered")), "memo": list(carried.get("memo") or [])}
+                "ordered": bool(carried.get("ordered")), "memo": list(carried.get("memo") or []),
+                "chart": carried.get("chart") if isinstance(carried.get("chart"), dict) else None}
     except Exception:
         return None
 
@@ -173,16 +177,32 @@ def checkpoint_chart_instruction(research):
     action = ("다음 턴에도 이어 갈 판단은 self:project thread_update로 같은 연구 질문의 questions[].change에 "
               "근거·선택 이유와 next_probes를 저장한다. 이번 구간의 저장 판본은 자동 전달된다."
               if research else
-              "갈래를 고르면 chart={subject:대상,judgment:선택 이유}를 함께 보낸다. "
-              "이번 구간에 kind=chart로 갱신한 갈래는 자동 전달된다.")
+              "길을 고르거나 닫았으면 chart={branch:길,judgment:그 이유}를 함께 보낸다"
+              "(닫으면 state·reopen, 보였지만 가지 않는 길은 others). "
+              "이번 구간에 kind=chart로 적은 걸음은 자동 전달된다.")
     return action + " 이번 구간에 해당 기록을 갱신할 이유가 없으면 unchanged_reason에 그 이유를 적는다."
 
 
-def execution_block(framing, *, repair=False, plan=None):
+def research_turn(controller):
+    """이 턴에 연구 자료실이 붙어 있는가. 감독이 규정을 확정할 때 정해 둔 값을 쓴다(prepare).
+
+    안내와 점검이 이 답 하나를 쓴다. (2026-11-26 이전: 명령의 차트 문단은 규정의 연구계획을, 점검 안내는 규정과
+    자료실 연결을, 점검 관문은 실행 문맥을 봤다. 연구계획 없는 연구 대화에서는 차트를 쓰라는 안내를 따라도 점검이
+    거절됐고, 자료실이 붙지 않는 심층연구에서는 점검이 차트를 받는데 명령에 차트 문단이 없었다.)
+    """
+    plan = getattr(controller, "_deep_plan", None)
+    if isinstance(plan, dict) and "research" in plan:
+        return bool(plan["research"])
+    return bool((getattr(controller, "context", None) or {}).get("research"))
+
+
+def execution_block(framing, *, repair=False, plan=None, research=None):
     """실행자에게 전하는 안내. 이 턴에 도는 단계가 없으면 빈 문자열이다.
 
     사용자가 주문한 단계가 이 턴에 돌지 않으면 그 사실 한 문장을 돌려준다. 보고하라는 말은 붙이지 않는다 —
     사실을 받은 실행자가 판단한다. plan 은 감독이 이미 정해 둔 것이 있을 때 건넨다(턴 도중의 재규정).
+    research = 이 턴에 연구 자료실이 붙어 있는가. 건네지 않으면 plan 에 적힌 값, 그것도 없으면 지금 스레드의
+    연구 문맥을 본다(명령을 처음 조립할 때는 자료실 연결 직후의 같은 스레드다).
     """
     try:
         if plan is None:
@@ -197,7 +217,11 @@ def execution_block(framing, *, repair=False, plan=None):
                     f"이 턴에는 되돌아보기가 없다 — {plan['why']}.")
         return ""
     framing = framing or {}
-    research = framing.get("_research_plan") and (framing.get("_research_coverage") or {}).get("library_attached") is not False
+    if research is None:
+        research = plan.get("research")
+    if research is None:
+        from research_context import current as research_current
+        research = bool(research_current())
     first = str(framing.get("first_step") or "").strip()
     lines = [f"심층실행 {depth}단계: 실행 도중 {depth}번, 정해진 지점에서 방향 담당자에게 돌아가 방향을 다시 받는다."]
     if plan["done"]:
@@ -241,7 +265,7 @@ NOTE = """실행자가 정해진 지점에서 돌아오지 않았다. 아래 실
 {trace}
 """
 
-R1 = """실행자가 한 구간을 마쳤다. 아래는 그때까지 알게 된 것이다. 실행자가 무엇을 어떻게 했는지는 아직 보지 않는다. 알게 된 것만 놓고 문제를 다시 생각한다.
+R1 = """실행자가 한 구간을 마쳤다. 아래는 그때까지 알게 된 것이다. 실행자가 부른 도구의 목록은 아직 보지 않는다(다음 단계에서 본다). 알게 된 것과 문제공간차트를 놓고 문제를 다시 생각한다.
 
 [사용자 요청 원문]
 {message}
@@ -252,7 +276,7 @@ R1 = """실행자가 한 구간을 마쳤다. 아래는 그때까지 알게 된 
 [완료 기준]
 {criteria}
 
-[작업 메모 — 착수할 때 적어 둔 것과 지난 되돌아보기]
+[문제공간차트 — 착수할 때 적어 둔 것, 실행자가 적은 걸음과 닫은 길·가지 않은 길, 지난 되돌아보기]
 {memo}
 
 [지금까지 알게 된 것 — {by}]
@@ -312,12 +336,25 @@ def prepare(controller):
     인계 기록은 그 스레드의 문맥에 있다. 상태(_state)는 감시 스레드나 도구 재진입 스레드에서 처음 만들어질 수
     있으므로 거기서 다시 읽지 않는다.
     """
+    facts = handoff_facts()
     try:
         plan = turn_plan(controller.framing, settings(getattr(controller, "config", None)),
-                         repair=bool(getattr(controller, "repair_granted", False)), handoff=handoff_facts())
+                         repair=bool(getattr(controller, "repair_granted", False)), handoff=facts)
     except Exception:
         plan = dict(NO_PLAN)
+    research = (getattr(controller, "context", None) or {}).get("research")
+    plan["research"] = bool(research)   # 이 턴이 연구인가는 여기서 한 번 정한다(research_turn)
     controller._deep_plan = plan
+    channel = getattr(controller, "_framing_channel", None)
+    chart = getattr(channel, "chart", None)
+    if chart is not None:
+        channel.research_context = research
+        try:
+            if facts:   # 이어받은 수리: 앞선 턴의 길 기록을 잇는다. 되돌아보기가 돌지 않는 턴에도 잇는다
+                chart.load(facts.get("chart"), facts.get("memo"), facts.get("depth"))
+            chart.begin(controller.framing)
+        except Exception:
+            pass  # 길 기록을 잇지 못해도 턴은 간다
     if plan["unmet"]:
         try:
             controller.log("deep.not_applied", role="harness", ordered=plan["asked"], done=plan["done"],
@@ -388,12 +425,24 @@ def record(controller):
         state = _state(controller)
     except Exception:
         state = None
-    if state and state["depth"] > 0:
-        return {"depth": state["depth"], "done": state["done"], "ordered": bool(state["ordered"]),
-                "memo": [{k: v for k, v in row.items() if k not in ("answered", "carried")}
-                         for row in state["memo"]]}
-    previous = (getattr(controller, "repair_continuation", None) or {}).get("deep")
-    return copy.deepcopy(previous) if isinstance(previous, dict) else None
+    deep = bool(state and state["depth"] > 0)
+    if deep:
+        out = {"depth": state["depth"], "done": state["done"], "ordered": bool(state["ordered"]),
+               "memo": [{k: v for k, v in row.items() if k not in ("answered", "carried")}
+                        for row in state["memo"]]}
+    else:
+        previous = (getattr(controller, "repair_continuation", None) or {}).get("deep")
+        out = copy.deepcopy(previous) if isinstance(previous, dict) else None
+    # 문제공간차트의 길 기록도 재기동을 넘긴다(걸음·닫은 길·가지 않은 길·재규정. 지도의 본문은 memo 가 나른다).
+    # 되돌아보기가 돌지 않은 턴은 새로 쌓은 것이 있을 때만 갈아 끼운다 — 쓰지 않은 기록은 그대로 넘긴다.
+    try:
+        chart = getattr(getattr(controller, "_framing_channel", None), "chart", None)
+        carried = chart.export() if chart is not None and (chart.fresh() or (deep and chart.records)) else None
+    except Exception:
+        carried = None
+    if carried:
+        out = {**(out or {}), "chart": carried}
+    return out
 
 
 @contextmanager
@@ -417,46 +466,49 @@ def _ceiling(cfg, index):
     return gaps[min(index, len(gaps) - 1)]
 
 
-def memo_text(state, framing):
-    """착수와 지난 되돌아보기를 한 문서로. 다음 되돌아보기가 읽는다."""
-    framing = framing or {}
-    lines = [f"# 작업 메모 (심층실행 {state['depth']}단계)", "", "## 착수"]
-    first = str(framing.get("first_step") or "").strip()
-    hint = str((framing.get("capability_focus") or {}).get("hint") or "").strip()
-    lines.append("첫 걸음: " + (first or "(적지 않음)"))
-    if hint:
-        lines.append("접근: " + hint)
-    for row in state["memo"]:
-        if row.get("failed"):
-            lines += ["", f"## 되돌아보기 {row['round']}/{state['depth']} (도구 호출 {row['calls']}회 뒤) — 이루어지지 않음",
-                      "사유: " + row["failed"]]
-            continue
-        writer = "실행자가 적음" if row["by"] == "executor" else "실행자가 돌아오지 않아 하네스가 적음"
-        if row.get("carried"):
-            writer += ", 앞선 턴"
-        lines += ["", f"## 되돌아보기 {row['round']}/{state['depth']} (도구 호출 {row['calls']}회 뒤, {writer})",
-                  "알게 된 것:", row["learned"], "", "다시 생각한 것:", row["rethink"], "",
-                  f"판정: {row['verdict']} — {row['reason']}", row["judgment"], "다음 지점: " + (row["next"] or "(정하지 않음)")]
-    return "\n".join(lines)
+def _decision_memo(controller, state, pending_round=None):
+    """되돌아보기가 읽는 작업 메모 = 문제공간차트. 착수, 실행자의 걸음, 지난 되돌아보기가 쌓인 순서대로 있다.
+
+    pending_round = 지금 하려는 되돌아보기의 번호. 그 점검과 함께 낸 걸음은 관측문을 다시 싣지 않는다 —
+    같은 글이 [지금까지 알게 된 것]에 있다.
+    """
+    from reframe import chart_for_judgment
+    return chart_for_judgment(controller._framing_channel, budget=int(state["cfg"]["chart_chars"]),
+                              pending_round=pending_round, always=True)
 
 
-def _decision_memo(controller, state):
-    memo = memo_text(state, controller.framing)
-    channel = getattr(controller, "_framing_channel", None)
-    if channel:
-        with channel.lock:
-            if channel.problem_chart:
-                from reframe import turn_chart
-                chart = turn_chart(channel, {})
-                memo += "\n\n## 문제공간차트 (실행자의 현재 판단)\n" + json.dumps(chart, ensure_ascii=False)
-    return memo
+def save_chart(controller, reason):
+    """차트 글을 턴 저장소에 남기고 사건 chart.snapshot 에 건다 — 되돌아볼 때마다, 그리고 턴을 닫을 때.
 
-
-def _save_memo(controller, state):
+    사람이 보는 길(주행기록의 '원문 페이지')이 problem_chart.json 이 가리키는 문서를 연다. 기록이 없거나 지난
+    저장 뒤로 달라진 것이 없으면 아무것도 하지 않는다. 관측용이다 — 못 써도 턴은 간다.
+    """
     try:
-        (controller.store.directory / "deep_memo.md").write_text(_decision_memo(controller, state), encoding="utf-8")
-    except OSError:
-        pass  # 메모 파일은 관측용이다. 못 써도 되돌아보기는 이어진다.
+        channel = getattr(controller, "_framing_channel", None)
+        chart = getattr(channel, "chart", None)
+        if chart is None:
+            return None
+        from problem_chart import sync_research
+        sync_research(chart, getattr(channel, "research_context", None))
+        if not chart.records:
+            return None
+        text = chart.render(channel.current)
+        if getattr(controller, "_chart_saved", None) == text:
+            return None
+        ref = controller.store.evidence(text)
+        directory = controller.store.directory
+        kept = controller.store.read_evidence(ref["id"], 0, None)["text"]   # 비밀 값을 가린 판본
+        (directory / "problem_chart.md").write_text(kept, encoding="utf-8")
+        pointer = directory / "problem_chart.json"
+        temp = pointer.with_suffix(".json.tmp")
+        temp.write_text(json.dumps({"id": ref["id"], "chars": ref["chars"], "records": len(chart.records)},
+                                   ensure_ascii=False), encoding="utf-8")
+        temp.replace(pointer)
+        controller._chart_saved = text
+        controller.log("chart.snapshot", role="harness", reason=reason, records=len(chart.records), evidence=ref)
+        return ref
+    except Exception:
+        return None
 
 
 # ── 되돌아보기 ─────────────────────────────────────────────────────────────────
@@ -560,9 +612,7 @@ def _criteria_text(framing):
 
 def _decision_records(controller, state):
     from research_context import question_decisions_since
-    channel = controller._framing_channel
-    with channel.lock:
-        revision = channel.chart_revision
+    revision = controller._framing_channel.chart.steps
     pins = question_decisions_since(controller.context.get("research"), state["question_offset"])
     return revision, pins
 
@@ -577,13 +627,14 @@ def _round(controller, state, *, note, by, stated="", records=None):
     task = str(framing.get("task_framing") or "")
     k, errors, trace, actions = trace_of(controller, cfg, per_result=None if note is None else 0)
     state["last_calls"] = k
+    chart = controller._framing_channel.chart
     try:
         if note is None:
             note = _ask(controller, NOTE.format(message=controller.message, framing=task, k=k, trace=trace))
-        if pins:
-            note += "\n연구 질문 저장 판본: " + json.dumps(pins, ensure_ascii=False)
+        # 이번 구간에 저장한 연구 질문 판본의 영수증은 차트의 걸음 자리에 실려 온다(_decision_memo 가 잇는다).
         rethink = _ask(controller, R1.format(message=controller.message, framing=task, criteria=_criteria_text(framing),
-                                             memo=_decision_memo(controller, state), note=note,
+                                             memo=_decision_memo(controller, state, pending_round=state["done"]),
+                                             note=note,
                                              by="실행자가 적음" if by == "executor" else "하네스가 실행 기록에서 적음"))
         judgment = _ask(controller, R2.format(message=controller.message, r1=rethink, k=k, errors=errors,
                                               actions=actions or "(아직 없음)", stated=stated or "(적지 않음)",
@@ -591,18 +642,23 @@ def _round(controller, state, *, note, by, stated="", records=None):
                                               last_note=LAST_NOTE if state["done"] >= state["depth"] else "",
                                               next_rule=NEXT_CLOSING if state["done"] >= state["depth"] else NEXT_RETURN))
     except Exception as exc:
-        # 이루어지지 않은 차례를 메모에 남긴다. 다음 되돌아보기가 이 사실을 읽는다.
-        state["memo"].append({"round": state["done"], "by": by, "calls": k, "failed": str(exc)})
-        _save_memo(controller, state)
+        # 이루어지지 않은 차례를 메모에 남긴다. 다음 되돌아보기가 이 사실을 읽는다. 적어 온 것은 버리지 않는다.
+        failed = {"round": state["done"], "by": by, "calls": k, "failed": str(exc)}
+        if note and note.strip():
+            failed["learned"] = note.strip()
+        state["memo"].append(failed)
+        chart.add_map(failed, state["depth"])
+        save_chart(controller, "reflection")
         raise
     verdict, reason = parse_verdict(judgment)
     body = re.sub(r"\n?\s*\**(NEXT|VERDICT)\**:.*$", "", judgment.strip(), flags=re.S).strip()
     row = {"round": state["done"], "by": by, "calls": k, "learned": note.strip(), "rethink": rethink.strip(),
            "verdict": verdict, "reason": reason, "judgment": body, "next": parse_next(judgment)}
     state["memo"].append(row)
+    chart.add_map(row, state["depth"])   # 의식의 지도 — 다시 꼽은 길과 판정을 원문 그대로 차트에 쌓는다
     state["next"] = row["next"]
     state["nudged_at"] = None
-    _save_memo(controller, state)
+    save_chart(controller, "reflection")
     controller.log("deep.reflection", role="consciousness", round=row["round"], depth=state["depth"], calls=k,
                    by=by, verdict=verdict, reason=reason, next=row["next"],
                    learned=controller.store.evidence(note), rethink=controller.store.evidence(rethink),
@@ -690,24 +746,27 @@ def checkpoint(controller, payload):
             return reply(checkpoint=False, directive="실행이 끝나는 중이다. 새 작업을 시작하지 않는다.")
         substitute = _unanswered(state)
         finished = state["done"] >= state["depth"]
-        research = controller.context.get("research")
+        research = research_turn(controller)
         chart_revision, pins = _decision_records(controller, state)
         unchanged = payload.get("unchanged_reason")
         unchanged = unchanged.strip() if isinstance(unchanged, str) else ""
         delta = payload.get("chart")
         recorded = bool(pins) if research else delta is not None or chart_revision > state["chart_revision"]
         if not (substitute or finished or recorded or unchanged):
+            with _turn_context(controller):   # 거절도 사건으로 남긴다(전에는 실행 로그에서 어림해야 했다)
+                controller.log("deep.checkpoint_rejected", role="harness", round=state["done"] + 1,
+                               reason="record_missing", research=bool(research))
             return reply(checkpoint=False, reason="이번 구간의 선택 근거가 빠졌습니다.",
                          directive=checkpoint_chart_instruction(research) + " 같은 관측으로 다시 점검하세요.")
+        step = None
         if delta is not None:
-            from reframe import turn_chart
+            from reframe import chart_step
             channel = controller._framing_channel
-            with channel.lock:
-                try:
-                    turn_chart(channel, payload)
-                except ValueError as exc:
-                    return reply(checkpoint=False, reason=str(exc))
-                chart_revision = channel.chart_revision
+            try:
+                step, _ = chart_step(channel, payload, controller=controller, riding=True)
+            except ValueError as exc:
+                return reply(checkpoint=False, reason=str(exc))
+            chart_revision = channel.chart.steps
         if substitute is not None:
             # 이미 수행한 하네스 차례를 회수한다. 함께 제출한 새 차트는 다음 선택에 남긴다.
             substitute["answered"] = True
@@ -717,6 +776,8 @@ def checkpoint(controller, payload):
             return reply(checkpoint=False, directive="되돌아보기를 모두 마쳤다. 끝까지 진행한다.")
         if unchanged:
             learned += "\n판단을 유지한 이유: " + unchanged
+        # 함께 낸 걸음은 이 되돌아보기를 가리킨다. 관측문은 지도 기록에 한 번만 실린다.
+        controller._framing_channel.chart.mark_round(step, state["done"] + 1)
         state["busy"].set()
         with controller.lock:
             paused = controller.executor_paused
@@ -814,7 +875,7 @@ def nudge(controller, state, calls):
                 reason=f"심층실행 되돌아보기 {state['done'] + 1}/{state['depth']} — 돌아올 지점을 지났다",
                 instruction=("지금 reframe 도구를 kind=\"checkpoint\" 로 불러, evidence 에 지금까지 알게 된 것"
                              "(확인된 사실·수치·상태와 막힌 것)을, progress 에 다음에 하려는 것을 적어 돌아온다. "
-                             + checkpoint_chart_instruction(controller.context.get("research"))))
+                             + checkpoint_chart_instruction(research_turn(controller))))
     controller.log("deep.nudged", role="harness", round=state["done"] + 1, depth=state["depth"], calls=calls)
 
 

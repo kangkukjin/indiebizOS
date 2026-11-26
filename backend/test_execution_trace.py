@@ -190,6 +190,38 @@ def test_evidence_inspection_bounds_hash_missing_and_permissions(trace):
     assert svc.document(ACCESS, ref, episode_id=1)['status'] == 'forbidden'
 
 
+def test_problem_chart_is_listed_by_name_among_the_trace_documents(trace):
+    """사람이 보는 길: 차트의 마지막 판본이 '원문 페이지' 목록에 이름으로 오른다. 사건의 근거 목록 속에서 찾게 두지 않는다."""
+    from types import SimpleNamespace
+    import deep_execution
+    from problem_chart import Chart
+    svc, root = trace
+    store, _ = add_store(svc, root)
+    assert not any(d['label'] == '문제공간차트' for d in svc.query(ACCESS, episode_id=1)['links']['documents'])  # 안 쓴 턴에는 없다
+    chart = Chart()
+    chart.add_step({'branch': '지역 공급', 'judgment': '가까운 곳부터 본다',
+                    'others': [{'branch': '공개 장터', 'why': '지역 조사가 막히면'}]}, '목록 2건', '개별 글을 연다')
+    channel = SimpleNamespace(chart=chart, current={'task_framing': '녹음기 중고를 찾는다'}, research_context=None)
+    controller = SimpleNamespace(_framing_channel=channel, store=store,
+                                 log=lambda kind, **fields: store.log(kind, task_id='shared-task', **fields))
+    ref = deep_execution.save_chart(controller, 'turn_closed')
+    assert deep_execution.save_chart(controller, 'turn_closed') is None      # 달라진 것이 없으면 다시 남기지 않는다
+    page = svc.query(ACCESS, episode_id=1)
+    listed = [d for d in page['links']['documents'] if d['label'] == '문제공간차트']
+    assert len(listed) == 1 and listed[0]['status'] == 'ok'
+    text = svc.document(ACCESS, listed[0]['source_ref'], episode_id=1)['text']
+    assert text.startswith('# 문제공간차트 — 녹음기 중고를 찾는다') and '안 감: 길2 공개 장터 — 지역 조사가 막히면' in text
+    snapshot = next(e for e in page['events'] if e['kind'] == 'supervision.chart.snapshot')
+    assert snapshot['summary']['records'] == 1 and snapshot['summary']['reason'] == 'turn_closed'
+    chart.add_step({'branch': '길2', 'judgment': '장터로 옮긴다'}, '지역 글 접근 거부', '시세를 견준다')
+    later = deep_execution.save_chart(controller, 'turn_closed')
+    assert later['id'] != ref['id']
+    listed = [d for d in svc.query(ACCESS, episode_id=1)['links']['documents'] if d['label'] == '문제공간차트']
+    assert len(listed) == 1 and '장터로 옮긴다' in svc.document(ACCESS, listed[0]['source_ref'], episode_id=1)['text']
+    (store.directory / 'problem_chart.json').write_text('{"id": "../../secret"}')   # 손잡이는 내용 주소만 가리킬 수 있다
+    assert not any(d['label'] == '문제공간차트' for d in svc.query(ACCESS, episode_id=1)['links']['documents'])
+
+
 def test_consciousness_stream_metadata_and_evidence_are_readable(trace):
     svc, root = trace
     store, _ = add_store(svc, root)

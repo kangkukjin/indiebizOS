@@ -159,6 +159,8 @@ class Supervisor:
         return row
 
     def close(self):
+        from deep_execution import save_chart
+        save_chart(self, "turn_closed")   # 문제공간차트의 마지막 판본을 남긴다(관측용 — 못 남겨도 닫는다)
         self.stopped.set()
         self._framing_channel.closed = True
         unregister(self)
@@ -939,6 +941,13 @@ class Supervisor:
             state = {"trigger": reason, **self.state()}
             if research_topic:
                 state["research_topic"] = research_topic
+            # 막힌 자리의 판단 앞에 지나온 길을 놓는다(문제공간차트). 이 검토의 입력에만 싣고 공용 state() 는 그대로 둔다.
+            from deep_execution import settings as deep_settings
+            from reframe import chart_for_judgment
+            chart = chart_for_judgment(self._framing_channel,
+                                       budget=int(deep_settings(self.config)["chart_chars"]))
+            if chart:
+                state["problem_chart"] = chart
             decision = parse_decision(invoke(self, json.dumps(state, ensure_ascii=False), phase="review"))
             if self.cancelled():
                 return

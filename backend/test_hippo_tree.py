@@ -60,7 +60,7 @@ def env(tmp_path, monkeypatch):
 
 def test_guide_seed_from_guide_db_when_doc_has_no_line(env, tmp_path):
     """씨앗(2026-09-03): 가지 문서는 몸-사적이라 빈 몸의 지도에 가이드가 없다 — guide_db.json 의
-    topic 이 껍데기·지도·회상의 guide 를 채우고, 문서의 guide: 줄이 있으면 그것이 이긴다."""
+    topic 이 껍데기·지도·회상의 guide 를 채운다. 문서의 guide: 줄은 덧붙이고 순서를 정할 뿐이다."""
     HT, db = env
     (tmp_path / "guide_db.json").write_text(json.dumps({"guides": [
         {"id": "a", "name": "A", "file": "a.md", "topic": "부동산"},
@@ -72,13 +72,36 @@ def test_guide_seed_from_guide_db_when_doc_has_no_line(env, tmp_path):
     HT.refresh_all(db)
     assert HT.guide_of(HT.doc_path("부동산")) == "a.md, b.md", "껍데기 guide: 줄 = 씨앗"
     assert "부동산 (1)" in HT.map_text(db) and "guide: a.md, b.md" in HT.map_text(db)
-    # 문서의 guide: 줄이 정본 — 사람이 고치면 씨앗보다 이긴다
+    # 문서의 guide: 줄은 덧붙일 뿐 — 등록된 가이드(c.md)는 줄에서 빠져도 지도·회상에 남는다(합침, 2026-11-26)
     p = HT.doc_path("표 다루기"); t = _read(p).replace("guide: c.md", "guide: mine.md"); open(p, "w").write(t)
-    assert HT.recall("표 다루기", db)["guide"] == "mine.md"
+    assert HT.recall("표 다루기", db)["guide"] == "mine.md, c.md"
+    assert "- 표 다루기: mine.md, c.md" in HT.guide_map_text()
+    assert HT.guide_links()["표 다루기"]["seeded"] == ["c.md"]
     # 문서에 줄이 아예 없어도 지도·회상은 씨앗으로 채운다
     p2 = HT.doc_path("부동산"); open(p2, "w").write(_read(p2).replace("guide: a.md, b.md\n", ""))
     assert HT.guide_of(p2) == "" and HT.recall("부동산", db)["guide"] == "a.md, b.md"
     assert "guide: a.md, b.md" in HT.map_text(db)
+
+
+def test_guide_registered_after_branch_line_still_reaches_the_map(env, tmp_path, monkeypatch):
+    """2026-11-26: 가지 문서의 guide: 줄은 껍데기를 만들 때 등록부에서 한 번 베껴질 뿐 갱신되지 않는다 —
+    그 뒤 같은 가지에 등록한 가이드가 지도에서 빠지면 안 된다(등록 104편 중 19편이 빠져 있던 결함)."""
+    HT, db = env
+    reg = tmp_path / "guide_db.json"
+    reg.write_text(json.dumps({"guides": [{"id": "a", "file": "a.md", "topic": "부동산"}]}, ensure_ascii=False))
+    _add(db, "실거래가 조회", '[sense:realty]{source: "molit"}', "부동산", ok=1)
+    HT.refresh_all(db)
+    assert HT.guide_of(HT.doc_path("부동산")) == "a.md"
+    reg.write_text(json.dumps({"guides": [{"id": "a", "file": "a.md", "topic": "부동산"},
+                                          {"id": "b", "file": "b.md", "topic": "부동산"}]}, ensure_ascii=False))
+    monkeypatch.setattr(HT, "_seed_cache", (-1.0, {}))          # 같은 순간에 다시 써도 등록부를 새로 읽게
+    assert HT.guide_of(HT.doc_path("부동산")) == "a.md", "줄 자체는 그대로다"
+    assert HT.guide_map_text() == "- 부동산: a.md, b.md"
+    assert HT.guide_links()["부동산"] == {"guide": "a.md, b.md", "source": "tree", "seeded": ["b.md"]}
+    assert HT.recall("부동산", db)["guide"] == "a.md, b.md"
+    # 줄에 이미 있는 이름은 겹쳐 싣지 않는다 — 순서와 덧붙임은 문서가 정한다
+    assert HT.merge_guides("`b.md`, x.md", "a.md, b.md") == ("b.md, x.md, a.md", ["a.md"])
+    assert HT.merge_guides("", "a.md") == ("a.md", ["a.md"]) and HT.merge_guides("x.md", "") == ("x.md", [])
 
 
 def _read(p):

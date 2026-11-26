@@ -548,6 +548,51 @@ def validate_corpus_vocab(data: dict, root: Path) -> list[str] | None:
     return issues
 
 
+def _forwarded_param_keys(pkg_dir: Path, backend: Path) -> set[str]:
+    """handler가 tool_input을 그대로 넘긴 백엔드 함수에서 해당 인자의 읽기만 센다."""
+    handler = pkg_dir / "handler.py"
+    if not handler.is_file():
+        return set()
+    try:
+        tree = ast.parse(handler.read_text(encoding="utf-8"))
+    except SyntaxError:
+        return set()  # handler 구문 오류는 별도 관문이 보고한다.
+    imports = {alias.asname or alias.name: alias.name for node in ast.walk(tree)
+               if isinstance(node, ast.Import) for alias in node.names}
+    keys = set()
+    for call in ast.walk(tree):
+        if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute):
+            continue
+        owner = call.func.value
+        if not isinstance(owner, ast.Name) or owner.id not in imports:
+            continue
+        positions = [i for i, arg in enumerate(call.args)
+                     if isinstance(arg, ast.Name) and arg.id == "tool_input"]
+        if not positions:
+            continue
+        sources = list(backend.glob(f"*/{imports[owner.id]}.py"))
+        if len(sources) != 1:
+            continue
+        module = ast.parse(sources[0].read_text(encoding="utf-8"))
+        for fn in module.body:
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) or fn.name != call.func.attr:
+                continue
+            args = fn.args.posonlyargs + fn.args.args
+            names = {args[i].arg for i in positions if i < len(args)}
+            for node in ast.walk(fn):
+                if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load):
+                    obj, key = node.value, node.slice
+                elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                      and node.func.attr in {"get", "pop"} and node.args):
+                    obj, key = node.func.value, node.args[0]
+                else:
+                    continue
+                if (isinstance(obj, ast.Name) and obj.id in names
+                        and isinstance(key, ast.Constant) and isinstance(key.value, str)):
+                    keys.add(key.value)
+    return keys
+
+
 def validate_corpus_params(data: dict, root: Path) -> list[str] | None:
     """코퍼스 param 키 ↔ (핸들러 읽기키 ∪ 액션 aliases 선언 ∪ 보편키 ∪ target_key) 대조.
 
@@ -589,6 +634,9 @@ def validate_corpus_params(data: dict, root: Path) -> list[str] | None:
                 if pkg_dir not in pkg_cache:
                     pkg_cache[pkg_dir] = _dir_read_keys(pkg_dir.rglob("*.py"))
                 known |= pkg_cache[pkg_dir]
+                declared = action.get("params") or {}
+                if (used - known).intersection(declared):
+                    known |= _forwarded_param_keys(pkg_dir, root / "backend").intersection(declared)
             else:
                 known |= backend_keys
             unknown = sorted(used - known)

@@ -246,6 +246,7 @@
           "!*.log",
           "!instruments/*.local.yaml",
           "!scripts/blog3d_weekly.py",
+          "!scripts/local_ledger_ui.py",
           "!scripts/ls102_append.py",
           "!scripts/ls102_normalize.py",
           "!scripts/ls103_normalize.py",

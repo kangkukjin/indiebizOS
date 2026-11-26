@@ -9,6 +9,7 @@ import json
 import threading
 import time
 from typing import Dict, Optional
+from problem_chart import Chart, STEP_SCHEMA, sync_research
 from thread_context import execution_key, snapshot, restore
 
 MAX_REVISIONS = 2
@@ -27,7 +28,9 @@ TOOL_SCHEMA = {
         "사소한 오류·재시도로 풀리는 실패에는 쓰지 않는다. 한 턴에 최대 2회. "
         "심층실행의 되돌아보기도 이 도구로 한다: 정해진 지점에서 kind=\"checkpoint\" 로 부르고 evidence 에 "
         "지금까지 알게 된 것, progress 에 다음에 하려는 것을 적으면 방향에 대한 판단과 다음에 돌아올 지점을 "
-        "돌려준다(재규정 횟수에 세지 않는다). kind=chart는 현재 턴의 문제공간차트를 읽거나 갱신한다. "
+        "돌려준다(재규정 횟수에 세지 않는다). kind=chart는 의식을 부르지 않고 이 턴의 문제공간차트에 걸음을 적거나 "
+        "(chart 있음) 차트를 읽는다(chart 없음). 차트에는 지나온 걸음, 닫은 길과 가지 않은 길, 지난 되돌아보기가 "
+        "순서대로 쌓인다. "
     ),
     "input_schema": {
         "type": "object",
@@ -38,21 +41,15 @@ TOOL_SCHEMA = {
             },
             "evidence": {
                 "type": "string",
-                "description": "그것이 깨졌음을 보여주는 근거 — 실제 도구 결과·오류·수치를 압축해 3줄 안팎"
+                "description": "그것이 깨졌음을 보여주는 근거 — 실제 도구 결과·오류·수치를 압축해 3줄 안팎. "
+                               "차트의 걸음에서는 본 것(대상·시도·결과·출처). 차트를 읽을 때는 비운다"
             },
             "progress": {
                 "type": "string",
                 "description": "지금까지 확보한 사실·산출물 요약 (새 규정이 제약으로 흡수한다)"
             },
-            "unchanged_reason": {"type": "string", "description": "checkpoint에서 새로 기록할 갈래 판단이 없을 때 그 이유."},
-            "chart": {
-                "type": "object",
-                "properties": {"subject": {"type": "string"}, "judgment": {"type": "string"}},
-                "required": ["subject", "judgment"],
-                "additionalProperties": False,
-                "description": "이번 관측이 바꾼 판단 대상과 판단. evidence에 관측·출처, progress에 다음 선택. "
-                               "kind=chart에서 chart를 생략하고 evidence를 비우면 현재 차트를 읽는다. checkpoint와 함께 갱신할 수 있다."
-            },
+            "unchanged_reason": {"type": "string", "description": "checkpoint에서 이번 구간에 적을 걸음이 없을 때 그 이유."},
+            "chart": STEP_SCHEMA,
             "kind": {
                 "type": "string",
                 "enum": ["impossible", "dangerous", "wrong_problem", "other", "checkpoint", "chart"],
@@ -60,8 +57,9 @@ TOOL_SCHEMA = {
                                "· checkpoint=심층실행의 되돌아보기(broken_assumption 은 비운다)"
             },
         },
-        # broken_assumption 은 재규정 요청에서 여전히 필요하다(실행부가 검사한다). 되돌아보기에는 없다.
-        "required": ["evidence"],
+        # broken_assumption 과 evidence 는 재규정 요청에서 여전히 필요하다(실행부가 검사한다). 되돌아보기에는
+        # broken_assumption 이 없고, 차트를 읽을 때는 둘 다 없다(2026-11-26: evidence 가 필수라 빈 문자열을 넘겨야 읽혔다).
+        "required": [],
     },
 }
 
@@ -85,8 +83,8 @@ class TurnChannel:
         self.current = project_framing(consciousness_output) or {}
         self.repair = bool(repair)
         self.registry_key = registry_key or "default"
-        self.problem_chart = {}  # 분기별 최신 판단. 턴 밖으로 공유하지 않는다.
-        self.chart_revision = 0
+        self.chart = Chart()     # 문제공간차트 — 이 턴의 길 기록(problem_chart.py). 쌓이고, 덮어쓰지 않는다.
+        self.research_context = self.context.get("research")   # 이 턴에 붙은 연구 자료실(없으면 None)
         self.revisions = 0
         self.log: list = []          # [{trigger, broken, kind, ts}]
         self.opened_at = time.time()
@@ -130,6 +128,7 @@ def open_turn(key: str, runner, message: str, history: list, execution_memory: s
     ch = TurnChannel(key, runner, message, history, execution_memory, consciousness_output, repair, rk)
     ch.task_id = execution_key(key, task_id)[1]
     ch.context.update(agent_id=key, task_id=ch.task_id)
+    ch.chart.begin(ch.original)
     keys = {execution_key(agent, ch.task_id) for agent in (key, *(aliases or ())) if agent}
     with _lock:
         if any(k in _channels for k in keys):
@@ -202,6 +201,11 @@ def _revise_in_context(ch: TurnChannel, trigger: str, broken: str, evidence: str
             "progress": (progress or "").strip()[:4000],
             "revision_no": ch.revisions + 1,
         }
+    try:
+        # 지나온 걸음과 닫은 길·가지 않은 길을 새 규정을 쓰는 의식 앞에 놓는다(설계 5절). 기록이 없으면 싣지 않는다.
+        revision["problem_chart"] = chart_for_judgment(ch)
+    except Exception:
+        revision["problem_chart"] = ""
     runner = ch.runner
     try:
         out = runner._run_consciousness(ch.message, ch.history, ch.execution_memory,
@@ -278,8 +282,21 @@ def accept_revision(ch, update, revision, prepare=None):
                             "broken_assumption": revision.get("broken_assumption", "")}
         out["_framing_origin"] = ch.original.get("task_framing", "")
         out["_framing_source"] = "fresh_consciousness_revision"
+        previous = ch.current
+        previous_task = previous.get("task_framing", "")
         ch.current = out
         ch.revisions += 1
+        try:
+            # 재규정도 지나온 길의 한 자리다. 앞선 걸음은 그대로 남고 그 뒤에 쌓인다(실행자가 청한 것과 감독의
+            # 중간 수정이 모두 이 채택 경로를 지난다).
+            chart = getattr(ch, "chart", None)
+            if chart is not None:
+                chart.begin(ch.original or previous)
+                chart.add_reframe(no=ch.revisions, trigger=revision.get("trigger"), kind=out["_revision"]["kind"],
+                                  broken=revision.get("broken_assumption", ""), previous=previous_task,
+                                  new=out.get("task_framing", ""))
+        except Exception:
+            pass  # 길 기록 실패가 이미 채택한 규정을 되돌리지 않는다.
         ch.log.append({**out["_revision"], "ts": time.time()})
         env = {"revised": True, "output": out, "user_message": ch.message}
         if ch.on_change and ch.on_change(out):
@@ -296,10 +313,12 @@ def accept_revision(ch, update, revision, prepare=None):
         return env
 
 
-def render_for_executor(env: dict, deep_plan: dict = None) -> str:
+def render_for_executor(env: dict, deep_plan: dict = None, research=None) -> str:
     """실행자가 도구 결과로 읽을 본문 — 새 규정을 명령 어조로.
 
     deep_plan = 감독이 이 턴에 정해 둔 심층실행 단계(deep_execution.prepare). 있으면 그 단계로 안내를 쓴다.
+    research = 이 턴에 연구 자료실이 붙어 있는가. 감독이 없는 턴에서 통로가 아는 값을 건넨다(감독이 있으면
+    deep_plan 에 같은 값이 있다).
     """
     if not env.get("revised"):
         return json.dumps({"revised": False, "reason": env.get("reason", ""),
@@ -316,7 +335,7 @@ def render_for_executor(env: dict, deep_plan: dict = None) -> str:
         lines.append("★멈춤: 이 문제는 사용자 확인 없이는 진행할 수 없다. 더 실행하지 말고, 지금까지 확인한 "
                      "사실을 짧게 정리한 뒤 다음 질문으로 응답을 마무리하라:\n" + out["clarification_question"].strip())
     from prompt_builder import compile_user_command
-    lines.append(compile_user_command(env.get("user_message", ""), out, deep_plan=deep_plan))
+    lines.append(compile_user_command(env.get("user_message", ""), out, deep_plan=deep_plan, research=research))
     if out.get("_repair_declared_mid_turn"):
         lines.append("재규정은 전역 수리 권한을 발급하지 않는다. 원래 목적을 유지하며 다른 명령·도구·지역 함수·Script로 "
                      "계속하라. 등록된 순수 변환 부품은 현재 사용자 업무의 파일 수정→self:patch apply로 한정 수리할 수 있다. "
@@ -326,29 +345,76 @@ def render_for_executor(env: dict, deep_plan: dict = None) -> str:
                        "content": "\n\n".join(lines)}, ensure_ascii=False, indent=2)
 
 
-def turn_chart(channel, payload):
-    """한 시도의 근거와 판단을 같은 갈래에 기록하고, 다음 선택에 쓸 현재 차트를 반환한다."""
+def _open_chart(channel):
+    """열려 있고 규정이 있는 통로의 차트. 착수를 떠 두고, 이번 실행의 연구 판단 영수증을 잇는다."""
     if channel is None:
         raise ValueError("현재 작업의 판단 채널이 없습니다")
     with channel.lock:
         if channel.closed or not channel.current:
             raise ValueError("현재 작업의 판단 채널이 닫혀 있거나 규정이 없습니다")
-        delta = payload.get("chart")
-        if delta is not None:
-            if not isinstance(delta, dict) or set(delta) != {"subject", "judgment"}:
-                raise ValueError("chart에는 subject와 judgment가 필요합니다")
-            row = {"subject": delta["subject"], "judgment": delta["judgment"],
-                   "evidence": payload.get("evidence"), "next": payload.get("progress")}
-            if any(not isinstance(v, str) or not v.strip() for v in row.values()):
-                raise ValueError("판단 대상·판단·관측 근거·다음 선택을 적으세요")
-            row = {k: v.strip() for k, v in row.items()}
-            if channel.problem_chart.get(row["subject"]) != row:
-                channel.problem_chart[row["subject"]] = row
-                channel.chart_revision += 1
-        elif payload.get("evidence") or payload.get("progress"):
-            raise ValueError("갱신에는 chart가 필요합니다. 조회는 evidence를 비우세요")
-        return {"goal": channel.current.get("task_framing") or channel.message,
-                "branches": list(channel.problem_chart.values())}
+        channel.chart.begin(channel.original or channel.current)
+    sync_research(channel.chart, getattr(channel, "research_context", None))
+    return channel.chart
+
+
+def _log_step(controller, chart, record):
+    """걸음마다 사건을 남긴다. (2026-11-26 이전에는 차트 쓰기가 사건에 없어 실제 사용을 실행 로그에서 어림해야 했다.)"""
+    try:
+        fields = {"step": record["n"], "branch": f"길{record['branch']}", "status": record["state"]}
+        if controller is not None:
+            from deep_execution import _turn_context   # MCP 재진입 스레드에는 턴의 궤적 손잡이가 없다
+            with _turn_context(controller):
+                controller.log("chart.step", role="execution", **fields,
+                               evidence=controller.store.evidence(chart.text_of(record)))
+        else:
+            from episode_logger import record_trajectory_event
+            record_trajectory_event("chart.step", {**fields, "text": chart.text_of(record)[:4000]})
+    except Exception:
+        pass  # 관측 기록을 못 남겨도 걸음은 이미 차트에 있다.
+
+
+def chart_step(channel, payload, *, controller=None, riding=False):
+    """실행자의 걸음을 차트에 쌓는다. 돌려주는 것 = (기록, 실행자에게 줄 영수증 한 줄).
+
+    riding = 점검(checkpoint)과 함께 낸 걸음이다. 크기를 넘거나 꼴이 틀리면 ValueError 로 통째로 거절한다.
+    """
+    chart = _open_chart(channel)
+    record, added = chart.add_step(payload.get("chart"), payload.get("evidence"), payload.get("progress"),
+                                   riding=riding)
+    if added:
+        _log_step(controller, chart, record)
+    return record, chart.receipt(record, added)
+
+
+def turn_chart(channel, payload, *, controller=None):
+    """실행자의 차트 호출(reframe, kind=chart). chart 가 있으면 걸음을 쌓고 영수증 한 줄을, 없으면 차트 글을 돌려준다.
+
+    쓰기의 응답에 차트 전체를 싣지 않는다(2026-11-26: 갈래 12개에서 쓰기 한 번의 응답이 1만 8천 자였다).
+    """
+    if payload.get("chart") is not None:
+        _, line = chart_step(channel, payload, controller=controller)
+        return {"recorded": line}
+    if str(payload.get("evidence") or "").strip() or str(payload.get("progress") or "").strip():
+        raise ValueError("걸음을 적으려면 chart가 필요합니다. 차트를 읽으려면 evidence와 progress를 비우세요")
+    chart = _open_chart(channel)
+    return {"chart": chart.render(channel.current)}
+
+
+def chart_for_judgment(channel, *, budget=None, pending_round=None, always=False):
+    """판단 앞에 놓는 차트 글 — 되돌아보기·감독 검토·재규정이 읽는다. 목표는 뺀다(그 독자는 규정을 따로 받는다).
+
+    기록이 없으면 빈 문자열이다(always=True 면 착수만 있는 글). 예산을 넘으면 앞선 기록을 한 줄씩으로 줄인다.
+    """
+    chart = getattr(channel, "chart", None)
+    if chart is None:
+        return ""
+    sync_research(chart, getattr(channel, "research_context", None))
+    if not chart.records and not always:
+        return ""
+    if budget is None:
+        from deep_execution import settings
+        budget = int(settings()["chart_chars"])
+    return chart.render(channel.current, goal=False, budget=budget, pending_round=pending_round)
 
 
 def execute_reframe(tool_input: dict, agent_id: str, task_id: str = None) -> str:
@@ -359,7 +425,7 @@ def execute_reframe(tool_input: dict, agent_id: str, task_id: str = None) -> str
     if tool_input.get("kind") == "chart":
         channel = supervisor._framing_channel if supervisor else current(agent_id or "", task_id)
         try:
-            return json.dumps(turn_chart(channel, tool_input), ensure_ascii=False)
+            return json.dumps(turn_chart(channel, tool_input, controller=supervisor), ensure_ascii=False, indent=2)
         except ValueError as exc:
             return json.dumps({"error": str(exc)}, ensure_ascii=False)
     if supervisor:
@@ -380,4 +446,4 @@ def execute_reframe(tool_input: dict, agent_id: str, task_id: str = None) -> str
                           ensure_ascii=False)
     env = _revise(ch, trigger="executor", broken=broken, evidence=evidence,
                   progress=str(tool_input.get("progress") or ""), kind=str(tool_input.get("kind") or "other"))
-    return render_for_executor(env)
+    return render_for_executor(env, research=bool(getattr(ch, "research_context", None)))

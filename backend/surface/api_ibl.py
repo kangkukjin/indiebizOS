@@ -118,7 +118,7 @@ class GuideRequest(BaseModel):
 class ReframeRequest(BaseModel):
     """턴 안 재규정 — claude_code(아웃오브프로세스 MCP) 브리지. GuideRequest 와 같은 이유·같은 모양."""
     broken_assumption: str = ""   # 심층실행의 되돌아보기(kind=checkpoint)에는 없다
-    evidence: str
+    evidence: str = ""            # 문제공간차트를 읽을 때(kind=chart, chart 없음)는 없다
     progress: str = ""
     kind: str = "other"
     chart: Optional[dict] = None

@@ -527,7 +527,10 @@ class ConsciousnessAgent:
                 f"<broken_assumption>\n{r.get('broken_assumption', '')}\n</broken_assumption>\n"
                 f"<evidence>\n{r.get('evidence', '')}\n</evidence>\n"
                 f"<progress>\n{r.get('progress', '') or '(요약 없음)'}\n</progress>\n"
-                "</framing_revision>"
+                + (("<problem_chart note=\"이 턴의 문제공간차트다. 실행자가 지나온 걸음, 닫은 길과 가지 않은 길, "
+                    "지난 되돌아보기가 쌓인 순서대로 적혀 있다.\">\n"
+                    f"{r['problem_chart']}\n</problem_chart>\n") if r.get("problem_chart") else "")
+                + "</framing_revision>"
             )
 
         # 사용자 메시지 (마지막에 — 가장 중요)

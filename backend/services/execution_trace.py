@@ -14,7 +14,7 @@ from episode_logger import read_trajectory_page, read_episode_text, read_trace_s
 from execution_trace_scope import ScopeResolver, TraceAccess, observe_runtime
 from pursuit_history import read_trace_events as read_pursuit_events, read_trace_text as read_pursuit_text
 from supervision_store import (read_trace_events as read_supervision_events, read_trace_document,
-                               inspect_trace_document, read_trace_response_link)
+                               inspect_trace_document, read_trace_response_link, read_trace_chart_link)
 from trace_read import ReadFault, fingerprint, guarded, result, safe_child, stamp
 from write_ledger import read_trace_page as read_writes
 
@@ -28,6 +28,7 @@ SAFE_FIELDS = {"call_id", "parent_call_id", "provider", "model", "role", "phase"
                "disposition", "signal", "reason", "accepted", "revision",
                "path", "size", "elapsed_ms", "latency_ms", "elapsed_s", "is_error", "operation", "name",
                "event_type", "first_elapsed_s", "chunks",
+               "step", "branch", "records",   # 문제공간차트의 걸음 번호·길 번호(길N)·기록 수. 본문은 근거 문서로만 연다
                "child_task_id", "child_run_id", "parent_task_id", "parent_run_id", *TOKEN_FIELDS}
 
 
@@ -317,6 +318,11 @@ class ExecutionTrace:
                 # 응답 없는 EXECUTE 작업은 정상이다. 원문 읽기의 승인·해시 검사는 그대로 유지한다.
                 for row in response_link["rows"]:
                     links["documents"].append({"label": "supervision response", "status": row["status"],
+                        "reason": row.get("reason"),
+                        "source_ref": reference("supervision", row["name"], store_id=store_id)})
+                # 문제공간차트의 마지막 판본. 사건의 근거 목록 속에서 찾게 두지 않고 원문 목록에 이름으로 올린다.
+                for row in read_trace_chart_link(self.resolver.supervision, store_id)["rows"]:
+                    links["documents"].append({"label": "문제공간차트", "status": row["status"],
                         "reason": row.get("reason"),
                         "source_ref": reference("supervision", row["name"], store_id=store_id)})
             links["children"] = [{**r, "relationship": "explicit"} for r in task_source["rows"] if r.get("parent_task_id") == ident["task_id"]]

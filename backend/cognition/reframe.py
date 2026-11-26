@@ -373,6 +373,25 @@ def _log_step(controller, chart, record):
         pass  # 관측 기록을 못 남겨도 걸음은 이미 차트에 있다.
 
 
+def _log_read(controller, chart):
+    """차트를 읽은 것도 사건으로 남긴다. 막혔을 때 실행자가 차트를 읽는지는 이 사건으로 센다.
+
+    (2026-11-26: 쓰기만 남겨서, 읽었는지 알려면 실행자의 CLI 세션 기록을 열어야 했다.)
+    """
+    try:
+        with chart.lock:
+            count = len(chart.records)
+        if controller is not None:
+            from deep_execution import _turn_context
+            with _turn_context(controller):
+                controller.log("chart.read", role="execution", records=count)
+        else:
+            from episode_logger import record_trajectory_event
+            record_trajectory_event("chart.read", {"records": count})
+    except Exception:
+        pass  # 관측 기록을 못 남겨도 읽기는 돌려준다.
+
+
 def chart_step(channel, payload, *, controller=None, riding=False):
     """실행자의 걸음을 차트에 쌓는다. 돌려주는 것 = (기록, 실행자에게 줄 영수증 한 줄).
 
@@ -397,6 +416,7 @@ def turn_chart(channel, payload, *, controller=None):
     if str(payload.get("evidence") or "").strip() or str(payload.get("progress") or "").strip():
         raise ValueError("걸음을 적으려면 chart가 필요합니다. 차트를 읽으려면 evidence와 progress를 비우세요")
     chart = _open_chart(channel)
+    _log_read(controller, chart)
     return {"chart": chart.render(channel.current)}
 
 

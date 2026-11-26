@@ -67,6 +67,8 @@ def test_steps_accumulate_and_unchosen_and_closed_paths_are_kept(turn):
     assert "안 감: 길2 공개 장터의 같은 가격대 후보 — 지역 조사가 막히면 (걸음 1에서 봄)" in view
     assert view.index("## 지나온 걸음") < view.index("## 길의 지금 상태")
     assert view.startswith("# 문제공간차트 — 잠실에서 녹음기 중고를 찾는다\n착수: 첫 걸음 지역 매물부터 본다")
+    assert "[도착" not in view and "끝날 때 가던 길" not in view          # 도는 중인 턴에는 끝이 없다
+    assert [r["records"] for r in logged(controller, "chart.read")] == [4]   # 읽은 것도 사건으로 남는다
     write(controller, "장터 3건", "시세를 견준다", branch="길2", judgment="가격대를 견준다")
     view = read(controller)
     assert "안 감:" not in view and "가는 중: 길2 공개 장터의 같은 가격대 후보 (걸음 5)" in view
@@ -201,6 +203,51 @@ def test_turn_without_reflection_still_leaves_its_chart_when_it_closes(turn, sco
     assert "기한 안에 된다" in (controller.store.directory / "problem_chart.md").read_text(encoding="utf-8")
 
 
+def test_a_finished_turn_s_chart_ends_with_where_it_arrived(turn, scope):
+    """길 기록에는 끝이 있다. 에피소드 6654(2026-11-26): 15분 턴의 차트가 6분 30초의 걸음에서 끊겨, 차트만 보고는
+    어디에 닿았는지 알 수 없었고 끝난 턴의 길이 '가는 중'으로 남았다. 끝은 몸이 아는 사실이라 실행자에게 시키지 않는다."""
+    controller = turn({"task_framing": "공식 과제로 시험한다", "deep_execution": 0})
+    write(controller, "부록에는 파일 180개 중 7개만 있다", "배포본을 찾는다", branch="부록으로 재현",
+          judgment="부록만으로는 못 돌린다", state="closed", reopen="빠진 173개 파일을 구하면")
+    write(controller, "공식 배포본에 과제 20건", "코드 채점 두 건부터 돌린다", branch="공식 배포본으로 실행",
+          judgment="코드로 채점되는 두 건을 먼저 잰다",
+          others=[{"branch": "심사 모델이 필요한 18건", "why": "심사 키가 설정되면"}])
+    answer = "공식 과제 20개 중 3개를 실행했습니다. 채점된 2개는 모두 통과했고 1개는 미채점입니다."
+    controller.store.put_response(answer)
+    during = read(controller)
+    assert "가는 중: 길2 공식 배포본으로 실행 (걸음 2)" in during and "[도착" not in during
+    controller.close()
+    scope.remove(controller)
+    final = (controller.store.directory / "problem_chart.md").read_text(encoding="utf-8")
+    assert "3. [도착 · 최종 답변]\n   " + answer in final                  # 어떻게 여기까지 왔는가의 '여기'
+    assert "끝날 때 가던 길: 길2 공식 배포본으로 실행 (걸음 2)" in final and "가는 중:" not in final
+    assert "닫음: 길1 부록으로 재현 — 부록만으로는 못 돌린다 (걸음 1) · 다시 열 조건: 빠진 173개 파일을 구하면" in final
+    assert "안 감: 길3 심사 모델이 필요한 18건 — 심사 키가 설정되면 (걸음 2에서 봄)" in final
+    assert final.index("[도착") < final.index("## 길의 지금 상태")
+    pointer = json.loads((controller.store.directory / "problem_chart.json").read_text(encoding="utf-8"))
+    assert pointer["records"] == 3
+
+
+def test_arrival_carries_the_head_of_a_long_answer_and_says_where_the_rest_is():
+    from problem_chart import ARRIVAL_CHARS
+    chart = Chart()
+    chart.add_step({"branch": "가", "judgment": "나"}, "다", "라")
+    long_answer = "결과 " + "마" * (ARRIVAL_CHARS + 500)
+    chart.end(long_answer)
+    chart.end(long_answer + " 고침")                                       # 고쳐진 답변이 와도 도착은 하나다
+    assert [r["kind"] for r in chart.records] == ["step", "arrival"]
+    text = chart.render({})
+    assert f"(앞 {ARRIVAL_CHARS}자. 전문 {len(long_answer) + 3}자는 이 턴의 최종 답변 문서)" in text
+    assert "마" * ARRIVAL_CHARS not in text and "마" * (ARRIVAL_CHARS - 10) in text
+    empty = Chart()
+    empty.add_step({"branch": "가", "judgment": "나"}, "다", "라")
+    empty.end("")                                                          # 답변 없이 끝난 턴: 도착은 없고 길 상태만 끝난 말로
+    assert [r["kind"] for r in empty.records] == ["step"] and "끝날 때 가던 길: 길1 가" in empty.render({})
+    later = Chart()
+    later.load(chart.export())                                             # 이어받은 턴은 다시 도는 중이다
+    assert later.ended is False and "가는 중: 길1 가" in later.render({})
+
+
 def test_a_turn_that_wrote_nothing_leaves_no_chart(turn, scope):
     controller = turn({"task_framing": "현재 가격 확인", "deep_execution": 0})
     controller.close()
@@ -259,7 +306,7 @@ def test_reframing_reads_the_chart_and_becomes_a_place_on_the_path():
         assert _BASE["task_framing"] in view and _NEW["task_framing"] in view     # 앞선 규정과 새 규정
         assert view.index("대조할 원장이 없다") < view.index("[재규정 1")           # 앞선 길은 그대로 남는다
         assert view.startswith("# 문제공간차트 — " + _NEW["task_framing"])
-        assert "착수: 첫 걸음 (적지 않음) / 접근 원장부터 읽어라" in view            # 착수는 첫 규정의 것이다
+        assert "착수: 첫 걸음 (적지 않음)\n착수: 접근 원장부터 읽어라" in view       # 착수는 첫 규정의 것이다
     finally:
         reframe._channels.clear()
 
@@ -326,6 +373,10 @@ def test_saved_research_judgments_ride_the_chart_as_receipt_lines(tmp_path, monk
     assert seen[0][1].count("픽업부터 본다") == 1                          # 영수증은 차트에만 실린다
     view = controller._framing_channel.chart.render(controller.framing)
     assert view.index("[연구 판단 저장") < view.index("[의식의 지도") and view.count("[연구 판단 저장") == 1
+    # 연구 턴에서 갈 수 있는 길은 연구 질문에 적어 둔 다음 조사다. "적은 길이 없다"로 비워 두지 않는다.
+    state = view[view.index("## 길의 지금 상태"):]
+    assert f"연구 질문에 적어 둔 다음 조사: 질문 {pin['question_id']} 판본 {pin['revision']} — 픽업 재고 조회" in state
+    assert "실행자가 적은 길이" not in state
 
 
 def test_the_path_record_crosses_a_repair_restart(tmp_path, monkeypatch, scope):

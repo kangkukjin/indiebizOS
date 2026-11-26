@@ -492,6 +492,9 @@ def save_chart(controller, reason):
         sync_research(chart, getattr(channel, "research_context", None))
         if not chart.records:
             return None
+        if reason == "turn_closed":
+            # 길의 끝. 최종 답변을 도착으로 싣고, 끝난 턴의 길 상태로 그린다. 적은 것이 없는 턴에는 차트도 없다.
+            chart.end(controller.store.text if getattr(controller.store, "version", 0) else "")
         text = chart.render(channel.current)
         if getattr(controller, "_chart_saved", None) == text:
             return None

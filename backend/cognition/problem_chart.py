@@ -10,6 +10,9 @@
   턴에서 마지막 판단만 남았고, 고르지 않은 대안을 적는 칸이 없었다.)
 - 차례로 쌓이는 것은 넷이다. 실행자의 걸음(step), 의식의 지도(map — 되돌아보기 원문), 재규정(reframe),
   연구 질문 판본의 영수증(receipt). 착수는 첫 규정에서 뜬다. 작업 메모를 따로 두지 않는다 — 이 차트가 그것이다.
+- 턴이 끝나면 도착(arrival — 최종 답변)이 마지막에 실린다. 길 기록에는 끝이 있어야 한다. (2026-11-26 첫 실제 턴들:
+  실행자는 갈림에서 걸음을 적고 그 뒤로는 적지 않았다. 15분 턴의 차트가 6분 30초에서 끊겨, 차트만 보고는 어디에
+  닿았는지 알 수 없었고 끝난 턴의 길이 "가는 중"으로 남았다. 끝은 몸이 이미 아는 사실이라 실행자에게 따로 시키지 않는다.)
 - 길의 상태(가는 중·닫음·안 감)는 실행자가 칸으로 적은 것만으로 만든다. 의식의 지도는 원문 그대로 싣는다.
   산문을 쪼개 칸에 넣지 않는다. 길을 가르고 닫는 판단은 AI의 몫이고 여기서는 쌓고 보여 주기만 한다.
 - 크기를 넘는 걸음은 자르지 않고 거절한다. 걸음 수에는 상한이 없다. 판단 앞에 놓는 글이 예산을 넘으면
@@ -25,6 +28,8 @@ LIMITS = {"branch": 200, "evidence": 2000, "judgment": 1000, "progress": 1000, "
           "others": 8}
 
 STATES = {"going": "가는 중", "closed": "닫음", "unvisited": "안 감"}
+ENDED_GOING = "끝날 때 가던 길"   # 끝난 턴의 차트에서 '가는 중'을 대신한다. 닫는 걸음 없이 끝난 길이다
+ARRIVAL_CHARS = 2000              # 도착 기록에 싣는 최종 답변의 앞부분. 전문은 턴 저장소의 최종 답변 문서다
 VERDICTS = {"KEEP": "계속", "SWITCH": "방향 전환", "WRAP": "마무리"}
 TRIGGERS = {"executor": "실행자가 청함", "review": "감독 검토"}
 
@@ -110,6 +115,7 @@ class Chart:
         self.steps = 0         # 이 턴에 실행자가 적은 걸음 수(점검 관문이 본다). 이어받은 걸음은 세지 않는다
         self.receipts_seen = 0
         self.start = None      # 착수 때 규정에서 뜬 첫 걸음과 접근
+        self.ended = False     # 이 턴이 끝났는가(end). 끝난 차트는 길 상태의 말이 달라진다
 
     # ── 쌓기 ────────────────────────────────────────────────────────────────────
 
@@ -235,6 +241,23 @@ class Chart:
             self._append({"kind": "receipt", **{k: pin.get(k) for k in (
                 "question_id", "revision", "revision_digest", "answer_excerpt", "next_probes", "subjects")}})
 
+    def end(self, response=""):
+        """턴이 끝났다. 최종 답변이 있으면 도착으로 한 번 싣는다 — 어떻게 여기까지 왔는가의 '여기'다.
+
+        답변은 실행자의 말 그대로다. 앞부분만 싣고 전체 길이를 밝힌다(전문은 최종 답변 문서에 있다).
+        """
+        with self.lock:
+            self.ended = True
+            text = str(response or "").strip()
+            if not text:
+                return None
+            head = text if len(text) <= ARRIVAL_CHARS else text[:ARRIVAL_CHARS]
+            last = self.records[-1] if self.records else None
+            if last is not None and last["kind"] == "arrival" and not last.get("carried"):
+                last.update(text=head, chars=len(text))   # 같은 턴의 답변이 고쳐졌다. 도착은 하나다
+                return last
+            return self._append({"kind": "arrival", "text": head, "chars": len(text), "ts": time.time()})
+
     def mark_round(self, record, number):
         """점검과 함께 낸 걸음이 가리키는 되돌아보기. 그 관측문은 지도 기록에 한 번만 실린다."""
         with self.lock:
@@ -269,7 +292,8 @@ class Chart:
                 carried = {}   # 차트 없이 작업 메모만 넘어온 인계(2026-11-26 이전의 기록)는 지도만 잇는다
             rows = {row.get("round"): row for row in memo or () if isinstance(row, dict)}
             for record in carried.get("records") or ():
-                if not isinstance(record, dict) or record.get("kind") not in ("step", "map", "reframe", "receipt"):
+                if not isinstance(record, dict) or record.get("kind") not in (
+                        "step", "map", "reframe", "receipt", "arrival"):
                     continue
                 record = copy.deepcopy(record)
                 if record["kind"] == "map":
@@ -379,6 +403,11 @@ class Chart:
                 lines += ["   앞선 규정:", _indent(record["previous"])]
             lines += ["   새 규정:", _indent(record.get("new", ""))]
             return "\n".join(lines)
+        if kind == "arrival":
+            whole = int(record.get("chars") or 0)
+            cut = f" (앞 {len(record.get('text', ''))}자. 전문 {whole}자는 이 턴의 최종 답변 문서)" \
+                if whole > len(record.get("text", "")) else ""
+            return f"{n}. [도착 · 최종 답변{earlier}]{cut}\n" + _indent(record.get("text", ""))
         subjects = " · ".join(record.get("subjects") or [])
         probes = record.get("next_probes") or []
         line = (f"{n}. [연구 판단 저장 · 질문 {record.get('question_id')} 판본 {record.get('revision')}{earlier}] "
@@ -399,12 +428,33 @@ class Chart:
             return f"{n}. [의식의 지도 · {where} · {verdict}] {_clip(row.get('reason', ''), 160)}"
         if kind == "reframe":
             return f"{n}. [재규정 {record.get('no')}] 깨진 것: {_clip(record.get('broken', ''), 140)}"
+        if kind == "arrival":
+            return f"{n}. [도착 · 최종 답변] {_clip(record.get('text', ''), 160)}"
         return (f"{n}. [연구 판단 저장 · 질문 {record.get('question_id')} 판본 {record.get('revision')}] "
                 + _clip(record.get("answer_excerpt", ""), 140))
+
+    def _probe_lines(self):
+        """연구 질문에 적어 둔 다음 조사 — 질문마다 가장 나중 판본의 것. 연구 턴에서는 이것이 갈 수 있는 길이다.
+
+        연구 자료실이 붙은 턴의 실행자는 판단을 차트의 걸음이 아니라 연구 질문에 적는다. 그 영수증의 칸
+        (next_probes)을 그대로 옮긴다. (2026-11-26: 연구 턴의 차트 아래쪽이 늘 "적은 길이 없다"로만 나왔다.)
+        """
+        latest = {}
+        for record in self.records:
+            if record["kind"] == "receipt":
+                latest[record.get("question_id")] = record
+        lines = []
+        for record in latest.values():
+            probes = record.get("next_probes") or []
+            lines.append(f"연구 질문에 적어 둔 다음 조사: 질문 {record.get('question_id')} 판본 {record.get('revision')} — "
+                         + (probes[0] if probes else "(적지 않음)"))
+        return lines
 
     def _state_lines(self):
         lines = []
         for key, label in STATES.items():
+            if key == "going" and self.ended:
+                label = ENDED_GOING
             for branch in (b for b in self.branches if b["state"] == key):
                 line = f"{label}: 길{branch['no']} {branch['name']}"
                 if key == "unvisited":
@@ -416,7 +466,8 @@ class Chart:
                     if key == "closed" and branch["reopen"]:
                         line += " · 다시 열 조건: " + branch["reopen"]
                 lines.append(line)
-        return lines or ["(실행자가 적은 길이 아직 없다)"]
+        lines += self._probe_lines()
+        return lines or ["(실행자가 적은 길이 " + ("없다)" if self.ended else "아직 없다)")]
 
     def render(self, framing=None, *, goal=True, budget=None, pending_round=None):
         """AI와 사람이 같이 읽는 글. 위는 어떻게 여기까지 왔는가, 아래는 어디로 갈 수 있는가.
@@ -432,8 +483,9 @@ class Chart:
             head = [title]
             start = self.start or {}
             if start.get("first_step") or start.get("approach"):
-                head.append("착수: 첫 걸음 " + (start.get("first_step") or "(적지 않음)")
-                            + (" / 접근 " + start["approach"] if start.get("approach") else ""))
+                head.append("착수: 첫 걸음 " + (start.get("first_step") or "(적지 않음)"))
+                if start.get("approach"):
+                    head.append("착수: 접근 " + start["approach"])
             tail = ["", "## 길의 지금 상태", *self._state_lines()]
             bodies = [self._full(r, pending_round) for r in self.records]
 

@@ -232,12 +232,16 @@ wc -l data/ibl_nodes.yaml
 - 가이드끼리 또는 같은 가이드 앞뒤의 내용 충돌
 - 과거 사건·중복 경고가 현재 절차를 가리는지, 필요한 예제와 실패 조건이 빠지지 않았는지
 
-**데이터 수집:**
-```bash
-# 의식 에이전트가 언급한 가이드 빈도 (episode_log의 guide_files JSON 필드)
-sqlite3 data/world_pulse.db "SELECT log FROM episode_log WHERE log LIKE '%guide_files%' AND started_at > datetime('now', '-30 days');" | \
-  grep -oE '"guide_files":\s*\[[^]]*\]' | sort | uniq -c | sort -rn
+먼저 [guide_registration.md](guide_registration.md)의 작성·등록 기준으로 등록부의 설명과 본문 첫머리, 주제 가지, 참조 파일을 대조한다. 조회 빈도는 `data/guide_usage.db`의 실제 에이전트 열람 기록에서 확인한다.
+
+```sql
+SELECT guide, SUM(n) AS reads, MAX(used_on) AS last_read
+FROM guide_use
+WHERE origin = 'agent' AND used_on >= date('now', '-30 days')
+GROUP BY guide ORDER BY reads DESC;
 ```
+
+기록이 없는 문서는 별칭·드라이버 요약·다른 가이드의 참조로 쓰이는지도 확인한다. 더 이상 적용할 업무가 없거나 후속 가이드가 같은 일을 맡는 근거가 있을 때 지도에서 내린다.
 
 가이드는 `_load_guide_file`이 호출될 때 파일을 직접 읽는다. 수정만으로 이미 전송된
 모델 입력까지 바뀌지는 않으므로, 적용 확인은 다음 조립 본문·내용 지문과 대조한다.

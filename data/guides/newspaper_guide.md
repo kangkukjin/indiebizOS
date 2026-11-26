@@ -1,8 +1,8 @@
 # 신문 제작 가이드
 
-뉴스를 수집하여 신문 형태로 발행합니다. **발행의 정본 = `[engines:newspaper]{}`** — 아래 발행 레시피 전체(팬아웃→편집장 편성→판 3파일+아카이브)를 한 액션이 결정론적으로 실행합니다(2026-07-23 결정화). "신문 발행해줘"류 요청은 이 액션 하나면 됩니다. 데스크탑 계기(NewspaperInstrument)·원격/폰 신문앱 발행 버튼·자연어 요청이 전부 **같은 판(edition) 파일**을 쓰므로 어느 표면에서든 같은 신문을 봅니다.
+관심 주제의 뉴스를 모아 한 판으로 발행할 때 씁니다. 가족 사진으로 신문을 만들 때는 [family_news.md](family_news.md)를 엽니다. **발행의 정본 = `[engines:newspaper]{}`** — 아래 발행 레시피 전체(팬아웃→편집장 편성→판 3파일+아카이브)를 한 액션이 결정론적으로 실행합니다(2026-07-23 결정화). "신문 발행해줘"류 요청은 이 액션 하나면 됩니다. 데스크탑 계기(NewspaperInstrument)·원격/폰 신문앱 발행 버튼·자연어 요청이 전부 **같은 판(edition) 파일**을 쓰므로 어느 표면에서든 같은 신문을 봅니다.
 
-> `[engines:newspaper]`는 기본 **백그라운드**(즉시 queued 반환, ~1분 소요) — 진행·결과는 `outputs/newspaper_publish_state.json`(status: building/done/error). `wait: true`면 동기. 파라미터 없이 호출하면 서버 설정(`outputs/newspaper_config.json`, project_id 앱모드 — 제호·키워드의 단일 소스, 데스크탑 계기 설정 UI와 공유)대로 발행. `keywords`(쉼표 구분)·`title`·`sources`로 일회 재정의.
+> `[engines:newspaper]`는 기본 **백그라운드**(즉시 queued 반환) — 진행·결과는 `outputs/newspaper_publish_state.json`(status: building/done/error). `wait: true`면 동기. 파라미터 없이 호출하면 서버 설정(`outputs/newspaper_config.json`, project_id 앱모드 — 제호·키워드의 단일 소스, 데스크탑 계기 설정 UI와 공유)대로 발행. `keywords`(쉼표 구분)·`title`·`sources`로 일회 재정의.
 >
 > ⚠️ 옛 `[engines:newspaper]`(수집+조립+**브라우저 자동 열기** 박제)와는 다른 개념입니다 — 그 어휘는 은퇴했고, 현행 액션은 판 파일 저장만 합니다(브라우저 열기 없음).
 
@@ -28,7 +28,7 @@ JSON 판 구조(`loadEdition`이 기대하는 형태):
 ## 발행 레시피 (= `[engines:newspaper]`가 하는 일 — 수동으로 따라할 필요 없음, 참조용)
 
 1. **핫토픽**: `[sense:search]{source: "gnews", headlines: true, curate: 7}` — 오늘 가장 많이 다뤄진 사건. 섹션 이름은 `🔥 오늘의 핫토픽`, 맨 위에.
-2. **섹션별 기사**: 사용자 관심 키워드마다 `[sense:search]{source: "gnews", query: "<키워드>", curate: 7}` 로 섹션 하나씩. (계기 기본 키워드 12개: 청주·AI·문화·드라마·영화·만화·세종·경제·주식·부동산·AI 에이전트·중국 경제. 제호 기본값 `청주 데일리`. 뒤 3개=2026-07-14 발아 대조가 찾은 실타래 공백 반영 — 키워드는 정적이 아니라 실타래 따라 갱신하는 취재 prior.)
+2. **섹션별 기사**: 사용자 관심 키워드마다 `[sense:search]{source: "gnews", query: "<키워드>", curate: 7}` 로 섹션 하나씩. 이번 판의 제호·키워드는 앱모드의 `outputs/newspaper_config.json`에서 확인합니다.
 3. **조립·저장(판 3파일, 전부 `project_id: "앱모드"`)**:
    - JSON: `[self:write]{path: "outputs/newspaper_current.json", content: "<위 구조 JSON 문자열>", project_id: "앱모드"}` — **데스크탑 반영 필수**.
    - MD: 섹션 items를 `[table:document]{format: "markdown", title: ..., meta: "<날짜>", group_by: "section", items: [...]}` 로 직렬화 → `[self:write]{path: "outputs/newspaper_current.md", project_id: "앱모드"}`.

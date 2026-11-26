@@ -90,8 +90,8 @@ R/R과 독립 자원은 병렬성을 유지한다. 가지 안의 조회 결과�
 기존 자원 해소기를 사용한다. 판정 대상은 이 실행의 가지들이며 다른 프로세스를 잠그지 않는다.
 
 요청 `completion`은 최종 값의 명시 완료 의무다. 예:
-`[{id:"rows",predicate:"len($value)==2",sources:[{action:"sense:source",targets:{revision:"r1"}}]}]`.
-위 action은 설명용 자리표시자다. 실제 어휘와 대상/판본을 선언한다. predicate는 $value를 받는
+`[{id:"rows",predicate:"len($value)==2",sources:[{action:"self:read",targets:{path:"rows.json"}}]}]`.
+예제는 파일을 읽었고 반환값에 두 행이 있는지 검사한다. 실제 작업에서는 대상과 조건을 요청에 맞춘다. predicate는 $value를 받는
 순수 Bool 식이며 실행 예산·취소를 공유한다. 원천 성공만으로 동등성을 추정하지 않는다. sources는 허용 원천의 대안이다.
 봉투 `completion`은 의무별 satisfied/unsatisfied/undetermined, 조건/값 지문, 근거 참조를
 보존한다. 업무 JSON의 complete 플래그는 증거가 아니다. 실패 감사 이력과 source_complete는
@@ -146,13 +146,13 @@ try/catch와 `??`는 복구 효과를 선택하는 실패 원인의 계산을 �
 하위 계약은 참조 그래프로 유지하고, 검사 보고서에는 요약을, 함수 describe에는
 `component_contract`와 의존 `components`를 제공한다. 미상 효과/반환을 가짜 pure/성공으로 바꾸지 않는다.
 
-정의에 선택적인 `:{completion:[...]}`을 붙인다. 아래 원천 이름은 설명용 자리표시자다.
+정의에 선택적인 `:{completion:[...]}`을 붙인다. 다음 함수는 지정한 파일을 읽어 비어 있지 않은 본문을 반환해야 한다.
 
 ```ibl
-[def:검증읽기]($id):{
-  completion:[{id:"값",predicate:"$value > 0",
-    sources:[{action:"sense:source",targets:{id:{parameter:"id"}}}]}]
-}{ return [sense:source]{id:$id} }
+[def:검증읽기]($경로):{
+  completion:[{id:"본문",predicate:"len($value) > 0",
+    sources:[{action:"self:read",targets:{path:{parameter:"경로"}}}]}]
+}{ return ([self:read]{path:$경로,format:"text"}).text }
 ```
 
 계약은 상수 Record이며 검사·저장·describe에서 실행하지 않는다. 대상 템플릿의

@@ -3,7 +3,7 @@
 `[sense:realty]` 단일 액션. **`source`로 데이터 종류를 가른다:**
 - `source:"molit"` (기본) — 국토부 공개 실거래가(체결된 과거 거래 = **시세**). **type × deal 매트릭스**가 핵심 분기. 링크·사진 없음.
 - `source:"zigbang"` — 직방 **현재 매물**(지금 나온 호가·사진·클릭 링크). 빌라/원룸/오피스텔. ↓ "source=zigbang" 절.
-- `source:"naver"` — 네이버부동산 **현재 매물**(전국 최다 풀, 아파트·단지 강함, 단지명 직조회). ↓ "source=naver" 절.
+- `source:"naver"` — 네이버부동산 **현재 매물**(아파트·단지 강함, 단지명 직조회). ↓ "source=naver" 절.
 
 > 희소 매물은 포털 광고가 있어도 조건을 충족하는 후보가 부족하면 중개사 블로그·지역 카페까지 검색한다. 기존 `[sense:search]`·`[sense:crawl]`을 쓰며, 순서와 검증은 `real_estate.md` §6 참조.
 
@@ -38,7 +38,7 @@
 
 ---
 
-## source=naver — 네이버부동산 현재 매물(아파트 최다·단지 검색)
+## source=naver — 네이버부동산 현재 매물(아파트·단지 검색)
 
 ```
 [sense:realty]{source:"naver", region:"평택 비전동", type:"apt", lease:"전세", deposit_max:25000}
@@ -47,19 +47,19 @@
 - `region`=동 이름 **또는 아파트 단지명**(동 우선, 없으면 단지). `type`=apt(기본)/officetel/villa/house(단독다가구)/oneroom.
 - `deal`/`lease`는 zigbang과 동일. `deposit_min`/`deposit_max`(만원, 서버필터), `rent_max`(만원), `limit`(기본 30, 최대 60).
 - 반환 items `{title, meta, summary, url, image}` — url=네이버 매물 페이지(m.land), 동일매물 자동 묶음.
-- 내부 API + curl_cffi TLS 위장 + 익명 JWT(자동) — 상세는 real_estate.md §4·부록 C.
+- 주소가 모호하면 상위 행정구역을 포함한 지역명으로 조회한다. 출처의 오류와 정상 빈 결과를 구분한다.
 
 ---
 
-## 파라미터
+## 국토부 실거래가 조회 인자
 
 | 키 | 필수 | 설명 |
 |---|---|---|
-| `region_code` | ✓ | 법정동 코드 5자리 (예: `11680` 강남구). 4자리도 동작하지만 결과 범위 넓어짐 |
-| `type` | (기본 apt) | `apt` \| `house` |
+| `region_code` | 지역 이름 또는 코드 | 시군구 코드 5자리. 이름으로 해소되지 않으면 `op:"codes"`에서 대상 지역을 확인 |
+| `type` | (기본 apt) | `apt` \| `house` \| `villa` |
 | `deal` | (기본 trade) | `trade` \| `rent` |
-| `start_month` | (기본 이번달) | `YYYYMM` 형식 (예: `202604`) |
-| `end_month` | (기본 start_month) | `YYYYMM` 형식. 범위 조회 |
+| `start_month` | (생략 시 이번 달보다 두 달 전) | `YYYYMM` 형식 (예: `202604`) |
+| `end_month` | (생략 시 이번 달) | `YYYYMM` 형식. 범위 조회 |
 | `count_per_month` | (생략=전부) | 월별 반환 건수 상한. 생략하면 그 달 거래 전부(페이징). 잘리면 봉투 `truncated:true`·`total` 로 신고. **`source=molit` 전용** — zigbang·naver 는 이 키를 무시하고 응답에 `무시된_파라미터` 로 신고한다(호가 소스의 상한은 `limit`) |
 
 ### region_code 조회
@@ -68,24 +68,24 @@
 ```
 [sense:realty]{op:"codes", city:"서울"}     # 보조: 법정동 코드 목록
 ```
-혹은 사용자에게 정확한 코드를 묻는다. 5자리 법정동 코드가 정확.
-
-자주 쓰는 코드: 11680(강남) · 11650(서초) · 11710(송파) · 11500(강서) · 11200(성동) · 26110(부산 중구) · ...
+동명이면 상위 행정구역을 대조해 시군구를 정한다.
 
 ---
 
+기간 기본값과 가격 단위의 구현은 `data/packages/installed/tools/real-estate/handler.py`에서 확인한다. 국토부 거래 원장의 금액은 만원 단위이고 공통 숫자 필드 `price`는 원 단위다.
+
 ## 표준 워크플로우
 
-### 1) 강남 아파트 이번달 매매
+### 1) 강남 아파트 최근 매매
 ```
 [sense:realty]{region_code:"11680"}
-→ 기본값으로 apt+trade, 이번달
+→ 기본값으로 apt+trade, 이번 달을 포함한 최근 3개월
 ```
 
-### 2) 강남 아파트 1년 전세 추이
+### 2) 강남 아파트 1년 전월세 조회
 ```
 [sense:realty]{region_code:"11680", deal:"rent",
-               start_month:"202504", end_month:"202604"}
+               start_month:"202505", end_month:"202604"}
 ```
 
 ### 3) 단독·다가구 매매 동향 (구별 비교)
@@ -104,15 +104,15 @@
 
 ### 5) 시각화로 연결
 ```
-[sense:realty]{region_code:"11680", start_month:"202504", end_month:"202604"}
-  >> [table:chart]{chart_type:"line", x:"거래월", y:"price"}
+[sense:realty]{region_code:"11680", start_month:"202505", end_month:"202604"}
+  >> [table:chart]{chart_type:"line", x:"조회년월", y:"price"}
 ```
 
 ---
 
 ## 자주 하는 실수
 
-- **region_code 자릿수**: 5자리가 정확. 2자리(시도 단위)는 결과 폭주.
+- 시군구 이름으로 조회가 비면 `op:"codes"`에서 현행 5자리 코드를 확인한다.
 - **start_month 형식**: `2026-04`나 `2026/04` 안 됨. 반드시 `202604`.
 - **type/deal 잘못 조합**: 둘 다 enum이라 오타나면 에러. `type:"apartment"`(X), `deal:"sale"`(X).
 - **`truncated:true` 무시**: `count_per_month` 를 줬는데 `total` 이 더 크면 표본이 잘린 것 — 판정 전에 상한을 풀어라.
@@ -121,4 +121,4 @@
 ## 관련
 
 - 현재 매물(호가·사진·링크) — `[sense:realty]{source:"naver"}`(아파트·단지) / `[sense:realty]{source:"zigbang"}`(빌라/원룸/오피스텔). 매물 검색 전반은 `real_estate.md`.
-- 상권 분석 — `search_commercial_district` (real-estate 패키지에 있음)
+- 상권 분석 — `[sense:commercial]`로 지명·좌표 주변의 상가를 조회한다.

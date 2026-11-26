@@ -1,5 +1,6 @@
 # IBL 사전 어댑터 작성
 
+도구의 입력·반환·실패를 IBL에서 검사하고 실행하도록 원천 선언을 바꿀 때 쓴다. 기존 어휘로 프로그램을 작성할 때는 [ibl_composition.md](ibl_composition.md)를 연다.
 
 ## 선언과 검증
 
@@ -14,8 +15,6 @@
 JSON 봉투를 선언한 도구는 실패도 `success:false,error,error_type`으로 반환한다. 예외를 평문으로 바꾸면 어댑터가 실제 실패를 형식 오류로 오진한다. `error_type`·`errno`는 TOOL 진단의 details로 보존하고 permission은 폴백으로 삼키지 않는다. 본문 속 `Error:` 문자열은 오류로 추측하지 않는다.
 0/1/N건, Unit, 실제 파일/프로세스, 부분 실패·권한·취소·재생 및 기존 호출 회귀를 시험한다.
 지원 범위와 예제는 주 교재 ibl_composition.md와 문법 전문에 함께 갱신하며, 추가 계약은 build_ibl_nodes.py로 파생한다.
-
-실행 계약과 연결된 범위는 [주 IBL 교재](ibl_composition.md)를 함께 읽는다.
 
 기존 저장 관용구를 연결할 때는 기존 본문의 파이프 입력 자리 판정도 계약에 보존한다.
 첫 파이프의 맨몸 자유 변수만 `pipe_input`이 되며, 인자 순서로 추측하지 않는다.

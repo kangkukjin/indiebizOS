@@ -1,12 +1,12 @@
 # 런처 창 열기 가이드
 
-`[limbs:open_window]` 단일 액션으로 IndieBiz OS 의 작업창을 연다(런처 7창 + files/photos 내장 도구창). **app 분기**가 핵심.
+`[limbs:open_window]` 단일 액션으로 IndieBiz OS 의 작업창이나 내장 파일·사진 창을 연다. **app 분기**가 핵심.
 
 `[limbs:os_open]`(OS 기본 앱) · `[limbs:show_map]`(지도)와 다름. 이 액션은 **IndieBiz OS 자체의 창**만 다룬다. ★OS 파일 탐색기(Finder/Explorer)를 여는 게 아니다 — 그건 [limbs:os_open].
 
 ---
 
-## 7개 작업창 — 무엇이 무엇인가
+## 작업에 맞는 창 고르기
 
 | app | 무엇 | 언제 여는가 |
 |---|---|---|
@@ -18,7 +18,7 @@
 | `multichat` | 여러 에이전트와의 동시 대화방 | "멀티 채팅", "팀 회의실", 협업 대화 |
 | `folder` | 사용자 지정 폴더(연락처·프로젝트·메모 등) 빠른 접근 | "즐겨찾기 폴더", "구매 폴더" |
 
-이 7개가 IndieBiz OS의 **메인 작업공간 진입점** 전부다. 그 외 화면(슬라이드·라디오·캘린더 등)은 *프로젝트 창 안*에서 다룬다.
+내장 파일 탐색은 `files`, 사진 탐색은 `photos`를 쓴다. 열 수 있는 창과 인자는 `[limbs:open_window]`의 현재 선언에서 확인한다.
 
 > 통신 두 창의 구분: **수신자가 특정인(주소 지정)이면 메신저, 공개(방송·구독)면 커뮤니티.** DM은 메신저 소관.
 
@@ -107,7 +107,7 @@ agent_name까지 주면 바로 그 에이전트로:
 
 ## 자주 하는 실수
 
-- **app 오타**: `project` / `system_ai` / `messenger` / `community` / `business` / `multichat` / `folder` 정확히. `projects`(X), `mail`(X), `chat`(X). (`indienet`=`community` 레거시 별칭으로 동작)
+- **app 오타**: `project` / `system_ai` / `messenger` / `community` / `business` / `multichat` / `folder` / `files` / `photos`를 쓴다. `projects`(X), `mail`(X), `chat`(X). (`indienet`=`community` 레거시 별칭으로 동작)
 - **`project`에 project_id 누락**: 빈 창 열리고 사용자가 다시 선택해야 함. project_id 주는 게 자연스러움.
 - **system_ai/messenger/business에 파라미터 줌**: 무시됨. 단일 창.
 - **lecture 창과 혼동**: 강의 만들기 창은 `[self:lecture]{op:"open"}`. 이 액션의 app 목록에 없음.

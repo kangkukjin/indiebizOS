@@ -4,12 +4,16 @@
     {
       "id": "ibl_v2_adapter",
       "name": "IBL 사전 어댑터 작성",
-      "description": "callable_contract 원천 선언, 값·실행 봉투의 경계, 도구 확장과 검증 체크리스트.",
+      "description": "도구를 IBL 사전에 연결할 때 callable_contract의 입력·반환 봉투와 검증 절차를 확인한다.",
       "keywords": [
         "callable_contract",
         "판본 2 어댑터",
         "IBL 2 계약",
-        "ibl_v2_adapter"
+        "ibl_v2_adapter",
+        "사전 어댑터",
+        "어댑터 작성",
+        "입출력 계약",
+        "adapter contract"
       ],
       "file": "ibl_v2_adapter.md",
       "topic": "IBL"
@@ -17,7 +21,7 @@
     {
       "id": "ibl_composition",
       "name": "IBL 교재 — 값·함수·조합",
-      "description": "입출력 계약부터 변수·함수·관용구를 연결하는 실행 예제. 빈 결과와 장애 구분, 실패 항목만 재시도, 전량 분할·통합, 값 가공과 완료 조건. 도구 결합·문서 읽기·재개는 ibl_composition_tools.md.",
+      "description": "빈 결과와 장애를 구분하고 분할·재시도·완료 조건을 갖춘 IBL 프로그램을 변수와 함수로 조합할 때 읽는다.",
       "keywords": [
         "IBL",
         "IBL 문법",
@@ -51,7 +55,7 @@
     {
       "id": "ibl_composition_tools",
       "name": "IBL 교재 — 도구·문서·재개",
-      "description": "IBL 조합 본편에 이어 도구·스크립트를 붙이는 법(join·merge·groupby), 문서 읽기와 판정·반환 연결, 큰 결과의 미리보기와 전체 값, 중단 뒤 이어가기(result_ref·reuse), 옛 긴 문장 옮기기, Python 라이브러리·CSV 진단.",
+      "description": "IBL로 여러 도구·문서·스크립트의 값을 결합하거나 중단한 프로그램을 result_ref로 재개할 때 읽는다.",
       "keywords": [
         "IBL",
         "도구 결합",
@@ -78,7 +82,7 @@
     {
       "id": "audio_listen",
       "name": "소리 듣기 — 파일 전사·음악 검수·마이크",
-      "description": "[sense:listen]으로 오디오/영상 파일을 듣는다. path와 question, 구간 전사·내용 분석·로컬 신호 검사. 긴 원문은 저장하고 실행·감독이 같은 캐시 증거를 재사용한다.",
+      "description": "오디오·영상 파일에서 구간을 전사하거나 내용·음량·무음을 실제 소리로 검수할 때 읽는다.",
       "keywords": [
         "듣기",
         "오디오",
@@ -99,7 +103,7 @@
     {
       "id": "goal",
       "name": "목표 관리·조건·반복·예약 가이드",
-      "description": "현재 IBL의 목표 관리(self:goal), 값 기반 if/case 분기, 프로그램 반복과 시간 예약의 구분. 새 goal 블록은 지원하지 않으며 예약은 trigger/schedule을 사용한다.",
+      "description": "IBL에서 목표를 기록·추적하거나 값에 따른 분기와 반복의 종료 조건을 작성할 때 읽는다.",
       "keywords": [
         "목표",
         "goal",
@@ -121,7 +125,7 @@
     {
       "id": "video_workflow",
       "name": "동영상 제작 (강의 덱 → 나레이션 MP4)",
-      "description": "동영상을 만드는 길은 하나 — [self:deck]{op:\"video\"}. 슬라이드 PNG+스피커 노트를 TTS 나레이션 영상으로. 백그라운드 렌더 · 나레이션 엔진/화자(기본 Gemini Charon, engine:\"edge\"=무과금)·bgm 옵션.",
+      "description": "강의 덱과 장별 나레이션을 MP4로 렌더하거나 중단된 제작을 재개하고 결과를 검수할 때 읽는다.",
       "keywords": [
         "동영상",
         "영상 제작",
@@ -146,7 +150,7 @@
     {
       "id": "slides",
       "name": "슬라이드 제작 가이드 (통합)",
-      "description": "슬라이드의 전부 — 만드는 법은 [engines:slide] 하나(native 통짜 이미지, NotebookLM식 시각=의미 융합). 메시지 큐레이션 원칙, 강의 한 장씩 협업, 덱 관리·내보내기([self:lecture]), 빠른 텍스트형(style:text)까지. 발표·강의·카드·마케팅 슬라이드 모두 이 가이드.",
+      "description": "발표·강의·카드용 슬라이드를 장별로 기획하고 [self:slide]로 제작·수정하거나 덱 순서와 내보내기를 관리할 때 읽는다.",
       "keywords": [
         "슬라이드",
         "프레젠테이션",
@@ -236,7 +240,7 @@
     {
       "id": "cloudflare",
       "name": "Cloudflare 서비스 가이드",
-      "description": "Cloudflare API 호출 계약([limbs:cloudflare_api])·토큰 권한, Tunnel/공개 얼굴 발급기, Workers Static Assets(Pages 대체)·Wrangler/cf CLI, R2·D1·Browser Run(크롤) 한도, 폐기 달력. Cloudflare 자원을 조회·배포·발급할 때 읽을 것.",
+      "description": "Cloudflare 자원을 조회하거나 Tunnel·Workers·R2 등으로 서비스를 공개할 때 필요한 권한과 배포 경로를 확인한다.",
       "keywords": [
         "cloudflare",
         "클라우드플레어",
@@ -258,7 +262,7 @@
     {
       "id": "browser_action",
       "name": "브라우저 자동화 가이드",
-      "description": "Playwright(헤드리스)와 Chrome MCP(실제 브라우저) 자동화. Snapshot→Ref→Action 패턴, 탭/iframe/쿠키 세션 관리, 폼·드롭다운 조작.",
+      "description": "웹페이지의 본문·폼·탭을 내장 브라우저·Chrome·Playwright로 읽고 조작할 때 드라이버 선택과 결과 확인법을 찾는다.",
       "keywords": [
         "브라우저",
         "browser",
@@ -285,7 +289,7 @@
     {
       "id": "android",
       "name": "안드로이드 기기 관리 가이드",
-      "description": "ADB 기반 안드로이드 기기 연결, 앱 설치, 화면 제어.",
+      "description": "USB 디버깅으로 연결한 Android 폰에서 ADB로 화면 요소를 읽고 입력하거나 기기 데이터를 확인할 때 쓴다.",
       "keywords": [
         "안드로이드",
         "android",
@@ -300,7 +304,7 @@
     {
       "id": "desktop",
       "name": "데스크톱 자동화 가이드",
-      "description": "macOS 데스크톱 앱(브라우저 밖) 제어 — 좌표 기반 클릭·키보드·스크린샷. screenshot → 판단 → action 흐름과 9개 op 사양.",
+      "description": "macOS 일반 앱에서 창과 화면을 관찰하고 클릭·키 입력 결과를 확인할 때 쓴다.",
       "keywords": [
         "데스크톱",
         "desktop",
@@ -321,7 +325,7 @@
     {
       "id": "investment",
       "name": "투자 분석 가이드",
-      "description": "한국 기업 분석 워크플로우. 주식, 재무제표, 공시 정보 조회 및 분석.",
+      "description": "한국·미국 주식의 시세·실적·공시나 암호화폐 시장 데이터를 조회하고 비교할 때 읽는다.",
       "keywords": [
         "투자",
         "주식",
@@ -337,7 +341,7 @@
     {
       "id": "real_estate",
       "name": "부동산 시세·매물 검색 가이드",
-      "description": "부동산 3개 층(실거래가 시세 source=molit / 현재 매물 호가·사진·링크 source=zigbang / 다가구 주인세대 등 희소 직거래). 직방 source 사용법·내부 API 레퍼런스(geohash·엔드포인트·필드), 당근 SSR JSON-LD 추출과 동·필터 미적용 함정, 네이버부동산 연동(source=naver, 단지·동 검색·deposit 서버필터), 다가구 주인세대=현지 부동산 직접 문의. §9 순회 실측 함정 — molit region_code·시도코드 재편(강원 51·전북 52·전남광주 12, 낡은 코드는 조용히 0건)·naver deposit_min/max·zigbang price 없음·commercial 반경·kosis region 무시. 분석 기준(126%룰·전세가율·수익률·호가-실거래 갭).",
+      "description": "실거래가와 현재 호가를 비교하고 희소 매물을 찾거나, 지역코드·조회 누락을 점검해 주거 후보를 평가할 때 읽는다.",
       "keywords": [
         "부동산",
         "아파트",
@@ -376,7 +380,7 @@
     {
       "id": "cctv",
       "name": "CCTV 영상 가이드",
-      "description": "한국 교통 CCTV 등 실시간 영상 조회.",
+      "description": "교통 CCTV를 찾아 현재 영상이나 캡처를 확인하고 소스를 관리할 때 읽는다.",
       "keywords": [
         "CCTV",
         "교통",
@@ -390,7 +394,7 @@
     {
       "id": "calendar",
       "name": "캘린더 & 스케줄러 가이드",
-      "description": "캘린더 이벤트(기념일, 생일, 약속)와 스케줄러(반복 작업, 자동 실행) 통합 관리.",
+      "description": "약속·생일을 캘린더에 기록하거나 지정 시각의 알림·반복 작업을 예약·변경할 때 읽는다.",
       "keywords": [
         "캘린더",
         "일정",
@@ -410,7 +414,7 @@
     {
       "id": "video_subtitle",
       "name": "동영상 자막 제작 가이드",
-      "description": "스토리텔링 관점의 자막 제작 원칙과 ffmpeg를 활용한 기술적 구현 방법.",
+      "description": "강의 덱의 스피커 노트로 자막을 합성하고 음성 싱크·가독성·ASS와 MP4 결과를 검수할 때 읽는다.",
       "keywords": [
         "자막",
         "subtitle",
@@ -446,7 +450,7 @@
     {
       "id": "newspaper",
       "name": "신문 제작 가이드",
-      "description": "신문 발행의 정본 = [engines:newspaper]{} (결정론 액션, 기본 백그라운드 ~1분, 상태=outputs/newspaper_publish_state.json, wait:true=동기). 서버 설정 outputs/newspaper_config.json(제호·키워드 단일 소스, project_id 앱모드), keywords/title/sources로 일회 재정의. 내부=핫토픽+키워드 gnews 팬아웃(curate 7)→판 3파일(newspaper_current.json/md/html)+날짜 아카이브. 데스크탑은 JSON 카드 재렌더, 폰/원격은 md/html. 브라우저 자동 열기 없음.",
+      "description": "사용자가 설정한 제호와 관심 주제로 신문을 새로 발행하거나 저장된 판을 열고 공유할 때 읽는다.",
       "keywords": [
         "신문",
         "뉴스",
@@ -473,7 +477,7 @@
     {
       "id": "audio_briefing",
       "name": "오디오 브리핑 제작 가이드",
-      "description": "오늘의 날씨·코스피/TIGER200 등락·핫뉴스를 라디오 진행자 멘트로 엮어 TTS 음성(mp3)으로 만드는 레시피. 고정 파일 audio_briefing_current.mp3/.md(project_id 앱모드)에 저장 — 데스크탑·폰·원격이 그 파일을 재생.",
+      "description": "오늘의 날씨·시장·뉴스를 라디오 대본으로 엮어 앱모드의 오디오 브리핑 MP3와 원고를 갱신할 때 읽는다.",
       "keywords": [
         "오디오 브리핑",
         "브리핑",
@@ -525,7 +529,12 @@
       "keywords": [
         "연구 실행",
         "근거 판단",
-        "심층연구 진행"
+        "심층연구 진행",
+        "원문 대조",
+        "조사 중단 기준",
+        "자료 적합성",
+        "research execution",
+        "연구 진행 기록"
       ],
       "file": "research_execution.md",
       "topic": "보고서"
@@ -537,7 +546,12 @@
       "keywords": [
         "연구 근거",
         "열람 범위",
-        "연구 수치 비교"
+        "연구 수치 비교",
+        "원문 열람",
+        "근거 정정",
+        "실험 비교",
+        "evidence review",
+        "인용 검증"
       ],
       "file": "research_evidence.md",
       "delivery": "reference",
@@ -562,7 +576,7 @@
     {
       "id": "delegation_agent",
       "name": "프로젝트 에이전트 위임 가이드",
-      "description": "같은 프로젝트 내 동료 에이전트에게 작업을 위임하는 방법. 병렬/순차 위임, 스테이트리스 원칙, 크로스 위임.",
+      "description": "프로젝트 에이전트가 같은 프로젝트의 동료에게 자연어 작업이나 IBL을 맡기고 접수 결과를 회수할 때 읽는다.",
       "keywords": [
         "동료 위임",
         "delegate",
@@ -578,7 +592,7 @@
     {
       "id": "delegation_system_ai",
       "name": "시스템 AI 위임 가이드",
-      "description": "시스템 AI가 프로젝트 에이전트에게 작업을 위임하는 방법. delegate_project 사용법, 병렬/순차 위임, 크로스 위임.",
+      "description": "시스템 AI가 프로젝트 전문 에이전트에게 분담할 일을 정하고 타 프로젝트 위임의 권한·접수·결과를 확인할 때 읽는다.",
       "keywords": [
         "시스템 위임",
         "delegate_project",
@@ -592,7 +606,7 @@
     {
       "id": "work_plan_writing",
       "name": "작업계획서 작성 가이드",
-      "description": "여러 에이전트를 활용한 작업계획서를 자연어로 작성하는 방법. 목표 설정, 에이전트 배정, 의존성 파악, 실패 대응.",
+      "description": "여러 에이전트의 역할·선후 관계·완료 조건을 담은 자연어 작업계획서를 작성할 때 읽는다.",
       "keywords": [
         "작업계획서",
         "계획",
@@ -608,7 +622,7 @@
     {
       "id": "web_search",
       "name": "웹 검색 가이드",
-      "description": "웹 검색 전략 — ★액션 먼저(구매·법·논문·통계·부동산·도서 등 도메인 어휘가 있으면 일반 크롤보다 빠름), 없으면 일반 웹(소스·언어·카테고리·넓게→좁게). 웹 검색 전 읽을 것. (어디로 갈지 사이트 목록은 '웹 랜드마크' 가이드.) crawl 차단/로그인 벽 대응(§5 reason별 행동)도 포함.",
+      "description": "웹 조사의 출처와 검색어를 고르고, 원문을 열 수 없거나 검색 범위를 넓혀야 할 때 읽는다.",
       "keywords": [
         "검색",
         "서치",
@@ -660,7 +674,7 @@
         "구매 지도",
         "쇼핑 지도"
       ],
-      "description": "어휘가 덮지 않는 출처·관점을 찾는 지도. 한국 구매 조사(가격비교·판매처·홈쇼핑·제조사·후기·독립 시험·해외몰·중고·전문점)의 채널별 역할·실행 연결·종료 기준과 한국 기관·국제 권위 사이트. 액션이 있는 도메인도 포함하며 등재는 접근 성공 보증이 아니다.",
+      "description": "한 출처가 놓치는 관점을 찾거나 구매·기관 조사에서 가격비교·판매처·독립 시험·해외 자료를 어디서 더 확인할지 고를 때 읽는다.",
       "keywords": [
         "랜드마크",
         "landmark",
@@ -835,7 +849,7 @@
     {
       "id": "realty",
       "name": "부동산 시세·매물 (기술 참조)",
-      "description": "[sense:realty] source 분기. source=molit=국토부 실거래가 6종(아파트/주택/연립 × 매매/전월세) type×deal 매트릭스·region_code. source=zigbang=직방 현재 매물(빌라/원룸/오피스텔 호가·링크). 자주 하는 실수.",
+      "description": "국토부 실거래가나 직방·네이버 매물을 조회할 때 [sense:realty]의 출처별 입력·가격 단위·결과 범위를 확인한다.",
       "keywords": [
         "부동산",
         "실거래가",
@@ -924,7 +938,7 @@
     {
       "id": "startup",
       "name": "정부 창업·중소기업 지원사업",
-      "description": "K-Startup(창업진흥원) + 중기부 MSS 사업공고 통합. source(all/kstartup/mss) 분기, 단계·분야별 매핑.",
+      "description": "창업·중소기업 지원 공고를 K-Startup에서 찾고 신청 자격·접수 마감일을 원문과 대조할 때 읽는다.",
       "keywords": [
         "창업",
         "사업공고",
@@ -944,7 +958,7 @@
     {
       "id": "open_window",
       "name": "런처 창 열기",
-      "description": "IndieBiz OS Electron 런처의 6개 메인 작업창(project/system_ai/messenger/business/multichat/folder) 진입 가이드. app별 파라미터·시나리오·자연어 매핑.",
+      "description": "IndieBiz OS의 프로젝트·메신저·커뮤니티·파일·사진 등 요청에 맞는 런처 창을 열 때 읽는다.",
       "keywords": [
         "창",
         "윈도우",
@@ -991,7 +1005,7 @@
     {
       "id": "gutenberg",
       "name": "Project Gutenberg 가이드",
-      "description": "저작권 만료된 7만+권 고전 원문 검색·다운로드. Gutendex API. 파라미터(query/topic/author_year/languages), 응답 필드(text_url/html_url), 활용 예시.",
+      "description": "서양 고전의 원문을 제목·저자·주제·언어로 찾고 Project Gutenberg의 텍스트나 HTML을 내려받을 때 읽는다.",
       "keywords": [
         "고전",
         "원문",
@@ -1026,7 +1040,7 @@
     {
       "id": "ai_trend_report",
       "name": "AI 동향 보고서",
-      "description": "정기 AI 뉴스·동향 갱신·발행 요청에 사용. AI 분야의 단발 심층연구·역사 비교에는 적용하지 않음. AI 분야 투자·경제 / 기술·연구 / 활용 사례 세 섹션(+조건부 indiebizOS 함의)을 매일 점검하고, 전체 보고서 발행 여부는 검증된 최종 사건의 NEW 계수 게이트가 정한다(계수 0이면 _scan_log.json 한 줄). 직전 보고서를 찾아 읽고 새 조사를 더해 \"무엇이 새로운가\"를 짚는 업데이트 방식. 고정 저장경로·델타 서술·복수 소스 교차검증·스케줄 연결 포함. 독자 층 규칙(§3-4): TL;DR은 주체·측정량·기간·한계를 보존한 쉬운 설명, 장부(자기감사)와 브리핑(독자)의 층 분리.",
+      "description": "정기 AI 동향 보고서를 갱신할 때 직전 호 이후 검증한 새 사건을 세어 발행 여부를 정하고 독자용 브리핑을 작성한다.",
       "keywords": [
         "AI 동향",
         "AI 보고서",
@@ -1049,7 +1063,7 @@
     {
       "id": "ai_startup_report",
       "name": "AI 창업·응모 정보 보고서",
-      "description": "AI 분야의 정부 창업 지원사업(K-Startup/MSS)과 응모·공모 기회(경진대회·공모전·해커톤·그랜트)를 마감일 중심으로 모아 정기 보고. 직전 보고서를 읽고 신규 공고를 더하고 마감 임박을 앞세우며 마감된 것을 떨어내는 업데이트 방식. 고정 저장경로·델타 서술·마감일 검증 포함.",
+      "description": "AI 창업 지원사업·공모전·그랜트의 마감일과 출품 조건을 확인하고 직전 보고서에서 달라진 기회를 갱신할 때 읽는다.",
       "keywords": [
         "AI 창업",
         "창업 지원",
@@ -1092,7 +1106,7 @@
     {
       "id": "custom_app_instrument",
       "name": "커스텀 앱(계기) 만들기·수정 — 리치 React 계기",
-      "description": "앱 모드에 선언형 app: 블록으로 표현 못 하는 리치 커스텀 앱(자유 편집 캔버스·채팅·특수 인터랙션 — 빈노트·신문·길찾기류)을 React 계기로 만들거나 기존 앱을 수정하는 절차. 만들 때도 고칠 때도 읽는다. 모델 불문(Claude Code 아니어도): 파일=[self:read/edit/write/grep], 빌드검증=run_command, 가이드=read_guide. 철칙 ①기본은 인라인 el(별도창 아님 — BackBar로 나감, 갇힘 방지) ②앱모드 [self:*]는 project_id:'앱모드' 필수 ③응답 shape 라이브 확인.",
+      "description": "앱 모드에 채팅·자유 편집 캔버스처럼 선언형 화면으로 표현하기 어려운 React 계기를 추가하거나 수정할 때 읽는다.",
       "keywords": [
         "앱",
         "계기",
@@ -1131,7 +1145,7 @@
     {
       "id": "used_market",
       "name": "중고 매물 검색 가이드 ([sense:used])",
-      "description": "중고 C2C 매물 검색 어휘 사용법. 소스 선택 기준(당근=동네 스코프/번개장터=위치 표기/중고나라/네이버카페), 당근 2단 레시피(지역ID 해소→JSON-LD)와 함정(슬러그 이름=장식, charset 없음), 옛 실패 지식(site: 해킹 은퇴).",
+      "description": "중고 물건의 지역·가격 조건에 맞는 매물을 찾고 당근·번개장터·중고나라 등 출처별 검색 범위를 확인할 때 읽는다.",
       "keywords": [
         "중고",
         "중고거래",
@@ -1154,7 +1168,7 @@
     {
       "id": "stay",
       "name": "숙박·단기임대 검색 (기술 참조)",
-      "description": "[sense:stay] source 분기. goodchoice=여기어때 실시간 할인가(호텔·모텔·펜션·게스트하우스, yeogi.com 직접호출 함정) / 33m2=삼삼엠투 한달살기 주간임대 / tourapi=관광공사 공식 숙박 디렉토리. 자주 하는 실수.",
+      "description": "국내 단기 숙박·한달살기·공식 숙박시설 목록 중 목적에 맞는 출처를 골라 가격과 위치를 조회할 때 읽는다.",
       "keywords": [
         "숙박",
         "숙소",
@@ -1183,7 +1197,7 @@
     {
       "id": "family_news",
       "name": "가족신문 가이드",
-      "description": "폰(USB) 사진으로 신문 판을 조판해 공개 주소에 누적 발행하는 가족신문. create(백그라운드 조판)/photos·remove_photo(초안 편집 — 사진 빼면 후보에서 자동 보충)/publish/방명록/가족 사진 업로드, EXIF GPS→장소, 미리보기→발행 흐름과 함정.",
+      "description": "가족 사진으로 신문 초안을 조판·편집하고 가족신문 공개 주소에 새 판을 발행할 때 읽는다.",
       "keywords": [
         "가족신문",
         "가족 신문",
@@ -1205,7 +1219,7 @@
     {
       "id": "bulletin",
       "name": "게시판 가이드",
-      "description": "로그인 없는 자유게시판. 게시판을 만들면 공개 주소(/b/5자)가 생기고 주소를 아는 사람은 로그인 없이 글·사진을 남긴다. create/status/config/delete/detail/post_delete/portals op와 EXIF 제거·IP 제한·허니팟 방어, 특정 게시판을 특정 포털에 붙이는 색인 방식.",
+      "description": "로그인 없이 글·사진을 받는 공개 게시판을 만들거나 게시물·설정·포털 연결을 관리할 때 읽는다.",
       "keywords": [
         "게시판",
         "자유게시판",
@@ -1223,7 +1237,7 @@
     {
       "id": "portal",
       "name": "개인 포털(커뮤니티 홈) 가이드",
-      "description": "가입을 받는 공개 홈(/h/<슬러그>/)으로 이웃을 모으고 레벨에 따라 콘텐츠·계기를 브라우저로 빌려 쓰게 하는 개인 포털. 개인 링크=열쇠, 승급=승인, 진열 다이얼, 회원 실행 게이트(템플릿 화이트리스트+3중 한도+감사로그) 사용법과 함정.",
+      "description": "가입을 받는 개인 포털을 만들고 이웃의 공개 레벨에 따라 콘텐츠와 계기를 제공할 때 읽는다.",
       "keywords": [
         "포털",
         "개인 포털",
@@ -1503,7 +1517,7 @@
     {
       "id": "music_player",
       "name": "내 음악 라이브러리 ([self:music]) 가이드",
-      "description": "소스 폴더의 음악 파일을 스캔해 라이브러리로 정리하고(태그·앨범아트), 폴더 단위·검색·플레이리스트로 듣는 [self:music] 사용법. 폴더가 주 축(사용자의 의미 단위). 유튜브뮤직([limbs:youtube])과의 개념 구분, 백그라운드 스캔 확인, 함정, 2026-07-28 은퇴 목록(AI 추천 compose·관련곡 그래프 related/walk/graph·앨범/아티스트 뷰).",
+      "description": "내 음악 폴더를 색인하고 폴더·곡·플레이리스트를 찾아 재생하거나 앨범 정보를 정리할 때 읽는다.",
       "keywords": [
         "음악",
         "내 음악",
@@ -1524,7 +1538,7 @@
     {
       "id": "business",
       "name": "비즈니스·아이템 가이드",
-      "description": "내 사업(비즈니스)·아이템·이웃·메시지 관리. 어휘가 정본 — [self:ledger]{store,op}(사업/아이템/문서/지침)·[others:neighbor]{op}(이웃·연락처)·[others:channel_send](발신). 아이템=공유창고 진열대라 넣으면 낱개 문서·사진 사본·카탈로그 HTML 이 레벨 폴더에 자동 물질화된다. 공개 범위=비즈니스 레벨.",
+      "description": "사업·아이템을 공유창고에 진열하거나 이웃의 연락처·공개 레벨·대화 이력과 채널 발신을 관리할 때 읽는다.",
       "keywords": [
         "비즈니스",
         "사업",
@@ -1575,7 +1589,7 @@
     {
       "id": "freelance",
       "name": "프리랜서·외주 서비스 검색 (기술 참조)",
-      "description": "[sense:freelance] source 분기(현재 kmong=크몽). type=gigs=서비스 상품(제목·가격·평점·판매자) / type=experts=전문가 프로필(등급·경력·응답시간·주문수·전문분야). 크몽 내부 API 파라미터·URL 형식·sortType 함정(RANKING/SCORE만)·자주 하는 실수.",
+      "description": "크몽에서 구매할 서비스 상품이나 의뢰할 전문가를 찾고 가격·평점·판매자 조건을 비교할 때 읽는다.",
       "keywords": [
         "프리랜서",
         "외주",
@@ -1626,7 +1640,7 @@
     {
       "id": "hippocampus_retraining",
       "name": "해마 임베딩 재학습 가이드",
-      "description": "해마(ibl_embedding) fine-tuned 임베딩 모델을 다시 학습시키는 절차 — 맥미니 로컬 레시피(batch8·seq64·seed42·epoch10 patience3, ~15분), compare_models.py 사과 대 사과 A/B 채택 판정, 프로브 갱신 규칙. ★함정 2: 학습기가 라이브 모델 폴더를 직접 덮어쓰므로 백업 필수(없으면 비교 대상 소멸) / 재색인 없이 재시작하면 새 모델 질의를 옛 벡터와 비교해 조용히 망가진다. 순서=백업→학습→A/B→epoch_* 삭제→rebuild_index→재시작. 용례 시딩 시 _load_model_sync() 선행(안 하면 벡터 누락).",
+      "description": "새 용례를 반영한 해마 임베딩 후보를 훈련하고 직전 모델과 회상 품질을 비교해 채택·재색인 여부를 정할 때 읽는다.",
       "keywords": [
         "해마",
         "재학습",
@@ -1711,7 +1725,7 @@
     {
       "id": "script",
       "name": "파일 Script 실행·등록 가이드",
-      "description": "[self:script] — Python 파일을 실행해 결과를 값으로 받는다. 과제의 계산은 [self:write]{path:\"~turn/이름.py\"} 로 쓰고 [self:script]{path,args} 로 실행(수정은 self:edit — 셸이나 run_command 없이 된다). 완성·검증된 스크립트는 등록(id)해 워크플로우·트리거·앱이 결정론 실행. 결과 파일=값, 스케줄 거는 법, 실패·유지보수 루프.",
+      "description": "~turn/에 [self:write]로 Python 파일을 작성해 [self:script]로 실행하거나, 검증한 작업을 등록해 반복 실행·예약할 때 읽는다.",
       "keywords": [
         "스크립트",
         "등록",
@@ -1733,7 +1747,7 @@
     {
       "id": "housing_report",
       "name": "부동산 발굴 보고서",
-      "description": "사용자 주거 철학(온돌·둘러싸인 마당·주인세대 전세 1순위·저비용 좋은 집)에 맞는 집과 살기 좋은 지역을 매일 발굴. 예산 띠=전세 2~4억 양쪽 하드 컷(2026-08-24). 전국을 지역 단위로 잘라 하루 한 지역씩 순회(rotation.json) — 비수도권 중소도시·혁신도시에 더해 서울·수도권 대도시도 탐험 대상(2026-08-24 개정, §1-2b 대도시 규약: 서울 띠 매물은 외곽구 구축 소형에 집중, 대도시 호는 통과 매물 0건도 정상이며 '같은 예산의 대조' 절이 산출물). 매물은 발견 시각과 함께 지역별 DB(db/regions/)에 누적·갱신. 주택 경기·개발·법률 동향 포함.",
+      "description": "사용자가 정한 예산·주거 조건에 맞는 집과 지역을 발굴하고 실거래·호가·직전 조사 결과를 대조해 정기 보고서를 갱신할 때 읽는다.",
       "keywords": [
         "부동산 발굴",
         "집 발굴",
@@ -1781,7 +1795,7 @@
     {
       "id": "notebook",
       "name": "노트북(근거 고정 질의)",
-      "description": "문서 더미(PDF·텍스트)에 이름을 붙여 두고 소스 안에서만 답하며 출처 인용을 다는 [self:notebook]. 결정 트리(grep=문자열/notebook=의미/search=웹)·워크플로(create→add→ask)·인용 후검증·함정(스캔 PDF 거부, 백그라운드 색인, FTS 강등, pc_only).",
+      "description": "문서 묶음을 노트북에 넣고 그 자료 안에서만 질문에 답하거나 근거가 있는 원문 인용을 찾을 때 읽는다.",
       "keywords": [
         "노트북",
         "근거",
@@ -1804,7 +1818,7 @@
     {
       "id": "health",
       "name": "건강기록([self:health]) 가이드",
-      "description": "건강 원장 정본 — save 평탄형(category+value, 혈압 128/85)·증상/투약/문서 저장, query_type 분기 조회(table/blocks/points 통화), soft-delete, person 축, default_person 설정, 함정.",
+      "description": "가족 구성원별 측정값·증상·투약·검사 문서를 건강 원장에 기록하거나 기간별로 조회할 때 읽는다.",
       "keywords": [
         "건강",
         "건강기록",
@@ -1907,7 +1921,7 @@
     {
       "id": "voice_narration",
       "name": "내 목소리 나레이션 가이드",
-      "description": "사용자 본인 목소리로 나레이션을 굽고(Qwen3-TTS 목소리 복제·콜랩 GPU) 강의 동영상에 넣을 때. 레퍼런스 교체·비용·함정 포함.",
+      "description": "강의 나레이션을 등록된 본인 목소리로 생성하거나 음성 레퍼런스·속도·Modal GPU 실행을 확인할 때 읽는다.",
       "keywords": [
         "내 목소리",
         "목소리",
@@ -1955,7 +1969,7 @@
     {
       "id": "imagination_action",
       "name": "상상행동훈련 가이드",
-      "description": "상상행동훈련을 하자는 요청에 읽는다. 사람이 AI에게 부탁할 자연어 과제를 시스템 AI에 맡겨 수행 경험으로 공백을 찾는다. 과제의 출발점·외부 행동 격리·개선 제안의 단위를 담고, 실행 절차·원장은 긴문장 상상훈련 가이드(long_sentence_imagination.md §4-5)를 따른다.",
+      "description": "상상행동훈련 요청에서 자연어 과제를 시스템 AI에 맡기고 실제 수행 경험으로 능력의 공백을 찾을 때 읽는다.",
       "keywords": [
         "상상행동",
         "상상행동훈련",
@@ -1997,7 +2011,7 @@
     {
       "id": "ai_words",
       "name": "원샷 AI 낱말 가이드 (struct·ai·brief)",
-      "description": "원샷 AI 호출을 파이프 시민으로 승격한 세 낱말 — [self:struct](비정형→items 구조화, grounded 원문 대조) · [table:ai](items 의미 변환) · [table:brief](items→산문 종합). 모델=기어 실행 축, 검증 관문·비용 규칙·경계(structure/ask/read 와 구분).",
+      "description": "비정형 원문을 근거와 함께 행으로 구조화하거나 행별 의미 변환·여러 행의 산문 종합을 IBL에 넣을 때 읽는다.",
       "keywords": [
         "구조화",
         "원샷",
@@ -2105,12 +2119,16 @@
     {
       "id": "library_install",
       "name": "외부 라이브러리 확인·설치",
-      "description": "공식 패키지 이름과 설치 상태 확인, 사용자 승인 뒤 설치하는 절차.",
+      "description": "작업에 필요한 Python 패키지의 공식 이름과 설치 상태를 확인하거나 라이브러리 설치를 요청할 때 읽는다.",
       "keywords": [
         "라이브러리",
         "설치",
         "pip",
-        "승인"
+        "승인",
+        "패키지 설치",
+        "설치 상태",
+        "설치 요청",
+        "Python package"
       ],
       "file": "library_install.md",
       "topic": "시스템·확장"
@@ -2155,7 +2173,7 @@
     {
       "id": "member_start",
       "name": "회원 앱 시작",
-      "description": "회원 기기의 파일·프로그램·기억 졸업 시작 문장 열 개.",
+      "description": "초대받은 회원이 웹앱에 접속하거나 설치 앱에서 자기 PC의 폴더를 골라 첫 작업을 시작할 때 읽는다.",
       "keywords": [
         "회원",
         "member",
@@ -2169,12 +2187,16 @@
     {
       "id": "member_contract",
       "name": "회원 액션 공개 계약",
-      "description": "lands_on·limb_op·감사 지문과 회원 격리 시험 체크리스트.",
+      "description": "개발자가 회원용 액션을 공개할 때 lands_on·limb_op·감사 지문과 회원 기기·허브 사이의 격리를 검증한다.",
       "keywords": [
         "회원 공개",
         "lands_on",
         "member",
-        "limb_op"
+        "limb_op",
+        "회원 격리",
+        "회원 권한",
+        "기기 출력",
+        "회원용 액션"
       ],
       "file": "member_contract.md",
       "topic": "시스템"
@@ -2182,7 +2204,7 @@
     {
       "id": "document_edit",
       "name": "Word 기존 문서 편집·변경 추적·주석",
-      "description": "self:document inspect/edit — DOCX 문단 조회 후 해시와 문구로 편집. 원본 보존, Word 변경 추적과 주석.",
+      "description": "기존 Word 문서의 문구를 찾아 원본을 보존한 편집 사본에 변경 추적·주석을 남기고 결과를 검수할 때 읽는다.",
       "keywords": [
         "Word",
         "DOCX",
@@ -2198,7 +2220,7 @@
     {
       "id": "transit_route",
       "name": "버스·지하철 대중교통 길찾기",
-      "description": "navigate_route mode=transit — ODsay 도시내 경로·환승·도보·요금. 도시간 연결 미완결 명시.",
+      "description": "버스·지하철 경로의 환승·도보·요금을 비교하거나 도시간 구간까지 연결됐는지 확인할 때 읽는다.",
       "keywords": [
         "대중교통",
         "버스",
@@ -2213,7 +2235,7 @@
     {
       "id": "workspace",
       "name": "작업 공간 — 문서·시트·코딩 공통 세션",
-      "description": "[self:workspace] 의 열기·스냅샷·읽기·제안·적용·저장·버전·복구. 종류별 selector, 작성 창 세션 보호, AI 제안 조합.",
+      "description": "열린 문서·시트·코딩 프로젝트에서 내용을 읽고 수정안을 적용·저장하거나 이전 버전을 복구할 때 읽는다.",
       "keywords": [
         "작업 공간",
         "workspace",
@@ -2231,7 +2253,7 @@
     {
       "id": "task_receipts",
       "name": "긴 작업 접수증과 대기 — [self:task]",
-      "description": "긴 작업(위임·script 백그라운드·guestpc·신문 발행·강의 렌더·노트북 색인·시트 엔진)의 공통 접수증 task_ref 를 [self:task]{op: status|wait|cancel} 로 읽고 기다려 값으로 잇는다. 상태 어휘(timeout≠failed·cancel_requested≠cancelled·unknown), 새 긴 작업에 어댑터 다는 법.",
+      "description": "위임·스크립트·렌더 등 긴 작업의 task_ref로 상태를 조회하고 기다리거나 취소·부분 결과를 처리할 때 읽는다.",
       "keywords": [
         "접수증",
         "task_ref",
@@ -2299,7 +2321,7 @@
     {
       "id": "research_questions",
       "name": "연구 질문 이어가기",
-      "description": "연구 대화의 질문 기록 — thread_update questions 변경목록, 잠정 답변·지지/반박 인용(version_ref·locator·quote)·남은 확인, answered/withdrawn/out_of_scope 종결과 재개, 판본 이력.",
+      "description": "연구 대화에서 지속할 질문·잠정 답변·지지와 반박 근거를 기록하고 종결한 질문을 다시 열 때 읽는다.",
       "keywords": [
         "연구 질문",
         "질문 기록",
@@ -2373,7 +2395,7 @@
     {
       "id": "safari_control",
       "name": "Safari 창·탭 드라이버 — 본체 앱 제어",
-      "description": "본체 macOS 의 Safari 창·탭을 화면 조작 없이 사전(AppleScript) 계약으로 조회·열기·전환·닫기. 등록 스크립트 Safari제어의 동작별 실행 조건(needs_front·shared_state)과 재조회 확인 범위, 응답 유실·권한·대상 소실의 처리.",
+      "description": "macOS 본체의 Safari 창과 탭을 Safari제어로 조회·열기·전환·닫기하고 동작 결과를 확인할 때 읽는다.",
       "keywords": [
         "Safari",
         "사파리",
@@ -2404,7 +2426,7 @@
     {
       "id": "chrome_control",
       "name": "Chrome 창·탭 드라이버 — 본체 앱 제어",
-      "description": "본체 macOS 의 Google Chrome 창·탭을 화면 조작 없이 사전(AppleScript) 계약으로 조회·열기·전환·닫기. 등록 스크립트 Chrome제어 — Safari제어와 같은 계약에 영구 탭 id 판본과 새 탭 활성 복원이 더해진다. Windows PC 의 Chrome 은 같은 계약을 PC제어 chrome_* 동작(pc_control.md, CDP 전용 프로필)으로 부른다.",
+      "description": "macOS 본체의 Chrome 창과 탭을 Chrome제어로 조회·열기·전환·닫기하고 탭 ID로 결과를 확인할 때 읽는다.",
       "keywords": [
         "Chrome",
         "크롬",

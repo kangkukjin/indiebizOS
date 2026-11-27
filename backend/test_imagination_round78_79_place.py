@@ -45,12 +45,12 @@ def _danggeun(monkeypatch, bodies, region_id=2121):
     calls = []
     monkeypatch.setattr(mod, "_resolve_danggeun_region", lambda r: (region_id, "도 시 구 동A"))
 
-    def fake_get(url, params=None, timeout=12):
+    def fake_fetch(url, params=None, timeout=20):
         calls.append((url, dict(params or {})))
         body = bodies[min(len(calls), len(bodies)) - 1]
         return (body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)), 200
 
-    monkeypatch.setattr(mod, "_get", fake_get)
+    monkeypatch.setattr(mod, "_danggeun_fetch", fake_fetch)
     return mod, calls
 
 
@@ -59,14 +59,34 @@ def _loader(articles, region_id="2121"):
             "currentFilters": {"regionId": region_id, "search": "자전거"}}
 
 
+def _ssr(loader):
+    # 2026-11 판: 검색 페이지 SSR HTML 의 window.__remixContext 로더 데이터에 목록이 채워져 온다.
+    ctx = {"state": {"loaderData": {"root": {"x": 1},
+                                    "routes/_buy-sell-shell.kr.search.buy-sell._index": loader}}}
+    return ("<html><script>window.__remixContext = " + json.dumps(ctx, ensure_ascii=False)
+            + ";__remixContext.p = function(){};</script></html>")
+
+
+def test_danggeun_reads_ssr_remix_context_and_marks_nearby(monkeypatch):
+    loader = _loader([_article(1, region="먼동"), _article(2, region="동B"), _article(3, region="동A")])
+    loader["nearbyRegions"] = [{"id": 1, "name": "동B"}]
+    loader["searchRegion"] = {"id": "2121", "name": "동A", "depth3Name": "동A"}
+    mod, calls = _danggeun(monkeypatch, [_ssr(loader)])
+    out = mod.search_danggeun("자전거", limit=5, region="동A")
+    url, params = calls[0]
+    assert url == mod.DANGGEUN_SEARCH_URL and params == {"in": "x-2121", "q": "자전거"}
+    assert [r["region"] for r in out["items"]] == ["동B", "동A", "먼동"]      # 인근 먼저, 원래 순서 보존
+    assert [r["nearby"] for r in out["items"]] == [True, True, False]
+    assert out["scope"] == "nationwide" and out["nearby_total"] == 2 and "전국" in out["note"]
+
+
 def test_danggeun_reads_search_loader_json(monkeypatch):
     mod, calls = _danggeun(monkeypatch, [_loader([_article(i, region=("동A" if i % 2 else "동B"))
                                                   for i in range(30)])])
     out = mod.search_danggeun("자전거", limit=5, region="동A", requested_limit=5)
     url, params = calls[0]
     assert url.endswith("/kr/search/buy-sell/")
-    assert params["in"] == "x-2121" and params["q"] == "자전거"
-    assert params["_data"] == "routes/kr.search.buy-sell._index"
+    assert params == {"in": "x-2121", "q": "자전거"}            # 옛 `_data=` 로더 요청은 403 이 되어 뺐다
     assert len(out["items"]) == 5 and out["total"] == 30
     row = out["items"][0]
     assert row["price"] == 170000 and row["region"] == "동B" and row["search_region"] == "도 시 구 동A"
@@ -77,9 +97,9 @@ def test_danggeun_reads_search_loader_json(monkeypatch):
 
 
 def test_danggeun_structure_miss_is_source_changed(monkeypatch):
-    # 옛 판이 읽던 JSON-LD 페이지(HTML)나 목록 칸 없는 JSON = 구조 변경. 0건 성공 금지.
+    # 옛 판이 읽던 JSON-LD 페이지(HTML)나 목록 칸 없는 JSON·__remixContext = 구조 변경. 0건 성공 금지.
     html = '<script type="application/ld+json">{"@type":"ItemList","itemListElement":[]}</script>'
-    for body in (html, {"keyword": "자전거"}):
+    for body in (html, {"keyword": "자전거"}, _ssr({"keyword": "자전거"})):
         mod, _ = _danggeun(monkeypatch, [body])
         out = mod.search_danggeun("자전거", limit=5, region="동A")
         assert out["success"] is False and out["error_type"] == "source_changed"

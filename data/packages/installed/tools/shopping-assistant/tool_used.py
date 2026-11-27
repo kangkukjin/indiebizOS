@@ -11,9 +11,8 @@ tool_used.py — 중고 C2C 매물 검색 어댑터 ([sense:used] 결정화)
             외부·유료 광고 및 추천 목록 제외. 위치 미제공은 미확인으로 보존.
 - joongna : web.joongna.com/search RSC 스트림(self.__next_f)에 seq/title/price/url. best-effort.
 - danggeun: 2단 — ①지역 해소 /kr/api/v1/regions/keyword ②검색 /kr/search/buy-sell/?in=x-{id}&q=
-            의 Remix 로더 JSON(`_data=routes/kr.search.buy-sell._index`) → buySellArticles.
-            (2026-09-29 재실측: 옛 /kr/buy-sell/?search= 는 301 로 새 주소에 가고 JSON-LD 가 사라졌다.
-             SSR HTML 의 __remixContext 에도 같은 키가 있으나 목록이 비어 오고 클라이언트가 로더를 다시 부른다.)
+            를 쿠키 세션으로 따라가(301 이 search_region 쿠키로 동네를 넘긴다) SSR HTML 의
+            window.__remixContext → buySellArticles. (2026-11-28 재실측: 옛 `_data=` 로더 JSON 은 403.)
 - naver   : 핸들러에서 api_call cafearticle(중고나라 카페) — 이 파일 밖(키 필요).
 """
 
@@ -252,18 +251,22 @@ def search_joongna(query, limit=20):
             "note": "RSC 파싱(best-effort) — 제목/가격 일부 누락 가능"}
 
 
-# ============ danggeun — 검색 로더 JSON (2026-09-29 복구) ============
+# ============ danggeun — 검색 페이지 SSR (2026-11-28 복구) ============
 #
-# 옛 경로 /kr/buy-sell/?in=x-{id}&search= 는 301 로 /kr/search/buy-sell/?in=x-{id}&q= 에 간다.
-# 새 페이지는 Remix 앱이라 JSON-LD ItemList 가 없고, SSR HTML 의 window.__remixContext 안
-# `routes/kr.search.buy-sell._index` 로더 데이터에 buySellArticles 가 있다 — 다만 그 목록은
-# 비어 오고 브라우저가 같은 로더를 `_data=` JSON 으로 다시 부른다(실측). 그래서 로더 JSON 을 직접 읽는다.
+# 2026-11 당근 웹이 바뀌었다(실측 2026-11-28):
+#  - 로더 경로가 `routes/kr.search.buy-sell._index` → `routes/_buy-sell-shell.kr.search.buy-sell._index` 로
+#    이름이 바뀌었다. 옛 `_data=` 요청은 HTTP 403(x-remix-error, "Unexpected Server Error")이 되고, 새 이름으로
+#    `_data=` 를 보내도 singleFetch 판이라 400 이다. 11-25~27 보고서의 "당근 403" 이 이것이다(차단이 아니다).
+#  - `?in=` 동네 인자는 이제 URL 에 남지 않는다. 서버가 `search_region` 쿠키(30분)를 심고 `in` 을 뺀 주소로
+#    301 한다. 쿠키 없이 따라가면 접속 IP 의 동네가 조용히 쓰인다 → 쿠키를 지니는 세션으로 리다이렉트를 따라간다.
+#  - 대신 SSR HTML 의 window.__remixContext 로더 데이터에 buySellArticles 가 채워져 온다(옛 판은 비어 왔다).
+#    그래서 페이지 HTML 을 받아 __remixContext 의 loaderData 에서 buySellArticles 를 가진 칸을 읽는다
+#    (라우트 이름이 또 바뀌어도 칸 이름으로 찾는다). currentFilters.regionId 로 동네 일치를 검증한다.
 # ★함정 1: in= 슬러그의 한글 이름은 장식이고 숫자 ID만 유효 — 반드시 regions/keyword 로 해소할 것.
-# ★함정 2(2026-09-29 실측): 같은 로더 요청이 간헐적으로 빈 목록을 준다(광고 목록도 0). 연속 10회 중 1회만
-#   282건, 나머지 0건 — UA 판본·쿠키 세션·TLS 위장으로 가려 봤지만 규칙이 없었다(원인 미상, 원천 쪽).
+# ★함정 2(2026-09-29 실측): 같은 요청이 간헐적으로 빈 목록을 준 적이 있다(원인 미상, 원천 쪽).
 #   구조는 멀쩡하므로 source_changed 가 아니지만 "매물 없음"으로 단정할 수도 없다 → 0건이면 간격을 두고
 #   몇 번 다시 묻고, 그래도 0건이면 empty_notes 로 미확인임을 말한다(0행=성공 계약은 지키되 해석을 싣는다).
-DANGGEUN_LOADER = "routes/kr.search.buy-sell._index"
+DANGGEUN_SEARCH_URL = "https://www.daangn.com/kr/search/buy-sell/"
 DANGGEUN_EMPTY_RETRIES = 3        # 0건일 때 더 묻는 횟수(원천 간헐 빈 목록 대응 — 호출 상한)
 DANGGEUN_RETRY_GAP_S = 1.0
 DANGGEUN_STATUS = {"Ongoing": "판매중", "Reserved": "예약중", "Closed": "거래완료", "Completed": "거래완료"}
@@ -286,25 +289,68 @@ def _resolve_danggeun_region(region):
     return loc.get("id"), full
 
 
-def _danggeun_loader(query, region_id):
-    """검색 로더 JSON 한 번. (data, None) 또는 (None, 실패 봉투)."""
-    url = "https://www.daangn.com/kr/search/buy-sell/"
-    params = {"q": query, "_data": DANGGEUN_LOADER}
-    if region_id:
-        params["in"] = f"x-{region_id}"  # 이름 부분은 장식 — ID만 유효
+def _danggeun_fetch(url, params, timeout=20):
+    """쿠키를 지니고 리다이렉트를 따라가는 GET — (text, status). 당근은 동네를 301 의 search_region 쿠키로 넘긴다."""
+    headers = {"User-Agent": _UA, "Accept-Language": "ko-KR,ko;q=0.9"}
+    if _HTTP == "requests":
+        with requests.Session() as s:
+            r = s.get(url, params=params, headers=headers, timeout=timeout, allow_redirects=True)
+            if not r.encoding or r.encoding.lower() in ("iso-8859-1", "latin-1"):
+                r.encoding = "utf-8"
+            return r.text, r.status_code
+    with httpx.Client(follow_redirects=True, headers=headers, timeout=timeout) as c:
+        r = c.get(url, params=params)
+        if not r.charset_encoding:
+            r.encoding = "utf-8"
+        return r.text, r.status_code
+
+
+def _find_articles_holder(node, depth=0):
+    """loaderData 안에서 buySellArticles 목록을 가진 dict 를 찾는다(라우트 이름 무관)."""
+    if depth > 4:
+        return None
+    if isinstance(node, dict):
+        if isinstance(node.get("buySellArticles"), list):
+            return node
+        for v in node.values():
+            got = _find_articles_holder(v, depth + 1)
+            if got is not None:
+                return got
+    return None
+
+
+def _danggeun_extract(text):
+    """검색 응답 본문 → buySellArticles 를 가진 dict 또는 None. SSR HTML(__remixContext)과 로더 JSON 둘 다 읽는다."""
     try:
-        text, code = _get(url, params=params, timeout=20)
+        data = json.loads(text)
+        if isinstance(data, dict) and isinstance(data.get("buySellArticles"), list):
+            return data
+    except ValueError:
+        pass
+    m = re.search(r"window\.__remixContext\s*=\s*", text or "")
+    if not m:
+        return None
+    try:
+        ctx, _ = json.JSONDecoder().raw_decode(text, m.end())
+    except ValueError:
+        return None
+    loader = ((ctx.get("state") or {}).get("loaderData")) if isinstance(ctx, dict) else None
+    return _find_articles_holder(loader) if isinstance(loader, dict) else None
+
+
+def _danggeun_loader(query, region_id):
+    """검색 페이지 한 번. (data, None) 또는 (None, 실패 봉투)."""
+    params = {"in": f"x-{region_id}", "q": query}  # 이름 부분은 장식 — ID만 유효
+    try:
+        text, code = _danggeun_fetch(DANGGEUN_SEARCH_URL, params)
     except Exception as e:
         return None, {"success": False, "source": "danggeun", "error": f"당근 검색 실패: {e}", "items": []}
     if code != 200:
         return None, {"success": False, "source": "danggeun", "error": f"당근 검색 HTTP {code}", "items": []}
-    try:
-        data = json.loads(text)
-    except ValueError:
-        data = None
-    if not isinstance(data, dict) or not isinstance(data.get("buySellArticles"), list):
+    data = _danggeun_extract(text)
+    if data is None:
         return None, {"success": False, "source": "danggeun", "error_type": "source_changed",
-                      "error": "당근 검색 구조를 확인할 수 없습니다(검색 로더 JSON 의 buySellArticles 미발견). "
+                      "error": "당근 검색 구조를 확인할 수 없습니다(검색 페이지 __remixContext 의 buySellArticles 미발견). "
                                "매물 0건으로 해석하지 마세요.",
                       "items": []}
     return data, None
@@ -348,6 +394,19 @@ def search_danggeun(query, limit=20, region=None, requested_limit=None):
                 "items": []}
 
     articles = [a for a in data["buySellArticles"] if isinstance(a, dict)]
+    # 2026-11-28 실측: 웹 검색 결과는 동네와 무관한 전국 목록이다(가경동·역삼동이 같은 271건·같은 순서).
+    # 페이지가 주는 nearbyRegions(고른 동 인근 동 이름들)로 매물의 동을 대조해 nearby 를 표시하고 앞에 둔다.
+    # 동 이름만 비교하므로 다른 시의 같은 이름 동이 섞일 수 있다(note 에 명시).
+    near_names = {(r.get("name") or "").strip() for r in (data.get("nearbyRegions") or []) if isinstance(r, dict)}
+    sr = data.get("searchRegion") or {}
+    near_names |= {(sr.get("name") or "").strip(), (sr.get("depth3Name") or "").strip()}
+    near_names.discard("")
+
+    def _is_near(a):
+        return bool(near_names) and (((a.get("region") or {}).get("name")) or "").strip() in near_names
+
+    articles = sorted(articles, key=lambda a: 0 if _is_near(a) else 1)   # 안정 정렬 — 원래 순서 보존
+    nearby_total = sum(1 for a in articles if _is_near(a))
     records = []
     for it in articles[:limit]:
         price = _danggeun_price(it.get("price"))
@@ -373,13 +432,20 @@ def search_danggeun(query, limit=20, region=None, requested_limit=None):
             "status": status or None,
             "sold": sold,
             "created_at": it.get("createdAt"),
+            "nearby": _is_near(it),
         })
 
     truncated = len(articles) > len(records)
     from common.currency import bounded_selection
     res = {"source": "danggeun", "total": len(articles), "items": records,
            "region": region_full,
-           "note": "해당 동 + 인근 동 매물(당근 '내동네' 스코프). 행의 region 이 매물의 동이다.",
+           "scope": "nationwide",
+           "nearby_total": nearby_total,
+           "nearby_regions": sorted(near_names),
+           "note": ("당근 웹 검색은 동네와 무관한 전국 최신 목록이다(2026-11 변경). 행의 region 이 매물의 동이고, "
+                    "nearby=true 는 그 동이 검색 동네의 인근 동 목록(nearby_regions)에 든다는 뜻이다(동 이름 대조라 "
+                    "다른 시의 같은 이름 동이 섞일 수 있다). 인근 매물을 앞에 두었다. nearby_total=0 은 이 표본에 "
+                    "인근 매물이 없다는 뜻이지 그 동네에 매물이 없다는 뜻이 아니다."),
            # truncation-scope: bounded — 명시 limit 과 실효 상한이 같고 충족한 선택만 selection
            **({"truncated": True} if truncated else {}),
            **bounded_selection(requested_limit, limit, len(records), truncated)}

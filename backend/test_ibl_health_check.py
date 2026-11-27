@@ -134,6 +134,16 @@ def test_static_overlaps_live_checks_and_is_joined_on_exit(health, monkeypatch, 
     assert static_finished.is_set()
 
 
+def test_dashboard_static_error_keeps_action_and_keys_before_trailing_warning(health):
+    import subprocess
+    issue = "limbs:guestpc: 코퍼스 param 키가 핸들러/별칭에 없음 — ['action', 'local_path', 'transfer_id']"
+    warning = r"<unknown>:8: SyntaxWarning: invalid escape sequence '\P'"
+    detail = f"{issue} ({'추가 설명 ' * 40})"
+    stderr = f"[build_ibl_nodes] 코퍼스 param 정합 실패: 1건\n  ✗ {detail}\n{warning}"
+    result = subprocess.CompletedProcess([], 1, "", stderr)
+    assert health._static_error(result) == detail[:220]
+
+
 @pytest.mark.parametrize("static_ok", [False, True])
 def test_summary_keeps_live_results_when_static_fails(health, monkeypatch, capsys, static_ok):
     import subprocess

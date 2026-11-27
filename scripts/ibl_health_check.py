@@ -278,6 +278,16 @@ def _run_static_check():
     return result, round(time.monotonic() - started, 1)
 
 
+def _static_error(result):
+    if result.returncode == 0:
+        return None
+    output = (result.stderr or "").strip() or (result.stdout or "").strip() or "build --check 실패"
+    for line in output.splitlines():
+        if line.lstrip().startswith("✗"):
+            return line.lstrip()[1:].strip()[:220]
+    return output[-220:]
+
+
 def _report_static(result):
     print("\n" + "="*72); print("§1A 정적 정합성 (build --check)"); print("="*72)
     r = result
@@ -485,8 +495,7 @@ def _run_checks(static_future):
     _summary = {
         "elapsed_s": round(time.monotonic() - _STARTED, 1),
         "static_ok": bool(static_ok),
-        "static_error": None if static_ok else (
-            (static_result.stderr or static_result.stdout or "build --check 실패").strip()[-220:]),
+        "static_error": _static_error(static_result),
         "timings": {"static_s": static_elapsed, "live_s": live_elapsed},
         "currency": {
             "green": len(buckets["GREEN"]), "yellow": len(buckets["YELLOW"]), "red": len(buckets["RED"]),

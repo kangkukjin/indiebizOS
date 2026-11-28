@@ -177,6 +177,10 @@ def clear_session_size(session_key: str):
     _STORE.clear_size(session_key)
 
 
+# 선택자(예: 'opus') → CLI 가 지난 결과에서 밝힌 창. 프로세스가 사는 동안만 — 재기동 뒤 첫 결과에서 다시 배운다.
+_CONTEXT_WINDOWS: Dict[str, int] = {}
+
+
 class ClaudeCodeProvider(CliSubprocessProvider):
     """Claude Code CLI를 subprocess로 호출하는 provider."""
 
@@ -184,6 +188,37 @@ class ClaudeCodeProvider(CliSubprocessProvider):
     CLI_DISPLAY = "Claude Code"
     STATE_PREFIX = "claude_code"
     SESSION_STORE = _STORE
+    # 창은 CLI 가 모델·계정별로 정한다(_build_env). base 의 "openai" 를 물려받으면 선택자 'opus' 가 OpenAI 표에서
+    # 안 찾아져 128K 로 잡히고 호출마다 '문맥 한도 미확인: openai/opus' 가 찍혔다(로그 600회, 에피소드 6756 점검).
+    CONTEXT_PROVIDER = "claude_code"
+
+    def context_limits(self):
+        """평가 입력 예산이 CLI 가 스스로 밝힌 창을 따른다(model_context.context_window).
+        이 선택자의 결과를 아직 못 봤으면 None — 자료(model_context_windows.yaml)의 보수적 기본값을 쓴다."""
+        window = _CONTEXT_WINDOWS.get((self.model or "").lower())
+        return (window, window) if window else None
+
+    def _learn_context_window(self, model_usage) -> None:
+        """result.modelUsage 는 이 턴에 쓴 모델마다 contextWindow 를 싣는다. 주 모델(부속 에이전트가 아닌
+        assistant 응답의 model)의 값을 선택자에 묶는다. 키에 '[1m]' 같은 꼬리가 붙을 수 있어 앞머리로 맞춘다."""
+        if not isinstance(model_usage, dict) or not model_usage:
+            return
+        main = getattr(self, "_main_model", None)
+        entry = model_usage.get(main) if main else None
+        if entry is None and main:
+            entry = next((v for k, v in model_usage.items()
+                          if isinstance(k, str) and (k.startswith(main) or main.startswith(k))), None)
+        if entry is None and len(model_usage) == 1:
+            entry = next(iter(model_usage.values()))
+        try:
+            window = int(entry.get("contextWindow") or 0)
+        except (AttributeError, TypeError, ValueError):
+            return
+        if window > 0:
+            key = (self.model or "").lower()
+            if _CONTEXT_WINDOWS.get(key) != window:  # 호출마다가 아니라 값이 정해지거나 바뀔 때만 남긴다.
+                self._log(f"문맥 창 확인: {key or '(선택자 없음)'} = {window:,} 토큰 (CLI 보고)")
+            _CONTEXT_WINDOWS[key] = window
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -714,6 +749,8 @@ class ClaudeCodeProvider(CliSubprocessProvider):
         if etype == "assistant":
             msg = event.get("message") or {}
             self._observe_response(msg)
+            if not event.get("parent_tool_use_id") and msg.get("model"):
+                self._main_model = msg["model"]
             # 라운드별 컨텍스트 크기 추적 — 매 assistant 라운드의 입력 컨텍스트
             # (in+cache_read+cache_create)를 갱신해 *마지막* 라운드 값을 남긴다.
             # result 이벤트의 usage 는 라운드 누적이라 세션 크기를 7배 부풀린다(버그).
@@ -851,6 +888,7 @@ class ClaudeCodeProvider(CliSubprocessProvider):
             # 빠져 있으므로 원장의 input 은 전체 프롬프트(=input+cache_read+cache_create)로
             # 적어 다른 벤더와 같은 뜻으로 맞춘다(providers/anthropic.py 와 같은 규약).
             self.metrics.record_usage(latency_ms, usage)   # 규약은 base.normalize_usage 한 곳
+            self._learn_context_window(event.get("modelUsage"))
             err_flag = " (error)" if event.get("is_error") else ""
             cache_info = (f" cache_read={cache_read} cache_create={cache_create}"
                           if (cache_read or cache_create) else "")

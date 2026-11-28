@@ -187,3 +187,42 @@ def test_shell_door_reads_the_setting_and_defaults_to_body(tmp_path, monkeypatch
     assert ClaudeCodeProvider.shell_door() == 'native'
     path.write_text(json.dumps({'executor': {'claude_code_shell': 'anything-else'}}))
     assert ClaudeCodeProvider.shell_door() == 'body'
+
+
+def test_context_window_follows_what_the_cli_reports(monkeypatch):
+    """에피소드 6756 점검: 선택자 'opus' 가 OpenAI 표에서 안 찾아져 128K 로 잡히고 호출마다 경고가 찍혔다."""
+    import time
+    from model_context import context_window
+    from providers import claude_code
+    monkeypatch.setattr(claude_code, '_CONTEXT_WINDOWS', {})
+    provider = ClaudeCodeProvider(api_key='', model='opus', system_prompt='test')
+    assert provider.CONTEXT_PROVIDER == 'claude_code'
+    assert context_window(provider) == 200000  # 이 선택자의 결과를 아직 못 봤다 — 자료의 보수적 기본값
+    now = time.time()
+    # 부속 에이전트의 응답은 주 모델을 바꾸지 않는다.
+    provider._translate_stream_event({'type': 'assistant', 'parent_tool_use_id': None,
+                                      'message': {'id': 'r1', 'model': 'claude-opus-5-5', 'content': []}}, '', now)
+    provider._translate_stream_event({'type': 'assistant', 'parent_tool_use_id': 'toolu_1',
+                                      'message': {'id': 'r2', 'model': 'claude-haiku-5-5', 'content': []}}, '', now)
+    provider._translate_stream_event({'type': 'result', 'result': 'ok', 'usage': {}, 'modelUsage': {
+        'claude-haiku-5-5': {'contextWindow': 200000, 'maxOutputTokens': 32000},
+        'claude-opus-5-5[1m]': {'contextWindow': 1000000, 'maxOutputTokens': 64000}}}, '', now)
+    assert context_window(provider) == 1000000
+    # 같은 선택자의 다음 호출(새 인스턴스)도 같은 창, 다른 선택자는 제 결과를 볼 때까지 기본값.
+    assert context_window(ClaudeCodeProvider(api_key='', model='opus', system_prompt='test')) == 1000000
+    assert context_window(ClaudeCodeProvider(api_key='', model='sonnet', system_prompt='test')) == 200000
+    explicit = ClaudeCodeProvider(api_key='', model='opus', system_prompt='test')
+    explicit.context_window_tokens = 300000
+    assert context_window(explicit) == 300000
+
+
+@pytest.mark.parametrize('model_usage', [None, {}, 'opus', {'claude-opus-5-5': None},
+                                         {'claude-opus-5-5': {'contextWindow': 0}},
+                                         {'a': {'contextWindow': 5}, 'b': {'contextWindow': 7}}])
+def test_context_window_ignores_reports_it_cannot_attribute(monkeypatch, model_usage):
+    from providers import claude_code
+    monkeypatch.setattr(claude_code, '_CONTEXT_WINDOWS', {})
+    provider = ClaudeCodeProvider(api_key='', model='opus', system_prompt='test')
+    provider._learn_context_window(model_usage)
+    assert claude_code._CONTEXT_WINDOWS == {} and provider.context_limits() is None
+

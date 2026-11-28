@@ -1,8 +1,10 @@
 # 모델 창과 출처. 정책은 backend/base/model_context.py. 2026-10-01 확인.
 # API 한도와 Codex 구독 카탈로그 한도는 서로 다르다. CLI는 이 표를 쓰지 않는다.
 # 미확인 모델은 보수적 fallback; 실제 한도는 provider.context_window_tokens로 우선 지정.
+# claude_code: Claude Code CLI 는 결과마다 제 창을 밝힌다(result.modelUsage.contextWindow) — 공급자가 그 값을 쓰고,
+# 재기동 뒤 첫 결과를 보기 전에만 이 기본값을 쓴다. 200000 = Claude 모델의 표준 창(아래 anthropic 규칙의 출처).
 router_vendors: {openai: openai, anthropic: anthropic, google: gemini, deepseek: deepseek}
-fallback_tokens: {openai: 128000, openrouter: 128000, anthropic: 200000, gemini: 1048576, deepseek: 128000, ollama: 4096}
+fallback_tokens: {openai: 128000, openrouter: 128000, anthropic: 200000, claude_code: 200000, gemini: 1048576, deepseek: 128000, ollama: 4096}
 rules:
   - providers: [exaone]
     models: [k-exaone_v2.5]

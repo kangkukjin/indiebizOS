@@ -814,3 +814,40 @@ test_every_gate_of_the_repair_commit_is_protected` 가 훅을 읽어 '훅이 부
 ### 미확인
 
 실제 모델의 수리 턴을 끝까지 돌려 보지 않았다(시험은 도구 호출을 직접 부른다).
+
+## 평소 턴의 ~turn 쓰기가 쓰기 관문을 지난다 (2026-11-28, 에피소드 6756)
+
+### 사건
+
+집사가 내장 브라우저 조회 36회를 한 문장으로 돌리고 마지막 줄에서 결과를 `~turn/tp1.json` 에 쓰려다
+"지침·권한·검사 계약·적용 원장은 업무 중 부품 수리의 수정 대상이 아닙니다"로 거절당했다. 문장 안의 값은
+사라졌고 12쪽을 다시 조회했다. 운영 로그(11-23~28)의 `~turn` 쓰기 6건이 전부 같은 문장으로 거절돼 있었다.
+실행자 지문과 `data/guides/script.md` 는 이 경로를 쓰라고 안내한다.
+
+### 원인
+
+`~turn/x` 는 `data/script_runs/transient/<턴>/work/x` 다. 쓰기 관문 `_red_zone_violation` 은 보호 경로를
+두 번 본다. 앞 검사(`repair_tool_scope.protected_write_reason`)에는 "이 턴의 작업 파일은 몸의 실행 영수증이
+아니다"라는 예외가 있다. 뒤 검사(그랜트가 없을 때의 `essentials_component_repair.protected`)에는 없어서
+`data/script_runs/` 전체를 보호 경로로 거절했다. 수리 턴은 그랜트가 있어 뒤 검사를 건너뛰므로 멀쩡했다.
+
+시험이 못 잡은 이유는 둘이다. `test_repair_tool_scope` 의 `repair` 픽스처는 그랜트를 켜 둔다.
+`test_file_script` 의 `ibl` 픽스처는 작업 폴더를 몸 밖(tmp)에 두어 관문이 "이 몸 밖"으로 통과시킨다.
+그랜트 없는 턴이 몸 안의 작업 폴더에 쓰는 경로를 도는 시험이 없었다.
+
+### 고친 것
+
+`essentials_component_repair.protected` 가 앞 검사와 같은 판정(`script_workspace.owned_script_work_path`)을
+먼저 본다. 예외는 이 턴의 `work` 폴더뿐이다. 옆의 영수증, 다른 턴의 작업 폴더, `data/script_runs` 의 나머지는
+그대로 거절한다. `~turn` 은 제한 없는 주인 문맥 전용(`authorize`)이라 회원과 노드 제한 문맥에 열린 경로는
+바뀌지 않는다 — `ibl_actions.yaml` 의 `path_audited` 네 곳을 이 판단으로 다시 감사했다.
+
+### 검증
+
+`backend/test_turn_scratch_write_gate.py` 다섯 건: 몸 안·그랜트 없는 턴에서 쓰기·읽기·편집·폴더·복사·이동·삭제,
+영수증과 다른 턴 폴더의 거절, 노드 제한·비주인 문맥의 거절. 픽스처의 첫 시험은 관문이 시험 저장소를 몸으로
+알아보는지부터 확인한다(관문은 `backend` 와 `frontend` 가 함께 있는 폴더를 몸의 뿌리로 본다 — 이것이 없으면
+나머지 시험이 관문을 지나지 않고 통과한다). 수리 전 코드에서 두 건이 운영과 같은 문장으로 실패한다.
+
+운영 확인(세대 교체 뒤): `/ibl/execute` 직접 호출이 수리 전에는 같은 거절, 수리 후에는 쓰기·읽기 성공.
+시스템 AI 예행 턴(Claude Code 실행자)이 `~turn/probe_6756.json` 을 쓰고 다시 읽었다.

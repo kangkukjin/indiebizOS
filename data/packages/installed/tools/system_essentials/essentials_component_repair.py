@@ -33,6 +33,11 @@ def permits_candidate(path):
 
 
 def protected(path, root):
+    # 이 턴의 ~turn 작업 파일은 몸의 실행 영수증이 아니다 — repair_tool_scope.protected_write_reason 과
+    # 같은 예외를 둔다. 여기만 빠져 있어 그랜트 없는 평소 턴의 ~turn 쓰기가 전부 거절됐다(에피소드 6756).
+    from script_workspace import owned_script_work_path
+    if owned_script_work_path(path) is not None:
+        return None
     rel = Path(path).relative_to(root).as_posix()
     from runtime_utils import get_code_root
     if rel in {s['source'] for s in runtime.registry(get_code_root()).values()}:

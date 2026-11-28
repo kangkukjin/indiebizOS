@@ -106,6 +106,40 @@ def test_bridge_wire_and_restart(driver, monkeypatch, tmp_path):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize('args, said', [
+    ({'op': 'wait', 'text': '판매율', 'timeout': 20000}, "글자 '판매율'"),
+    ({'op': 'wait', 'ref': 'e7'}, '요소 e7'),
+    ({'op': 'wait'}, '페이지 로드'),
+])
+def test_wait_timeout_says_what_was_awaited_and_is_not_an_unknown_outcome(driver, args, said):
+    """에피소드 6756: 화면에 없는 글자를 기다린 시간 초과가 범용 실패 문장과 '결과 미상'으로 돌아왔다."""
+    async def run():
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix='ib-eb-', dir='/tmp') as folder:
+            path = Path(folder) / 's'
+            async def serve(reader, writer):
+                message = json.loads(await reader.readline())
+                bridge = {'success': False, 'driver': 'embedded', 'error_code': 'WAIT_TIMEOUT', 'outcome_unknown': True,
+                          'error': '내장 브라우저 작업을 완료하지 못했습니다. 상태를 확인한 후 이어가세요.'}
+                writer.write((json.dumps({'id': message['id'], 'result': bridge}) + '\n').encode())
+                await writer.drain(); writer.close()
+            server = await asyncio.start_unix_server(serve, path)
+            try:
+                result = await driver.request(args, 'e' * 64, {'socket': str(path), 'instance_id': 'one', 'token': 'x' * 64})
+            finally:
+                server.close(); await server.wait_closed()
+            assert result['success'] is False and result['error_code'] == 'WAIT_TIMEOUT'
+            assert said in result['error'] and 'content' in result['error'], result
+            assert result['outcome_unknown'] is False
+    asyncio.run(run())
+
+
+def test_other_bridge_failures_keep_their_message_and_uncertainty(driver):
+    bridge = {'success': False, 'driver': 'embedded', 'error_code': 'BROWSER_OPERATION_FAILED',
+              'outcome_unknown': True, 'error': '내장 브라우저 작업을 완료하지 못했습니다. 상태를 확인한 후 이어가세요.'}
+    assert driver.explain(dict(bridge), {'op': 'click', 'ref': 'e1'}) == bridge
+
+
 def test_disconnected_submission_is_not_retried(driver, tmp_path):
     async def run():
         import tempfile

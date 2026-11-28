@@ -55,7 +55,7 @@ export function startEmbeddedBridge({ basePath, runtimePath, show, changed, vaul
             } catch (e) {
               // Never serialize Chromium exception text: it can contain submitted secrets or URLs.
               return { success: false, driver: 'embedded', error_code: /^[A-Z_]+$/.test(e.code || '') ? e.code : 'BROWSER_OPERATION_FAILED',
-                outcome_unknown: !['snapshot', 'content', 'status', 'tab'].includes(request.params?.op),
+                outcome_unknown: !['snapshot', 'content', 'google_results', 'wait', 'status', 'tab'].includes(request.params?.op),
                 error: '내장 브라우저 작업을 완료하지 못했습니다. 상태를 확인한 후 이어가세요.' };
             }
           };

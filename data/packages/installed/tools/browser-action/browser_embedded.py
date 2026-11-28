@@ -72,6 +72,24 @@ def error(code, message):
     return {"success": False, "driver": "embedded", "error_code": code, "error": message}
 
 
+def explain(result, args):
+    """다리는 Chromium 예외 글을 싣지 않으려고 실패 문장을 하나만 쓴다. 코드와 호출 인자만으로
+    알 수 있는 사실은 여기서 풀어 준다 — 에피소드 6756 은 화면에 없는 글자를 기다리다 시간이
+    지났는데 '작업을 완료하지 못했습니다'만 받아 무엇이 틀렸는지 알 수 없었다."""
+    if isinstance(result, dict) and result.get("error_code") == "WAIT_TIMEOUT":
+        text, ref = args.get("text"), args.get("ref")
+        if isinstance(text, str) and text:
+            target = f"글자 '{text[:80]}'이(가) 화면에 나타나지"
+        elif ref:
+            target = f"요소 {ref}이(가) 화면에 보이지"
+        else:
+            target = "페이지 로드가 끝나지"
+        result["error"] = (f"제한 시간 안에 {target} 않았습니다. 대기는 화면을 바꾸지 않으므로 페이지는 그대로입니다. "
+                           "content나 snapshot으로 화면에 실제로 있는 글자를 확인한 뒤 그 글자로 기다리세요.")
+        result["outcome_unknown"] = False  # 읽기만 하는 동작 — 결과는 '조건이 맞지 않았다'로 확정이다.
+    return result
+
+
 async def request(args, owner, endpoint):
     timeout = min(45, max(1, float(args.get("timeout", 30000)) / 1000))
     rid = str(uuid.uuid4())
@@ -91,7 +109,7 @@ async def request(args, owner, endpoint):
             reply = json.loads(await reader.readline())
             if reply.get("id") != rid:
                 return error("INVALID_RESPONSE", "브라우저 응답 식별자가 일치하지 않습니다.")
-            return reply["result"]
+            return explain(reply["result"], args)
     except (TimeoutError, OSError, ValueError, KeyError, asyncio.IncompleteReadError):
         result = error("BROWSER_UNAVAILABLE", "내장 브라우저 연결이 끊겼습니다. 앱과 탭 상태를 확인하세요.")
         result["outcome_unknown"] = sent and args.get("op") not in {"snapshot", "content", "google_results", "status"}

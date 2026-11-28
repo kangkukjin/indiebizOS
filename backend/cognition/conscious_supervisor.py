@@ -952,6 +952,14 @@ class Supervisor:
             if self.cancelled():
                 return
             self.log("decision", role="consciousness", trigger=reason, decision=decision)
+            try:
+                # 막힌 자리의 판정도 길 기록의 한 자리다(문제공간차트). 의식의 말을 그대로 쌓는다.
+                self._framing_channel.chart.add_review(
+                    trigger=reason, status=decision.get("status"), reason=decision.get("reason"),
+                    corrections=[row.get("instruction") for row in decision.get("findings") or ()
+                                 if isinstance(row, dict)] or [decision.get("instruction")])
+            except Exception:
+                pass  # 길 기록을 못 남겨도 판정은 그대로 전달된다.
             from recovery_observation import assess as assess_recovery
             accepted = assess_recovery(self, decision, conditions['goal'])
             conditions['incidents'].update({k: v for k, v in accepted.items() if k in conditions['incidents']})

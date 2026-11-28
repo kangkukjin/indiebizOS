@@ -52,9 +52,17 @@ class ScopeResolver:
         return store_id
 
     def validate_store(self, store_id, task_id):
-        from supervision_store import read_trace_events
+        from supervision_store import read_trace_chart_owner, read_trace_events
         binding = read_trace_events(self.supervision, store_id, limit=1)
         if not binding['rows']:
+            # 사건 파일은 7일 뒤 지워지고 길 기록(문제공간차트)만 남는다. 그때는 차트 손잡이가 적어 둔 일로
+            # 이 저장소가 누구의 것인지 확인한다. 사건 파일이 있는 동안은 늘 사건 파일의 첫 줄이 기준이다.
+            if binding['status'] == 'missing':
+                owner = read_trace_chart_owner(self.supervision, store_id)
+                if owner is not None:
+                    if owner != task_id:
+                        raise ReadFault('forbidden', 'supervision_task_mismatch')
+                    return
             raise ReadFault(binding['status'] if binding['status'] != 'empty' else 'missing',
                             binding.get('reason') or 'store_identity_missing')
         if binding['rows'][0].get('_offset') != 0:

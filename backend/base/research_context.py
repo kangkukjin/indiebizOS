@@ -53,6 +53,8 @@ def remember_question_decisions(context, rows):
     """정본에 커밋된 이번 실행의 판단 영수증을 점검 스레드에 전달한다."""
     pins = [dict(question_id=row['question_id'], revision=row['revision'], revision_digest=row['revision_digest'],
                  answer_excerpt=row['provisional_answer'][:600], next_probes=row['next_probes'][:1],
+                 # 확인하지 못한 것 — 막혀서 못 본 것이 여기 적힌다. 차트의 '길의 지금 상태'에 다음 조사와 나란히 실린다.
+                 gaps=[str(g) for g in (row.get('gaps') or [])[:3]],
                  # 판단 칸의 대상 — 문제공간차트의 걸음 자리에 이 영수증이 한 줄로 실린다.
                  subjects=list(dict.fromkeys(node['subject'] for node in row['change'].get('nodes', [])
                                              if node.get('kind') == 'judgment' and node.get('subject')))[:6])

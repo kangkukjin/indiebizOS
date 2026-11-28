@@ -284,7 +284,7 @@ R1 = """실행자가 한 구간을 마쳤다. 아래는 그때까지 알게 된 
 
 다음을 쓴다(전체 900자 안팎).
 1. 알게 된 것으로 지금까지의 생각과 달라진 점(깨진 가정, 새로 드러난 사실). 없으면 '없음'.
-2. 이 문제를 지금 처음 받았다면 갈 수 있는 서로 다른 길(2~4개). 길마다 얻는 것과 드는 것을 한 줄씩. 앞서 본 길 가운데 닫힌 것과, 알게 된 것 때문에 새로 열린 것을 표시한다.
+2. 이 문제를 지금 처음 받았다면 갈 수 있는 서로 다른 길(2~4개). 길마다 얻는 것과 드는 것을 한 줄씩. 앞서 본 길 가운데 닫힌 것과, 알게 된 것 때문에 새로 열린 것을 표시한다. 막혀서 가지 못한 길도 닫힌 길로 적고, 무엇이 확인되면 다시 열 수 있는지 붙인다. 차트에 '길N'으로 적힌 길을 가리킬 때는 그 번호와 이름을 그대로 쓰고, 여기서 새로 꼽는 길에는 번호를 붙이지 않고 이름으로 적는다.
 3. 지금 가장 값진 다음 걸음 하나. 아직 확인하지 않은 사실 중, 그 결과에 따라 다음 행동이 달라지는 것이 있는가? 있다면 결과에 따라 무엇을 할지 적는다.
 """
 
@@ -315,6 +315,12 @@ NEXT: {next_rule}
 VERDICT: KEEP 또는 SWITCH 또는 WRAP — 이유 한 문장
 KEEP=지금 길로 계속한다. SWITCH=다른 길로 옮기거나 새 갈래를 연다. WRAP=더 해도 이득이 작으니 한계를 밝히고 마무리한다.
 """
+
+# R1 의 2번에 붙인 두 문장(2026-11-27, 넣은 것과 뺀 것을 실제 턴의 입력으로 견줘 정했다 — 설계 14절).
+# - 막혀서 가지 못한 길: 에피소드 6701 의 실행자가 "eBay는 접근 제한"이라고 적어 왔는데 다섯 번의 지도 어디에도 그 길이
+#   없었다. 연구 턴은 실행자가 걸음을 적지 않아, 닫은 이유와 다시 열 조건이 남을 자리가 이 지도뿐이다.
+# - 길의 이름: 에피소드 6702 의 의식이 제 길에 "길 1·2·3"을 붙였다. 차트의 길1(실행자가 적은 길)과 다른 길이라, 차트
+#   끝의 "끝날 때 가던 길: 길1"이 의식의 길 1(다른 방법)로 읽혔다.
 
 # R2 의 NEXT 줄에 적을 것. 실행자가 다시 돌아오는 차례와 돌아오지 않는 차례는 물을 것이 다르다.
 # (2026-11-18, 에피소드 6220: 지문은 마지막 차례에도 "무엇까지 확인하고 다시 돌아오면 되는지"를 물었고, 의식은
@@ -482,6 +488,8 @@ def save_chart(controller, reason):
 
     사람이 보는 길(주행기록의 '원문 페이지')이 problem_chart.json 이 가리키는 문서를 연다. 기록이 없거나 지난
     저장 뒤로 달라진 것이 없으면 아무것도 하지 않는다. 관측용이다 — 못 써도 턴은 간다.
+
+    마지막 판본과 손잡이는 턴 저장소의 다른 파일과 달리 7일 청소에서 남는다(episode_recall.path_record_keep).
     """
     try:
         channel = getattr(controller, "_framing_channel", None)
@@ -504,7 +512,9 @@ def save_chart(controller, reason):
         (directory / "problem_chart.md").write_text(kept, encoding="utf-8")
         pointer = directory / "problem_chart.json"
         temp = pointer.with_suffix(".json.tmp")
-        temp.write_text(json.dumps({"id": ref["id"], "chars": ref["chars"], "records": len(chart.records)},
+        # task_id — 7일 청소 뒤 이 저장소에는 차트만 남는다. 그때 누구의 길인지 말하는 것은 이 손잡이뿐이다.
+        temp.write_text(json.dumps({"id": ref["id"], "chars": ref["chars"], "records": len(chart.records),
+                                    "task_id": getattr(controller, "task", None)},
                                    ensure_ascii=False), encoding="utf-8")
         temp.replace(pointer)
         controller._chart_saved = text

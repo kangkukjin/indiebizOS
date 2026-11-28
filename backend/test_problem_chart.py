@@ -9,7 +9,7 @@ import pytest
 
 import boot_paths  # noqa: F401
 import deep_execution as de
-from problem_chart import Chart, LIMITS
+from problem_chart import Chart, LIMITS, digest
 from test_deep_execution import (EARLIER, HANDOFF, KEEP_LAST, copy_session, logged, make,  # noqa: F401
                                  no_live_config, resumed_turn, scope, script)
 
@@ -184,6 +184,7 @@ def test_checkpoint_step_points_at_its_reflection_and_the_map_is_kept_verbatim(t
     assert [r["reason"] for r in snapshots] == ["reflection"] and snapshots[0]["records"] == 2
     pointer = json.loads((controller.store.directory / "problem_chart.json").read_text(encoding="utf-8"))
     assert pointer["id"] == snapshots[0]["evidence"]["id"] and pointer["records"] == 2
+    assert pointer["task_id"] == controller.task and controller.task     # 7일 청소 뒤 이 저장소가 누구의 것인지 말할 기록
     # 의식이 답하지 못한 차례도 길에 남고, 적어 온 것은 버리지 않는다
     failed = json.loads(controller.reframe({**payload, "evidence": "재고 3개를 확인했다", "unchanged_reason": "픽업을 이어 간다"}))
     assert failed["checkpoint"] is False
@@ -274,6 +275,17 @@ def test_stuck_review_is_given_the_chart_and_shared_state_is_left_alone(turn, mo
     assert "지역 매물을 확인할 수 없다" in chart and "안 감: 길2 공개 장터의 같은 가격대 후보" in chart
     assert "problem_chart" not in controller.state()                    # 다른 의식 호출의 입력은 그대로다
     assert "problem_chart" in ROLE_PROMPT
+    # 막힌 자리의 판정도 길에 쌓인다. 다음 검토와 실행자가 차트에서 읽는다(에피소드 6654 에서는 빠져 있었다).
+    assert "[감독 검토 · 실패 반복 · 계속] 진행 중" in chart          # 첫 검토의 판정을 둘째 검토가 받았다
+    rework = {"status": "REWORK", "reason": "링크 조회가 두 번 같은 인자로 실패했다", "findings": [
+        {"scope": "trigger", "reason": "인자 조합", "instruction": "이미 받은 검색 결과를 쓰고 실패한 조회만 다른 인자로 다시 한다"}]}
+    seen = script(monkeypatch, {"review": [json.dumps(rework, ensure_ascii=False)]})
+    controller.failures, controller.last_review, controller.reviews = 2, 0, 0
+    controller.review("repeated_failure")
+    view = read(controller)
+    assert "[감독 검토 · 실패 반복 · 재작업] 링크 조회가 두 번 같은 인자로 실패했다" in view
+    assert "교정: 이미 받은 검색 결과를 쓰고 실패한 조회만 다른 인자로 다시 한다" in view
+    assert view.index("[길1 · 다시 엶]") < view.index("[감독 검토 · 실패 반복 · 재작업]")   # 쌓인 순서대로
 
 
 def test_reframing_reads_the_chart_and_becomes_a_place_on_the_path():
@@ -362,7 +374,7 @@ def test_saved_research_judgments_ride_the_chart_as_receipt_lines(tmp_path, monk
         _, controller = make(tmp_path, monkeypatch, scope, framing={"task_framing": "납기 비교", "deep_execution": 1})
         seen = script(monkeypatch, {"reflect": ["재고 확인", KEEP_LAST]})
         row = {"text": "기한에 맞는 방법은?", "expected_revision": 0, "provisional_answer": "픽업부터 본다",
-               "next_probes": ["픽업 재고 조회"], "change": {"nodes": [
+               "next_probes": ["픽업 재고 조회"], "gaps": ["매장의 납기 확답"], "change": {"nodes": [
                    {"id": "pick", "kind": "judgment", "subject": "픽업", "field": "provisional_answer"}], "links": []}}
         pin = project_operation(dict(op="thread_update", project_ref=store.uid, thread_ref=tid, questions=[row]))["items"][0]
         with research_context.scope(None):   # MCP 재진입 스레드는 연구 신원을 실어 오지 않는다
@@ -377,6 +389,8 @@ def test_saved_research_judgments_ride_the_chart_as_receipt_lines(tmp_path, monk
     state = view[view.index("## 길의 지금 상태"):]
     assert f"연구 질문에 적어 둔 다음 조사: 질문 {pin['question_id']} 판본 {pin['revision']} — 픽업 재고 조회" in state
     assert "실행자가 적은 길이" not in state
+    # 확인하지 못한 것(연구 질문의 빈자리)도 영수증을 타고 온다.
+    assert f"연구 질문에 적어 둔 확인하지 못한 것: 질문 {pin['question_id']} 판본 {pin['revision']} — 매장의 납기 확답" in state
 
 
 def test_the_path_record_crosses_a_repair_restart(tmp_path, monkeypatch, scope):
@@ -410,3 +424,63 @@ def test_the_path_record_crosses_a_repair_restart(tmp_path, monkeypatch, scope):
     assert later.deep_record()["chart"] == carried["chart"]              # 쓰지 않은 기록은 그대로 다음으로 넘어간다
     told = write(later, "경로를 고친 뒤 검사 통과", "마친다", branch="길3", judgment="고쳐졌다")
     assert "걸음 4 기록 — 길3 설정 경로" in told["recorded"]
+
+
+def test_a_research_receipt_keeps_what_could_not_be_confirmed():
+    """연구 턴에서 막혀 확인하지 못한 것은 연구 질문의 빈자리(gaps)에 적힌다. 차트는 그것을 다음 조사와 나란히 싣는다."""
+    chart = Chart()
+    chart.add_receipts([{"question_id": "q1", "revision": 2, "revision_digest": "d2", "answer_excerpt": "일본 낙찰로 상한을 잡는다",
+                         "next_probes": ["국내 완품을 찾는다"], "subjects": ["매입 상한"],
+                         "gaps": ["미국 eBay 동일품 체결가", "실제 운임"]}])
+    chart.add_receipts([{"question_id": "q2", "revision": 1, "revision_digest": "d1", "answer_excerpt": "보류",
+                         "next_probes": [], "subjects": [], "gaps": []}])
+    view = chart.render({"task_framing": "되팔 물건을 찾는다"})
+    body, state = view.split("## 길의 지금 상태")
+    assert "   확인하지 못한 것: 미국 eBay 동일품 체결가; 실제 운임" in body and body.count("확인하지 못한 것") == 1
+    assert "연구 질문에 적어 둔 확인하지 못한 것: 질문 q1 판본 2 — 미국 eBay 동일품 체결가; 실제 운임" in state
+    assert "질문 q2 판본 1 — (적지 않음)" in state and state.count("확인하지 못한 것") == 1
+
+
+def test_the_state_says_where_the_last_map_is():
+    """의식이 다시 꼽은 길(닫힌 길·새로 열린 길)은 지도의 산문에 있다. 길의 지금 상태는 그 자리를 가리킨다."""
+    chart = Chart()
+    assert "다시 꼽은 길" not in chart.render()
+    chart.add_step({"branch": "지역 공급", "judgment": "가까운 곳부터"}, "목록 2건", "글을 연다")
+    chart.add_map({"round": 1, "by": "executor", "calls": 3, "failed": "의식이 답하지 못했다"}, 2)
+    assert "다시 꼽은 길" not in chart.render()                      # 이루어지지 않은 차례는 지도가 아니다
+    chart.add_map({"round": 2, "by": "executor", "calls": 5, "learned": "재고 없음", "rethink": LISTED,
+                   "verdict": "SWITCH", "reason": "택배로", "judgment": "", "next": "택배 조회"}, 2)
+    state = chart.render().split("## 길의 지금 상태")[1]
+    assert "의식이 마지막으로 다시 꼽은 길(닫힌 길·새로 열린 길 포함): 걸음 3의 '다시 생각한 것' — 되돌아보기 2/2" in state
+    assert "그 뒤에 쌓인 기록" not in state
+    chart.add_step({"branch": "택배", "judgment": "택배로 옮긴다"}, "배송 가능", "주문한다")
+    chart.end("택배로 받기로 했다")
+    state = chart.render().split("## 길의 지금 상태")[1]
+    assert "되돌아보기 2/2. 그 뒤에 쌓인 기록: 걸음 4" in state        # 도착은 세지 않는다
+
+
+def test_digest_for_another_turn_leads_with_where_it_ended_and_drops_no_record():
+    """다른 턴이 읽는 줄인 글: 닿은 곳과 길의 상태가 먼저, 마지막 지도는 원문, 지나온 걸음은 머리 한 줄씩."""
+    chart = Chart()
+    chart.begin({"first_step": "첫 표본을 본다", "capability_focus": {"hint": "낙찰가에서 거꾸로"}})
+    for index in range(1, 7):
+        chart.add_step({"branch": f"후보 {index}", "judgment": f"후보 {index}를 본다" + " 근거" * 150,
+                        **({"state": "closed", "reopen": "값이 내리면"} if index == 2 else {})},
+                       f"후보 {index}의 표본" + " 관측" * 250, "다음 후보")
+        chart.add_map({"round": index, "by": "executor", "calls": index * 4, "learned": f"알게 된 것 {index}",
+                       "rethink": f"다시 생각 {index}\n- [닫힘] 옛길 {index}\n1. [새로 열림] 새길 {index}",
+                       "verdict": "KEEP", "reason": f"이유 {index}", "judgment": "1. 그대로", "next": "다음"}, 6)
+    chart.end("후보 6을 권한다." + " 근거" * 200)
+    whole = chart.render({"task_framing": "되팔 물건을 찾는다"})
+    short = digest(whole)
+    assert len(whole) > 9000 > len(short)
+    order = [short.index(t) for t in ("## 닿은 곳", "## 길의 지금 상태", "## 의식이 마지막으로 다시 꼽은 길 (원문)",
+                                      "## 지나온 걸음")]
+    assert order == sorted(order) and short.startswith("# 문제공간차트 — 되팔 물건을 찾는다")
+    assert "후보 6을 권한다." in short and "닫음: 길2 후보 2" in short and "다시 열 조건: 값이 내리면" in short
+    assert "[새로 열림] 새길 6" in short and "새길 5" not in short        # 마지막 지도만 원문이다
+    steps = short.split("## 지나온 걸음")[1].strip().splitlines()
+    assert [line.split(".")[0] for line in steps] == [str(n) for n in range(1, 14)]   # 기록 13개, 빠진 것 없음
+    assert steps[1].endswith("판정: KEEP — 이유 1") and steps[12].startswith("13. [도착 · 최종 답변]")
+    assert digest(chart.render(budget=1)[:500]) == chart.render(budget=1)[:500].strip()   # 짧은 글은 그대로
+    assert digest("꼴이 없는 글 " * 2000).startswith("(앞부분 생략)")

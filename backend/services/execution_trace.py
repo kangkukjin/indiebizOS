@@ -325,6 +325,9 @@ class ExecutionTrace:
                     links["documents"].append({"label": "문제공간차트", "status": row["status"],
                         "reason": row.get("reason"),
                         "source_ref": reference("supervision", row["name"], store_id=store_id)})
+            # 길 기록 — 이 실행이 어디에 닿았고 무엇을 닫고 남겼는가. 다른 턴이 이 실행을 열 때 가장 먼저 필요한 것이라
+            # 원문 목록에서 한 번 더 열게 두지 않고 첫 쪽에 줄인 글로 싣는다(전문은 위 '문제공간차트' 문서).
+            path = None if previous else self._path(stores)
             links["children"] = [{**r, "relationship": "explicit"} for r in task_source["rows"] if r.get("parent_task_id") == ident["task_id"]]
             for binding in resolved["bindings"]:
                 for field in ("input", "response"):
@@ -347,7 +350,8 @@ class ExecutionTrace:
             if next_cursor and len(next_cursor) > MAX_TOKEN:
                 next_cursor = None
                 diagnostics.append("cursor_size_budget")
-            return {"status": "ok", "identity": ident, "state": state, "events": events, "links": links,
+            return {"status": "ok", **({"path": path} if path else {}),
+                    "identity": ident, "state": state, "events": events, "links": links,
                     "usage": usage, "sources": sources, "diagnostics": sorted(set(diagnostics)),
                     "partial": bool(diagnostics) or more or any(s["status"] not in {"ok", "empty"} for s in sources),
                     "next_cursor": next_cursor, "cursor_expired": expired,
@@ -359,6 +363,33 @@ class ExecutionTrace:
         except (OSError, ValueError, TypeError, KeyError):
             return {"status": "unavailable", "reason": "scope_resolution_failed", "partial": True,
                     "events": [], "sources": [], "next_cursor": None}
+
+    def _path(self, stores):
+        """턴 저장소에 남은 문제공간차트를 줄인 글. 차트를 적지 않은 실행에는 없다. 읽지 못해도 조회는 간다."""
+        from problem_chart import digest
+        texts, chars = [], 0
+        for store_id in stores:
+            try:
+                for row in read_trace_chart_link(self.resolver.supervision, store_id)["rows"]:
+                    if row.get("status") != "ok":
+                        continue
+                    whole, offset = "", 0
+                    while offset is not None and offset < 400_000:
+                        page = read_trace_document(self.resolver.supervision, store_id, row["name"], offset, 12000)
+                        rows = page.get("rows") or []
+                        if page.get("status") != "ok" or not rows or not rows[0].get("text"):
+                            break
+                        whole += rows[0]["text"]
+                        offset = len(whole) if len(whole) < (rows[0].get("chars") or 0) else None
+                    if whole:
+                        texts.append(digest(whole))
+                        chars += len(whole)
+            except (OSError, ValueError, TypeError, KeyError):
+                continue
+        if not texts:
+            return None
+        return {"kind": "문제공간차트(줄인 글)", "text": "\n\n".join(texts), "full_chars": chars,
+                "full": "links.documents 의 '문제공간차트' source_ref 를 view:document 로 읽는다"}
 
     def document(self, access, source_ref, *, episode_id=None, task_id=None, run_id=None,
                  project=None, owner=None, offset=0, limit=12000, cursor=None):

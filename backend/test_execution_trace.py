@@ -197,7 +197,8 @@ def test_problem_chart_is_listed_by_name_among_the_trace_documents(trace):
     from problem_chart import Chart
     svc, root = trace
     store, _ = add_store(svc, root)
-    assert not any(d['label'] == '문제공간차트' for d in svc.query(ACCESS, episode_id=1)['links']['documents'])  # 안 쓴 턴에는 없다
+    empty = svc.query(ACCESS, episode_id=1)
+    assert not any(d['label'] == '문제공간차트' for d in empty['links']['documents']) and 'path' not in empty  # 안 쓴 턴에는 없다
     chart = Chart()
     chart.add_step({'branch': '지역 공급', 'judgment': '가까운 곳부터 본다',
                     'others': [{'branch': '공개 장터', 'why': '지역 조사가 막히면'}]}, '목록 2건', '개별 글을 연다')
@@ -218,8 +219,89 @@ def test_problem_chart_is_listed_by_name_among_the_trace_documents(trace):
     assert later['id'] != ref['id']
     listed = [d for d in svc.query(ACCESS, episode_id=1)['links']['documents'] if d['label'] == '문제공간차트']
     assert len(listed) == 1 and '장터로 옮긴다' in svc.document(ACCESS, listed[0]['source_ref'], episode_id=1)['text']
+    # 다른 턴이 이 실행을 열 때 길 기록은 첫 쪽에 실려 온다. 원문 목록에서 한 번 더 열게 두지 않는다.
+    first = svc.query(ACCESS, episode_id=1)
+    assert list(first)[:2] == ['status', 'path'] and '장터로 옮긴다' in first['path']['text']
+    assert first['path']['full_chars'] == len(svc.document(ACCESS, listed[0]['source_ref'], episode_id=1)['text'])
     (store.directory / 'problem_chart.json').write_text('{"id": "../../secret"}')   # 손잡이는 내용 주소만 가리킬 수 있다
-    assert not any(d['label'] == '문제공간차트' for d in svc.query(ACCESS, episode_id=1)['links']['documents'])
+    blocked = svc.query(ACCESS, episode_id=1)
+    assert not any(d['label'] == '문제공간차트' for d in blocked['links']['documents']) and 'path' not in blocked
+
+
+def test_the_path_record_outlives_the_seven_day_sweep_while_its_episode_is_remembered(trace, monkeypatch):
+    """2026-11-27 판정: 문제공간차트는 그 실행의 일화가 남아 있는 동안 남는다.
+
+    7일 청소는 턴 저장소를 통째로 지웠고, 그 뒤 지난 턴의 길은 일화 기억의 요청문 한 줄로만 남았다. 차트 파일만
+    남겨서는 열리지 않는다 — 흔적 조회가 저장소의 주인을 사건 파일 첫 줄로 확인하는데 그 파일도 지워진다.
+    그래서 차트 손잡이가 자기 일을 적어 두고, 사건 파일이 없을 때는 그것으로 확인한다.
+    """
+    import os
+    import time
+    from types import SimpleNamespace
+    import deep_execution
+    import episode_recall
+    from common import spill
+    from problem_chart import Chart
+    svc, root = trace
+    monkeypatch.setattr(spill, "_root", lambda: str(root / 'data/spill'))
+    store, _ = add_store(svc, root)
+    with sqlite3.connect(root / 'data/world_pulse.db') as c:
+        c.execute('INSERT INTO trajectory_event VALUES(?,?,?,?,?,?,?,?,?)',
+                  (trajectory_run_id('shared-task'), 10, 1, 'shared-task', '', '',
+                   'supervision.turn.opened', json.dumps({'store': str(store.directory)}), 'usage'))
+    chart = Chart()
+    chart.add_step({'branch': '지역 공급', 'judgment': '가까운 곳부터 본다',
+                    'others': [{'branch': '공개 장터', 'why': '지역 조사가 막히면'}]}, '목록 2건', '개별 글을 연다')
+    channel = SimpleNamespace(chart=chart, current={'task_framing': '녹음기 중고를 찾는다'}, research_context=None)
+    controller = SimpleNamespace(_framing_channel=channel, store=store, task='shared-task',
+                                 log=lambda kind, **fields: store.log(kind, task_id='shared-task', **fields))
+    ref = deep_execution.save_chart(controller, 'turn_closed')
+    pointer = store.directory / 'problem_chart.json'
+    assert json.loads(pointer.read_text())['task_id'] == 'shared-task'
+
+    def age():
+        old = time.time() - 30 * 24 * 3600
+        for path in store.directory.iterdir():
+            os.utime(path, (old, old))
+
+    age()
+    keep = episode_recall.path_record_keep(root)
+    names = {'problem_chart.json', 'problem_chart.md', ref['id'] + '.txt', ref['id'] + '.evidence.json'}
+    assert {os.path.basename(path) for path in keep} == names
+    assert spill.gc_evidence(keep=keep) > 0
+    assert {path.name for path in store.directory.iterdir()} == names           # 근거 원문과 사건 파일은 지워진다
+    page = svc.query(ACCESS, episode_id=1)
+    assert '가까운 곳부터 본다' in page['path']['text']
+    listed = [d for d in page['links']['documents'] if d['label'] == '문제공간차트']
+    assert len(listed) == 1 and listed[0]['status'] == 'ok'
+    assert '안 감: 길2 공개 장터' in svc.document(ACCESS, listed[0]['source_ref'], episode_id=1)['text']
+    assert episode_recall.path_records(root, [1]) == {1}                         # 일화 기억의 줄에도 길 기록이 있다고 뜬다
+
+    # 손잡이가 다른 일을 적고 있으면 열리지 않는다
+    written = json.loads(pointer.read_text())
+    pointer.write_text(json.dumps({**written, 'task_id': 'concurrent-task'}))
+    other = svc.query(ACCESS, episode_id=1)
+    assert 'path' not in other and not any(d['label'] == '문제공간차트' for d in other['links']['documents'])
+    assert svc.document(ACCESS, listed[0]['source_ref'], episode_id=1)['status'] == 'forbidden'
+    # 일을 적지 않은 손잡이(이 수리 전에 남긴 차트)는 사건 파일이 지워지면 열 길이 없으므로 남기지 않는다
+    pointer.write_text(json.dumps({k: v for k, v in written.items() if k != 'task_id'}))
+    assert episode_recall.path_record_keep(root) == set()
+    pointer.write_text(json.dumps(written))
+    assert len(episode_recall.path_record_keep(root)) == 4
+
+    # 사건 기록을 읽지 못한 날에는 가리지 않고 남긴다
+    monkeypatch.setattr(episode_recall, 'recorded_stores', lambda base: None)
+    assert len(episode_recall.path_record_keep(root)) == 4
+    monkeypatch.undo()
+    monkeypatch.setattr(spill, "_root", lambda: str(root / 'data/spill'))
+    assert episode_recall.recorded_stores(root / 'nowhere') is None
+
+    # 일화가 지워지면 닿을 길이 없다. 다음 청소에서 차트도 지워진다
+    with sqlite3.connect(root / 'data/world_pulse.db') as c:
+        c.execute('DELETE FROM trajectory_event WHERE episode_id=1')
+    assert episode_recall.recorded_stores(root) == set()
+    age()
+    assert spill.gc_evidence(keep=episode_recall.path_record_keep(root)) == 4 and not store.directory.exists()
 
 
 def test_consciousness_stream_metadata_and_evidence_are_readable(trace):

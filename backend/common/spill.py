@@ -24,6 +24,8 @@ from typing import Any, Dict, Optional, Tuple
 SPILL_TTL_S = 24 * 3600
 # 하위 트리(tool_evidence/<네임스페이스>·supervision/<턴>)의 증거·감독 기록 보존(2026-10-04 사용자 판정 7일).
 # result_ref 회수는 최근 턴에만 유효하므로 그 뒤는 역사일 뿐 — 전에는 gc 가 최상위 파일만 봐 무한히 쌓였다(7.4GB).
+# 7일을 넘겨 남길 파일은 부르는 쪽이 gc_evidence(keep=...) 로 건넨다. 무엇이 남을지는 여기서 정하지 않는다
+# (2026-11-27 사용자 판정: 문제공간차트는 남긴다 — 목록은 episode_recall.path_record_keep).
 EVIDENCE_TTL_S = 7 * 24 * 3600
 # 통신 한도와 실행 수명은 독립적이다. 기본 완료 대기에는 총시간 마감이 없다.
 # SURFACE_CLIENT_WALL_S는 기존 설정 소비자의 호환 이름이다.
@@ -94,32 +96,38 @@ def gc(max_age_s: int = SPILL_TTL_S) -> int:
     return n
 
 
-def gc_evidence(max_age_s: int = EVIDENCE_TTL_S) -> int:
+def gc_evidence(max_age_s: int = EVIDENCE_TTL_S, keep=()) -> int:
     """하위 트리(tool_evidence/<네임스페이스>·supervision/<턴> 등)의 TTL(7일) 지난 파일 삭제, 빈 디렉터리 제거.
     디스크를 재귀 순회하므로 async 경로에서 부르지 말 것 — 호출 = 일일 유지보수 번들(world_pulse_health).
-    2026-10-04 전에는 아무도 하위 트리를 걷지 않아 7.4GB·2.3GB 가 무한 누적됐다."""
+    2026-10-04 전에는 아무도 하위 트리를 걷지 않아 7.4GB·2.3GB 가 무한 누적됐다.
+
+    keep = 나이와 무관하게 남길 파일의 실제 경로(os.path.realpath) 모음. 그 파일이 든 디렉터리도 남는다."""
     n = 0
     try:
         d = _root()
         if not os.path.isdir(d):
             return 0
         now = time.time()
+        keep = frozenset(keep)
         for name in os.listdir(d):
             p = os.path.join(d, name)
             if os.path.isdir(p):
-                n += _gc_tree(p, now, max_age_s)
+                n += _gc_tree(p, now, max_age_s, keep)
     except Exception:
         pass
     return n
 
 
-def _gc_tree(top: str, now: float, max_age_s: int) -> int:
+def _gc_tree(top: str, now: float, max_age_s: int, keep=frozenset()) -> int:
     """하위 트리: TTL 지난 파일 삭제 → 빈 디렉터리 제거(아래부터). 실패는 조용히."""
     n = 0
     for root, dirs, files in os.walk(top, topdown=False):
+        real = os.path.realpath(root) if keep else root
         for f in files:
             p = os.path.join(root, f)
             try:
+                if keep and os.path.join(real, f) in keep:
+                    continue
                 if now - os.path.getmtime(p) > max_age_s:
                     os.remove(p)
                     n += 1

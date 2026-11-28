@@ -648,6 +648,19 @@ def read_trace_response_link(root, store_id):
     return guarded("supervision_response", read)
 
 
+def _chart_pointer(path):
+    """문제공간차트 손잡이 한 장. 읽지 못하거나 모양이 다르면 None."""
+    try:
+        path = Path(path)
+        if path.is_symlink() or path.stat().st_size > 16 * 1024:
+            return None
+        pointer = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    key = pointer.get("id") if isinstance(pointer, dict) else None
+    return pointer if isinstance(key, str) and re.fullmatch(r"[0-9a-f]{64}", key) else None
+
+
 def read_trace_chart_link(root, store_id):
     """문제공간차트의 마지막 판본 위치만 읽는다. 차트를 적지 않은 턴에는 없고 그것이 정상이다.
 
@@ -657,15 +670,52 @@ def read_trace_chart_link(root, store_id):
 
     def read():
         path = safe_child(trace_directory(root, store_id), "problem_chart.json")
-        if path.stat().st_size > 16 * 1024:
+        path.stat()                                     # 없으면 missing — 차트를 적지 않은 턴
+        pointer = _chart_pointer(path)
+        if pointer is None:
             raise ReadFault("malformed", "invalid_chart_pointer")
-        pointer = json.loads(path.read_text(encoding="utf-8"))
-        key = pointer.get("id") if isinstance(pointer, dict) else None
-        if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{64}", key):
-            raise ReadFault("malformed", "invalid_chart_pointer")
-        name = key + ".txt"
+        name = pointer["id"] + ".txt"
         availability = inspect_trace_document(root, store_id, name)
         return result("supervision_chart", [{"name": name, "status": availability["status"],
                                              "reason": availability.get("reason")}])
 
     return guarded("supervision_chart", read)
+
+
+def read_trace_chart_owner(root, store_id):
+    """문제공간차트 손잡이가 적어 둔 일(task_id). 손잡이가 없거나 적혀 있지 않으면 None.
+
+    사건 파일(events.jsonl)이 7일 청소로 지워진 저장소가 누구의 것인지 저장소 쪽에서 말하는 유일한 기록이다.
+    """
+    from trace_read import ReadFault, safe_child
+    try:
+        pointer = _chart_pointer(safe_child(trace_directory(root, store_id), "problem_chart.json"))
+    except (ReadFault, OSError, ValueError):
+        return None
+    owner = (pointer or {}).get("task_id")
+    return owner if isinstance(owner, str) and owner else None
+
+
+def path_record_files(root, stores=None):
+    """7일 청소가 남길 파일의 실제 경로 — 턴 저장소마다 문제공간차트의 손잡이와 그것이 가리키는 문서.
+
+    stores = 남길 저장소 id 모음(None 이면 가리지 않는다). 손잡이에 일(task_id)이 적히지 않은 차트는 넣지 않는다:
+    사건 파일이 지워진 뒤에는 누구의 것인지 확인할 길이 없어 열 수 없다. 저장소의 다른 파일은 넣지 않는다.
+    """
+    kept = set()
+    try:
+        base = Path(root).resolve()
+        folders = [d for d in base.iterdir() if re.fullmatch(r"[0-9a-f]{32}", d.name)
+                   and (stores is None or d.name in stores)]
+    except OSError:
+        return kept
+    for folder in folders:
+        pointer = _chart_pointer(folder / "problem_chart.json")
+        if not pointer or not isinstance(pointer.get("task_id"), str) or not pointer["task_id"]:
+            continue
+        if not (folder / (pointer["id"] + ".txt")).is_file():
+            continue
+        for name in ("problem_chart.json", "problem_chart.md", pointer["id"] + ".txt",
+                     pointer["id"] + ".evidence.json"):
+            kept.add(os.path.join(os.path.realpath(folder), name))
+    return kept

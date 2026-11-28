@@ -10,11 +10,22 @@
   턴에서 마지막 판단만 남았고, 고르지 않은 대안을 적는 칸이 없었다.)
 - 차례로 쌓이는 것은 넷이다. 실행자의 걸음(step), 의식의 지도(map — 되돌아보기 원문), 재규정(reframe),
   연구 질문 판본의 영수증(receipt). 착수는 첫 규정에서 뜬다. 작업 메모를 따로 두지 않는다 — 이 차트가 그것이다.
+- 막힌 자리에서 감독이 내린 판정(review — 방아쇠·판정·이유·교정)도 그 자리에 쌓인다. 길을 기억한다면 어디서 막혔고
+  무슨 교정을 받았는지가 빠질 수 없다. (2026-11-26, 에피소드 6654: 도구 실패가 이어져 감독이 재작업을 지시했는데
+  그 일이 차트에 없었다. 되돌아보기의 판정은 쌓으면서 막힌 자리의 판정은 쌓지 않았다.)
 - 턴이 끝나면 도착(arrival — 최종 답변)이 마지막에 실린다. 길 기록에는 끝이 있어야 한다. (2026-11-26 첫 실제 턴들:
   실행자는 갈림에서 걸음을 적고 그 뒤로는 적지 않았다. 15분 턴의 차트가 6분 30초에서 끊겨, 차트만 보고는 어디에
   닿았는지 알 수 없었고 끝난 턴의 길이 "가는 중"으로 남았다. 끝은 몸이 이미 아는 사실이라 실행자에게 따로 시키지 않는다.)
 - 길의 상태(가는 중·닫음·안 감)는 실행자가 칸으로 적은 것만으로 만든다. 의식의 지도는 원문 그대로 싣는다.
   산문을 쪼개 칸에 넣지 않는다. 길을 가르고 닫는 판단은 AI의 몫이고 여기서는 쌓고 보여 주기만 한다.
+- 연구 턴의 실행자는 판단을 연구 질문에 적는다. 그 영수증에는 다음 조사와 함께 확인하지 못한 것(gaps)도 실린다.
+  (2026-11-27, 에피소드 6694·6701: 실행자가 "미국 eBay 동일품 체결가"를 빈자리로 적어 두었는데 차트에는 다음 조사
+  한 줄만 실려, 막혀서 확인하지 못한 것이 길의 지금 상태에 없었다.)
+- '길의 지금 상태'는 의식이 마지막으로 다시 꼽은 길이 어느 기록에 있는지도 가리킨다. 의식의 지도는 산문이라 칸으로
+  옮기지 않지만, 닫은 길과 가지 않은 길이 거기에만 있는 턴이 있다(연구 턴은 실행자가 걸음을 적지 않는다).
+- 다른 턴이 이 턴의 길을 읽을 때는 줄인 글(digest)을 받는다: 기록마다 머리 한 줄, 마지막 지도와 도착은 원문, 길의 지금
+  상태. 전문은 턴 저장소의 차트 문서다. (2026-11-27, 에피소드 6701: 같은 날 오전 턴이 보류한 길을 다시 걸었다. 일화
+  기억에는 그 턴의 요청문만 실렸고, 그 턴이 어디에 닿았는지는 여는 길이 두 단계 뒤에 있었다.)
 - 크기를 넘는 걸음은 자르지 않고 거절한다. 걸음 수에는 상한이 없다. 판단 앞에 놓는 글이 예산을 넘으면
   앞선 기록을 한 줄씩으로 줄여 싣는다. 빼지는 않는다 — 길이 기억이기 때문이다.
 """
@@ -32,6 +43,9 @@ ENDED_GOING = "끝날 때 가던 길"   # 끝난 턴의 차트에서 '가는 중
 ARRIVAL_CHARS = 2000              # 도착 기록에 싣는 최종 답변의 앞부분. 전문은 턴 저장소의 최종 답변 문서다
 VERDICTS = {"KEEP": "계속", "SWITCH": "방향 전환", "WRAP": "마무리"}
 TRIGGERS = {"executor": "실행자가 청함", "review": "감독 검토"}
+STUCK = {"repeated_failure": "실패 반복", "unchanged_repeat": "같은 호출 반복", "job_failed": "작업 실패",
+         "job_stalled": "작업 정체", "milestone": "이정표"}
+DECISIONS = {"CONTINUE": "계속", "REWORK": "재작업", "UNKNOWN": "판단 불가", "APPROVED": "승인"}
 
 # 실행자가 적는 걸음의 꼴. 도구 정의(reframe.TOOL_SCHEMA)와 MCP 노출(mcp_server.ChartDelta)이 이것을 쓴다.
 STEP_SCHEMA = {
@@ -65,6 +79,8 @@ def executor_guide(research):
     """실행자 명령에 싣는 차트 안내. 연구 자료실이 붙은 턴은 판단을 연구 질문에 적으므로 읽는 법만 알린다.
 
     문장은 넣은 것과 뺀 것을 행동으로 견줘 정한다(설계 7절). 2026-11-26 판은 그 시험 전이다.
+    "권받은 접근과 다른 방법" 문장은 2026-11-27 에 넣었다(설계 14절): 의식이 기성 변환기를 권한 과제에서 실행자가 직접
+    조립한 세 턴(6702·6713·6716) 모두 그 선택이 걸음에도 답변에도 없었다. 실행자는 점검 때 한 번 적고 그 뒤로는 적지 않았다.
     """
     read = ("같은 시도가 거듭 실패하거나 목표에 다가가지 못하면 reframe(kind=chart)로 문제공간차트를 읽고, "
             "안 간 길과 다시 열 조건이 맞은 길에서 다음 행동을 고른다.")
@@ -79,6 +95,7 @@ def executor_guide(research):
             "도구 호출 대상은 다음 판단에 필요한 미확인 자료로 좁힌다. 이미 확인한 결과는 재사용하고, 남은 독립 조회만 묶는다. "
             "닫은 길은 모든 조회 대상에서 빼고, 다시 열 조건이 확인됐을 때만 다시 연다. "
             "정정은 해당 길에만 걸음을 더하고 다른 길의 근거는 그대로 쓴다. "
+            "권받은 접근과 다른 방법으로 하기로 했으면 그것도 선택이다. 마지막 점검을 지난 뒤라도 고른 방법과 이유를 걸음으로 적는다. "
             + read + " 예정된 checkpoint에 함께 적어도 된다.")
 
 
@@ -235,11 +252,19 @@ class Chart:
                              "broken": str(broken or "").strip(), "previous": str(previous or "").strip(),
                              "new": str(new or "").strip(), "ts": time.time()})
 
+    def add_review(self, *, trigger, status, reason, corrections=()):
+        """막힌 자리의 감독 판정. 의식의 말(이유·교정 지시)을 그대로 싣는다."""
+        return self._append({"kind": "review", "trigger": str(trigger or ""), "status": str(status or ""),
+                             "reason": str(reason or "").strip(),
+                             "corrections": [str(c).strip() for c in corrections or () if str(c or "").strip()],
+                             "ts": time.time()})
+
     def add_receipts(self, pins):
         """연구 질문에 저장한 판단의 영수증. 다음 턴으로 넘기는 판단은 연구 질문이 맡고, 여기에는 한 줄로 실린다."""
         for pin in pins or ():
             self._append({"kind": "receipt", **{k: pin.get(k) for k in (
-                "question_id", "revision", "revision_digest", "answer_excerpt", "next_probes", "subjects")}})
+                "question_id", "revision", "revision_digest", "answer_excerpt", "next_probes", "subjects",
+                "gaps")}})
 
     def end(self, response=""):
         """턴이 끝났다. 최종 답변이 있으면 도착으로 한 번 싣는다 — 어떻게 여기까지 왔는가의 '여기'다.
@@ -293,7 +318,7 @@ class Chart:
             rows = {row.get("round"): row for row in memo or () if isinstance(row, dict)}
             for record in carried.get("records") or ():
                 if not isinstance(record, dict) or record.get("kind") not in (
-                        "step", "map", "reframe", "receipt", "arrival"):
+                        "step", "map", "reframe", "receipt", "arrival", "review"):
                     continue
                 record = copy.deepcopy(record)
                 if record["kind"] == "map":
@@ -403,6 +428,12 @@ class Chart:
                 lines += ["   앞선 규정:", _indent(record["previous"])]
             lines += ["   새 규정:", _indent(record.get("new", ""))]
             return "\n".join(lines)
+        if kind == "review":
+            head = (f"{n}. [감독 검토 · {STUCK.get(record.get('trigger'), record.get('trigger'))} · "
+                    f"{DECISIONS.get(record.get('status'), record.get('status'))}{earlier}]")
+            lines = [head + " " + (record.get("reason") or "(이유를 적지 않음)")]
+            lines += [_indent("교정: " + c) for c in record.get("corrections") or ()]
+            return "\n".join(lines)
         if kind == "arrival":
             whole = int(record.get("chars") or 0)
             cut = f" (앞 {len(record.get('text', ''))}자. 전문 {whole}자는 이 턴의 최종 답변 문서)" \
@@ -413,6 +444,9 @@ class Chart:
         line = (f"{n}. [연구 판단 저장 · 질문 {record.get('question_id')} 판본 {record.get('revision')}{earlier}] "
                 + (f"대상: {subjects} → " if subjects else "") + f"판단: {record.get('answer_excerpt') or ''}"
                 + (f" → 다음: {probes[0]}" if probes else ""))
+        gaps = [str(g) for g in record.get("gaps") or () if str(g or "").strip()]
+        if gaps:
+            line += "\n   확인하지 못한 것: " + "; ".join(gaps)
         return line + f"\n   판본 지문: {record.get('revision_digest')}"
 
     def _brief(self, record):
@@ -430,6 +464,9 @@ class Chart:
             return f"{n}. [재규정 {record.get('no')}] 깨진 것: {_clip(record.get('broken', ''), 140)}"
         if kind == "arrival":
             return f"{n}. [도착 · 최종 답변] {_clip(record.get('text', ''), 160)}"
+        if kind == "review":
+            return (f"{n}. [감독 검토 · {STUCK.get(record.get('trigger'), record.get('trigger'))} · "
+                    f"{DECISIONS.get(record.get('status'), record.get('status'))}] {_clip(record.get('reason', ''), 140)}")
         return (f"{n}. [연구 판단 저장 · 질문 {record.get('question_id')} 판본 {record.get('revision')}] "
                 + _clip(record.get("answer_excerpt", ""), 140))
 
@@ -448,7 +485,21 @@ class Chart:
             probes = record.get("next_probes") or []
             lines.append(f"연구 질문에 적어 둔 다음 조사: 질문 {record.get('question_id')} 판본 {record.get('revision')} — "
                          + (probes[0] if probes else "(적지 않음)"))
+            gaps = [str(g) for g in record.get("gaps") or () if str(g or "").strip()]
+            if gaps:
+                lines.append(f"연구 질문에 적어 둔 확인하지 못한 것: 질문 {record.get('question_id')} 판본 "
+                             f"{record.get('revision')} — " + "; ".join(gaps))
         return lines
+
+    def _map_line(self):
+        """의식이 마지막으로 다시 꼽은 길이 어느 기록에 있는가. 지도는 산문 그대로 두고 자리만 가리킨다."""
+        last = next((r for r in reversed(self.records) if r["kind"] == "map" and not r["row"].get("failed")), None)
+        if last is None:
+            return []
+        after = [str(r["n"]) for r in self.records if r["n"] > last["n"] and r["kind"] != "arrival"]
+        line = (f"의식이 마지막으로 다시 꼽은 길(닫힌 길·새로 열린 길 포함): 걸음 {last['n']}의 '다시 생각한 것' — "
+                f"되돌아보기 {last['row'].get('round')}/{last['depth']}")
+        return [line + (f". 그 뒤에 쌓인 기록: 걸음 {'·'.join(after)}" if after else "")]
 
     def _state_lines(self):
         lines = []
@@ -467,6 +518,7 @@ class Chart:
                         line += " · 다시 열 조건: " + branch["reopen"]
                 lines.append(line)
         lines += self._probe_lines()
+        lines += self._map_line()
         return lines or ["(실행자가 적은 길이 " + ("없다)" if self.ended else "아직 없다)")]
 
     def render(self, framing=None, *, goal=True, budget=None, pending_round=None):
@@ -511,3 +563,61 @@ def sync_research(chart, research):
         pins = question_decisions_since(research, chart.receipts_seen)
         chart.receipts_seen += len(pins)
         chart.add_receipts(pins)
+
+
+# ── 다른 턴이 읽는 줄인 글 ─────────────────────────────────────────────────────
+
+_HEAD = re.compile(r"^(\d+)\. \[([^\]\n]*)\]", re.M)   # 기록의 머리는 줄의 첫 칸에서 시작한다. 본문은 세 칸 들여 있다
+STATE_TITLE = "## 길의 지금 상태"
+STEPS_TITLE = "## 지나온 걸음"
+DIGEST_CHARS = 9000
+
+
+def digest(text, limit=DIGEST_CHARS):
+    """저장된 차트 글을 다른 턴의 독자에게 줄 글로 줄인다. 닿은 곳과 길의 상태를 먼저, 지나온 걸음은 머리 한 줄씩.
+
+    다른 턴의 독자는 그 턴이 어디에 닿았고 무엇이 닫히고 남았는지부터 필요하다. 그래서 도착과 '길의 지금 상태',
+    의식이 마지막으로 다시 꼽은 길(원문)을 앞에 두고, 지나온 걸음은 기록마다 머리 한 줄로 싣는다. 빼는 기록은 없다.
+    render 가 그린 글의 꼴만 읽는다(기록 머리 `N. [...]`, 세 칸 들여 쓴 본문, 두 제목). 의식의 산문은 쪼개지 않는다 —
+    지도는 통째로 싣거나 머리만 싣는다. 짧은 차트는 그대로 돌려주고, 꼴을 읽지 못하면 글의 끝을 돌려준다.
+    """
+    text = str(text or "").strip()
+    if len(text) <= limit:
+        return text
+    cut = text.rfind("\n" + STATE_TITLE)
+    body, state = (text[:cut], text[cut + 1:].strip()) if cut >= 0 else (text, "")
+    heads = list(_HEAD.finditer(body))
+    if not heads:
+        return "(앞부분 생략)\n" + text[-limit:]
+    top = body[:heads[0].start()].strip()
+    if top.endswith(STEPS_TITLE):
+        top = top[:-len(STEPS_TITLE)].rstrip()
+    blocks = [(m.group(2), body[m.start():heads[i + 1].start() if i + 1 < len(heads) else len(body)].rstrip())
+              for i, m in enumerate(heads)]
+    last_map = max((i for i, (kind, _) in enumerate(blocks) if kind.startswith("의식의 지도")), default=None)
+    arrival = max((i for i, (kind, _) in enumerate(blocks) if kind.startswith("도착")), default=None)
+
+    def one_line(index):
+        kind, block = blocks[index]
+        first, _, rest = block.partition("\n")
+        if kind.startswith("의식의 지도"):
+            verdict = next((line.strip() for line in rest.splitlines() if line.startswith("   판정:")), "")
+            first += " " + verdict if verdict else ""
+        return first if len(first) <= 320 else first[:320] + "…"
+
+    def build(whole_map):
+        parts = [top, "(이 턴의 길 기록을 줄인 글이다. 닿은 곳과 길의 상태를 먼저 싣고, 지나온 걸음은 기록마다 머리 한 줄로 "
+                      "실었다. 뺀 기록은 없다.)"]
+        if arrival is not None:
+            parts += ["", "## 닿은 곳", blocks[arrival][1]]
+        if state:
+            parts += ["", state]
+        if whole_map and last_map is not None:
+            parts += ["", "## 의식이 마지막으로 다시 꼽은 길 (원문)", blocks[last_map][1]]
+        parts += ["", STEPS_TITLE] + [one_line(i) for i in range(len(blocks))]
+        return "\n".join(parts).strip()
+
+    out = build(True)
+    if len(out) > limit:
+        out = build(False)
+    return out if len(out) <= limit else out[:limit] + f"…(+{len(out) - limit}자. 전문은 그 턴의 문제공간차트 문서)"

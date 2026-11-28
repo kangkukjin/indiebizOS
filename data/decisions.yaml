@@ -339,6 +339,20 @@
   status: active
   scent: false
 
+- id: path-record-kept-with-episode
+  date: 2026-11-27
+  verdict: 채택
+  ruling: "문제공간차트는 7일 청소에서 빼고, 그 실행의 일화가 남아 있는 동안 남긴다"
+  why: >
+    턴 저장소가 7일 뒤 통째로 지워지면 지난 턴이 어디까지 갔는지(닿은 곳·닫은 길·가지 않은 길)가
+    일화 기억의 요청문 한 줄로만 남는다. 차트는 턴마다 수 KB 이고 저장소의 나머지는 수 MB 라
+    차트만 남겨도 디스크 누적은 다시 생기지 않는다. 근거 원문과 사건 파일은 예전대로 7일 뒤 지운다
+    (evidence-spill-ttl-7-days 는 그대로). 일화가 지워진 실행의 차트는 닿을 길이 없으므로 같이 지운다.
+  keywords: [문제공간차트, 길 기록, 보존 기간, 7일 청소, spill, 감독 기록, 일화, 턴 저장소]
+  source: "사용자 판정 2026-11-27 (docs/PROBLEM_SPACE_CHART_REDESIGN_2026_11_26.md 15절)"
+  status: active
+  scent: false
+
 - id: app-composition-over-count
   date: 2026-10-05
   verdict: 채택

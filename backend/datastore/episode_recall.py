@@ -156,6 +156,63 @@ def _excerpt(text, anchor, width=105):
     return ("…" if left else "") + text[left:right] + ("…" if right < len(text) else "")
 
 
+def recorded_stores(root):
+    """사건 기록(supervision.turn.opened)이 남아 있는 실행의 턴 저장소 id. 읽지 못하면 None(모름).
+
+    일화가 상한을 넘어 지워질 때 그 사건 기록도 같이 지워진다(episode_logger._cleanup_old_episodes).
+    그 뒤에는 저장소에 닿는 길이 없다.
+    """
+    try:
+        with readonly(Path(root) / "data" / "world_pulse.db", seconds=10) as conn:
+            rows = conn.execute("""SELECT DISTINCT json_extract(data,'$.store') FROM trajectory_event
+                WHERE kind='supervision.turn.opened' AND json_valid(data) AND episode_id IS NOT NULL""").fetchall()
+    except (OSError, sqlite3.Error):
+        return None
+    return {Path(str(store)).name for (store,) in rows if store}
+
+
+def path_record_keep(root):
+    """7일 청소(common.spill.gc_evidence)가 남길 파일 — 문제공간차트는 그 실행의 일화가 남아 있는 동안 남는다.
+
+    2026-11-27 사용자 판정. 차트는 턴마다 수 KB 이고 턴 저장소의 나머지(근거 원문·사건 파일)는 수 MB 다.
+    지난 턴이 어디까지 갔는지는 7일이 지나도 물을 일이 있고, 그 답은 차트에만 있다. 일화가 지워지면 닿을 길이
+    없으므로 차트도 다음 청소에서 지워진다. 사건 기록을 읽지 못한 날에는 차트를 가리지 않고 전부 남긴다.
+    """
+    from common import spill
+    from supervision_store import path_record_files
+    # 청소가 걷는 바로 그 폴더에서 센다(스필 루트 시임). 다른 곳을 세면 남기려던 파일이 지워진다.
+    return path_record_files(Path(spill.spill_dir()) / "supervision", recorded_stores(root))
+
+
+def path_records(root, episode_ids):
+    """이 실행들 가운데 길 기록(문제공간차트)이 턴 저장소에 남아 있는 것의 번호.
+
+    차트는 걸음이나 되돌아보기가 있었던 턴에만 있고, 턴 저장소의 보존 기간이 지나면 사라진다. 없는 것이 정상이다.
+    여기서는 있는지만 본다. 읽기는 실행 기록 조회(execution_trace)가 권한·해시 검사를 거쳐 한다.
+    """
+    ids = [int(key) for key in episode_ids if str(key).isdigit()]
+    if not ids:
+        return set()
+    base = (Path(root) / "data" / "spill" / "supervision").resolve()
+    found = set()
+    try:
+        with readonly(Path(root) / "data" / "world_pulse.db", seconds=3) as conn:
+            rows = conn.execute(
+                f"""SELECT episode_id, json_extract(data,'$.store') FROM trajectory_event
+                    WHERE kind='supervision.turn.opened' AND json_valid(data)
+                    AND episode_id IN ({','.join('?' for _ in ids)})""", ids).fetchall()
+    except (OSError, sqlite3.Error):
+        return found
+    for episode_id, store in rows:
+        try:
+            folder = Path(str(store)).resolve()
+            if folder.parent == base and (folder / "problem_chart.json").is_file():
+                found.add(int(episode_id))
+        except (OSError, ValueError):
+            continue
+    return found
+
+
 def search(root, query, *, limit=5, history=None):
     if not principal.recall_allowed("associative"):
         return {"success": False, "status": "forbidden", "message": "몸의 실행 이력 열람 권한이 없습니다."}
@@ -213,6 +270,10 @@ def search(root, query, *, limit=5, history=None):
         items.append(item)
         if len(items) == limit:
             break
+    charted = path_records(root, [item["episode_id"] for item in items])
+    for item in items:
+        if item["episode_id"] in charted:
+            item["path_record"] = True   # 그 실행의 길 기록(지나온 걸음·닫은 길·도착)이 trace 응답의 path 에 실린다
     if status in ("ok", "empty"):
         status = "ok" if items else "empty"
     coverage = "lexical+semantic"

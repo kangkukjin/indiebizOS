@@ -78,8 +78,10 @@ def test_automatic_visible_excerpt_duplicates_refill_and_budget(catalog, monkeyp
     r = associative_recall.begin(None, "도예 가마", history=with_history).route(route)
     block = r.blocks[0]
     assert len(block.ids) == 3 and "3" not in block.ids and "10" not in block.ids
-    assert "9" in block.ids and len(block.text) <= 600
-    assert ElementTree.fromstring(block.text).tag == "episodic_memory"
+    # 줄에 쓰는 예산(600자)은 그대로다. 구획이 무엇이고 어떻게 여는지 말하는 안내문은 그 밖에 한 번 붙는다.
+    parsed = ElementTree.fromstring(block.text)
+    assert "9" in block.ids and len(block.text) - len(parsed.get("note")) <= 600 + len(' note=""')
+    assert parsed.tag == "episodic_memory" and 'view:"trace"' in parsed.get("note")
     auto = episode_recall.search(catalog, "A-105", history=[])["items"]
     assert {i["episode_id"] for i in auto} == {126, 3}
     manual = episode_recall.search(catalog, "A-105")["items"]
@@ -194,3 +196,32 @@ def test_only_matching_run_supplies_a_missing_request(catalog):
                          [("서로 다른 신원", "another"), ("같은 실행의 복원", "confirmed")])
     assert episode_recall.search(catalog, "복원")["items"][0]["episode_id"] == 1
     assert not episode_recall.search(catalog, "다른 신원")["items"]
+
+
+def test_a_recalled_run_says_whether_its_path_record_is_still_kept(catalog, monkeypatch):
+    """지난 실행의 길 기록(문제공간차트)이 턴 저장소에 남아 있으면 그 줄이 그렇게 말한다. 없는 것이 정상이다."""
+    stores = {name: catalog / "data/spill/supervision" / name for name in ("kept2", "kept3", "gone")}
+    stores["outside"] = catalog / "elsewhere/outside"
+    for name, folder in stores.items():
+        folder.mkdir(parents=True)
+        if name != "gone":
+            (folder / "problem_chart.json").write_text("{}")
+    with sqlite3.connect(catalog / "data/world_pulse.db") as conn:
+        conn.execute("CREATE TABLE trajectory_event (id INTEGER PRIMARY KEY, episode_id INTEGER, kind TEXT, data TEXT)")
+        conn.executemany("INSERT INTO trajectory_event (episode_id, kind, data) VALUES (?, 'supervision.turn.opened', ?)",
+                         [(2, json.dumps({"store": str(stores["kept2"])})), (3, json.dumps({"store": str(stores["kept3"])})),
+                          (7, json.dumps({"store": str(stores["outside"])})), (8, "깨진 기록"),
+                          (9, json.dumps({"store": str(stores["gone"])}))])
+    # 턴 저장소 밖을 가리키는 기록, 깨진 기록, 차트를 남기지 않은 턴은 세지 않는다.
+    assert episode_recall.path_records(catalog, [2, 3, 7, 8, 9, 126, "x"]) == {2, 3}
+    # 7일 청소가 물을 것: 사건 기록이 남은 실행의 저장소. 깨진 기록은 세지 않는다.
+    assert episode_recall.recorded_stores(catalog) == {"kept2", "kept3", "outside", "gone"}
+    items = {i["episode_id"]: i for i in episode_recall.search(catalog, "A-105")["items"]}
+    assert items[2].get("path_record") is True and items[3].get("path_record") is True and "path_record" not in items[126]
+    source = next(s for s in associative_recall.SOURCES if s.name == "episodes")
+    monkeypatch.setattr(associative_recall, "SOURCES", (source,))
+    monkeypatch.setattr(episode_recall, "current_trajectory_identity", lambda: {"episode_id": 10})
+    text = associative_recall.begin(None, "도예 가마 열전대 A-105", history=[]).route("THINK").blocks[0].text
+    lines = {line.split(" · ")[2]: line for line in ElementTree.fromstring(text).text.strip().splitlines()}
+    marked = [key for key, line in lines.items() if "길 기록 있음 · 당시 요청" in line]
+    assert marked and set(marked) <= {"#2", "#3"} and "길 기록 있음" not in lines["#126"]

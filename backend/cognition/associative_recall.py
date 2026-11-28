@@ -334,8 +334,17 @@ def note_outside_hit(store_key: str, user_message: str, r: dict) -> None:
         pass
 
 
+# 일화 기억 구획이 스스로 무엇인지와 여는 법을 말한다. (2026-11-27 실측: 11-19 뒤 이 구획이 실린 260턴 가운데 지난 실행을
+# 연 턴은 2건이었다. 구획에는 요청문과 번호만 있었고 번호가 무엇을 여는지는 어디에도 적혀 있지 않았다. 에피소드 6701은
+# 같은 날 오전 6694가 보류한 길을 다시 걸었다 — 6694의 줄이 구획에 있었다.)
+EPISODES_NOTE = ("이 몸이 전에 받은 닮은 요청이다. 번호는 그 실행의 기록을 여는 열쇠다. 지금 요청이 그 일을 잇거나 다시 하는 "
+                 "것이면 방향을 정하기 전에 그 실행이 어디까지 갔는지 읽는다 — "
+                 '[self:body]{op:"trajectory", view:"trace", episode_id:번호}. 길 기록이 있는 실행은 응답의 path 에 '
+                 "닿은 곳, 닫은 길과 가지 않은 길, 지나온 걸음이 실린다. 관련 없으면 무시한다.")
+
+
 def _episodes(req: RecallRequest, recall: Recall) -> Block:
-    from xml.sax.saxutils import escape
+    from xml.sax.saxutils import escape, quoteattr
     from episode_logger import current_trajectory_identity
     from episode_recall import QUERY_CHARS, search
     from runtime_utils import get_base_path
@@ -344,10 +353,13 @@ def _episodes(req: RecallRequest, recall: Recall) -> Block:
     rows = []
     ids = []
     opening, closing = "<episodic_memory>\n", "\n</episodic_memory>"
-    remaining = budget["chars"] - len(opening + closing)
+    remaining = budget["chars"] - len(opening + closing)   # 줄에 쓰는 예산. 안내문은 여기서 빼지 않는다
+    opening = f"<episodic_memory note={quoteattr(EPISODES_NOTE)}>\n"
     for item in result.get("items", []):
         who = escape((item["agent"] or "")[:32])
         label = "당시 요청" if item.get("trace_args") else "당시 요청(요약만 남음)"
+        if item.get("path_record"):
+            label = "길 기록 있음 · " + label
         prefix = f'{item["started_at"][:10]} · {who} · #{item["episode_id"]} · {label} “'
         excerpt = item["excerpt"]
         while excerpt and len(prefix + escape(excerpt) + "…”\n") > remaining:

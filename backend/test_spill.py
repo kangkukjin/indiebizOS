@@ -35,6 +35,23 @@ def test_gc_is_top_level_only_and_gc_evidence_walks_subtrees_7d(tmp_path, monkey
     assert (root / "tool_evidence").exists() and (root / "supervision").exists()   # 상위 디렉터리는 남긴다
 
 
+def test_gc_evidence_leaves_the_files_it_is_told_to_keep(tmp_path, monkeypatch):
+    """7일이 지나도 남길 파일은 부르는 쪽이 건넨다. 같은 폴더의 다른 파일은 그대로 지워지고 폴더는 남는다."""
+    root = tmp_path / "spill"
+    monkeypatch.setattr(spill, "_root", lambda: str(root))
+    day = 24 * 3600
+    turn = root / "supervision" / "turn1"
+    for name in ("problem_chart.json", "problem_chart.md", "events.jsonl", "a.txt"):
+        _touch(turn / name, 30 * day)
+    _touch(root / "supervision" / "turn2" / "problem_chart.json", 30 * day)      # 건네지 않은 것은 이름이 같아도 지운다
+    keep = {os.path.join(os.path.realpath(turn), name) for name in ("problem_chart.json", "problem_chart.md")}
+    assert spill.gc_evidence(keep=keep) == 3
+    assert sorted(os.listdir(turn)) == ["problem_chart.json", "problem_chart.md"]
+    assert not (root / "supervision" / "turn2").exists()
+    assert spill.gc_evidence(keep=keep) == 0                                      # 몇 번을 돌아도 남는다
+    assert spill.gc_evidence() == 2 and not turn.exists()                         # 건네지 않으면 예전대로
+
+
 def test_gc_keeps_running_ticket_whose_owner_is_alive(tmp_path, monkeypatch):
     root = tmp_path / "spill"
     monkeypatch.setattr(spill, "_root", lambda: str(root))

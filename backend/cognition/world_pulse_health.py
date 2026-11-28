@@ -286,9 +286,14 @@ def run_maintenance_bundle() -> Dict:
 
     # 스필 하위 트리 gc — 최상위 24h 는 티켓마다 spill.gc 가 걷지만 증거·감독 하위 트리는 아무도 안 걷어
     # 7.4GB·2.3GB 가 쌓였다(2026-10-04 실측). 7일 TTL(common.spill.EVIDENCE_TTL_S), 디스크 순회라 여기서만.
+    # 문제공간차트는 그 실행의 일화가 남아 있는 동안 남긴다(2026-11-27 판정). 남길 목록을 세지 못하면
+    # 그날은 청소하지 않는다 — 목록 없이 돌리면 차트까지 지운다.
     try:
         from common import spill
-        result['spill'] = {'removed': spill.gc_evidence()}
+        from episode_recall import path_record_keep
+        from runtime_utils import get_base_path
+        keep = path_record_keep(get_base_path())
+        result['spill'] = {'removed': spill.gc_evidence(keep=keep), 'path_record_files_kept': len(keep)}
     except Exception as exc:
         logger.warning(f'[Maintenance] 스필 gc 실패: {exc}')
 

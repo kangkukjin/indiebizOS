@@ -28,7 +28,7 @@ see_also: [architecture.md, ibl.md]
 - `DELETE /projects/{project_id}/agents/{agent_id}` - 에이전트 삭제
 - `POST /projects/{project_id}/agents/{agent_id}/start` - 에이전트 시작
 - `POST /projects/{project_id}/agents/{agent_id}/stop` - 에이전트 중지
-- `POST /projects/{project_id}/agents/{agent_id}/command` - 명령 전송. `background:true` 면 접수증(`task_id`·`state`·`status_url`)을 즉시 돌려준다(2026-10-05, 작업 선발급)
+- `POST /projects/{project_id}/agents/{agent_id}/command` - 명령 전송. `background:true` 면 접수증(`task_id`·`state`·`status_url`)을 즉시 돌려준다(2026-10-05, 작업 선발급). 리허설 명령(`origin:"training"`)은 `/system-ai/chat`과 같은 `session` 손잡이를 받는다(2026-11-27): `"new"` = 새 예행 대화, id = 그 대화를 잇기, 응답에 `session_id`. 새 예행 대화의 문답만 그 세션에 묶이고 기존 예행 이력(세션 없이 쌓인 문답)과 서로 보이지 않는다
 - `GET /projects/{project_id}/agents/{agent_id}/tasks/{task_id}` - 접수한 작업의 상태·결과 조회(`?wait=`초 제한 대기, 상한 30). 경로의 agent 는 저장된 `delegated_to` 와 대조. 상태 투영=`delegation_tasks.task_view`
 - `GET /projects/{project_id}/agents/{agent_id}/role` - 역할 조회
 - `PUT /projects/{project_id}/agents/{agent_id}/role` - 역할 업데이트

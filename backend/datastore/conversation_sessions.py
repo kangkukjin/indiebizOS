@@ -308,8 +308,29 @@ def _predicate(owner, table):
             "AND COALESCE(contact_type,'gui') NOT IN ('research','rehearsal')"), [a, b, b, a]
 
 
+def legacy_id(owner):
+    return "legacy-" + uuid.uuid5(uuid.NAMESPACE_URL, owner).hex
+
+
+def rehearsal_session(db_path=None, binding=None):
+    """지금 턴이 부른 쪽이 청해 연 에이전트 예행 대화(legacy 가 아닌 것)에 묶여 있으면 그 세션 id, 아니면 None.
+
+    binding = 입구가 미리 연 턴. 명령 입구는 턴 범위에 들어가기 전에 이력을 읽고 요청을 저장하므로 그때 건넨다.
+
+    에이전트의 예행 문답은 세션 없이(session_id NULL) 쌓이는 것이 기존 계약이다. 새 예행 대화의 문답만 그 세션에
+    묶어, 기존 예행 이력과 서로 보이지 않게 한다(2026-11-27). 시스템 AI 의 예행(owner 'rehearsal')은 문답이 늘
+    세션에 묶이므로 여기 해당하지 않는다.
+    """
+    b = binding or current()
+    if not b or not str(b.owner).startswith("rehearsal:"):
+        return None
+    if db_path is not None and Path(b.db_path).resolve() != Path(db_path).resolve():
+        return None
+    return None if b.session_id == legacy_id(b.owner) else b.session_id
+
+
 def legacy(conn, owner, table):
-    sid = "legacy-" + uuid.uuid5(uuid.NAMESPACE_URL, owner).hex
+    sid = legacy_id(owner)
     stamp = now()
     conn.execute("""INSERT OR IGNORE INTO conversation_sessions
         (id,owner,title,created_at,updated_at,legacy) VALUES (?,?,?,?,?,1)""",

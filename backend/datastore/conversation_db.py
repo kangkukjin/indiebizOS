@@ -374,11 +374,13 @@ class ConversationDB:
         return images if images else None
 
     def save_message(self, from_agent_id: int, to_agent_id: int, content: str,
-                     images: list = None, contact_type: str = 'gui') -> int:
-        """메시지 저장 (이미지 포함 가능)"""
+                     images: list = None, contact_type: str = 'gui', rehearsal_session: str = None) -> int:
+        """메시지 저장 (이미지 포함 가능). rehearsal_session = 부른 쪽이 새로 연 예행 대화(예행 문답에만 쓴다)."""
         with self.get_connection() as conn:
             cursor = conn.cursor()
-            sid = None if contact_type in ('research', 'rehearsal') else sessions.resolve(
+            # 예행 문답은 세션 없이 쌓는다. 부른 쪽이 새 예행 대화를 열었을 때만 그 대화에 묶는다(기존 예행 이력과 가른다).
+            sid = ((rehearsal_session or sessions.rehearsal_session(self.db_path)) if contact_type == 'rehearsal' else None) \
+                if contact_type in ('research', 'rehearsal') else sessions.resolve(
                 conn, self.db_path, sessions.pair_owner(from_agent_id, to_agent_id), "messages")
             cursor.execute("""
                 INSERT INTO messages (from_agent_id, to_agent_id, content, contact_type, session_id, request_turn_id)
@@ -509,12 +511,12 @@ class ConversationDB:
         except (TypeError, ValueError):
             return ""
 
-    def _earlier_rehearsal_excerpt(self, conn, agent_id, user_id, before_id):
-        """요약 모델 없는 훈련의 이전 원문. 처음과 최근을 남기고 누락을 표시한다."""
+    def _earlier_rehearsal_excerpt(self, conn, agent_id, user_id, before_id, sid=None):
+        """요약 모델 없는 훈련의 이전 원문. 처음과 최근을 남기고 누락을 표시한다. sid = 새로 연 예행 대화(없으면 기존 이력)."""
         where = """((from_agent_id=? AND to_agent_id=?)
                     OR (from_agent_id=? AND to_agent_id=?))
-                   AND contact_type='rehearsal' AND session_id IS NULL AND id<?"""
-        args = (agent_id, user_id, user_id, agent_id, before_id)
+                   AND contact_type='rehearsal' AND session_id IS ? AND id<?"""
+        args = (agent_id, user_id, user_id, agent_id, sid, before_id)
         columns = 'id,from_agent_id,content,message_time'
         rows = conn.execute(f'SELECT {columns} FROM messages WHERE {where} '
                             'ORDER BY id DESC LIMIT 40', args).fetchall()
@@ -540,7 +542,7 @@ class ConversationDB:
         return prefix + conversation_excerpt(selected, limit=12000 - len(prefix))
 
     def get_history_for_ai(self, agent_id: int, user_id: int = 1, limit: int = None,
-                           *, rehearsal: bool = False) -> list:
+                           *, rehearsal: bool = False, rehearsal_session: str = None) -> list:
         """AI용 대화 히스토리 (최신 순, Observation Masking 적용)
 
         최근 limit 개 발화가 창이다: 그중 최근 N개는 원본, 오래된 긴 것은 결과 쪽을 더 넓게 남기는 원문 발췌.
@@ -554,7 +556,8 @@ class ConversationDB:
 
         with self.get_connection() as conn:
             cursor = conn.cursor()
-            sid = None if rehearsal else sessions.resolve(conn, self.db_path, sessions.pair_owner(agent_id, user_id), "messages")
+            sid = ((rehearsal_session or sessions.rehearsal_session(self.db_path)) if rehearsal else
+                   sessions.resolve(conn, self.db_path, sessions.pair_owner(agent_id, user_id), "messages"))
             conn.commit()
             cursor.execute("""
                 SELECT from_agent_id, content, message_time, images, id, request_turn_id
@@ -578,7 +581,7 @@ class ConversationDB:
             earlier_rows = earlier_window([("assistant" if r[0] == agent_id else "user", r[1]) for r in older])
             episodes = sessions.history_episodes(conn, sid, [r[5] for r in rows]
                                                  + [older[i][5] for i, _, _ in earlier_rows])
-            earlier = (self._earlier_rehearsal_excerpt(conn, agent_id, user_id, rows[-1][4])
+            earlier = (self._earlier_rehearsal_excerpt(conn, agent_id, user_id, rows[-1][4], sid)
                        if rehearsal and rows and limit > 0 else '')
 
             for idx, row in enumerate(rows):

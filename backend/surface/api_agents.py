@@ -58,6 +58,9 @@ class AgentCommand(BaseModel):
     command: str
     images: list[AgentImage] | None = None
     origin: str | None = None
+    # 리허설 전용: 어느 예행 대화에서 도는가(/system-ai/chat 의 session 과 같은 계약). 생략 = 기존 예행 대화,
+    # "new" = 새 예행 대화(앞선 예행 문답도 CLI 세션도 물려받지 않는다), 그 밖 = 응답의 session_id 로 받은 대화를 잇는다.
+    session: str | None = None
     # True면 즉시 반환(fire-and-forget) — 영상 생성 등 수 분짜리 작업이 터널 타임아웃(524)에
     # 걸리지 않도록. 응답은 평소처럼 conversations.db에 저장되니 호출 측이 메시지를 폴링해서 받는다.
     background: bool = False
@@ -261,12 +264,16 @@ def _command_owner(db, runner, agent_id, origin):
     return "rehearsal:" + owner if _command_origin(origin) == "training" else owner
 
 
-def _open_command_turn(project_id: str, agent_id: str, runner, origin):
-    """명령 턴을 작업 접수·모델 호출 전에 연다. 못 열면 409/503 이며 대화에 아무것도 남기지 않는다."""
+def _open_command_turn(project_id: str, agent_id: str, runner, origin, session=None):
+    """명령 턴을 작업 접수·모델 호출 전에 연다. 못 열면 409/503(없는 예행 대화는 404)이며 대화에 아무것도 남기지 않는다."""
     from conversation_db import ConversationDB
     from conversation_entry import open_turn
+    if session is not None and _command_origin(origin) != "training":
+        raise HTTPException(status_code=400, detail="session은 리허설(origin:'training') 명령에서만 지정합니다. "
+                                                    "실제 대화의 세션은 /chat-sessions 로 엽니다.")
     db = ConversationDB(str(project_manager.get_project_path(project_id) / "conversations.db"))
-    return open_turn(db.db_path, "messages", _command_owner(db, runner, agent_id, origin), "agents/command")
+    return open_turn(db.db_path, "messages", _command_owner(db, runner, agent_id, origin), "agents/command",
+                     session=session or None)
 
 
 def _run_agent_command(project_id: str, agent_id: str, runner, command: str, origin=None, *, continuation=None, images=None,
@@ -338,11 +345,14 @@ def _run_agent_command(project_id: str, agent_id: str, runner, command: str, ori
             opened = sessions.open_turn(db.db_path, "messages", owner)
 
         # 히스토리 로드
-        history = db.get_history_for_ai(target_agent_id, user_id, rehearsal=rehearsal)
+        # 새로 연 예행 대화면 그 대화의 문답만 읽고 그 대화에 저장한다(아직 턴 범위 밖이라 연 턴을 건넨다).
+        fresh = sessions.rehearsal_session(db.db_path, opened[1] if opened else None) if rehearsal else None
+        history = db.get_history_for_ai(target_agent_id, user_id, rehearsal=rehearsal, rehearsal_session=fresh)
 
         # 사용자 메시지 저장
         if not continuation:
-            db.save_message(user_id, target_agent_id, command, images=images, contact_type=contact_type)
+            db.save_message(user_id, target_agent_id, command, images=images, contact_type=contact_type,
+                            rehearsal_session=fresh)
 
         # AI 응답 생성 — 인지 파이프라인 제너레이터를 drain 하는 블로킹 어댑터.
         #
@@ -372,7 +382,7 @@ def _run_agent_command(project_id: str, agent_id: str, runner, command: str, ori
         response = result.get("final") or result.get("error") or ""
 
         # AI 응답 저장
-        db.save_message(target_agent_id, user_id, response, contact_type=contact_type)
+        db.save_message(target_agent_id, user_id, response, contact_type=contact_type, rehearsal_session=fresh)
         response_saved = True
         task = db.get_task(task_id) or {}
         if result.get("error") or result.get("cancelled"):
@@ -449,7 +459,9 @@ def send_agent_command(project_id: str, agent_id: str, cmd: AgentCommand):
 
     image_args = {"images": [image.model_dump() for image in cmd.images]} if cmd.images else {}
     # 대화 턴을 먼저 연다(2026-11-11): 실행 중인 턴이 있으면 409, 저장소 장애면 503 — 작업 접수·모델 호출 전이다.
-    opened = _open_command_turn(project_id, agent_id, runner, cmd.origin)
+    opened = _open_command_turn(project_id, agent_id, runner, cmd.origin, cmd.session)
+    # 리허설 턴이 돈 예행 대화. 같은 대화를 이으려면 다음 명령의 session 에 싣는다(실제 대화의 응답 꼴은 그대로다).
+    rehearsal_ref = {"session_id": opened[1].session_id} if cmd.origin == "training" else {}
     from conversation_entry import abandon
     if cmd.background:
         # 작업 선발급(2026-10-05): 접수증에 task_id·status_url 을 싣는다. 실행 전에 행을 남겨
@@ -480,11 +492,11 @@ def send_agent_command(project_id: str, agent_id: str, cmd: AgentCommand):
         from delegation_tasks import status_url
         return {"status": "started", "accepted": True, "task_id": task_id, "state": "queued",
                 "task_ref": {"owner": project_id, "task_id": task_id},
-                "status_url": status_url(project_id, task_id, agent_id)}
+                "status_url": status_url(project_id, task_id, agent_id), **rehearsal_ref}
 
     try:
         response = _run_agent_command(project_id, agent_id, runner, cmd.command, cmd.origin, opened=opened, **image_args)
-        return {"response": response}
+        return {"response": response, **rehearsal_ref}
     except Exception as e:
         import traceback
         traceback.print_exc()

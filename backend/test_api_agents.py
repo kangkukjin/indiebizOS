@@ -221,3 +221,49 @@ def test_direct_caller_without_a_turn_gets_an_explicit_error_not_an_unowned_run(
     with sessions.connection(path) as conn:
         assert conn.execute("SELECT status FROM tasks WHERE task_id='refused'").fetchone()[0] == "failed"
         assert conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 0
+
+
+def test_rehearsal_command_can_open_a_fresh_conversation_and_continue_it(tmp_path, monkeypatch):
+    """에이전트의 예행 명령도 새 예행 대화를 열 수 있다(/system-ai/chat 의 session 과 같은 계약, 2026-11-27).
+
+    서로 독립이어야 하는 시험 과제가 앞선 예행 문답을 보지 않게 한다. 기존 예행 이력(세션 없이 쌓인 문답)과
+    새 대화의 문답은 서로 보이지 않는다.
+    """
+    from fastapi import HTTPException
+    api, path = prepare(tmp_path, monkeypatch)
+    seen = []
+
+    def cognitive(command, history, **kwargs):
+        seen.append((command, sessions.current().session_id, [row["content"] for row in history]))
+        yield {"type": "final", "content": command + " 답"}
+
+    runner = SimpleNamespace(config={"id": "a", "name": "agent"}, cognitive_stream=cognitive, ai=object())
+    monkeypatch.setattr(api, "agent_runners", {"p": {"a": {"runner": runner}}})
+
+    def send(command, **fields):
+        return api.send_agent_command("p", "a", api.AgentCommand(command=command, origin="training", **fields))
+
+    old = send("기존 예행 문답")
+    fresh = send("독립 과제 하나", session="new")
+    assert fresh["session_id"] and fresh["session_id"] != old["session_id"] and fresh["response"] == "독립 과제 하나 답"
+    assert seen[1][1] == fresh["session_id"] and seen[1][2] == []        # 앞선 예행 문답이 딸려 오지 않는다
+    again = send("같은 과제의 후속", session=fresh["session_id"])
+    assert again["session_id"] == fresh["session_id"]
+    assert any(text.endswith("독립 과제 하나") for text in seen[2][2]) and "독립 과제 하나 답" in seen[2][2]
+    assert not any("기존 예행" in text for text in seen[2][2])
+    other = send("다른 독립 과제", session="new")
+    assert other["session_id"] not in (old["session_id"], fresh["session_id"]) and seen[3][2] == []
+    later = send("기존 예행 대화의 후속")
+    assert later["session_id"] == old["session_id"]                       # 생략하면 지금처럼 기존 예행 대화다
+    assert any("기존 예행 문답" in text for text in seen[4][2]) and not any("독립 과제" in text for text in seen[4][2])
+    with sessions.connection(path) as conn:
+        rows = conn.execute("SELECT session_id, COUNT(*) FROM messages WHERE contact_type='rehearsal' GROUP BY session_id").fetchall()
+    assert {row[0]: row[1] for row in rows} == {None: 4, fresh["session_id"]: 4, other["session_id"]: 2}
+    with pytest.raises(HTTPException) as real:
+        api.send_agent_command("p", "a", api.AgentCommand(command="실제 대화", session="new"))
+    assert real.value.status_code == 400 and "/chat-sessions" in real.value.detail
+    with pytest.raises(HTTPException) as missing:
+        send("없는 대화", session="0" * 32)
+    assert missing.value.status_code == 404 and len(seen) == 5            # 둘 다 모델을 부르기 전에 끝난다
+    plain = api.send_agent_command("p", "a", api.AgentCommand(command="실제 명령"))
+    assert set(plain) == {"response"}                                     # 실제 대화의 응답 꼴은 그대로다

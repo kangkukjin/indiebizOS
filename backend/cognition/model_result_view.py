@@ -715,8 +715,11 @@ def retain_failed_inputs(result, inputs, notes=()):
         "hint": "수정 호출의 inputs로 input_args를 사용하세요. unavailable 이름은 원천에서 다시 공급해야 합니다. 입력 참조는 도구 재실행을 막지 않으므로 이전 실행은 continuation도 확인하세요."}
 
 
-def completed_call_references(result):
-    """Bound the display, not access to completed values and resolved failure inputs."""
+def completed_call_references(result, fatal=None):
+    """Bound the display, not access to completed values and resolved failure inputs.
+
+    fatal(dict)을 주면 끝난 호출 수와, 실행을 멈춘 호출(마지막 실패 기록)의 영수증·참조를 채운다 —
+    앞머리 안내(recovery_lead)가 같은 참조를 다시 만들지 않게 한다."""
     from ibl_v2_ir import unpack
     completed = [r for r in result.get("recordings", []) if "value" in r and "error" not in r]
     events = {event['id']: event for event in result.get('evidence', [])}
@@ -751,8 +754,13 @@ def completed_call_references(result):
                 **{k: ref[k] for k in ("read_args", "input_args", "input_unavailable") if k in ref}}
 
     entries = [entry(i, r) for i, r in enumerate(completed)]
-    failed = [entry(i, r, True) for i, r in enumerate(result.get('recordings', []))
-              if 'error' in r and 'arguments' in r]
+    failed_receipts = [(i, r) for i, r in enumerate(result.get('recordings', []))
+                       if 'error' in r and 'arguments' in r]
+    failed = [entry(i, r, True) for i, r in failed_receipts]
+    if fatal is not None:
+        fatal['completed'] = len(entries)
+        if failed:
+            fatal.update(entry=failed[-1], receipt=failed_receipts[-1][1])
     out = {'completed_calls': entries[:6], 'completed_calls_omitted': max(0, len(entries) - 6),
            'failed_calls': failed[:6], 'failed_calls_omitted': max(0, len(failed) - 6)}
     if len(entries) > 6 or len(failed) > 6:
@@ -763,6 +771,102 @@ def completed_call_references(result):
                                     '도구 인자 Record입니다. 실패 원인을 수정하고 필요한 호출만 새로 실행하세요. '
                                     '참조 회수는 재시도 승인이나 외부 효과의 취소를 뜻하지 않습니다.')
     return out if entries or failed else {}
+
+
+#: 실패한 호출의 인자가 이보다 작으면 앞 단계의 값이 실린 것으로 보지 않는다(_read_reference 의 '큰 필드' 문턱과 같다).
+_RECOVER_MIN_CHARS = 400
+
+
+def _shape(value):
+    """보존된 값의 필드가 무엇인지 — 값은 싣지 않고 종류와 크기만."""
+    if value is None:
+        return "Null"
+    if isinstance(value, bool):
+        return "Bool"
+    if isinstance(value, (int, float)):
+        return "Number"
+    if isinstance(value, str):
+        return f"Text({len(value):,}자)"
+    if isinstance(value, list):
+        return f"List({len(value)})"
+    if isinstance(value, dict):
+        return f"Record({len(value)})"
+    return type(value).__name__
+
+
+def recovery_lead(result, ref, fatal):
+    """끝 단계가 실패한 실행의 봉투 앞머리 — 앞에서 받은 값이 남아 있다는 사실과 이어 쓰는 법.
+
+    되읽는 수단(실패한 호출의 인자, 부분 결과, 끝난 호출의 값)은 result_ref 에 이미 있다. 그런데 봉투의
+    끝에 있고 그 안에 무엇이 들었는지 말하지 않아, 실행자는 실패를 고친 뒤 앞 단계의 조회를 처음부터 다시
+    돌렸다(에피소드 6756 쓰기 거절 36회, 6765 flatten 84회·links_limit 18회). 브라우저 조회는 navigate 가
+    자원 미상 쓰기라 reuse 로도 되살지 않는다. 호스트 CLI 는 1만 자를 넘는 오류 결과의 가운데를 잘라
+    앞뒤 5천 자만 남기므로 이 안내는 error 바로 뒤에 둔다. 값은 싣지 않고 참조와 필드 모양만 싣는다."""
+    completed = (fatal or {}).get('completed', 0)
+    if not completed:
+        return None  # 앞에서 끝난 호출이 없으면 되살릴 것이 없다.
+    from ibl_v2_ir import projection, unpack
+    lead = {}
+    entry, receipt = (fatal or {}).get('entry'), (fatal or {}).get('receipt')
+    if entry and entry.get('input_args') and receipt is not None:
+        args = projection(unpack(receipt['arguments']))
+        if isinstance(args, dict) and args:
+            sizes = {k: len(json.dumps(v, ensure_ascii=False, default=str)) for k, v in args.items()}
+            if sum(sizes.values()) >= _RECOVER_MIN_CHARS:
+                field = max(sizes, key=sizes.get)
+                lead['failed_call'] = {
+                    'action': entry.get('action'), 'inputs': entry['input_args'],
+                    'fields': {k: _shape(args[k]) for k in list(args)[:8]},
+                    'use': (f"실패한 호출이 받은 값 전체입니다. 다음 execute_ibl 에 이 inputs 를 그대로 넣고, 코드는 "
+                            f"$입력.{field} 에서 시작해 실패한 단계부터만 고쳐 쓰세요. 그 앞의 조회 문장은 넣지 않습니다.")}
+                if entry.get('source_complete') is False:
+                    lead['failed_call']['source_complete'] = False
+    diagnostic = result.get('diagnostic')
+    partial = diagnostic.get('partial') if isinstance(diagnostic, dict) and diagnostic.get('has_partial') else None
+    path = ['diagnostic', 'partial']
+    if (isinstance(partial, (list, dict)) and partial and not _partial_input_problem(result, path)
+            and not _input_masked(result, ref.get('masked_paths') or [], path)):
+        lead['partial'] = {
+            **({'rows': len(partial)} if isinstance(partial, list) else {}),
+            'inputs': {'입력': {'$ref': ref['id'], 'path': path}},
+            'use': ('실패 전까지 끝난 부분입니다. 다음 execute_ibl 에 이 inputs 를 그대로 넣으면 코드의 $입력 이 그 값입니다. '
+                    '남은 대상만 새로 조회해 합치세요.')}
+    if not lead and completed < 3:
+        return None
+    # 다시 돌리면 무엇을 다시 하게 되는지 — 건수·종류·걸린 시간. 실행자는 값이 남아 있다는 말만으로는
+    # 고친 문장을 처음부터 다시 돌렸다(예행 5턴 중 3턴이 보존값을 읽고도 재조회).
+    kinds = {}
+    for record in result.get('recordings') or []:
+        if 'value' in record and 'error' not in record and record.get('action'):
+            kinds[record['action']] = kinds.get(record['action'], 0) + 1
+    top = sorted(kinds.items(), key=lambda kv: -kv[1])[:3]
+    detail = ', '.join(f'{name} {count}건' for name, count in top)
+    usage = result.get('usage') if isinstance(result.get('usage'), dict) else {}
+    elapsed = usage.get('elapsed_ms')
+    if type(elapsed) in (int, float) and elapsed >= 1000:
+        detail += f'{", " if detail else ""}{round(elapsed / 1000)}초'
+    note = (f'앞에서 끝난 호출 {completed}건{f"({detail})" if detail else ""}의 값은 보존돼 있습니다. '
+            '고친 문장을 처음부터 다시 실행하면 이 호출을 전부 다시 합니다.')
+    continuation = result.get('continuation') if isinstance(result.get('continuation'), dict) else {}
+    reusable = continuation.get('read_calls')
+    if type(reusable) is int and reusable < completed:
+        note += (f' reuse 로는 그중 {reusable}건만 되살아납니다.' if reusable else ' reuse 로는 되살아나지 않습니다.')
+    if lead:
+        note += ' 다시 실행하지 말고 아래 값에서 이어 쓰세요.'
+    else:
+        note += (' 다시 실행하기 전에 result_ref.completed_calls 의 input_args 로 필요한 값을 이어 쓰세요'
+                 '(전체 목록은 result_ref.calls_read_args).')
+    return {'note': note, **lead}
+
+
+def _after_error(out, key, value):
+    """표시 사본에서 error 바로 뒤에 한 항목을 끼운다(없으면 맨 앞)."""
+    placed, done = {}, False
+    for name, item in out.items():
+        placed[name] = item
+        if name == 'error' and not done:
+            placed[key], done = value, True
+    return placed if done else {key: value, **out}
 
 
 #: 예산의 이 비율 이상을 쓴 실행에만 비싼 줄을 모델 사본에 싣는다.
@@ -1003,7 +1107,11 @@ def project_v2_result(result):
         out['operation_observations_omitted'] = omitted
     out["result_ref"] = _read_reference(ref, result)
     if result.get("success") is False:
-        out["result_ref"].update(completed_call_references(result))
+        fatal = {}
+        out["result_ref"].update(completed_call_references(result, fatal))
+        lead = recovery_lead(result, ref, fatal)
+        if lead:
+            out = _after_error(out, "recover", lead)
     if 'value' in result:
         out['result_ref']['value_chars'] = len(json.dumps(result['value'], ensure_ascii=False, default=str))
     if images:

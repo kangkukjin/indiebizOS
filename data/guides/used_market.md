@@ -21,12 +21,12 @@
 | source | 코퍼스 | 강점 | region 의미 |
 |--------|--------|------|------------|
 | **bunjang**(기본) | 번개장터 전국 | 웹 검색 API의 매물 JSON, 광고·추천 제외; 위치는 미제공 가능 | 위치 substring **후필터 표본**(예 "청주") — §2-1 |
-| **danggeun** | 당근 동네 직거래 | **동네 스코프**(해당 동+인근 동), 설명·사진·매물 동 | 동 이름(예 "죽백동", **필수**) → 지역ID 자동 해소 |
+| **danggeun** | 당근 직거래 | 전국 최신 목록 + 인근 동 표시(`nearby`, 2026-11 변경), 설명·사진·매물 동 | 동 이름(예 "죽백동", **필수**) → 지역ID 자동 해소 |
 | **joongna** | 중고나라 web | 전국, RSC 파싱(best-effort — 일부 필드 누락 가능) | 미지원 |
 | **naver** | 네이버 카페(중고나라 등) | 게시글 단위, API 키 기반 | 미지원 |
 
 **판단 규칙:**
-- "우리 동네 / 근처 / 직거래" → **danggeun + region(동 이름)** — 당근의 가치가 '내동네'다.
+- "우리 동네 / 근처 / 직거래" → **danggeun + region(동 이름)** 후 `nearby==true` 행을 고른다 — 웹 검색 자체는 전국이다(§3).
 - 전국 매물 → **bunjang**. 현재 응답에 위치가 없을 수 있으므로 지역 검색은 **danggeun**을 우선한다.
 - 망라 검색 → 병렬 조합: `[sense:used]{source:"danggeun",…} & [sense:used]{source:"bunjang",…}`
 
@@ -50,13 +50,14 @@
 
 1. **지역 해소**: `GET www.daangn.com/kr/api/v1/regions/keyword?keyword={region}` → `locations[0].id`
    (시도·시군구·동 depth까지 반환. 키·쿠키 불요, 브라우저 UA만)
-2. **검색**(2026-09-29 재실측으로 교체): 옛 `/kr/buy-sell/?in=x-{id}&search=` 는 301 로
-   `/kr/search/buy-sell/?in=x-{id}&q=` 에 가고 JSON-LD 가 없어졌다. 새 페이지는 Remix 앱이라
-   SSR HTML 의 `window.__remixContext` 에도 목록 칸(buySellArticles)이 있지만 **비어 오고** 브라우저가
-   같은 로더를 JSON 으로 다시 부른다. 핸들러는 그 로더를 직접 읽는다:
-   `GET …/kr/search/buy-sell/?in=x-{id}&q={query}&_data=routes/kr.search.buy-sell._index`
-   → `buySellArticles[{title, content, price, thumbnail, status, createdAt, region{name}, href}]`
-   (한 응답에 전체, 수백 건). 행의 `region` 이 **매물의 실제 동**이고 `search_region` 이 검색 동네다.
+2. **검색**(2026-11-28 재실측으로 교체): 옛 로더 `_data=routes/kr.search.buy-sell._index` 는 라우트 이름이
+   `routes/_buy-sell-shell.kr.search.buy-sell._index` 로 바뀌어 **HTTP 403**(`x-remix-error`)이 된다 — 11-25~28
+   보고서의 "당근 403" 이 이것이며 차단이 아니다(새 이름의 `_data=` 도 singleFetch 판이라 400). 이제
+   `GET …/kr/search/buy-sell/?in=x-{id}&q={query}` 는 `search_region` 쿠키(30분)를 심고 `in` 을 뺀 주소로 301 한다.
+   핸들러는 **쿠키를 지니는 세션으로 리다이렉트를 따라가** SSR HTML 의 `window.__remixContext` →
+   `state.loaderData` 에서 `buySellArticles` 를 가진 칸을 읽는다(라우트 이름 무관). 쿠키 없이 따라가면 접속 IP 동네가 쓰인다.
+   → `buySellArticles[{title, content, price, thumbnail, status, createdAt, region{name}, href}]` + `nearbyRegions`
+   (한 응답에 수백 건). 행의 `region` 이 **매물의 실제 동**이고 `search_region` 이 검색 동네다.
 
 **함정(코드가 이미 처리하지만, 직접 만질 때 주의):**
 - ★`in=` 슬러그의 한글 이름은 **장식이고 숫자 ID만 유효** — 이름이 틀려도 에러 없이 ID의
@@ -67,7 +68,10 @@
 - ★같은 요청이 한 번은 283건, 몇 분 뒤 0건(광고도 0, 응답 지연 3초대)을 준 실측이 있다 — 당근 검색 서버가
   느리면 빈 목록으로 떨어진다. 핸들러는 0건이면 한 번 다시 묻고, 그래도 0건이면 성공 0건에 `empty_notes`
   (미확인)를 싣는다. 이 0건으로 "매물 없음"을 단정하지 말 것.
-- 결과 스코프 = 해당 동 + 인근 동(당근 앱의 '내동네'와 유사). GPS 반경 지정은 여전히 앱 전용.
+- ★결과 스코프 = **전국**(2026-11-28 실측: 가경동·역삼동이 같은 271건·같은 순서). 동네는 결과를 거르지 않는다.
+  봉투의 `scope:"nationwide"`, 행의 `nearby`(매물 동이 검색 동네의 인근 동 목록 `nearby_regions` 에 듦 — 동 이름
+  대조라 다른 시 동명이 섞일 수 있다), `nearby_total` 을 읽는다. 인근 매물은 앞에 온다. `nearby_total:0` 은 이
+  전국 최신 표본에 인근 매물이 없다는 뜻이지 그 동네에 매물이 없다는 뜻이 아니다. GPS 반경 지정은 앱 전용.
 - **region 필수** — 지역 없는 요청은 당근이 접속 IP 로 동네를 추정해 조용히 스코프한다(실측). 고르지 않은
   동네의 결과를 전체처럼 줄 수 없어 거절한다.
 - 필터 파라미터는 `in`·`category_id`뿐 — 가격 조건은 items 후필터로.

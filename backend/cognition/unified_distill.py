@@ -11,7 +11,8 @@ from distill_receipts import fingerprint, DistillConflict
 
 VERSION = 1
 LIMITS = {'execution': 2, 'deep': 3, 'forage': 3}
-# UTF-8 바이트 수는 텍스트 토큰 수의 보수적 상한. 완결 구획만 선택한다.
+# 지문과 한 구획을 합친 크기의 상한(구획마다 따로 잰다 — fit_input). UTF-8 바이트 수는 텍스트 토큰 수의
+# 보수적 상한이다. 원문·비교 본문은 자르지 않고 닫힌 단위로만 고른다.
 MAX_INPUT_BYTES = 24000
 MAX_OUTPUT_CHARS = 12000
 
@@ -202,36 +203,51 @@ def model_input(prepared):
 
 
 def fit_input(prepared):
-    # 실행 근거 → 사용자 원문 → 공간 관측. 작은 부수 자료가 실행 전체를 밀어내지 않는다.
-    # 분류 목차는 먼저 덜어도 원문·비교 본문·검수 증거는 자르지 않는다.
+    """구획마다 따로 예산에 맞춘다: 지문과 그 구획만으로 MAX_INPUT_BYTES 안에 들면 싣는다.
+
+    옛 규칙은 세 구획이 한 예산을 실행 근거 → 사용자 원문 → 공간 관측 순으로 나눠 썼다. 실행 근거는 턴이 길수록
+    늘어 예산을 끝까지 채우므로 긴 턴마다 뒤의 두 구획이 통째로 빠졌다(2026-11 운영 원장: 사용자 원문 215/895건.
+    ep6736 은 실행 원문 30개 중 1개가 예산을 다 써서 사용자의 정정이 선별 대상에 오르지 못했다). 순서만 바꾸면
+    밀려나는 쪽이 바뀔 뿐이다(같은 원장 재생: 실행 근거가 160건 중 100건에서 통째로 빠짐). 그래서 한 종류의 분량이
+    다른 종류가 선별 대상에 오르는지를 정하지 않게 했다. 전체 입력은 지문 + 구획 수 × (예산 − 지문)을 넘지 않는다.
+
+    구획이 제 예산을 넘으면 분류 목차(topic_map·tree)를 먼저 덜고, 그래도 넘으면 닫힌 단위(원문 묶음·원문 단위·관측)를
+    골라 담는다. 원문·비교 본문·검수 증거는 자르지 않는다. 하나도 못 담으면 사유를 남기고 뺀다.
+    """
+    from distill_memory_adapters import fit_deep, fit_forage
+    from ibl_distill_value import fit_execution
+    fitters = {'execution': fit_execution, 'deep': fit_deep, 'forage': fit_forage}
+    directory = {'execution': 'execution.topic_map', 'deep': 'deep.tree'}
     ordered = [kind for kind in LIMITS if kind in prepared['sections']]
-    selected = {}
-
-    def size(value):
-        return len((SYSTEM_PROMPT + json.dumps(model_input(value), ensure_ascii=False)).encode())
-
     # 뒤에서 추가할 생략 사유까지 예산에 포함한다.
     reasons = {**prepared['skip_reasons'], **{
         kind: 'complete_section_exceeds_input_budget' for kind in ordered}}
+
+    def size(sections, omitted, skip_reasons=reasons):
+        view = {'snapshot': prepared['snapshot'], 'sections': sections, 'skip_reasons': skip_reasons,
+                'omitted_context': omitted}
+        return len((SYSTEM_PROMPT + json.dumps(model_input(view), ensure_ascii=False)).encode())
+
+    selected, omitted = {}, []
     for kind in ordered:
-        trial = {**prepared, 'sections': {**selected, kind: prepared['sections'][kind]},
-                 'skip_reasons': reasons}
-        if size(trial) > MAX_INPUT_BYTES:
-            trial['omitted_context'] = [f'{section}.{field}' for section, field in (
-                ('execution', 'topic_map'), ('deep', 'tree')) if section in trial['sections']]
-        if kind == 'execution' and size(trial) > MAX_INPUT_BYTES:
-            from ibl_distill_value import fit_execution
-            fitted = fit_execution(prepared['sections'][kind], lambda section: size({
-                **trial, 'sections': {**selected, kind: section}}) <= MAX_INPUT_BYTES)
-            if fitted:
-                trial['sections'][kind] = fitted
-        if size(trial) <= MAX_INPUT_BYTES:
-            selected[kind] = trial['sections'][kind]
-            prepared['omitted_context'] = trial.get('omitted_context', [])
-        else:
+        section = prepared['sections'][kind]
+        dropped = []
+
+        def fits(candidate):
+            return size({kind: candidate}, dropped) <= MAX_INPUT_BYTES
+
+        if not fits(section) and kind in directory:
+            dropped = [directory[kind]]
+        if not fits(section):
+            section = fitters[kind](section, fits)
+        if section is None:
             prepared['skip_reasons'][kind] = 'complete_section_exceeds_input_budget'
+        else:
+            selected[kind] = section
+            omitted += dropped
     prepared['sections'] = selected
-    prepared['input_bytes'] = size(prepared)
+    prepared['omitted_context'] = omitted
+    prepared['input_bytes'] = size(selected, omitted, prepared['skip_reasons'])
     return prepared
 
 

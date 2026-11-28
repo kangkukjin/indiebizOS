@@ -22,6 +22,12 @@ FINAL_POLICY = """내부 계획이나 의식이 추가한 조건을 사용자 �
 """
 
 
+# 평가자 입력의 두 구획 머리. 머리 아래 문장은 하네스가 아는 사실이다(판단 규칙이 아니다).
+EARLIER_TURNS = ("## 같은 대화의 앞선 사용자 발언\n"
+                 "이번 턴보다 앞선 턴들에서 사용자가 한 말이다. 발언마다 그 턴에서 응답이 나갔다.")
+WORK_RECORD = "## 하네스의 수행 기록"
+
+
 class Evaluator(CognitiveEvalMixin):
     def _log(self, message):
         print(message)
@@ -73,6 +79,25 @@ def capture_goal_documents(controller, framing=None):
         except (OSError, UnicodeError, ValueError) as exc:
             kept[key] = {"path": key, "error": str(exc)}
     return kept
+
+
+def work_record(controller):
+    """결과만 보고는 알 수 없고 하네스는 아는 수행 사실(문장 목록). 없으면 빈 목록.
+
+    사용자가 일하는 방식을 주문한 턴("5단계 심층실행으로")은 그 방식이 결과물에 드러나지 않는다. 평가자는
+    실행 기록을 받지 않으므로, 하네스가 센 것을 한 줄로 건넨다(ep6558: 다섯 번을 다 돌고도 "어떻게 적용했는지
+    식별할 수 없다"로 미달성). 요구를 더하는 것이 아니라 있었던 일을 적는다.
+    """
+    facts = []
+    # 이미 돌고 있는 상태만 읽는다. 여기서 상태를 새로 만들면 끝나는 턴에 심층실행 시작 기록이 남는다.
+    state = getattr(controller, "_deep", None)
+    try:
+        if state and state["depth"] > 0:
+            facts.append(f"이 턴은 {state['depth']}단계 심층실행으로 진행됐다. "
+                         f"되돌아보기는 {state['depth']}번 가운데 {min(state['done'], state['depth'])}번을 마쳤다.")
+    except (KeyError, TypeError):
+        pass
+    return facts
 
 
 def goal_document_sections(controller):
@@ -303,6 +328,7 @@ def prepare(controller, tool_calls=None):
         "criteria": json.dumps(criteria, ensure_ascii=False),
         "conversation_history": copy.deepcopy(getattr(controller, "history", [])),
         "goal_documents": goal_document_sections(controller),
+        "work_record": work_record(controller),
     }
     controller._evaluation_snapshot = {"response": controller.store.manifest(), "files": snapshots,
                                        "visuals": copy.deepcopy(context['visual_evidence']),
@@ -410,7 +436,7 @@ def invoke(controller, prompt="", *, phase="final"):
         evaluation_context=json.dumps(packet["context"], ensure_ascii=False),
         evaluation_policy=POLICY + FINAL_POLICY,
         full_response=True, evaluation_attachments=packet.get('attachments'),
-        goal_documents=packet.get('goal_documents'),
+        goal_documents=packet.get('goal_documents'), work_record=packet.get('work_record'),
     )
     packet["selection_sources"] = getattr(evaluator, "evaluation_sources", [])
     if phase == 'final':

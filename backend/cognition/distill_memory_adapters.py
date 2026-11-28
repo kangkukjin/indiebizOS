@@ -58,6 +58,27 @@ def prepare_deep(job):
             'tree': mapping, 'reason': 'ready' if allowed else 'no_complete_comparison'}
 
 
+def fit_deep(section, fits):
+    """예산 안에 드는 원문 단위만 남긴다. 단위마다 대조할 기존 기억 전문이 함께 가고, 원문과 기억은 자르지 않는다.
+
+    구획이 통째로 예산을 넘는다고 사용자의 말을 모두 빼지 않는다(2026-11-27). 남기지 못한 단위는
+    준비 단계에서 대조를 못 끝낸 단위와 같이 omitted_ids 로 간다.
+    """
+    allowed = section.get('allowed_ids', [])
+    wanted = {q['unit_id']: q['existing_ids'] for q in section.get('queries', [])}
+    chosen, best = [], None
+    for unit in allowed:
+        ids = chosen + [unit]
+        known = {i for u in ids for i in wanted.get(u, [])}
+        trial = {**section, 'allowed_ids': ids,
+                 'omitted_ids': section.get('omitted_ids', []) + [u for u in allowed if u not in ids],
+                 'queries': [q for q in section.get('queries', []) if q['unit_id'] in ids],
+                 'known': [r for r in section.get('known', []) if r['id'] in known]}
+        if fits(trial):
+            chosen, best = ids, trial
+    return best
+
+
 def apply_deep(job, prepared, candidate, key):
     from memory_evidence import grounded_fact
     ids = candidate.get('user_source_ids')
@@ -187,7 +208,7 @@ def prepare_forage(job):
     conn = fm._connect()
     try:
         for loc, info in addresses.items():
-            parent = str(Path(loc).parent) if loc.startswith('/') else loc.rsplit('/', 1)[0]
+            parent = _beside(loc)
             rows = conn.execute('SELECT * FROM forage_map WHERE body=? AND locus IN (?,?) ORDER BY id DESC LIMIT 9',
                                 (info['body'], loc, parent)).fetchall()
             if len(rows) > 8:
@@ -202,6 +223,39 @@ def prepare_forage(job):
         return {'eligible': False, 'reason': 'spatial_comparison_budget'}
     return {'eligible': True, 'observations': observations, 'declarations': declarations,
             'addresses': addresses, 'known': list(known.values()), 'omitted_ids': omitted}
+
+
+def _beside(loc):
+    return str(Path(loc).parent) if loc.startswith('/') else loc.rsplit('/', 1)[0]
+
+
+def fit_forage(section, fits):
+    """예산 안에 드는 관측만 남긴다. 사용자의 공간 선언은 모두 두고, 남긴 주소의 기존 주장이 함께 간다.
+
+    관측 결과와 기존 주장은 자르지 않는다. 남기지 못한 관측은 omitted_ids 로 간다(2026-11-27).
+    """
+    declared = section.get('declarations', [])
+
+    def subset(observations):
+        kept = {loc for row in observations + declared for loc in row.get('addresses', [])}
+        addresses = {loc: info for loc, info in section.get('addresses', {}).items() if loc in kept}
+        beside = {(info['body'], locus) for loc, info in addresses.items() for locus in (loc, _beside(loc))}
+        seen = {row['id'] for row in observations}
+        return {**section, 'observations': observations, 'addresses': addresses,
+                'known': [r for r in section.get('known', []) if (r.get('body'), r.get('locus')) in beside],
+                'omitted_ids': section.get('omitted_ids', []) + [
+                    row['id'] for row in section.get('observations', []) if row['id'] not in seen]}
+
+    chosen, best = [], None
+    if declared:
+        best = subset([])
+        if not fits(best):
+            return None
+    for row in section.get('observations', []):
+        trial = subset(chosen + [row])
+        if fits(trial):
+            chosen, best = chosen + [row], trial
+    return best
 
 
 def apply_forage(job, prepared, candidate, key):

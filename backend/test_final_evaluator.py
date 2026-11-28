@@ -738,3 +738,56 @@ def test_pointed_document_written_from_the_repository_root_is_found(supervisor, 
                           'goal_documents': ['projects/demo/outputs/spec.md']})
     rows = list(capture_goal_documents(supervisor).values())
     assert len(rows) == 1 and rows[0]['chars'] == len('저장소 기준 경로의 설계서') and 'error' not in rows[0]
+
+
+def _evaluator_input(supervisor, monkeypatch, response='최종 결과'):
+    seen = []
+    monkeypatch.setattr('consciousness_agent.system_ai_call',
+                        lambda prompt, **kw: seen.append(str(prompt)) or 'ACHIEVED')
+    finish(supervisor, response)
+    assert len(seen) == 1
+    return seen[0]
+
+
+def test_earlier_user_turns_come_with_the_fact_that_each_was_answered(supervisor, monkeypatch):
+    """ep6470·6635·6704: 평가자는 대화의 사용자 쪽만 받아, 앞 턴에서 이미 답한 요청을 이번 결과의 빠진 요구로 셌다."""
+    supervisor.history = [{'role': 'user', 'content': '헬로카봇이 일본에서도 잘 팔리는 물건이야?'},
+                          {'role': 'assistant', 'content': '앞 턴에서 나간 답'}]
+    supervisor.configure({'task_framing': '요청 처리', 'independent_review': True})
+    text = _evaluator_input(supervisor, monkeypatch)
+    assert ('## 같은 대화의 앞선 사용자 발언\n이번 턴보다 앞선 턴들에서 사용자가 한 말이다. 발언마다 그 턴에서 응답이 나갔다.\n'
+            '["헬로카봇이 일본에서도 잘 팔리는 물건이야?"]') in text
+    assert text.index('## 사용자 원래 목표') < text.index('## 같은 대화의 앞선 사용자 발언') < text.index('## 최종 응답')
+    assert '앞 턴에서 나간 답' not in text and '이전 요청·정정' not in text
+
+
+def test_first_turn_has_no_earlier_turn_section(supervisor, monkeypatch):
+    supervisor.configure({'task_framing': '요청 처리', 'independent_review': True})
+    assert '앞선 사용자 발언' not in _evaluator_input(supervisor, monkeypatch)
+
+
+def test_deep_execution_the_harness_counted_reaches_the_evaluator(supervisor, monkeypatch):
+    """ep6558: 다섯 번을 다 돌고도 "5단계 심층실행을 어떻게 적용했는지 식별할 수 없다"로 미달성이었다."""
+    from deep_execution import _state
+    from final_evaluator import work_record
+    supervisor.configure({'task_framing': '요청 처리', 'independent_review': True})
+    _state(supervisor).update(depth=5, done=5)   # 하네스가 센 것(이 픽스처는 심층실행을 돌리지 않는다)
+    assert work_record(supervisor) == ['이 턴은 5단계 심층실행으로 진행됐다. 되돌아보기는 5번 가운데 5번을 마쳤다.']
+    text = _evaluator_input(supervisor, monkeypatch)
+    assert '## 하네스의 수행 기록\n이 턴은 5단계 심층실행으로 진행됐다. 되돌아보기는 5번 가운데 5번을 마쳤다.' in text
+    assert text.index('## 사용자 원래 목표') < text.index('## 하네스의 수행 기록') < text.index('## 최종 응답')
+
+
+def test_unfinished_deep_execution_is_reported_as_counted(supervisor):
+    from deep_execution import _state
+    from final_evaluator import work_record
+    supervisor.configure({'task_framing': '요청 처리', 'independent_review': True})
+    _state(supervisor).update(depth=5, done=2)
+    assert work_record(supervisor) == ['이 턴은 5단계 심층실행으로 진행됐다. 되돌아보기는 5번 가운데 2번을 마쳤다.']
+
+
+def test_turn_without_deep_execution_has_no_work_record(supervisor, monkeypatch):
+    from final_evaluator import work_record
+    supervisor.configure({'task_framing': '요청 처리', 'independent_review': True})
+    assert work_record(supervisor) == []
+    assert '하네스의 수행 기록' not in _evaluator_input(supervisor, monkeypatch)

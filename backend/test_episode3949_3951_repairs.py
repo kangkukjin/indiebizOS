@@ -24,19 +24,24 @@ def test_punctuation_cannot_trigger_memory_search(monkeypatch):
     assert durable_source_units('나는 존댓말을 선호해.')[0]['eligible']
 
 
-def test_budget_preserves_execution_before_smaller_spatial_section(monkeypatch):
+def test_budget_keeps_execution_and_spatial_section_apart(monkeypatch):
+    # 구획마다 따로 예산을 잰다(2026-11-27). 실행 근거가 예산을 채워도 공간 관측은 제 예산으로 실린다.
     rows = [{'id': 1, 'code': '[sense:search]{query:"우체국"}'}]
     prepared = {'snapshot': {}, 'skip_reasons': {}, 'sections': {
         'execution': {'rows': rows, 'outcome': {'evidence': '가' * 1500}},
         'forage': {'observations': [{'id': 2, 'result': '나' * 1000}]}}}
     execution = copy.deepcopy(prepared['sections']['execution'])
-    base = len((distill.SYSTEM_PROMPT + json.dumps(distill.model_input(
-        {**prepared, 'sections': {'execution': execution}}), ensure_ascii=False)).encode())
-    monkeypatch.setattr(distill, 'MAX_INPUT_BYTES', base + 500)
+    forage = copy.deepcopy(prepared['sections']['forage'])
+
+    def alone(kind, section):
+        return len((distill.SYSTEM_PROMPT + json.dumps(distill.model_input(
+            {'snapshot': {}, 'skip_reasons': {}, 'sections': {kind: section}}), ensure_ascii=False)).encode())
+
+    monkeypatch.setattr(distill, 'MAX_INPUT_BYTES', alone('execution', execution) + 500)
     fitted = distill.fit_input(prepared)
-    assert fitted['sections']['execution'] == execution
-    assert fitted['skip_reasons']['forage'] == 'complete_section_exceeds_input_budget'
-    assert fitted['input_bytes'] <= distill.MAX_INPUT_BYTES
+    assert fitted['sections'] == {'execution': execution, 'forage': forage} and not fitted['skip_reasons']
+    assert all(alone(kind, section) <= distill.MAX_INPUT_BYTES for kind, section in fitted['sections'].items())
+    assert fitted['input_bytes'] > distill.MAX_INPUT_BYTES  # 전체는 구획 예산의 합 안이다
 
 
 def test_budget_drops_directory_before_source_or_comparison():

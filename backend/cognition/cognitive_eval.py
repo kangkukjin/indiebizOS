@@ -419,12 +419,16 @@ class CognitiveEvalMixin:
                                full_response: bool = False,
                                conversation_history: list = None,
                                evaluation_attachments: list = None,
-                               goal_documents: list = None) -> tuple:
+                               goal_documents: list = None, work_record: list = None) -> tuple:
         """사용자 목표와 최종 결과의 부합성을 한 번 비교한다.
 
         실행 원장·인용·내부 계획은 재조사하거나 별도 완료 조건으로 삼지 않는다.
         goal_documents 는 사용자가 요청에서 가리킨 문서의 원문이다 — 목표 쪽에 싣는다
         (final_evaluator.capture_goal_documents).
+        work_record 는 결과만 보고는 알 수 없고 하네스는 아는 수행 사실이다(final_evaluator.work_record).
+        앞선 사용자 발언과 수행 기록에는 하네스가 아는 사실을 그대로 적는다 — 평가자는 대화의 사용자 쪽만
+        받으므로, 적지 않으면 앞 턴에서 이미 답한 요청과 결과물에 드러나지 않는 수행 방식을 빠진 요구로 센다
+        (2026-11-27: 지난 일주일 이력이 붙은 미달성 5건이 모두 이 둘이었다).
 
         Returns:
             (achieved: bool|None, feedback: str, severity: int). None은 검수 미완료.
@@ -439,15 +443,19 @@ class CognitiveEvalMixin:
         # Do not turn internal plans, execution traces, or citations into more work.
         from final_evaluator import comparison_goal
         user_turns = comparison_goal(user_message, conversation_history)['user_turns']
+        from final_evaluator import EARLIER_TURNS, WORK_RECORD
         prompt = "## 사용자 원래 목표\n" + user_message
         if user_turns:
-            prompt += "\n\n## 사용자가 명시한 이전 요청·정정\n" + json.dumps(user_turns, ensure_ascii=False)
+            prompt += "\n\n" + EARLIER_TURNS + "\n" + json.dumps(user_turns, ensure_ascii=False)
         documents = [d for d in goal_documents or [] if isinstance(d, dict) and d.get("path")]
         if documents:
             prompt += "\n\n## 사용자가 가리킨 문서\n" + "\n\n".join(
                 f"### {d['path']}\n" + (d["text"] if isinstance(d.get("text"), str)
                                         else "이 문서를 읽지 못했습니다: " + str(d.get("error") or "원문 없음"))
                 for d in documents)
+        facts = [f for f in work_record or [] if isinstance(f, str) and f.strip()]
+        if facts:
+            prompt += "\n\n" + WORK_RECORD + "\n" + "\n".join(facts)
         prompt += "\n\n## 최종 응답\n" + response
         if created_files:
             prompt += "\n\n## 최종 제출물 본문\n" + created_files
@@ -542,7 +550,7 @@ class CognitiveEvalMixin:
                     user_message, packet['criteria'], initial_response, packet['files'],
                     visual_artifacts=packet['images'], conversation_history=history,
                     evaluation_context=json.dumps(packet['context'], ensure_ascii=False),
-                    goal_documents=packet.get('goal_documents'))
+                    goal_documents=packet.get('goal_documents'), work_record=packet.get('work_record'))
                 if cancel_check and cancel_check():
                     achieved, feedback = None, '사용자 중단'
                     self.goal_outcome = parse_goal_outcome('')

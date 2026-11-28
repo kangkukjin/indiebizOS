@@ -112,6 +112,22 @@ def test_pipe_collision_names_the_receiver():
     assert '`message`' in msg and '[self:notify_user]' in msg
 
 
+def test_pipe_collision_hint_matches_the_case():
+    """에피소드 6756: 받는 자리가 없는 호출(navigate >> content)의 hint 가 '같은 명시 인자를 함께 주지 마세요'였다."""
+    from ibl_v2_compile import compile_program
+    from ibl_v2_adapters import load_registry
+    registry = load_registry()
+    def issue(code):
+        plan = compile_program(code, registry, {}, {})
+        found = next(i for i in plan.report()['issues'] if i['code'] == 'PIPE_COLLISION')
+        return found['message'], found['hint']
+    msg, hint = issue('[limbs:browser]{op:"navigate",url:"https://example.org"} >> [limbs:browser]{op:"content"}')
+    assert '파이프 입력을 받지 않습니다' in msg
+    assert '들어갈 자리가 없습니다' in hint and '명시 인자 가운데' not in hint
+    msg, hint = issue('"본문" >> [self:notify_user]{message:"요약"}')
+    assert '`message`' in msg and '`message`' in hint and '하나로만' in hint
+
+
 def test_nested_schedule_program_carries_inner_hint():
     from ibl_v2_compile import compile_program
     from ibl_v2_adapters import load_registry

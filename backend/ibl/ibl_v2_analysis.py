@@ -67,7 +67,9 @@ HINTS = {
     "NUMBER_REQUIRED": "숫자로 관측할 수 있는 값인지 확인하세요. 구조·산문은 숫자가 아닙니다.",
     "MISSING_ARGUMENT": "함수·도구 서명의 필수 인자를 명시하세요.",
     "UNKNOWN_ARGUMENT": "현재 판본의 서명에 선언된 인자 이름을 사용하세요.",
-    "PIPE_COLLISION": "파이프 입력 자리와 같은 명시 인자를 함께 주지 마세요.",
+    # 경우가 둘이다(pipe_collision_message). 컴파일 진단은 pipe_collision_hint 로 경우에 맞는 한 문장을 싣고,
+    # 코드만 아는 소비자는 두 경우를 다 말하는 이 문장을 본다 — 옛 문장은 받는 자리가 없는 호출에서 어긋났다(에피소드 6756).
+    "PIPE_COLLISION": "받는 자리가 없는 호출은 파이프(>>)로 잇지 말고 앞 값을 $x = … 로 받아 인자로 넘기세요. 받는 자리가 있는 호출은 그 자리를 파이프와 명시 인자 가운데 하나로만 채우세요.",
     "REPEAT_COUNT": "반복 횟수에는 0 이상의 정수를 사용하세요.",
     "SYNTAX": "표시된 구문 경계를 수정한 뒤 프로그램 전체를 다시 검사하세요.",
     "STRING_LITERAL": '줄바꿈은 \\n 또는 삼중 따옴표로 쓰세요. 긴 본문은 inputs:{본문:"…"}로 전달해 $본문을 사용하거나 기존 파일·결과를 참조하세요.',
@@ -189,6 +191,14 @@ def pipe_collision_message(callee, receiver):
     where = f"{callee}의 " if callee else ""
     return (f"파이프 값은 {where}`{receiver}` 자리로 들어가는데 `{receiver}` 를 명시로도 주었습니다. "
             f"명시 `{receiver}` 를 빼거나, 파이프를 끊고 $x = … 로 받아 필드로 넘기세요.")
+
+
+def pipe_collision_hint(receiver):
+    """진단의 hint 도 message 와 같은 경우를 말한다."""
+    if receiver is None:
+        return ("이 호출에는 파이프 값이 들어갈 자리가 없습니다. 앞 문장과 >> 로 잇지 말고 줄을 나누세요. "
+                "앞 결과가 필요하면 $x = … 로 받아 인자로 넘깁니다.")
+    return f"`{receiver}` 자리는 파이프와 명시 인자 가운데 하나로만 채우세요."
 
 
 def rejection_message(prefix, issues):

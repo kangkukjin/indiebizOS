@@ -34,6 +34,32 @@ def isolated_hardware(monkeypatch):
     monkeypatch.setattr(hardware_registry, "devices", lambda: [])
 
 
+def limb_rows(text):
+    """소개를 기기별 행으로 편다. 같은 부류의 기기는 class 로 묶여 실리고(2026-11-29) 그 꼬리표를 물려받는다."""
+    rows = []
+    for node in ET.fromstring(text):
+        if node.tag == "limb":
+            rows.append(node)
+        elif node.tag == "class":
+            assert len(node.findall("limb")) > 1          # 혼자인 기기는 묶지 않는다
+            for limb in node.findall("limb"):
+                assert set(limb.attrib) == {"name", "device_id"}   # 묶인 줄에는 이름·ID 와 배치 설명만
+                limb.attrib.update(node.attrib)
+                rows.append(limb)
+    return rows
+
+
+def driver_refs(text):
+    """drivers 줄을 {드라이버: {id, guide, surfaces}} 로 편다. 가이드는 이름.md 이고 다를 때만 `→파일` 이 붙는다."""
+    node = ET.fromstring(text).find("drivers")
+    refs = {}
+    for item in (node.text.split(", ") if node is not None and node.text else []):
+        item, _, file = item.partition("→")
+        name, _, surfaces = item.partition("(")
+        refs[name] = {"id": name, "guide": file or name + ".md", "surfaces": surfaces.rstrip(")").replace("·", ",")}
+    return refs
+
+
 def test_device_context_keeps_offline_description_and_escapes_markup(monkeypatch):
     records = [
         {"device_id": "phone", "alias": '폰"<&', "registration": {
@@ -57,7 +83,7 @@ def test_device_context_keeps_offline_description_and_escapes_markup(monkeypatch
     ])
     req = recall.RecallRequest(None, "거실 음악을 꺼줘", [])
     block = recall._connected_limbs(req, None)
-    rows = ET.fromstring(block.text).findall("limb")
+    rows = limb_rows(block.text)
     assert len(rows) == 3
     assert rows[0].attrib["device_id"] == "__local__"   # 본체 행이 맨 앞(§5.1)
     assert rows[1].attrib["name"] == '폰"<&'
@@ -99,14 +125,18 @@ def test_driver_references_are_shared_and_follow_current_catalog(monkeypatch, tm
     monkeypatch.setattr(device_registry, "live_with_capability", lambda _: records)
 
     def read():
-        return ET.fromstring(recall._connected_limbs(recall.RecallRequest(None, "anything", []), None).text)
+        return recall._connected_limbs(recall.RecallRequest(None, "anything", []), None).text
 
-    root = read()
+    text = read()
+    root = ET.fromstring(text)
     assert not root.findall("control_brief")
-    assert root.find("driver").attrib == {"id": "robot", "guide": "robot.md", "surfaces": "os"}
-    assert len(root.findall("driver")) == 1
-    assert all(r.attrib["drivers"] == "robot" for r in root.findall("limb")[1:])
-    assert content not in ET.tostring(root, encoding="unicode")
+    assert driver_refs(text) == {"robot": {"id": "robot", "guide": "robot.md", "surfaces": "os"}}
+    # 같은 부류의 두 기기는 꼬리표를 한 번만 적은 class 하나에 실린다. 펴면 기기마다 같은 사실이 나온다.
+    assert [len(c.findall("limb")) for c in root.findall("class")] == [2]
+    assert root.find("class").attrib["drivers"] == "robot" and text.count('drivers="robot"') == 1
+    assert [r.attrib["device_id"] for r in limb_rows(text)] == ["__local__", "one", "two"]
+    assert all(r.attrib["drivers"] == "robot" and r.attrib["os"] == "robot-os" for r in limb_rows(text)[1:])
+    assert content not in text
     # The reference resolves through the existing guide API; edits are not cached in the introduction.
     assert guide_registry.resolve_guide_reference("robot.md", catalog["guides"], directory)["content"] == content
     changed = content + "\nUpdated recovery condition."
@@ -114,12 +144,13 @@ def test_driver_references_are_shared_and_follow_current_catalog(monkeypatch, tm
     assert guide_registry.resolve_guide_reference("robot.md", catalog["guides"], directory)["content"] == changed
     catalog["guides"][0]["driver"]["id"] = "robot-v2"
     path.write_text(json.dumps(catalog))
-    assert read().find("driver").attrib["id"] == "robot-v2"
+    assert driver_refs(read()) == {"robot-v2": {"id": "robot-v2", "guide": "robot.md", "surfaces": "os"}}
+    assert "robot-v2(os)→robot.md" in read()      # 가이드 파일이 이름.md 가 아니면 밝힌다
     # Legacy control_* registrations remain resolvable without installing any component.
     catalog["guides"] = [{"file": "robot.md", "control_platforms": ["robot-os"],
                            "control_brief_section": "Short"}]
     path.write_text(json.dumps(catalog))
-    assert read().find("driver").attrib == {"id": "robot", "guide": "robot.md", "surfaces": "os"}
+    assert driver_refs(read()) == {"robot": {"id": "robot", "guide": "robot.md", "surfaces": "os"}}
     assert guide_registry.device_drivers("robot-os", "resident-v1")["components"] == []
     catalog["guides"] = [{"file": "robot.md", "driver": {
         "id": "robot-v2", "platforms": ["robot-os"], "surfaces": ["os"]}}]
@@ -127,7 +158,7 @@ def test_driver_references_are_shared_and_follow_current_catalog(monkeypatch, tm
     (directory / "other.md").write_text(content)
     catalog["guides"].append({**catalog["guides"][0], "file": "other.md"})
     path.write_text(json.dumps(catalog))
-    assert not read().findall("driver")
+    assert not driver_refs(read()) and ET.fromstring(read()).find("drivers") is None
     assert guide_registry.device_drivers("robot-os", "resident-v1")["conflicts"] == ["driver_conflict:robot-v2"]
 
 
@@ -138,7 +169,7 @@ def test_device_context_with_no_known_devices_still_introduces_local_body(monkey
     monkeypatch.setattr(limb_keys, "list_keys", lambda **kw: [])
     monkeypatch.setattr(device_registry, "live_with_capability", lambda _: [])
     block = recall._connected_limbs(recall.RecallRequest(None, "상태", []), None)
-    rows = ET.fromstring(block.text).findall("limb")
+    rows = limb_rows(block.text)
     assert [r.attrib["device_id"] for r in rows] == ["__local__"]
     local = rows[0].attrib
     assert local["adapter"] == "local" and local["name"] == "본체"
@@ -168,7 +199,7 @@ def test_device_rows_introduce_the_indiebiz_body_and_the_helper_level_means(monk
     monkeypatch.setattr(limb_keys, "list_keys", lambda **kw: records)
     monkeypatch.setattr(device_registry, "live_with_capability", lambda _: [])
     block = recall._connected_limbs(recall.RecallRequest(None, "상태", []), None)
-    rows = {r.attrib["device_id"]: r.attrib for r in ET.fromstring(block.text).findall("limb")}
+    rows = {r.attrib["device_id"]: r.attrib for r in limb_rows(block.text)}
     assert rows["helper-only"]["own"] == "셸, 재생기 mpv, 화면, 스피커" and "body" not in rows["helper-only"]
     assert rows["pc-with-body"]["body"] == "IndieBiz OS(자체 어휘 58개)" and rows["pc-with-body"]["own"] == "셸"
     assert rows["phone"]["body"] == "IndieBiz OS(자체 어휘 48개)" and rows["phone"]["own"] == "Python, 재생기"
@@ -189,7 +220,7 @@ def test_device_rows_do_not_read_or_expose_observations(monkeypatch):
     monkeypatch.setattr(limb_keys, "list_keys", lambda **kw: records)
     monkeypatch.setattr(device_registry, "live_with_capability", lambda _: [])
     block = recall._connected_limbs(recall.RecallRequest(None, "상태", []), None)
-    pc = [r for r in ET.fromstring(block.text).findall("limb") if r.attrib["device_id"] == "pc"][0]
+    pc = [r for r in limb_rows(block.text) if r.attrib["device_id"] == "pc"][0]
     assert "observations" not in pc.attrib
     assert "비밀 사실" not in block.text
 
@@ -216,11 +247,14 @@ def test_device_introduction_scales_only_rows_without_status_or_guide_reads(monk
     monkeypatch.setattr(device_registry, "live_with_capability", lambda _: records[::2])
     block = recall._connected_limbs(recall.RecallRequest(None, "오늘 날씨", []), None)
     root = ET.fromstring(block.text)
-    rows = root.findall("limb")
+    rows = limb_rows(block.text)
     assert len(rows) == count + 1 and len({r.attrib["device_id"] for r in rows}) == count + 1
     assert all(r.text == context for r in rows[1:])  # no silent clipping
     assert all(set(r.attrib) <= {"name", "device_id", "kind", "os", "adapter", "drivers"} for r in rows)
-    refs = {r.attrib["id"]: r.attrib for r in root.findall("driver")}
+    # 같은 부류의 기기가 늘어도 꼬리표는 한 번만 실린다 — 늘어나는 것은 이름·ID·배치 설명 줄뿐이다.
+    assert block.text.count('adapter="resident-v1"') == 1
+    assert len(root.findall("class")) == (1 if count > 1 else 0)
+    refs = driver_refs(block.text)
     assert len(refs) == 3 and catalog.call_count == 1
     assert refs["remote_pc_execution"]["guide"] == "remote_pc_execution.md"
     assert all(set(r.attrib.get("drivers", "").split(",")) - {""} <= refs.keys() for r in rows)
@@ -251,8 +285,9 @@ def test_device_introduction_preserves_scope_and_registration_boundaries(monkeyp
     ])
     monkeypatch.setattr(limb_keys, "list_keys", lambda **kw: records)
     monkeypatch.setattr(device_registry, "live_with_capability", lambda _: records[:-1])
-    root = ET.fromstring(recall._connected_limbs(recall.RecallRequest(None, "장치", []), None).text)
-    rows = {r.attrib["device_id"]: r.attrib for r in root.findall("limb")}
+    text = recall._connected_limbs(recall.RecallRequest(None, "장치", []), None).text
+    root = ET.fromstring(text)
+    rows = {r.attrib["device_id"]: r.attrib for r in limb_rows(text)}
     assert set(rows) == {"__local__", "user", "machine", "mac", "linux", "portable", "unknown", "numeric-os"}
     assert "pc_control" in rows["user"]["drivers"].split(",")
     assert "pc_control" not in rows["machine"]["drivers"].split(",")
@@ -301,3 +336,80 @@ def test_retired_catalogs_are_not_searched_or_presented(monkeypatch, channel, ro
     result.route(route)
     assert len(events) == 1 and events[0][0] == "recall.presented"
     assert not {"method_map", "world_memory"} & set(recall.USAGE)
+
+
+def test_rehearsal_probe_can_switch_off_a_source_and_real_turns_cannot(monkeypatch):
+    """넣은 판과 뺀 판을 같은 요청으로 견주는 시험의 스위치(2026-11-29) — 리허설 턴에서만 듣는다."""
+    import thread_context as tc
+    fake = (recall.Source("hippocampus", "execution_memory", 1, True,
+                          lambda req, r: recall.Block("hippocampus", "execution_memory", "<execution_memory>x</execution_memory>")),
+            recall.Source("guide_map", "guide_map", 1, True,
+                          lambda req, r: recall.Block("guide_map", "guide_map", "<guide_map>y</guide_map>")))
+    monkeypatch.setattr(recall, "SOURCES", fake)
+    monkeypatch.setattr(recall, "_principal_ok", lambda: True)
+
+    def run():
+        made = recall.Recall(recall.RecallRequest(None, "m", [], "sample"))
+        recall._run_phase(made, 1)
+        return made
+
+    try:
+        tc.set_recall_exclude(["hippocampus", "없는 공급원"])
+        tc.set_task_origin("user")
+        assert [b.source for b in run().blocks] == ["hippocampus", "guide_map"]     # 실사용 턴은 끄지 못한다
+        tc.set_task_origin("training")
+        probed = run()
+        assert [b.source for b in probed.blocks] == ["guide_map"] and probed.excluded == ["hippocampus"]
+        tc.set_recall_exclude(())
+        assert [b.source for b in run().blocks] == ["hippocampus", "guide_map"]
+    finally:
+        tc.set_recall_exclude(())
+        tc.set_task_origin(None)
+
+
+def test_hippocampus_injection_is_off_by_default_and_the_search_is_not_run(monkeypatch):
+    """2026-11-29 사용자 지시: 해마 용례의 자동 주입을 끈다. 구획이 없을 뿐 아니라 검색도 하지 않는다(턴마다 2초쯤).
+    남는 것 — 사용자가 고른 액션의 용례, 켠 판을 견주는 리허설 턴, 그리고 스위치를 되돌렸을 때의 종전 동작."""
+    import ibl_usage_rag
+    import thread_context as tc
+    assert recall.HIPPOCAMPUS_AUTO is False
+    searched = []
+    monkeypatch.setattr(ibl_usage_rag, "build_execution_memory_detail", lambda *a, **kw: searched.append("search") or {
+        "xml": "<execution_memory>용례</execution_memory>", "top_score": 0.7, "top_code": "[x:y]", "presented": []})
+    monkeypatch.setattr(ibl_usage_rag, "build_execution_memory_from_hint",
+                        lambda hint, allowed: searched.append("hint") or ("<execution_memory>고른 액션</execution_memory>", 1.0, "[x:y]"))
+    monkeypatch.setattr(recall, "SOURCES", tuple(s for s in recall.SOURCES if s.name == "hippocampus"))
+    monkeypatch.setattr(recall, "_principal_ok", lambda: True)
+
+    def run(**request):
+        made = recall.Recall(recall.RecallRequest(None, "오늘 날씨", [], "sample", **request))
+        recall._run_phase(made, 1)
+        return made
+
+    try:
+        tc.set_task_origin("user")
+        plain = run()
+        assert plain.blocks == [] and searched == [] and plain.reflex.score == 0.0     # 구획도 검색도 없다
+        assert [b.tag for b in run(action_hint="x:y").blocks] == ["execution_memory"] and searched == ["hint"]
+        tc.set_recall_include(["hippocampus"])
+        assert run().blocks == [] and searched == ["hint"]                             # 실사용 턴은 켤 수 없다
+        tc.set_task_origin("training")
+        assert [b.tag for b in run().blocks] == ["execution_memory"] and searched == ["hint", "search"]
+        tc.set_recall_include(())
+        assert run().blocks == []
+        monkeypatch.setattr(recall, "HIPPOCAMPUS_AUTO", True)                          # 되돌리는 길은 값 하나다
+        tc.set_task_origin("user")
+        assert [b.tag for b in run().blocks] == ["execution_memory"]
+    finally:
+        tc.set_recall_include(())
+        tc.set_task_origin(None)
+
+
+def test_guide_map_note_does_not_point_at_a_block_that_is_not_there(monkeypatch):
+    import hippo_tree
+    monkeypatch.setattr(hippo_tree, "sync_all", lambda: None)
+    monkeypatch.setattr(hippo_tree, "guide_map_text", lambda: "- 가지: a.md")
+    off = recall._guide_map(recall.RecallRequest(None, "m", []), None).text
+    assert "<execution_memory>" not in off and 'store:"실행"' in off
+    monkeypatch.setattr(recall, "HIPPOCAMPUS_AUTO", True)
+    assert "위 <execution_memory> 의 닮은 용례" in recall._guide_map(recall.RecallRequest(None, "m", []), None).text

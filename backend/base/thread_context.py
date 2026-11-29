@@ -311,6 +311,25 @@ def set_task_origin(origin: str):
     _thread_local.task_origin = origin
 
 
+def set_recall_exclude(sources):
+    """예행 턴이 끌 연상 회상 공급원의 이름들(정책 표 SOURCES 의 name). 넣은 판과 뺀 판의 행동을 같은 요청으로
+    견주는 시험에만 쓴다 — 읽는 쪽(associative_recall)은 리허설일 때만 이 값을 따른다."""
+    _thread_local.recall_exclude = tuple(sources or ())
+
+
+def get_recall_exclude() -> tuple:
+    return getattr(_thread_local, 'recall_exclude', None) or ()
+
+
+def set_recall_include(sources):
+    """예행 턴이 켤 공급원 — 평소 꺼 둔 것(해마 자동 주입)을 켠 판으로 견줄 때. 읽는 쪽은 리허설일 때만 따른다."""
+    _thread_local.recall_include = tuple(sources or ())
+
+
+def get_recall_include() -> tuple:
+    return getattr(_thread_local, 'recall_include', None) or ()
+
+
 def set_task_origin_for_author(utterance_author: str):
     """발화자에서 태스크 출처를 **파생**한다 — 주인의 말(owner)만 'user', 그 밖은 미세팅(fail-closed).
 
@@ -698,6 +717,8 @@ def clear_all_context():
     _thread_local.project_id = None
     _thread_local.surface = None
     _thread_local.task_origin = None
+    _thread_local.recall_exclude = ()
+    _thread_local.recall_include = ()
     _thread_local.task_id = None
     _thread_local.called_agent = False
     _thread_local.allowed_nodes = None

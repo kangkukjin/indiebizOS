@@ -5,9 +5,11 @@ CliSessionStore·_SESSION_STORES·clear_sessions_for_agent)는 재수출로 유�
 
 저장 위치는 cli_provider._data_dir 이 정한다(패키지 앱의 userData 해석·시험의 경로 바꿔치기가 그 이름에 걸려 있다).
 """
+import hashlib
 import json
+import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 
 def _data_dir() -> Path:
@@ -110,6 +112,74 @@ class CliSessionStore:
     def clear_size(self, session_key: str):
         return self._clear(self.size_path(), session_key)
 
+    # --- 세션에 실어 보낸 구획 (2026-11-29) ---
+    # 요청과 무관하게 같은 글이 실리는 구획은 이어지는 세션에 한 번만 보낸다. 무엇을 보냈는지를 CLI 세션 ID 와 함께
+    # 적어 둔다 — 세션이 바뀌면(새 세션·크기 리셋·재개 실패) ID 가 달라 기록이 저절로 무효가 된다.
+    def blocks_path(self) -> Path:
+        return _data_dir() / f"{self.prefix}_session_blocks.json"
+
+    def delivered_blocks(self, session_key: str, session_id: str) -> Dict[str, str]:
+        """이 CLI 세션에 온전히 실어 보낸 구획의 {태그: 지문}. 세션 ID 가 다르면 빈 표."""
+        row = self._load(self.blocks_path()).get(session_key) if session_key and session_id else None
+        if not isinstance(row, dict) or row.get("session_id") != session_id:
+            return {}
+        blocks = row.get("blocks")
+        return dict(blocks) if isinstance(blocks, dict) else {}
+
+    def record_blocks(self, session_key: str, session_id: str, digests: Dict[str, str]):
+        """이번 턴까지 이 세션의 문맥에 있는 구획의 지문. 같은 세션이면 앞의 기록에 더한다."""
+        if not session_key or not session_id:
+            return
+        m = self._load(self.blocks_path())
+        m[session_key] = {"session_id": session_id,
+                          "blocks": {**self.delivered_blocks(session_key, session_id), **digests}}
+        self._save(self.blocks_path(), m, "세션 구획 기록")
+
+    def clear_blocks(self, session_key: str):
+        """앞 턴의 사본이 문맥에서 사라졌을 때(압축) — 다음 턴이 온전한 글을 다시 싣는다."""
+        m = self._load(self.blocks_path())
+        victims = [k for k in m if k == session_key or k.startswith(session_key + "#")]
+        if victims:
+            self._save(self.blocks_path(), {k: v for k, v in m.items() if k not in victims}, "세션 구획 기록")
+        return len(victims)
+
+
+def _block_spans(message: str, tags: Iterable[str]) -> List[Tuple[str, int, int]]:
+    """메시지에서 태그별 구획 하나의 자리(태그, 시작, 끝). 한 메시지에 같은 태그가 둘이면 건드리지 않는다."""
+    spans = []
+    for tag in tags:
+        found = list(re.finditer(rf"<{re.escape(tag)}\b[^>]*>.*?</{re.escape(tag)}>", message or "", re.S))
+        if len(found) == 1:
+            spans.append((tag, found[0].start(), found[0].end()))
+    return spans
+
+
+def block_digests(message: str, tags: Iterable[str]) -> Dict[str, str]:
+    """메시지에 온전히 실린 구획의 {태그: 지문}."""
+    return {tag: hashlib.sha256(message[a:b].encode("utf-8")).hexdigest()[:16]
+            for tag, a, b in _block_spans(message, tags)}
+
+
+def omit_delivered(message: str, tags: Iterable[str], delivered: Dict[str, str]) -> Tuple[str, List[Dict[str, Any]]]:
+    """이 세션에 이미 같은 글로 실린 구획을 한 줄로 바꾼다. (바꾼 메시지, 줄인 구획 목록)을 돌려준다.
+
+    앞 턴의 사본이 문맥에 그대로 있을 때만 부른다(CLI 세션 재개). 글이 한 글자라도 다르면 온전히 싣는다.
+    delivered 는 태그마다 마지막으로 온전히 실린 글의 지문이다 — 그 뒤 다른 판이 실렸다면 지문이 달라 다시 온전히 간다.
+    """
+    omitted, out, cursor = [], [], 0
+    for tag, a, b in sorted(_block_spans(message, tags), key=lambda span: span[1]):
+        digest = hashlib.sha256(message[a:b].encode("utf-8")).hexdigest()[:16]
+        if delivered.get(tag) != digest:
+            continue
+        # 기록은 태그마다 마지막으로 온전히 실린 글 하나다. 한 세션에 판이 여럿 실렸어도(예: 요청 낱말이 걸려 상세가
+        # 붙은 결정 원장) 한 줄이 가리키는 것은 언제나 가장 나중 것이다.
+        marker = (f'<{tag} unchanged="session">이 대화에서 마지막으로 온전히 실린 &lt;{tag}&gt; 구획과 내용이 같다. '
+                  f"그 구획을 그대로 쓴다.</{tag}>")
+        out.append(message[cursor:a] + marker)
+        cursor = b
+        omitted.append({"tag": tag, "chars": b - a, "sent_chars": len(marker)})
+    return "".join(out) + message[cursor:], omitted
+
 
 def session_context_size(suffix: str, note: Optional[dict] = None) -> Optional[dict]:
     """대화 세션 하나의 CLI 세션 크기 — 마지막 라운드의 문맥 토큰. 없으면 None.
@@ -143,6 +213,7 @@ def clear_sessions_for_agent(session_key: str):
         try:
             removed += store.clear_agent(session_key) or 0
             store.clear_size(session_key)
+            store.clear_blocks(session_key)
         except Exception as exc:
             errors.append(f"{store.label}: {exc}")
     message = ("CLI 세션 매핑을 제거했습니다. 다음 호출은 새 컨텍스트로 시작합니다."

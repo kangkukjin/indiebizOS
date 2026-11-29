@@ -92,6 +92,7 @@ def test_explicit_choice_change_cancel_and_permission_survive_executor_refresh(m
     runner = SimpleNamespace(config={}, ai=SimpleNamespace(_provider=None), _load_role=lambda: '')
     runner._build_system_prompt_split = lambda role, framing, memory: ('stable', memory)
     monkeypatch.setattr(recall, '_allowed_set', lambda _: {'table'})
+    monkeypatch.setattr(recall, 'HIPPOCAMPUS_AUTO', True)   # 2026-11-29부터 꺼져 있다 — 고르지 않은 턴의 회상도 함께 본다
     monkeypatch.setattr(ibl_usage_rag, 'build_execution_memory_detail', lambda *a, **kw: {
         'xml': '', 'top_score': 0, 'top_code': '', 'presented': []})
     framing = {'task_framing': '사용자 선택 실행', 'capability_focus': {

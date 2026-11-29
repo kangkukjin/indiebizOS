@@ -58,6 +58,10 @@ class AgentCommand(BaseModel):
     command: str
     images: list[AgentImage] | None = None
     origin: str | None = None
+    # 리허설 전용: 이 턴에서 끌 연상 회상 공급원(예: ["hippocampus"]). 같은 요청을 넣은 판과 뺀 판으로 견줄 때 쓴다.
+    recall_exclude: list[str] | None = None
+    # 리허설 전용: 평소 꺼 둔 공급원을 이 턴에서 켠다(예: ["hippocampus"] — 해마 자동 주입은 2026-11-29부터 꺼져 있다).
+    recall_include: list[str] | None = None
     # 리허설 전용: 어느 예행 대화에서 도는가(/system-ai/chat 의 session 과 같은 계약). 생략 = 기존 예행 대화,
     # "new" = 새 예행 대화(앞선 예행 문답도 CLI 세션도 물려받지 않는다), 그 밖 = 응답의 session_id 로 받은 대화를 잇는다.
     session: str | None = None
@@ -277,7 +281,7 @@ def _open_command_turn(project_id: str, agent_id: str, runner, origin, session=N
 
 
 def _run_agent_command(project_id: str, agent_id: str, runner, command: str, origin=None, *, continuation=None, images=None,
-                       task_id=None, opened=None):
+                       task_id=None, opened=None, recall_exclude=None, recall_include=None):
     """에이전트 명령 처리 코어 — 동기/백그라운드 양쪽이 공유.
 
     응답 텍스트를 반환하고, 사용자/AI 메시지를 conversations.db에 저장한다.
@@ -310,6 +314,9 @@ def _run_agent_command(project_id: str, agent_id: str, runner, command: str, ori
             set_task_origin(task_origin)
         else:
             set_task_origin("user")
+        from thread_context import set_recall_exclude, set_recall_include
+        set_recall_exclude(recall_exclude if rehearsal else ())
+        set_recall_include(recall_include if rehearsal else ())
         set_user_input(command)  # 쓰기 관문 원장·episode 조인이 읽는 행위자 칸 (WS 경로와 대칭)
         set_current_task_id(task_id)
         clear_called_agent()
@@ -447,6 +454,11 @@ def send_agent_command(project_id: str, agent_id: str, cmd: AgentCommand):
     평소처럼 conversations.db에 저장되므로 호출 측이 메시지를 폴링해서 받아간다.
     """
     _command_origin(cmd.origin)  # 백그라운드 접수 전에 거절한다.
+    if (cmd.recall_exclude or cmd.recall_include) and cmd.origin != "training":
+        raise HTTPException(status_code=400,
+                            detail="recall_exclude·recall_include는 리허설(origin:'training') 명령에서만 지정합니다.")
+    probe_args = {**({"recall_exclude": list(cmd.recall_exclude)} if cmd.recall_exclude else {}),
+                  **({"recall_include": list(cmd.recall_include)} if cmd.recall_include else {})}
     # 에이전트 실행 중인지 확인 — 두 경로 모두 즉시 검증해서 빠른 피드백을 준다
     if project_id not in agent_runners or agent_id not in agent_runners[project_id]:
         raise HTTPException(status_code=400, detail="에이전트가 실행 중이 아닙니다.")
@@ -480,7 +492,7 @@ def send_agent_command(project_id: str, agent_id: str, cmd: AgentCommand):
         def _worker():
             try:
                 _run_agent_command(project_id, agent_id, runner, cmd.command, cmd.origin, task_id=task_id,
-                                   opened=opened, **image_args)
+                                   opened=opened, **image_args, **probe_args)
             except Exception:
                 import traceback
                 traceback.print_exc()
@@ -495,7 +507,8 @@ def send_agent_command(project_id: str, agent_id: str, cmd: AgentCommand):
                 "status_url": status_url(project_id, task_id, agent_id), **rehearsal_ref}
 
     try:
-        response = _run_agent_command(project_id, agent_id, runner, cmd.command, cmd.origin, opened=opened, **image_args)
+        response = _run_agent_command(project_id, agent_id, runner, cmd.command, cmd.origin, opened=opened,
+                                      **image_args, **probe_args)
         return {"response": response, **rehearsal_ref}
     except Exception as e:
         import traceback

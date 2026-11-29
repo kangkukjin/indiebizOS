@@ -61,6 +61,7 @@ class Source:
     fn: Optional[Callable] = None    # (req, recall) -> Block | None. None 이면 자동으로 돌지 않는다.
     auto: bool = True
     needs: str = ""                  # RecallRequest 의 불 필드 이름 — 거짓이면 건너뛴다
+    once: bool = False               # 요청과 무관하게 같은 글이 실리는 구획 — 이어지는 세션에는 바뀔 때만 다시 싣는다
 
 
 class Recall:
@@ -157,11 +158,25 @@ def _step(name: str, call: Callable):
         return call()
 
 
+def _probe_excluded() -> tuple:
+    """리허설 턴이 끄라고 한 공급원. 넣은 판과 뺀 판을 같은 요청으로 견주는 시험의 스위치다(2026-11-29).
+    실사용 턴에서는 언제나 비어 있다 — 리허설 표식(origin:"training")이 없으면 값을 읽지 않는다."""
+    try:
+        from thread_context import get_recall_exclude, in_rehearsal
+        return get_recall_exclude() if in_rehearsal() else ()
+    except Exception:
+        return ()
+
+
 def _run_phase(recall: Recall, phase: int, **route_kw) -> None:
     req = recall.request
     owner = _principal_ok()
+    excluded = _probe_excluded()
+    recall.excluded = sorted(set(excluded) & {s.name for s in SOURCES})
     for src in SOURCES:
         if src.phase != phase or not src.auto or src.fn is None:
+            continue
+        if src.name in excluded:
             continue
         if not _enabled(req.channel, src.name):
             continue
@@ -190,6 +205,7 @@ def _record_presented(recall: Recall) -> None:
             "channel": recall.request.channel, "request_type": recall.request_type,
             "reflex": {"score": round(float(recall.reflex.score or 0.0), 4), "code": (recall.reflex.code or "")[:120]},
             "blocks": recall.presented(),
+            **({"excluded": recall.excluded} if getattr(recall, "excluded", None) else {}),
         })
     except Exception:
         pass
@@ -239,9 +255,30 @@ def deep_memory_db(runner) -> str:
 
 # ─────────────────────────── 공급원 (1상) ───────────────────────────
 
+# 해마 용례의 자동 주입. 2026-11-29 사용자 지시로 껐다 — "한동안 그렇게 쓰다가 문제없으면 해마기억 주입을 포기".
+# 근거(docs/HIPPOCAMPUS_ABLATION_2026_11_29.md): 조회형 요청 12개를 켠 판·끈 판으로 두 번씩 돌렸을 때 왕복·실패·답에
+# 차이가 없었고 켠 판이 요청당 2초 더 걸렸다. 실사용에서는 실린 턴의 70%가 기준 미달의 저신뢰 회상이었다.
+# 끈 동안에도 남는 것: 사용자가 고른 액션(action_hint)의 용례, 어휘 입구 [self:memory]{op:"recall", store:"실행"},
+# 턴 끝의 경험 증류와 용례 창고. 되돌리려면 이 값을 True 로 — 그 밖에 고칠 곳은 없다.
+HIPPOCAMPUS_AUTO = False
+
+
+def _hippocampus_wanted(req: RecallRequest) -> bool:
+    """이 턴에 해마 검색을 하는가. 꺼 둔 동안에는 사용자가 액션을 고른 턴과, 켠 판을 견주려는 리허설 턴만."""
+    if HIPPOCAMPUS_AUTO or req.action_hint:
+        return True
+    try:
+        from thread_context import get_recall_include, in_rehearsal
+        return in_rehearsal() and "hippocampus" in get_recall_include()
+    except Exception:
+        return False
+
+
 def _hippocampus(req: RecallRequest, recall: Recall) -> Optional[Block]:
     """실행기억 — 해마. 검색기·검증(별칭·관용구·구현 조회·액션 검증)은 ibl_usage_rag 의 몫이고 여기선 부르기만 한다.
     action_hint(마법책에서 고른 액션)는 검색을 건너뛰어 그 액션을 Top-1 로 합성한다. 무효하면 검색으로 폴백."""
+    if not _hippocampus_wanted(req):
+        return None      # 검색 자체를 하지 않는다 — 구획도, 2초쯤의 검색 시간도 없다
     from ibl_usage_rag import build_execution_memory_detail, build_execution_memory_from_hint
     xml, score, code, presented = ("", 0.0, "", [])
     if req.action_hint:
@@ -391,7 +428,9 @@ def _guide_map(req: RecallRequest, recall: Recall) -> Optional[Block]:
             '표시된 경우에만 재사용하고, 지문이 없거나 다르면 작업에 필요한 가이드를 read_guide로 다시 읽는다. '
             '가이드의 유일한 목차이니 일이 속한 가지의 파일명을 '
             'read_guide 에 그대로 넣어 연다(의식은 guide_files 로 지목). 성공한 IBL 문장의 주제별 모음은 여기 실리지 않는다 — '
-            '위 <execution_memory> 의 닮은 용례로 부족한 큰 일이면 [self:memory]{op:\"recall\", node:\"<가지>\", store:\"실행\"} 로 '
+            + ('위 <execution_memory> 의 닮은 용례로 부족한 큰 일이면 ' if _hippocampus_wanted(req)
+               else '전에 통한 문장이나 저장된 함수를 보고 싶으면 ')
+            + '[self:memory]{op:\"recall\", node:\"<가지>\", store:\"실행\"} 로 '
             '가지를 열고, node 를 생략하면 실행기억 지도 전체가 나온다.">\n'
             + text + "\n</guide_map>"
         )
@@ -460,7 +499,10 @@ def _connected_limbs(req: RecallRequest, recall: Recall) -> Optional[Block]:
         candidates.extend(r for did, r in records.items()
                           if did not in live_ids and (r.get("registration") or {}).get("context")
                           and (r.get("registration") or {}).get("adapter") != "network-api")
-        rows, names, references = [], [], {}
+        devices, names, references = [], [], {}
+
+        def attr_text(attrs):
+            return " ".join(f"{k}={quoteattr(str(v))}" for k, v in attrs.items() if v)
 
         def introduce(name, device_id, kind, platform, adapter, context="", scope="unknown", channel_scopes=(),
                       own="", body=""):
@@ -468,11 +510,10 @@ def _connected_limbs(req: RecallRequest, recall: Recall) -> Optional[Block]:
             drivers = [d for d in catalog["drivers"] if any(driver_matches(
                 d, platform=str(platform), adapter=adapter, service_scope=s) for s in (scope, *channel_scopes))]
             references.update((d["id"], d) for d in drivers)
-            attrs = {"name": name, "device_id": device_id, "kind": kind, "os": platform,
-                     "adapter": adapter, "body": body, "own": own, "drivers": ",".join(d["id"] for d in drivers),
-                     "elevate": "unattended" if "machine" in channel_scopes else ""}
-            attr_text = " ".join(f"{k}={quoteattr(str(v))}" for k, v in attrs.items() if v)
-            rows.append(f"  <limb {attr_text}>{escape(context)}</limb>")
+            shared = {"kind": kind, "os": platform, "adapter": adapter, "body": body, "own": own,
+                      "drivers": ",".join(d["id"] for d in drivers),
+                      "elevate": "unattended" if "machine" in channel_scopes else ""}
+            devices.append((name, device_id, shared, context))
             names.append(name)
 
         from common.platform_utils import host_os
@@ -495,16 +536,42 @@ def _connected_limbs(req: RecallRequest, recall: Recall) -> Optional[Block]:
                       reg.get("adapter") or ("resident-v1" if reg else "portable"),
                       reg.get("context") or "", caps.get("service_scope", "unknown"), tuple(attached),
                       own=_own_abilities(caps), body=_ibl_body(reg))
-        for identifier, driver in references.items():
-            attrs = {"id": identifier, "guide": driver["file"],
-                     "surfaces": ",".join(driver.get("surfaces", []))}
-            rows.append("  <driver " + " ".join(f"{k}={quoteattr(v)}" for k, v in attrs.items() if v) + " />")
+        # 같은 사실을 한 번만 적는다(2026-11-29). 종류·OS·어댑터·몸·자체 능력·드라이버가 같은 기기는 class 로 묶어
+        # 그 꼬리표를 한 번 적고, 기기 줄에는 이름·ID 와 사용자의 배치·용도 설명만 둔다. 혼자인 기기는 전처럼 한 줄이다.
+        # 빼는 사실은 없다 — 기기를 다루는 턴이 조회를 한 번 더 하지 않게 하려는 것이다(실사용 턴의 20%가 기기를 다뤘고
+        # 그 3분의 2는 요청문에 기기 이름이 없었다. 9대를 6부류로 적으면 기기 줄이 2,186자에서 1,791자가 된다).
+        classes = {}
+        for name, device_id, shared, context in devices:
+            classes.setdefault(tuple(shared.items()), []).append((name, device_id, context))
+        rows = []
+        for key, members in classes.items():
+            shared = dict(key)
+            if len(members) == 1:
+                name, device_id, context = members[0]
+                rows.append(f"  <limb {attr_text({'name': name, 'device_id': device_id, **shared})}>"
+                            f"{escape(context)}</limb>")
+                continue
+            rows.append(f"  <class {attr_text(shared)}>")
+            rows.extend(f"    <limb {attr_text({'name': n, 'device_id': i})}>{escape(c)}</limb>" for n, i, c in members)
+            rows.append("  </class>")
+        # 드라이버 참조도 한 줄이다. 가이드 파일은 드라이버 이름.md 이고, 다를 때만 `→파일` 로 밝힌다. 괄호는 조작면.
+        if references:
+            items = []
+            for identifier, driver in references.items():
+                surfaces = "·".join(driver.get("surfaces", []))
+                item = f"{identifier}({surfaces})" if surfaces else identifier
+                if driver["file"] != identifier + ".md":
+                    item += "→" + driver["file"]
+                items.append(item)
+            rows.append('  <drivers guide="이름.md">' + escape(", ".join(items)) + "</drivers>")
         note = ("등록 대상 소개이며 실시간 접속·실행 가능을 보증하지 않는다. 본문은 사용자의 배치·용도 설명이다. "
+                "class 는 같은 부류의 기기를 묶은 것이고 그 꼬리표는 안의 모든 기기에 해당한다. "
                 "body 가 있는 기기는 같은 IBL 을 쓰는 IndieBiz OS 몸이다 — 그 기기에서 할 일은 "
                 "[limbs:guestpc]{op:\"ibl\",limb,code} 로 문장을 보내면 그 몸이 자기 어휘로 실행한다. "
                 "own·drivers 는 헬퍼로 직접 조작하는 수단이다 — body 가 없는 기기의 길이고, body 가 있는 기기에서는 "
                 "그 몸이 못 하는 일(중앙과의 파일 전송, 그 몸의 설치·기동)에 쓴다. "
-                "드라이버 자료는 read_guide(query=guide), 등록 대상 상세는 [self:limb]{op:list,limb:이름/ID}, "
+                "드라이버 자료는 read_guide(query=드라이버 이름.md — drivers 줄의 괄호는 그 드라이버가 맡는 조작면), "
+                "등록 대상 상세는 [self:limb]{op:list,limb:이름/ID}, "
                 "관측은 [self:limb]{op:list,target:device_id}로 조회한다.")
         return Block("connected_limbs", "connected_limbs",
                      f"<connected_limbs note={quoteattr(note)}>\n" + "\n".join(rows) + "\n</connected_limbs>", ids=names)
@@ -714,11 +781,11 @@ SOURCES = (
     Source("memory_map", "memory_map", 1, True, _memory_map, needs="deep"),
     Source("recalled_memory", "recalled_memory", 1, True, _recalled_memory, needs="deep"),
     Source("episodes", "episodic_memory", 1, True, _episodes),
-    Source("guide_map", "guide_map", 1, True, _guide_map),
+    Source("guide_map", "guide_map", 1, True, _guide_map, once=True),
     Source("forage_memory", "forage_memory", 1, True, None, auto=False),   # 어휘가 입구: [self:forage]{op:"recall"} 로만
-    Source("connected_limbs", "connected_limbs", 1, True, _connected_limbs),
+    Source("connected_limbs", "connected_limbs", 1, True, _connected_limbs, once=True),
     Source("pending_repair", "repair_outcome", 1, True, _pending_repair),
-    Source("decision_ledger", "decision_ledger", 1, True, _decision_ledger),
+    Source("decision_ledger", "decision_ledger", 1, True, _decision_ledger, once=True),
 )
 
 # 채널별 정책 — 어느 공급원이 자동으로 도는가. None = 전부.
@@ -736,6 +803,13 @@ BUDGET: Dict[str, Dict[str, int]] = {
     "hippocampus": {"top_k": 5, "phrase_k": 2},                  # 낱말 Top-5 · 관용구 Top-2
     "recalled_memory": {"n_branches": 2, "k_in": 2, "k_out": 1},  # 가지 2 → 안 2건 + 밖 1건
 }
+
+
+def session_once_tags() -> tuple:
+    """이어지는 세션에 한 번만 싣는 구획의 태그. 조립은 매 턴 온전한 글을 만든다 — 앞 턴의 사본이 문맥에 그대로 있는
+    공급자(CLI 세션 재개)가 보낼 때 바뀌지 않은 구획을 한 줄로 바꾼다(providers/cli_sessions.omit_delivered).
+    세션이 새로 열리거나 압축되면 다시 온전히 싣는다. 이력을 매 턴 다시 짜는 공급자에는 앞 턴의 사본이 없으므로 그대로다."""
+    return tuple(src.tag for src in SOURCES if src.once)
 
 
 def _enabled(channel: str, source: str) -> bool:

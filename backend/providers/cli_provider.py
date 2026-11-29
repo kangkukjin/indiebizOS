@@ -283,7 +283,8 @@ def ensure_mcp_bridge_config() -> Optional[Path]:
 # 발급자가 다르기 때문 — 한 파일에 섞으면 claude 세션 id 를 codex 에 먹이게 된다.
 
 from .cli_sessions import (  # noqa: E402,F401 — 세션 저장소(분리된 모듈)의 재수출
-    CliSessionStore, _SESSION_STORES, clear_sessions_for_agent, session_context_size)
+    CliSessionStore, _SESSION_STORES, clear_sessions_for_agent, session_context_size,
+    block_digests, omit_delivered)
 
 
 class CliSubprocessProvider(BaseProvider):
@@ -565,6 +566,11 @@ class CliSubprocessProvider(BaseProvider):
         except Exception:
             pass
         self._log(f"문맥 압축(auto-compact) — 모델 최대 문맥 정책 {detail or ''}")
+        # 압축은 앞 턴의 메시지를 요약으로 바꾼다. 한 번만 싣던 구획의 사본이 문맥에서 사라졌을 수 있으므로
+        # 기록을 지워 다음 턴이 온전한 글을 다시 싣게 한다. 이 턴의 메시지도 압축됐을 수 있어 턴 끝에 다시 적지 않는다.
+        self._once_blocks_lost = True
+        if not self.disable_session_persistence:
+            self._once_blocks("clear_blocks", self._get_session_key())
         # 압축 뒤 실행자는 방금 쓴 프로그램과 직전 호출의 성패를 잃는다(긴문장 L8-3, ep4213: 자기가 쓴 코드와
         # 입력 머리를 다시 읽었다). 요약은 CLI 것이라 고칠 수 없으니, 감독이 다음 도구 결과에 이 턴의 호출 목록을 붙인다.
         try:
@@ -578,6 +584,22 @@ class CliSubprocessProvider(BaseProvider):
 
     def _log(self, msg: str):
         print(f"[{self.CLI_LABEL}/{self.agent_name}] {msg}")
+
+    def _once_blocks(self, method: str, *args):
+        """세션 구획 기록을 읽고 쓴다. 줄이는 일은 최적화이므로 실패는 삼킨다 — 못 읽으면 온전한 글이 실린다."""
+        try:
+            return getattr(self._store, method)(*args) or {}
+        except Exception:
+            return {}
+
+    @staticmethod
+    def _session_once_tags() -> tuple:
+        """이어지는 세션에 한 번만 싣는 구획의 태그 — 연상 회상 정책 표가 정본이다. 못 읽으면 줄이지 않는다."""
+        try:
+            from associative_recall import session_once_tags
+            return session_once_tags()
+        except Exception:
+            return ()
 
     @property
     def _store(self) -> CliSessionStore:
@@ -709,6 +731,7 @@ class CliSubprocessProvider(BaseProvider):
         # 이 턴의 원 메시지(turn_context + 사용자 명령). 벤더 어댑터가 명령 조립 때 사용자 발화의
         # 언어 같은 턴 속성을 읽는 자리 — 이력 직렬화·이미지 접두 전의 원문이다(L84-3, 2026-10-20).
         self._turn_message = message or ""
+        self._once_blocks_lost = False      # 이 턴에 압축이 있었는가(_note_compaction 이 올린다)
         # 벤더 어댑터가 턴 사이에 들고 있는 상태도 함께 비운다
         self._reset_turn_state()
 
@@ -789,8 +812,19 @@ class CliSubprocessProvider(BaseProvider):
 
                 # 프롬프트 빌드 — resume 면 CLI 가 자체 세션에서 history 를 알므로 현재 메시지만,
                 # fresh 면 직렬화된 history 를 함께 보낸다.
+                once_tags = self._session_once_tags()
                 if resume_session_id:
-                    full_prompt = message
+                    # 요청과 무관하게 같은 글이 실리는 구획(손발 목록 등)은 이 세션의 앞 턴에 이미 있다.
+                    # 글이 그대로면 한 줄로 바꿔 보낸다. 재개가 실패해 fresh 로 다시 돌면 아래 else 가 온전한 글을 싣는다.
+                    full_prompt, omitted = omit_delivered(
+                        message, once_tags, self._once_blocks("delivered_blocks", session_key_val, resume_session_id))
+                    if omitted:
+                        self._log("세션에 이미 실린 구획 생략: " + ", ".join(
+                            f"{o['tag']} {o['chars']:,}자→{o['sent_chars']}자" for o in omitted))
+                        try:
+                            record_trajectory_event("recall.session_once", {"omitted": omitted})
+                        except Exception:
+                            pass
                 else:
                     full_prompt = self._build_prompt_with_history(message, history or [])
 
@@ -1088,6 +1122,13 @@ class CliSubprocessProvider(BaseProvider):
                             f"[{self.CLI_LABEL}] {self.agent_name}: 세션 저장 "
                             f"({session_key_val} → {captured_session_id[:8]}...)"
                         )
+                    # 이 턴의 메시지가 세션에 남았다 — 한 번만 싣는 구획의 지문을 그 세션 ID 로 적는다.
+                    # 생략해 보낸 턴에도 지문은 같으므로 기록은 그대로다. 압축이 있었던 턴은 적지 않는다.
+                    final_session_id = captured_session_id or stored_session_id
+                    if final_session_id and committed and not self._once_blocks_lost:
+                        digests = block_digests(message, once_tags)
+                        if digests:
+                            self._once_blocks("record_blocks", session_key_val, final_session_id, digests)
                     # 컨텍스트 크기 기록 — resume 세션은 매 턴 성장하므로 id 변동과 무관하게
                     # 매번 갱신해 다음 턴 리셋 판단의 최신 값을 유지한다.
                     self._record_context_size(session_key_val, self._last_context_size)

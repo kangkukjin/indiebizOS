@@ -22,6 +22,7 @@ def test_recall_never_opens_user_disks(message, monkeypatch):
                         lambda *a, **kw: {"xml": "reference", "top_score": .5, "top_code": "code", "presented": []})
     monkeypatch.setattr("decision_ledger.scent_xml", lambda q="": "decision")
     monkeypatch.setattr(AR, "SOURCES", tuple(s for s in AR.SOURCES if s.name in ("hippocampus", "decision_ledger")))
+    monkeypatch.setattr(AR, "HIPPOCAMPUS_AUTO", True)   # 해마 자동 주입은 2026-11-29부터 꺼져 있다 — 켰을 때의 동작을 본다
     runner = CognitiveRecallMixin()
     runner.config = {}
     r = runner._associate(message).route(None)

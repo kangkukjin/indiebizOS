@@ -112,12 +112,13 @@ def test_prompt_contains_guide_even_without_heartbeat_or_description(monkeypatch
     row = register()
     monkeypatch.setattr(device_registry, 'live_with_capability', lambda _: [])
     block = recall._connected_limbs(recall.RecallRequest(None, 'TV', []), None)
-    rows = ET.fromstring(block.text).findall('limb')
+    rows = ET.fromstring(block.text).findall('limb')      # 부류가 다른 기기는 묶이지 않고 한 줄씩 실린다
     assert rows[0].attrib['device_id'] == '__local__'     # 본체 행이 맨 앞(CONTROL_DRIVER §5.1)
     item = next(r for r in rows if r.attrib['device_id'] == row['device_id'])
     assert 'connected' not in item.attrib
     assert item.attrib['drivers'] == 'tv_control'
-    assert ET.fromstring(block.text).find("driver[@id='tv_control']").attrib['guide'] == 'tv_control.md'
+    # 드라이버 참조는 한 줄이다. 가이드 파일은 드라이버 이름.md 이고 괄호가 조작면이다(2026-11-29).
+    assert 'tv_control(' in ET.fromstring(block.text).find('drivers').text and '→' not in block.text
     assert 'private-token' not in block.text and '192.0.2.10' not in block.text
     hardware.update(row['device_id'], remove=True)
     rows = ET.fromstring(recall._connected_limbs(recall.RecallRequest(None, 'TV', []), None).text).findall('limb')

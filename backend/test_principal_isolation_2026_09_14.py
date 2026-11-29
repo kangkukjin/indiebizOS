@@ -144,6 +144,7 @@ def test_recall_mixin_yields_nothing_for_body(monkeypatch):
         "xml": f"<execution_memory>{MARK}</execution_memory>", "top_score": 0.9, "top_code": "[x:y]", "presented": []})
     monkeypatch.setattr("decision_ledger.scent_xml", lambda q="": f"<decision_ledger>{MARK}</decision_ledger>")
     monkeypatch.setattr(AR, "SOURCES", tuple(s for s in AR.SOURCES if s.name in ("hippocampus", "decision_ledger")))
+    monkeypatch.setattr(AR, "HIPPOCAMPUS_AUTO", True)   # 해마 자동 주입은 2026-11-29부터 꺼져 있다 — 켰을 때의 관문을 본다
 
     class Agent(CognitiveRecallMixin):
         config = {}

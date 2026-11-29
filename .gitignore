@@ -436,6 +436,8 @@ data/guide_proposals.jsonl
 # 폴더 조사 산출물(골격·아이템 목록·보고서) — 세계의 명사(개인 폴더 내용)라 저장소 밖 (2026-09-03)
 data/forage_surveys/
 data/hippocampus_tree/
+# 업무 기억 — 가이드·드라이버에 딸린 지식 트리(업무마다 한 폴더). 조사하며 쌓인 세계의 사실이라 저장소 밖 (2026-11-29)
+data/task_memory/
 # 수동 선정 관용구의 재현 가능한 등록 입력·교재(개인 실행기억 아님)
 !data/idioms/curated.json
 !data/idioms/web_collection_seeds.json

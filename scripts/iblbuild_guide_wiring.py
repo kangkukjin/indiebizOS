@@ -184,3 +184,58 @@ def guide_staleness_warnings(data: dict, root: Path) -> list[str]:
                 "(직접 이름 조회는 가능; 발견 경로가 필요한지 검토)"
             )
     return warns
+
+
+TASK_MEMORY_DIR = ("data", "task_memory")   # 업무 기억 — 가이드·드라이버에 딸린 지식 트리(업무마다 한 폴더, git 밖)
+TASK_MEMORY_MAP = "지도.md"
+
+
+def task_memory_warnings(root: Path) -> list[str]:
+    """업무 기억의 자리 경고(비차단) — 일과 기억이 같이 움직이는가.
+
+    가이드가 `guide_db.json` 의 `memory` 칸으로 자기 기억의 폴더 이름을 밝히고, 그 기억은
+    `data/task_memory/<이름>/` 한곳에 모인다(2026-11-29 사용자 결정 — 프로젝트 안에 두면 다른
+    프로젝트에서 같은 가이드로 일할 때 기억이 따라오지 않는다). 이 자리는 저장소 밖이라 새 설치에는
+    없다. 그래서 자리가 아예 없는 몸에서는 아무것도 묻지 않고, 있는 몸에서만 어긋남을 알린다.
+
+    ①가이드가 가리키는 폴더나 그 뿌리의 지도가 없다  ②가이드 본문이 자리를 밝히지 않는다
+    ③가리키는 가이드가 없는 폴더  ④프로젝트 폴더 안에 따로 쌓인 `지식/` 트리.
+    """
+    import json as _json
+
+    warns: list[str] = []
+    base = root.joinpath(*TASK_MEMORY_DIR)
+    entries = []
+    db_path = root / "data" / "guide_db.json"
+    if db_path.exists():
+        try:
+            entries = [e for e in _json.loads(db_path.read_text(encoding="utf-8")).get("guides", [])
+                       if isinstance(e, dict) and e.get("memory")]
+        except Exception:
+            entries = []
+    named = set()
+    for e in entries:
+        name, guide = str(e["memory"]), str(e.get("file") or "")
+        named.add(name)
+        body_path = root / "data" / "guides" / guide
+        mark = "/".join(TASK_MEMORY_DIR) + "/" + name
+        if body_path.is_file() and mark not in body_path.read_text(encoding="utf-8"):
+            warns.append(f"[{guide}] 등록부는 기억 '{name}' 을 가리키는데 본문이 그 자리({mark})를 밝히지 않는다")
+        if not base.is_dir():
+            continue
+        if not (base / name).is_dir():
+            warns.append(f"[{guide}] 가리키는 업무 기억 폴더가 없다: {mark} (처음 일할 때 {TASK_MEMORY_MAP} 부터 만든다)")
+        elif not (base / name / TASK_MEMORY_MAP).is_file():
+            warns.append(f"[{guide}] 업무 기억에 입구가 없다: {mark}/{TASK_MEMORY_MAP}")
+    if base.is_dir():
+        for d in sorted(p for p in base.iterdir() if p.is_dir() and not p.name.startswith((".", "_"))):
+            if d.name not in named:
+                warns.append(f"[{'/'.join(TASK_MEMORY_DIR)}/{d.name}] 가리키는 가이드가 없는 업무 기억 "
+                             "(guide_db 의 memory 칸에 이름을 적거나, 딸린 가이드를 등록할 것)")
+    projects = root / "projects"
+    if projects.is_dir():
+        for d in sorted(projects.glob("*/지식")):
+            if d.is_dir() and any(d.rglob("*.md")):
+                warns.append(f"[projects/{d.parent.name}/지식] 프로젝트 안에 쌓인 업무 기억 — "
+                             f"{'/'.join(TASK_MEMORY_DIR)}/<업무>/ 로 옮기고 가이드가 가리키게 할 것")
+    return warns

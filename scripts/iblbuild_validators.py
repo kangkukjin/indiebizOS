@@ -1323,7 +1323,7 @@ def compression_warnings(data: dict) -> list[str]:
 
 # 가이드 배선 가드는 iblbuild_guide_wiring.py 로 분할(2026-09-05, 1500줄 관문) — 이름은 여기서 재수출
 from iblbuild_guide_wiring import (  # noqa: E402,F401
-    validate_guide_wiring, _GUIDE_ORPHAN_BASELINE, guide_staleness_warnings,
+    validate_guide_wiring, _GUIDE_ORPHAN_BASELINE, guide_staleness_warnings, task_memory_warnings,
 )
 
 

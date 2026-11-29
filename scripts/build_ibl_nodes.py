@@ -151,6 +151,7 @@ from iblbuild_validators import (  # noqa: E402,F401
     validate_node_guides,
     validate_guide_wiring,
     guide_staleness_warnings,
+    task_memory_warnings,
     validate_enum_handler_branches,
     STANDARD_CORE_NODES,
     validate_standard_core,
@@ -732,6 +733,11 @@ def build(check: bool = False, validate_only: bool = False) -> int:
                 print(f"  \u26a0 {w}")
         else:
             print("[build_ibl_nodes] 가이드 부패 경고 없음 \u2713 (죽은 참조·고아 0)")
+        mwarns = task_memory_warnings(root)
+        if mwarns:
+            print(f"[build_ibl_nodes] 업무 기억 자리 경고(비차단): {len(mwarns)}건")
+            for w in mwarns:
+                print(f"  \u26a0 {w}")
 
     if validate_only:
         return 1 if (validation_failed or corpus_failed or fixture_failed or flow_failed or review_failed or side_effect_failed

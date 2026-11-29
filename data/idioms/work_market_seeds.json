@@ -1,0 +1,41 @@
+[
+  {
+    "alias": "일감수집",
+    "source_file": "work_market_collect.ibl",
+    "intent": "돈되는 보고서 취재의 첫 단계로 위시켓 모집 목록과 나라장터 직전 24시간 용역 공고를 한 번에 읽어 오늘 표본을 저장하고, 위시켓의 새 공고와 나라장터의 금액순·분류·낱말 세 갈래를 건수만큼만 받을 때. 낱말·분류·건수는 그날 볼 것에 맞춰 준다.",
+    "category": "phrase",
+    "source": "manual_seed",
+    "always_on": false,
+    "nodes": "self,table",
+    "tags": "manual,money_report",
+    "topic": "보고서/일감 시장",
+    "returns": "Record"
+  },
+  {
+    "intent": "돈되는 보고서를 쓰기 전에 오늘의 위시켓·나라장터 공고를 모으고 AI·교육·자동화 낱말이 든 나라장터 공고를 20건까지 함께 본다.",
+    "ibl_code": "#!ibl edition=2\n[fn:일감수집]{낱말:[\"AI\",\"인공지능\",\"교육\",\"자동화\"],건수:20}",
+    "category": "composition",
+    "source": "manual_seed",
+    "nodes": "self,table",
+    "tags": "manual,money_report",
+    "topic": "보고서/일감 시장"
+  },
+  {
+    "intent": "지켜보는 위시켓 공고가 아직 모집 중인지와 지원자 수가 어떻게 달라졌는지, 나라장터 공고의 계약 방법·업종 제한·참가 가능 지역·첨부 문서를 원문에서 한 번에 확인하고 날짜별 관측으로 남긴다.",
+    "ibl_code": "#!ibl edition=2\n[self:script]{id:\"일감공고상세\",args:{urls:[\"https://project.wishket.com/project/159894/\"],bid_nos:[\"R26BK01863470\"],track:true}}",
+    "category": "composition",
+    "source": "manual_seed",
+    "nodes": "self",
+    "tags": "manual,money_report",
+    "topic": "보고서/일감 시장"
+  },
+  {
+    "intent": "지난 2주 동안 저장된 나라장터 표본에서 제목에 앵커·RISE가 든 용역이 날마다 몇 건이었는지와 그 공고들을 새 조회 없이 금액순으로 본다.",
+    "ibl_code": "#!ibl edition=2\n$r = [self:script]{id:\"일감표본조회\",args:{source:\"g2b\",days:14,words:[\"앵커\",\"RISE\"],limit:20}}\n{by_day:$r.by_day,count:$r.count,items:$r.items}",
+    "category": "composition",
+    "source": "manual_seed",
+    "nodes": "self",
+    "tags": "manual,money_report",
+    "topic": "보고서/일감 시장"
+  }
+]

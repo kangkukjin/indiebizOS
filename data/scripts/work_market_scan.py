@@ -223,6 +223,14 @@ def compare_sample(scan, folder, today):
     seen = {sample_key(r) for r in prior}
     for row in scan["items"]:
         row["new_to_sample"] = sample_key(row) not in seen if previous else None
+    # 같은 날 다시 조사하면 조회 구간(직전 24시간·최신 3쪽)이 밀린다. 앞선 조사에서 본 행을 버리면
+    # 그 행은 어느 날짜 표본에도 남지 않으므로, 그날 표본은 그날 본 것의 합으로 둔다.
+    fresh = {sample_key(r) for r in scan["items"]}
+    earlier = [r for r in (json.loads(target.read_text(encoding="utf-8")) if target.exists() else [])
+               if sample_key(r) not in fresh]
+    if earlier:
+        scan["items"] = scan["items"] + earlier
+        scan["scope"] += f" + 같은 날 앞선 조사에서 본 {len(earlier)}건"
     atomic_json(target, scan["items"])
     scan["previous_date"] = previous.stem if previous else None
 

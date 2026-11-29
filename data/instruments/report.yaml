@@ -108,4 +108,5 @@ modes:
       - label: ✍ 새 유튜브 AI 팁 보고서 작성
         action: '[others:delegate]{scope: "system", message: "유튜브 AI 팁 보고서 써줘", from_agent: "정기보고앱"}'
       - label: 돈되는 보고서 작성·발행
-        action: '[others:delegate]{scope: "system", message: "돈되는 보고서를 data/guides/money_report.md에 따라 오늘 날짜로 작성하고 공유창고 HTML까지 발행해줘.", from_agent: "정기보고앱"}'
+        # 돈되는 보고서는 창업 프로젝트의 에이전트가 쓴다(2026-11-29) — 산출물과 사용자 기억이 그 프로젝트에 있다. 일감 시장 기억은 data/task_memory/일감찾기.
+        action: '[others:delegate]{scope: "cross", agent_id: "창업/창업", message: "돈되는 보고서를 data/guides/money_report.md에 따라 오늘 날짜로 작성하고 공유창고 레벨 4 HTML까지 발행해줘. 가이드가 밝힌 업무 기억 자리의 지도.md와 지금_볼_자리.md를 먼저 읽고, 오늘 알게 된 것은 해당 낱장에 적어줘.", from_agent: "정기보고앱"}'

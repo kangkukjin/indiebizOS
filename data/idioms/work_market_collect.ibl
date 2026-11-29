@@ -1,0 +1,18 @@
+#!ibl edition=2
+[def:일감수집]($낱말=["AI","인공지능","데이터","자동화","교육"],$분류="ICT 서비스",$건수=15) {
+  $w = [self:script]{id:"일감공고수집",args:{source:"wishket",track:true}}
+  $g = [self:script]{id:"일감공고수집",args:{source:"g2b",track:true}}
+  $오늘 = $g.observed_at[0:10]
+  $새 = $w.items >> [table:filter]{where:($r)=>get($r,"new_to_sample",false)==true}
+  $칸 = ["title","agency","price","deadline","kind","category","category_detail","new_to_sample","bid_no","url"]
+  $낱말표 = [self:script]{id:"일감표본조회",args:{source:$g.series,from:$오늘,to:$오늘,words:$낱말,limit:$건수}}
+  return {
+    위시켓:{scope:$w.scope,warnings:$w.warnings,count:len($w.items),new_count:len($새),
+      새공고:$새 >> [table:select]{columns:["title","price_text","period","kind","summary","posted","access","url"]}},
+    나라장터:{scope:$g.scope,warnings:$g.warnings,series:$g.series,count:len($g.items),
+      금액순:$g.items >> [table:sort]{by:"price",descending:true} >> [table:take]{n:$건수} >> [table:select]{columns:$칸},
+      분류:$g.items >> [table:filter]{where:($r)=>$r.category==$분류} >> [table:sort]{by:"price",descending:true} >> [table:take]{n:$건수} >> [table:select]{columns:$칸},
+      낱말:$낱말표.items,낱말_건수:$낱말표.count},
+    note:"두 원천을 track:true로 읽어 오늘 표본을 저장했다. 위시켓 새공고 = 직전 조사일 표본에 없던 것. 나라장터는 금액순·분류·낱말 세 갈래로 각각 건수만큼만 실었다 — 다른 기준으로 더 보려면 일감표본조회를 source와 오늘 날짜(from·to)로 부른다(새 조회 없음). series가 nia면 전국 조회가 실패해 한 기관 표본으로 좁아진 날이다."
+  }
+}

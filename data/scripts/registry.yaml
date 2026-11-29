@@ -1860,6 +1860,21 @@ python_libraries:
   interpreter: python
   registered_at: '2026-09-07T20:13:14'
   timeout: 300
+일감공고상세:
+  created_at: '2026-11-29T08:37:00.145299+00:00'
+  description: '일감 공고의 상세를 한 건씩 읽는다(한 번에 8건까지). args: urls(위시켓 공고 주소 목록)·bid_nos(나라장터
+    공고번호 또는 공고 주소 목록)·track(true면 공고마다 날짜별 관측을 outputs/money_reports/samples/detail/에
+    쌓고 seen으로 지난 관측을 함께 낸다). 위시켓 행: status(모집 중 등)·kind·posted·deadline·applicants(지원자
+    수)·price_text·period·start·location·body(로그인 없이 보이는 업무 내용 앞부분)·hidden(로그인해야 보이는
+    절). 나라장터 행: status·kind·re_notice·category·posted·bid_begin·deadline·price(추정가격,
+    부가세 제외)·budget(배정예산)·contract_method·award_method·joint·license_limited·licenses(업종
+    제한 이름)·regions(참가 가능 지역)·performance_limited·designated·attachments(공고문·과업지시서·제안요청서의
+    이름과 주소). 담당자 이름과 연락처는 싣지 않는다. 위시켓은 요청 사이 5초를 쉰다.'
+  file: work_market_detail.py
+  interpreter: python
+  registered_at: '2026-11-29T08:37:00.145283+00:00'
+  registration_updated_at: '2026-11-29T08:37:00.145301+00:00'
+  timeout: 180
 일감공고수집:
   created_at: null
   description: 위시켓 공개 모집 최신 3쪽 또는 나라장터 직전 24시간의 전국 용역 공고 전체를 읽는다. args의 source는 wishket
@@ -1873,6 +1888,20 @@ python_libraries:
   registered_at: '2026-11-14T08:38:59.684817+00:00'
   registration_updated_at: '2026-11-14T08:38:59.684825+00:00'
   timeout: 240
+일감표본조회:
+  created_at: '2026-11-29T08:36:59.597353+00:00'
+  description: '저장된 날짜별 일감 표본(일감공고수집 track:true가 outputs/money_reports/samples/에 남긴
+    것)을 다시 읽는다. 새 조회는 하지 않는다. 낱말·분류·발주기관·금액으로 걸러 날짜별 건수(by_day)와 공고 목록(items: first_seen·last_seen·days_seen·price_number가
+    붙는다)을 낸다. args: source(g2b|wishket|nia, 기본 g2b)·days(최근 며칠치, 기본 14) 또는 from·to(YYYY-MM-DD)·words(제목·기관·분류
+    가운데 하나라도 들면 일치)·exclude·category·agency·kind·min_price·max_price·open_only(마감
+    안 지난 것만)·sort(price|first_seen|last_seen|days_seen|deadline)·limit(기본 40). bid_no
+    또는 url을 주면 그 공고 한 건이 실린 날들을 낸다. 나라장터 표본은 날마다 직전 24시간만 담으므로 이틀 이상 실린 공고는 변경·재공고이고,
+    위시켓 표본은 그날의 모집 중 최신 30건이라 표본에서 빠졌다고 마감은 아니다.'
+  file: work_market_samples.py
+  interpreter: python
+  registered_at: '2026-11-29T08:36:59.597343+00:00'
+  registration_updated_at: '2026-11-29T08:36:59.597354+00:00'
+  timeout: 60
 잔여추정:
   description: '탐색 잔여 측정(Wilson CI 추정 + 미관측 표본) — 구 self:residual 대체. args: mode(estimate|sample),
     estimate=relevant·sampled(별칭 n)·unseen(별칭 pool), sample=n·q(별칭 query)·kind·path·seen·start·end·ext(별칭

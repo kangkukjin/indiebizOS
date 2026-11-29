@@ -178,9 +178,18 @@ def _handle_used(tool_input: dict) -> str:
     source = (tool_input.get("source") or "bunjang").lower()
     limit = int(tool_input.get("limit", 15))
     region = tool_input.get("region")
+    sold = tool_input.get("sold", False)
+    if not isinstance(sold, bool):
+        return format_json({"success": False, "error_type": "invalid_argument", "items": [],
+                            "error": "sold 는 true/false 여야 합니다(true=판매완료 매물만)."})
+    if sold and source in ("danggeun", "joongna", "naver"):
+        # 원천이 주지 않는 것을 0건으로 답하지 않는다(2026-11-29 실측: 당근 검색은 어떤 인자로도 판매중 글만 준다).
+        return format_json({"success": False, "error_type": "unsupported_option", "source": source, "items": [],
+                            "error": "sold:true(판매완료 매물만)는 source=bunjang 에서만 지원합니다. 당근 검색은 판매중 "
+                                     "글만 돌려주고, 이 도구의 중고나라·네이버 카페 조회는 판매 상태를 읽지 않습니다."})
 
     if source == "bunjang":
-        res = _tu.search_bunjang(query, limit=limit, region=region)
+        res = _tu.search_bunjang(query, limit=limit, region=region, sold=sold)
     elif source == "joongna":
         res = _tu.search_joongna(query, limit=limit)
     elif source == "naver":

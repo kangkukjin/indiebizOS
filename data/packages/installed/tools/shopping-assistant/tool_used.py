@@ -9,6 +9,8 @@ tool_used.py — 중고 C2C 매물 검색 어댑터 ([sense:used] 결정화)
 소스별 접근(2026-07-12 실측 확정):
 - bunjang : /api/search/v8/web/search → mainGrid 매물과 커서(2026-11-10 확인).
             외부·유료 광고 및 추천 목록 제외. 위치 미제공은 미확인으로 보존.
+            판매 상태(2026-11-29 실측): 인자 없이 물으면 판매중만 온다. status=SOLD_OUT 은 판매중에
+            판매완료를 '더해' 준다(판매완료만이 아니다) — sold 조회는 그 응답에서 판매완료 행만 남긴다.
 - joongna : web.joongna.com/search RSC 스트림(self.__next_f)에 seq/title/price/url. best-effort.
 - danggeun: 2단 — ①지역 해소 /kr/api/v1/regions/keyword ②검색 /kr/search/buy-sell/?in=x-{id}&q=
             를 쿠키 세션으로 따라가(301 이 search_region 쿠키로 동네를 넘긴다) SSR HTML 의
@@ -79,9 +81,11 @@ BUNJANG_PAGE_SIZE = 40
 BUNJANG_REGION_SCAN_PAGES = 5          # 최신순 커서 최대 쪽 수; 매물 수도 별도로 200건 제한
 
 
-def _bunjang_page(query, cursor, n):
+def _bunjang_page(query, cursor, n, sold=False):
     url = "https://api.bunjang.co.kr/api/search/v8/web/search"
     params = {"q": query, "policyKey": "pw.product.keyword", "sort": "latest", "size": n}
+    if sold:
+        params["status"] = "SOLD_OUT"      # 판매중+판매완료가 섞여 온다 — 거르는 일은 search_bunjang 이 한다
     if cursor is not None:
         params["cursor"] = cursor
     text, code = _get(url, params=params)
@@ -120,11 +124,17 @@ def _bunjang_record(it, loc):
         # R7 — meta 에 접힌 거래 지역·거래완료 여부의 구조 칸
         "location": loc or None,
         "sold": status == "판매완료" if status else None,
+        # 글이 마지막으로 바뀐 시각(원천 표기 그대로). 판매완료 행에서는 팔린 때의 근사다 — 한 달에 몇 건
+        # 팔렸는지를 읽으려면 이 칸이 있어야 한다(2026-11-29).
+        "updated_at": it.get("updatedAt") or None,
     }
 
 
-def search_bunjang(query, limit=20, region=None):
-    """최신순 매물 커서 조회. 최대 5쪽·200매물, region은 위치 후필터이며 미표기는 제외한다."""
+def search_bunjang(query, limit=20, region=None, sold=False):
+    """최신순 매물 커서 조회. 최대 5쪽·200매물, region은 위치 후필터이며 미표기는 제외한다.
+
+    sold=True 면 판매완료 매물만 남긴다. 원천은 판매중과 섞어 주므로 훑은 행(scanned)이 남긴 행보다 많다.
+    """
     if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
         return {"success": False, "source": "bunjang", "error": "limit은 양의 정수여야 합니다", "items": []}
     n, pages = BUNJANG_PAGE_SIZE, BUNJANG_REGION_SCAN_PAGES
@@ -133,7 +143,7 @@ def search_bunjang(query, limit=20, region=None):
     cursor, cursors, product_ids = None, set(), set()
     try:
         for _ in range(pages):
-            data = _bunjang_page(query, cursor, n)
+            data = _bunjang_page(query, cursor, n, sold=sold)
             rows = data["list"]
             if num_found is None and isinstance(data.get("num_found"), int):
                 num_found = data["num_found"]
@@ -153,6 +163,8 @@ def search_bunjang(query, limit=20, region=None):
                     break
                 product_ids.add(pid)
                 scanned += 1
+                if sold and it.get("status") != "SOLD_OUT":
+                    continue
                 loc = (it.get("location") or "").strip()
                 if region:
                     if not loc:
@@ -179,15 +191,19 @@ def search_bunjang(query, limit=20, region=None):
             return {"success": False, "source": "bunjang", "error": f"번개장터 조회 실패: {e}", "items": []}
         # 앞 쪽에서 모은 행은 보존하고 나머지 쪽의 실패를 원천 절단으로 신고한다.
         return {"source": "bunjang", "total": len(records), "items": records,
+                **({"sold_only": True} if sold else {}),
                 # truncation-scope: source — 뒤 쪽 조회 실패로 훑기가 끊겼다
                 "scanned": scanned, "unlocated": unlocated, "truncated": True,
                 "truncations": [{"scope": "source", "reason": "fetch_error", "scanned": scanned,
                                  "retained": len(records), "error": str(e)[:200]}]}
 
     res = {"source": "bunjang", "total": len(records), "items": records}
-    if num_found is not None:
+    if sold:
+        res["sold_only"] = True
+    elif num_found is not None:
+        # sold 조회의 totalCount 는 판매중+판매완료 합이라 판매완료 모집단이 아니다 — 싣지 않는다.
         res["total_estimate"] = num_found          # 원천이 말한 검색 모집단(전국, 추정치)
-    if region or (len(records) < limit and not exhausted):
+    if region or sold or (len(records) < limit and not exhausted):
         if region:
             res["region"] = region
         res["scanned"] = scanned                  # 훑은 원천 행 수(전국 최신순)
@@ -203,6 +219,10 @@ def search_bunjang(query, limit=20, region=None):
             res["note"] = (res.get("note", "") + f" 전국 최신 {scanned}건 중 위치에 '{region}' 이 든 매물만 "
                            f"남겼습니다(위치 미표기 {unlocated}건은 판정 불가로 제외). "
                            "0건으로 지역 매물 부재를 단정할 수 없습니다. 동네 검색은 source=danggeun을 쓰세요.").strip()
+        if sold:
+            res["note"] = (res.get("note", "") + f" 판매중과 섞여 온 최신 {scanned}건에서 판매완료 매물만 남겼습니다. "
+                           "가격은 판매자가 마지막에 적은 표시가라 실제 결제액과 다를 수 있고, 판매완료로 바꾸지 않은 "
+                           "거래는 보이지 않습니다. updated_at 은 글이 마지막으로 바뀐 시각입니다(팔린 때의 근사).").strip()
     return res
 
 

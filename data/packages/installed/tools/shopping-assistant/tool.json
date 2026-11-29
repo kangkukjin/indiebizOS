@@ -82,6 +82,11 @@
             "type": "integer",
             "description": "결과 개수 (기본 15)",
             "default": 15
+          },
+          "sold": {
+            "type": "boolean",
+            "description": "true=판매완료 매물만(source=bunjang 전용 — 실제로 팔린 값·팔린 때를 읽을 때). 기본 false=판매 중 매물",
+            "default": false
           }
         },
         "required": [

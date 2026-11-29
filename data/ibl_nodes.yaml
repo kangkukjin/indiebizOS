@@ -2292,6 +2292,7 @@ nodes:
           source=danggeun: '[sense:used]{source: "danggeun", query: "자전거", region: "역삼동", limit: 5}'
           source=joongna: '[sense:used]{source: "joongna", query: "자전거", limit: 5}'
           source=naver: '[sense:used]{source: "naver", query: "자전거", limit: 5}'
+          sold=true: '[sense:used]{source: "bunjang", query: "게임보이 어드밴스 SP", sold: true, limit: 3}'
         description: 중고 C2C 매물 검색 (source 분기). 당근·번개장터·중고나라·네이버카페 중고 매물을 items 통화로. 자주 하는 중고 검색을 어휘화.
         group: research
         target_description: '중고 거래 매물 검색. source로 플랫폼 선택.
@@ -2304,12 +2305,14 @@ nodes:
 
           - source=naver: 네이버 카페 통합검색(중고나라 카페 등 게시글).
 
-          query=검색어(필수). limit=개수(기본15). region=지역 필터(bunjang=위치 substring 후필터 / danggeun=동네 스코프, 필수).'
+          query=검색어(필수). limit=개수(기본15). region=지역 필터(bunjang=위치 substring 후필터 / danggeun=동네 스코프, 필수).
+
+          - sold=true: 판매완료 매물만(source=bunjang 전용). 실제로 팔린 값과 팔린 때를 읽을 때 쓴다 — 판매 중인 글의 값은 팔리지 않고 남은 글의 값이다. 원천이 판매중과 섞어 주므로 최대 5쪽·200매물을 훑어 판매완료만 남긴다(scanned=훑은 수, 못 채우면 truncations scan_limit). 가격은 판매자가 마지막에 적은 표시가(실제 결제액과 다를 수 있음), updated_at=글이 마지막으로 바뀐 시각(팔린 때의 근사). 판매완료로 바꾸지 않은 거래는 보이지 않는다. 다른 source 는 unsupported_option 으로 거절한다(당근 검색은 판매중 글만 준다 — 2026-11-29 실측).'
         target_key: query
         router: handler
         tool: used_search
         scope: workspace
-        implementation: source 분기 — bunjang=api.bunjang.co.kr/api/search/v8/web/search(policyKey=pw.product.keyword, sort=latest, 커서 페이지; mainGrid PRODUCT만 반환·광고/추천 제외; 최대 5쪽·200매물, region 위치 후필터·미표기 제외, scanned·unlocated·scan_limit 신고) / danggeun=regions/keyword 지역해소→/kr/search/buy-sell Remix 로더 JSON(_data=routes/kr.search.buy-sell._index)의 buySellArticles(구조 미발견=source_changed, 0건=최대 3회 재시도 후 empty_notes) / joongna=web RSC 파싱 / naver=api_call cafearticle. tool_used.py.
+        implementation: source 분기 — bunjang=api.bunjang.co.kr/api/search/v8/web/search(policyKey=pw.product.keyword, sort=latest, 커서 페이지; mainGrid PRODUCT만 반환·광고/추천 제외; 최대 5쪽·200매물, region 위치 후필터·미표기 제외, scanned·unlocated·scan_limit 신고; sold=true 면 status=SOLD_OUT 을 더해 묻고(원천은 판매중+판매완료를 섞어 준다) 판매완료 행만 남기며 total_estimate 는 싣지 않는다) / danggeun=regions/keyword 지역해소→/kr/search/buy-sell Remix 로더 JSON(_data=routes/kr.search.buy-sell._index)의 buySellArticles(구조 미발견=source_changed, 0건=최대 3회 재시도 후 empty_notes) / joongna=web RSC 파싱 / naver=api_call cafearticle. tool_used.py.
         keywords:
         - 중고
         - 중고거래

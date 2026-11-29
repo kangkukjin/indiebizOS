@@ -129,7 +129,8 @@ def test_danggeun_requires_region_and_matching_scope(monkeypatch):
 
 def test_used_declares_every_source_variant():
     decl = yaml.safe_load((TOOLS / "shopping-assistant/ibl_actions.yaml").read_text())["actions"]["used"]
-    assert set(decl["shape_variants"]) == {"source=danggeun", "source=joongna", "source=naver"}
+    # 원천마다 한 변형, 그리고 판매완료만 남기는 조회(2026-11-29) 한 변형.
+    assert set(decl["shape_variants"]) == {"source=danggeun", "source=joongna", "source=naver", "sold=true"}
 
 
 # ── B79-4 번개장터 ─────────────────────────────────────────────────────────
@@ -138,7 +139,7 @@ def _bunjang(monkeypatch, pages, num_found=1000):
     mod = module("shopping-assistant", "tool_used")
     seen = []
 
-    def fake_page(query, cursor, n):
+    def fake_page(query, cursor, n, sold=False):
         page = int(cursor) if cursor else 0
         seen.append(page)
         rows = pages[page] if page < len(pages) else []

@@ -112,3 +112,69 @@ def test_http_failure_is_not_empty(monkeypatch):
     monkeypatch.setattr(mod, "_get", lambda *a, **kw: ("Not Found", 404))
     result = mod.search_bunjang("RAM")
     assert result["success"] is False and "HTTP 404" in result["error"]
+
+
+# ---- 판매완료 조회(sold=true, 2026-11-29) ----
+# 실측한 원천 계약: 인자 없이 물으면 판매중만, status=SOLD_OUT 은 판매중에 판매완료를 더해 준다.
+
+def test_sold_asks_for_sold_out_and_keeps_only_sold_rows(monkeypatch):
+    mod, calls = source(monkeypatch, [response([
+        product(1), product(2, status="SOLD_OUT", updatedAt="2026-11-20T01:02:03Z"),
+        product(3, status="RESERVED"), product(4, status="SOLD_OUT"),
+    ], total=75)])
+    result = mod.search_bunjang("RAM", limit=10, sold=True)
+    assert calls[0][1]["status"] == "SOLD_OUT"
+    assert [r["title"] for r in result["items"]] == ["RAM 2", "RAM 4"]
+    assert all(r["sold"] is True for r in result["items"])
+    assert result["items"][0]["updated_at"] == "2026-11-20T01:02:03Z" and result["items"][1]["updated_at"] is None
+    assert result["sold_only"] is True and result["scanned"] == 4
+    # 원천의 totalCount 는 판매중+판매완료 합이라 판매완료 모집단으로 싣지 않는다.
+    assert "total_estimate" not in result
+    assert "표시가" in result["note"] and "truncations" not in result
+
+
+def test_default_search_does_not_send_status(monkeypatch):
+    mod, calls = source(monkeypatch, [response([product(1, updatedAt="2026-11-29T00:00:00Z")], total=1)])
+    result = mod.search_bunjang("RAM", limit=10)
+    assert "status" not in calls[0][1]
+    assert "sold_only" not in result and result["total_estimate"] == 1
+    assert result["items"][0]["updated_at"] == "2026-11-29T00:00:00Z"
+
+
+def test_sold_scan_limit_is_reported_when_sold_rows_are_scarce(monkeypatch):
+    # 다섯 쪽 내내 판매중만 오면 판매완료 0건은 '없음'이 아니라 '훑은 표본에 없음'이다.
+    pages = [response([product(p * 40 + i + 1) for i in range(40)], str(p + 1)) for p in range(5)]
+    mod, calls = source(monkeypatch, pages)
+    result = mod.search_bunjang("RAM", limit=5, sold=True)
+    assert len(calls) == 5 and all(c[1]["status"] == "SOLD_OUT" for c in calls)
+    assert result["items"] == [] and result["scanned"] == 200
+    assert result["truncations"][0]["reason"] == "scan_limit"
+
+
+def test_sold_stops_when_limit_is_filled(monkeypatch):
+    mod, calls = source(monkeypatch, [response([product(i, status="SOLD_OUT") for i in range(1, 41)], "next")])
+    result = mod.search_bunjang("RAM", limit=3, sold=True)
+    assert len(calls) == 1 and len(result["items"]) == 3 and "truncations" not in result
+
+
+def _used(tool_input):
+    from types import SimpleNamespace
+    return json.loads(module("handler").execute(tool_input, SimpleNamespace(tool_name="used_search")))
+
+
+@pytest.mark.parametrize("src", ["danggeun", "joongna", "naver"])
+def test_sold_on_sources_without_sold_listings_is_refused_not_empty(src):
+    # 당근 검색은 어떤 인자로도 판매중 글만 준다(2026-11-29 실측) — 0건으로 답하면 '팔린 것 없음'으로 읽힌다.
+    result = _used({"query": "자전거", "source": src, "region": "역삼동", "sold": True})
+    assert result["success"] is False and result["error_type"] == "unsupported_option"
+    assert result["items"] == [] and "bunjang" in result["error"]
+
+
+def test_sold_must_be_boolean():
+    result = _used({"query": "자전거", "sold": "yes"})
+    assert result["success"] is False and result["error_type"] == "invalid_argument"
+
+
+def test_unknown_source_with_sold_still_reports_unknown_source():
+    result = _used({"query": "자전거", "source": "ebay", "sold": True})
+    assert result["success"] is False and "알 수 없는 source" in result["error"]

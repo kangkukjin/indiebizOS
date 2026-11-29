@@ -297,6 +297,26 @@ class PromptBuilder:
                 break
         return "\n".join(out)
 
+    @staticmethod
+    def _without_evidence(text: str) -> str:
+        """문서의 `## 근거` 절을 뺀 글. 그 절은 단언마다의 판본 지문(JSON)으로, 회상 때 기계가 원천의 변화를 대조하는
+        자료다 — 모델이 읽어 쓸 것이 없다. 이 주입(2026-09-05)은 그 절이 생기기(2026-10-18) 전에 "문서 통째"로
+        지어졌고, 뒤에 생긴 절이 그대로 따라 들어와 프로젝트 문서 22개 전부에서 평균 30%(13~44%)를 차지했다(2026-11-29 실측).
+        문서 자체는 건드리지 않는다. 단언 줄 끝의 표식(확신·시각·ref)은 사람과 에이전트가 고치는 줄이라 그대로 둔다.
+        절이 있던 자리에는 한 줄을 남긴다 — 파일에는 그 절이 있고 시스템이 관리한다는 것을 알아야, 문서를 통째로
+        다시 쓰는 일이 그 절을 지우지 않는다(지우면 단언의 ref 가 가리킬 근거가 없어 동기화가 거절된다)."""
+        try:
+            import tree_doc
+            from forage_evidence_doc import SECTION
+            before, section, after = tree_doc.split_section(text, SECTION)
+        except Exception:  # noqa: BLE001 — 가르지 못하면 종전대로 통째
+            return text
+        if not section:
+            return text
+        note = (SECTION + "\n(단언마다의 판본 지문 — 시스템이 만들고 회상 때 대조한다. 여기에는 싣지 않았다. "
+                "문서 파일을 고칠 때는 파일에 있는 이 절을 그대로 둔다.)")
+        return before.rstrip("\n") + "\n\n" + note + "\n\n" + after.lstrip("\n")
+
     def _project_memory_block(self, project_path: str) -> str:
         if not project_path or project_path.strip() in (".", ""):
             return ""
@@ -312,15 +332,16 @@ class PromptBuilder:
         text = self._read_cached(f"project_memory:{doc}", path).strip()
         if not text:
             return ""
+        text = self._without_evidence(text).strip()   # 상한(24KB)도 근거 절을 뺀 글로 잰다
         if len(text.encode("utf-8")) > self._PROJECT_MEMORY_MAX:   # 지침의 24KB 는 바이트 기준
             text = text.encode("utf-8")[: self._PROJECT_MEMORY_MAX].decode("utf-8", "ignore") + "\n… (문서가 정리 기준을 넘어 잘림 — 재조사 때 압축하라)"
         inherited = self._project_memory_inherited(project_path)
         if inherited:
             text += "\n\n## 상속 관습 (상위 폴더에서 물려받음 — ↓ 표식·기질)\n" + inherited
         return (
-            '<project_memory note="이 프로젝트 폴더의 포식 기억(정본 문서 통째, 항상 실림) — 폴더에 무엇이 어디 사는지·'
+            '<project_memory note="이 프로젝트 폴더의 포식 기억(정본 문서, 기계용 근거 절만 빼고 항상 실림) — 폴더에 무엇이 어디 사는지·'
             '산출물 자리·규약·죽은 가지. 폴더·자료·산출물 질문은 검색보다 이것부터. 새로 안 것(예외·이사·틀린 단언)은 답만 하지 말고 '
-            f'[self:forage]{{op: \"note\", layer: \"map\", locus: \"{project_path}\", kind: …, claim: \"<한 줄>\"}} 로 그 자리에서 남기고, '
+            f'[self:forage]{{op: \"note\", locus: \"{project_path}\", kind: …, claim: \"<한 줄>\"}} 로 그 자리에서 남기고, '
             '문서의 ## 갱신 기록 에 일시와 한 줄을 붙인다. 사용자가 고친 줄은 선언이다." '
             f'doc="{doc}">\n'
             + text + "\n</project_memory>"

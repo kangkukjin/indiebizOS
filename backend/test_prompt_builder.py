@@ -152,3 +152,45 @@ def test_driver_primary_delivers_only_entry_and_full_describe_remains_available(
         {'content': (root / 'data/guides/remote_pc_execution.md').read_text()},
         {'section': '재관측과 전송 재시도'})
     assert 'transfer_id' in view['content'] and '원격 read에는 offset·limit가 없다' in view['content']
+
+
+def test_project_memory_is_injected_without_the_machine_evidence_section(tmp_path, monkeypatch):
+    """프로젝트 포식 문서의 `## 근거` 절(단언별 판본 지문 JSON)은 프롬프트에 싣지 않는다 (2026-11-29).
+
+    그 절은 회상 때 기계가 원천의 변화를 대조하는 자료다. 주입은 그 절이 생기기 전에 "문서 통째"로 지어져서
+    프로젝트 문서 22개 전부에서 평균 30%가 해시와 작업 열쇠였다. 문서 파일은 그대로 두고, 실을 때만 뺀다.
+    """
+    import forage_doc
+    from prompt_builder import PromptBuilder
+    evidence = ('## 근거\n\n```json\n{\n  "schema_version": 1,\n  "claims": [{"id": "' + "a" * 32
+                + '", "provenance": {"claim_digest": "' + "f" * 64 + '"}}]\n}\n```\n')
+    body = ("# 포식 기억 — /p\n\n> 요약 한 줄\n\n## 자리\n- outputs/ 에 보고서\n\n## 단언\n### /p\n"
+            f"- [identity] ⚑ 시험 프로젝트 ‹0.70 · 2026-11-29 · ref:{'a' * 32}›\n\n")
+    ledger = "## 갱신 기록\n- 2026-11-29 — 첫 조사\n"
+    doc = tmp_path / "memory.md"
+    doc.write_text(body + evidence + "\n" + ledger, encoding="utf-8")
+    monkeypatch.setattr(forage_doc, "doc_path_at", lambda body_name, root: str(doc))
+
+    builder = PromptBuilder.__new__(PromptBuilder)
+    monkeypatch.setattr(builder, "_read_cached", lambda key, path: path.read_text(encoding="utf-8"), raising=False)
+    monkeypatch.setattr(PromptBuilder, "_project_memory_inherited", staticmethod(lambda project_path: ""))
+    block = builder._project_memory_block(str(tmp_path))
+
+    assert "claim_digest" not in block and "```json" not in block and "f" * 64 not in block
+    # 절 밖의 글은 그대로다 — 단언 줄의 표식(ref 포함)도, 갱신 기록도.
+    assert f"ref:{'a' * 32}›" in block and "- 2026-11-29 — 첫 조사" in block and "## 자리" in block
+    # 절이 있던 자리에는 한 줄이 남는다: 파일에는 그 절이 있고 고칠 때 그대로 두라는 것.
+    assert "## 근거\n(단언마다의 판본 지문" in block and "그대로 둔다" in block
+    # (구획 머리의 안내문에도 "## 갱신 기록"이라는 말이 있어, 문서 본문의 것은 뒤에서부터 찾는다.)
+    assert block.index("## 단언") < block.index("## 근거\n(") < block.rindex("## 갱신 기록")
+    assert doc.read_text(encoding="utf-8") == body + evidence + "\n" + ledger       # 문서 파일은 건드리지 않는다
+
+    # 근거 절이 없는 문서는 한 글자도 바뀌지 않는다.
+    plain = body + ledger
+    assert PromptBuilder._without_evidence(plain) == plain
+
+    # 상한(24KB)은 근거 절을 뺀 글로 잰다 — 지문이 본문을 밀어내 잘리게 하지 않는다.
+    big = '## 근거\n\n```json\n{"schema_version": 1, "claims": [], "pad": "' + "0" * 30_000 + '"}\n```\n'
+    doc.write_text(body + big + "\n" + ledger, encoding="utf-8")
+    block = builder._project_memory_block(str(tmp_path))
+    assert "잘림" not in block and "- 2026-11-29 — 첫 조사" in block

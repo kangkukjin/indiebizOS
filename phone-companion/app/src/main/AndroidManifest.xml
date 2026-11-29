@@ -25,9 +25,12 @@
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
-    <!-- 위치 ([sense:here] 온디맨드 1회 조회 — 상시/백그라운드 수집 안 함) -->
+    <!-- 위치 ([sense:here] 온디맨드 1회 조회 — 상시 수집 안 함).
+         중앙의 원격 조회는 앱이 화면 밖일 때 오므로 Android 10+ 에서는 '항상 허용'
+         (ACCESS_BACKGROUND_LOCATION)이 있어야 좌표를 받는다. Android 11+ 는 설정에서만 고를 수 있다. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <!-- 마이크 ([sense:listen] 온디맨드 받아쓰기/녹음) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- 카메라 ([sense:see] 온디맨드 촬영) -->

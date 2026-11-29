@@ -290,15 +290,15 @@ object PhoneActions {
                 .addOnSuccessListener { loc -> holder[0] = loc; latch.countDown() }
                 .addOnFailureListener { e -> errMsg[0] = e.message; latch.countDown() }
         } catch (se: SecurityException) {
-            return """{"error":"위치 권한 거부(SecurityException)"}"""
+            return locationFailure(ctx, fine, "위치 권한 거부(SecurityException)", "LOCATION_SECURITY_EXCEPTION")
         }
         if (!latch.await(15, TimeUnit.SECONDS)) {
-            return """{"error":"위치 조회 시간초과(15초)"}"""
+            return locationFailure(ctx, fine, "위치 조회 시간초과(15초)", "LOCATION_TIMEOUT")
         }
         val loc = holder[0]
-            ?: return JSONObject().put("error", errMsg[0] ?: "위치 서비스는 켜져 있으나 현재 좌표를 얻지 못했습니다. 수신 가능한 곳에서 다시 조회하세요.")
-                .put("code", if (errMsg[0] != null) "LOCATION_PROVIDER_ERROR" else "LOCATION_UNAVAILABLE")
-                .put("permission", if (fine) "fine" else "coarse").toString()
+            ?: return locationFailure(ctx, fine,
+                errMsg[0] ?: "위치 서비스는 켜져 있으나 현재 좌표를 얻지 못했습니다. 수신 가능한 곳에서 다시 조회하세요.",
+                if (errMsg[0] != null) "LOCATION_PROVIDER_ERROR" else "LOCATION_UNAVAILABLE")
         val out = JSONObject()
             .put("lat", loc.latitude)
             .put("lng", loc.longitude)
@@ -311,6 +311,37 @@ object PhoneActions {
             if (!addrs.isNullOrEmpty()) out.put("address", addrs[0].getAddressLine(0))
         } catch (_: Throwable) {}
         return out.toString()
+    }
+
+    /**
+     * 좌표를 못 얻었을 때 원인을 가른다. Android 10+ 는 앱(uid)이 화면에 없고 위치 유형 FGS 도
+     * 없으면 '항상 허용'(ACCESS_BACKGROUND_LOCATION) 없이는 fused 가 즉시 null 을 준다 —
+     * 이 경우를 수신 불량으로 단정하지 않고 권한 원인으로 알린다.
+     */
+    private fun locationFailure(ctx: android.content.Context, fine: Boolean, fallback: String, fallbackCode: String): String {
+        val background = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            ctx.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val am = ctx.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val uid = android.os.Process.myUid()
+        val importance = try {
+            am.runningAppProcesses?.filter { it.uid == uid }?.minOfOrNull { it.importance }
+        } catch (_: Throwable) { null }
+        // IMPORTANCE_FOREGROUND(100) 이하만 위치 접근상 '포그라운드'. 일반 FGS(125)는 해당 안 됨.
+        val foreground = importance != null &&
+            importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        val out = JSONObject()
+        if (!background && !foreground) {
+            out.put("error", "백그라운드 위치 권한 없음 — 앱이 화면 밖일 때는 위치를 받을 수 없습니다. " +
+                "폰 설정 → 앱 → IndieBiz → 권한 → 위치 → '항상 허용'을 선택하세요.")
+                .put("code", "BACKGROUND_LOCATION_DENIED")
+        } else {
+            out.put("error", fallback).put("code", fallbackCode)
+        }
+        return out.put("permission", if (fine) "fine" else "coarse")
+            .put("background_permission", background)
+            .put("app_foreground", foreground)
+            .put("importance", importance ?: JSONObject.NULL)
+            .toString()
     }
 
     private fun errJson(msg: String): String = JSONObject().put("error", msg).toString()

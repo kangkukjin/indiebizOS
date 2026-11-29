@@ -447,7 +447,8 @@ def _here_phone(jclass) -> dict:
     except Exception:
         return {"success": False, "error": f"위치 응답 파싱 실패: {raw}"}
     if data.get("error"):
-        return {"success": False, "error": data["error"]}
+        # 원인 필드(code·permission·background_permission·app_foreground·importance)를 보존한다.
+        return {**data, "success": False}
     out = {"success": True, **data}
     out.setdefault("source", "gps")
     if "accuracy" in out and "accuracy_m" not in out:

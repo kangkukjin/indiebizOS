@@ -34,8 +34,11 @@ class MainActivity : Activity() {
     private fun missingSensors() = listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
         .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
     private fun remoteScreenReady() = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || Settings.canDrawOverlays(this)
+    // 원격 [sense:here] 는 앱이 화면 밖일 때 오므로 Android 10+ 에서는 '항상 허용'이 있어야 좌표를 받는다.
+    private fun locationAlwaysReady() = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+        checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
     private fun allReady() = batteryExempt() &&
-        (!registeredDevice() || (missingSensors().isEmpty() && remoteScreenReady()))
+        (!registeredDevice() || (missingSensors().isEmpty() && remoteScreenReady() && locationAlwaysReady()))
 
     override fun onResume() {
         super.onResume()
@@ -96,6 +99,15 @@ class MainActivity : Activity() {
             root.addView(Button(this).apply {
                 text = "카메라·마이크 권한 허용"
                 setOnClickListener { requestPermissions(missingSensors().toTypedArray(), 7001) }
+            })
+        }
+        if (registeredDevice() && !locationAlwaysReady()) {
+            root.addView(Button(this).apply {
+                text = "위치 '항상 허용' 설정"
+                // Android 11+ 는 '항상 허용'을 대화상자로 줄 수 없어 앱 정보의 권한 화면으로 보낸다.
+                setOnClickListener {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                }
             })
         }
         if (registeredDevice() && !remoteScreenReady()) {

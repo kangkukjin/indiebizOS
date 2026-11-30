@@ -111,9 +111,8 @@ return $c
 
 ## 관측과 폴백
 
-환경별 사실은 `[self:limb]{op:"register",target:"app:com.apple.Safari",observations:[…]}`로 남긴다.
-시각·판본·환경·사실·출처를 적고, `[self:limb]{op:"list",target:"app:com.apple.Safari"}`로 읽는다.
-본체 관측 대상은 `__local__`이다. 과거 실기 기록과 이번 검증 범위는
+**이 앱을 움직이며 알게 된 사실은 `~workspace/data/task_memory/하드웨어/앱/Safari.md`에 있다.** 조작 전에 읽고, 새로 알게 된 환경별 사실은 본 날짜·환경과 함께 그 낱장에 적는다(적는 법은 그 폴더 뿌리의 `지도.md`).
+본체의 사정은 `기기/본체.md`에 있다. 과거 실기 기록과 이번 검증 범위는
 `docs/CONTROL_DRIVER_DESIGN_2026_10_20.md`의 구현 기록을 따른다.
 
 페이지 안 요소 클릭·입력은 이 부품의 범위 밖이다. `[limbs:browser]`의 DOM 계약 또는

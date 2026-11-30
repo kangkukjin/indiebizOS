@@ -3,8 +3,12 @@
   $공간 = get($준비,"workspace",{})
   [if:len($작업폴더)==0] { $작업폴더 = get($공간,"cwd","") }
   $환경 = {**get($공간,"env",{}),**$환경}
-  [if:len($PC)==0 or len($명령)==0 or len($작업폴더)==0 or $실행제한<1 or $실행제한>86400 or $대기<0 or $대기>240] {
-    return {ok:false,status:"invalid_input",reason:"PC·명령·작업폴더, 1~86400초 실행제한, 0~240초 대기가 필요합니다"}
+  [if:len($PC)==0 or len($명령)==0] { return {ok:false,status:"invalid_input",reason:"PC와 명령이 필요합니다"} }
+  [if:len($작업폴더)==0] {
+    return {ok:false,status:"invalid_input",reason:"작업폴더가 필요합니다 — 그 PC에 실제로 있는 폴더의 절대 경로를 작업폴더로 주거나, 외부PC작업준비의 결과를 준비로 주세요"}
+  }
+  [if:$실행제한<1 or $실행제한>86400 or $대기<0 or $대기>240] {
+    return {ok:false,status:"invalid_input",reason:"실행제한은 1~86400초, 대기는 0~240초여야 합니다"}
   }
   [if:$모드=="observe" and $실행제한>10] { return {ok:false,status:"invalid_input",reason:"확인용 observe 모드는 실행제한 1~10초가 필요합니다"} }
   $대상 = $PC

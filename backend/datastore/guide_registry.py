@@ -422,6 +422,80 @@ def surface_control_guide(kind: str, identifier) -> Optional[Dict]:
     return None
 
 
+# ── 드라이버에 딸린 기억 (업무 기억 트리, 2026-11-30) ─────────────────────────
+# 드라이버는 어느 기기에나 통하는 부르는 법이고, 이 집의 이 기기·이 앱이 실제로 어떻게 움직였는지는
+# 기억 트리의 낱장에 있다(data/task_memory/<이름>/ — 저장소 밖). 트리의 이름은 가이드 등록부의 memory 칸이
+# 정하고 코드에는 가지 이름만 있다.
+TASK_MEMORY_PATH = DATA_PATH / "task_memory"
+TASK_MEMORY_REF = "~workspace/data/task_memory"
+DEVICE_BRANCH, SURFACE_BRANCHES = "기기", {"app": "앱"}   # 지도.md 의 가지 이름
+
+
+def driver_memories() -> List[str]:
+    """제어 가이드(기기·앱 드라이버)가 memory 칸에 적은 기억 폴더 이름. 선언만 본다 — 폴더는 일하는 쪽이 만든다."""
+    try:
+        catalog = json.loads((DATA_PATH / "guide_db.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    names = []
+    for _filename, entry in _control_entries(catalog):
+        memory = entry.get("memory")
+        controls = any(entry.get(k) for k in ("driver", "control_platforms", "control_callables", "control_surfaces"))
+        if controls and isinstance(memory, str) and memory.strip() and Path(memory).name == memory:
+            if memory not in names:
+                names.append(memory)
+    return names
+
+
+def guide_memory(filename) -> str:
+    """가이드 등록부의 memory 칸 — 그 가이드의 일이 사실을 쌓는 기억 폴더 이름. 없으면 빈 문자열."""
+    try:
+        catalog = json.loads((DATA_PATH / "guide_db.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    for entry in catalog.get("guides", []):
+        if entry.get("file") == filename:
+            memory = entry.get("memory")
+            return memory if isinstance(memory, str) and memory.strip() and Path(memory).name == memory else ""
+    return ""
+
+
+def device_memory_leaf(name, memories=None) -> str:
+    """기기 낱장이 있으면 기억 자리 기준 상대 경로(`하드웨어/기기/삼성0.md`), 없으면 빈 문자열."""
+    if not isinstance(name, str) or not name.strip() or Path(name).name != name:
+        return ""
+    for memory in (driver_memories() if memories is None else memories):
+        if (TASK_MEMORY_PATH / memory / DEVICE_BRANCH / f"{name}.md").is_file():
+            return f"{memory}/{DEVICE_BRANCH}/{name}.md"
+    return ""
+
+
+def surface_memory_leaf(kind: str, identifier) -> str:
+    """앱 낱장 — 머리 세 줄 안에 `app:<식별자>` 가 적힌 낱장의 상대 경로. 없으면 빈 문자열.
+
+    낱장의 파일 이름은 사람이 부르는 이름(`앱/Chrome.md`)이고 식별자는 둘째 줄에 적는다(지도.md 의 규약).
+    """
+    branch = SURFACE_BRANCHES.get(kind)
+    if not branch or not isinstance(identifier, str) or not identifier.strip():
+        return ""
+    key = f"{kind}:{identifier.strip().lower()}"
+    for memory in driver_memories():
+        folder = TASK_MEMORY_PATH / memory / branch
+        try:
+            leaves = sorted(folder.glob("*.md"))
+        except OSError:
+            continue
+        for leaf in leaves:
+            try:
+                with leaf.open(encoding="utf-8") as handle:
+                    head = "".join(handle.readline() for _ in range(3)).lower()
+            except OSError:
+                continue
+            if re.search(re.escape(key) + r"(?![\w.-])", head):
+                return f"{memory}/{branch}/{leaf.name}"
+    return ""
+
+
 def catalog_revision() -> str:
     """매 턴 목차와 읽기 응답이 공유하는 내용 지문. 재시작·같은 날 수정에도 바뀐다.
 

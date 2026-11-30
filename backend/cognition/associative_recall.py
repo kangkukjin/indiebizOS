@@ -484,10 +484,12 @@ def _connected_limbs(req: RecallRequest, recall: Recall) -> Optional[Block]:
         import device_registry as dr
         import limb_keys
         import hardware_registry
-        from guide_registry import driver_catalog, driver_matches
+        from guide_registry import (TASK_MEMORY_REF, device_memory_leaf, driver_catalog, driver_matches,
+                                    driver_memories)
         from xml.sax.saxutils import escape, quoteattr
         # Read ownership once per recall. No guide bodies, observations or installation status.
         catalog = driver_catalog()
+        memories = driver_memories()   # 드라이버에 딸린 기억 트리의 이름(가이드 등록부의 memory 칸)
         live = dr.live_with_capability(limb_keys.GUEST_PC_CLASS)
         live_ids = {e.get("device_id") for e in live}
         records = {r["device_id"]: r for r in limb_keys.list_keys(include_revoked=False)
@@ -548,11 +550,12 @@ def _connected_limbs(req: RecallRequest, recall: Recall) -> Optional[Block]:
             shared = dict(key)
             if len(members) == 1:
                 name, device_id, context = members[0]
-                rows.append(f"  <limb {attr_text({'name': name, 'device_id': device_id, **shared})}>"
+                rows.append(f"  <limb {attr_text({'name': name, 'device_id': device_id, **shared, 'memo': device_memory_leaf(name, memories)})}>"
                             f"{escape(context)}</limb>")
                 continue
             rows.append(f"  <class {attr_text(shared)}>")
-            rows.extend(f"    <limb {attr_text({'name': n, 'device_id': i})}>{escape(c)}</limb>" for n, i, c in members)
+            rows.extend(f"    <limb {attr_text({'name': n, 'device_id': i, 'memo': device_memory_leaf(n, memories)})}>"
+                        f"{escape(c)}</limb>" for n, i, c in members)
             rows.append("  </class>")
         # 드라이버 참조도 한 줄이다. 가이드 파일은 드라이버 이름.md 이고, 다를 때만 `→파일` 로 밝힌다. 괄호는 조작면.
         if references:
@@ -571,8 +574,13 @@ def _connected_limbs(req: RecallRequest, recall: Recall) -> Optional[Block]:
                 "own·drivers 는 헬퍼로 직접 조작하는 수단이다 — body 가 없는 기기의 길이고, body 가 있는 기기에서는 "
                 "그 몸이 못 하는 일(중앙과의 파일 전송, 그 몸의 설치·기동)에 쓴다. "
                 "드라이버 자료는 read_guide(query=드라이버 이름.md — drivers 줄의 괄호는 그 드라이버가 맡는 조작면), "
-                "등록 대상 상세는 [self:limb]{op:list,limb:이름/ID}, "
-                "관측은 [self:limb]{op:list,target:device_id}로 조회한다.")
+                "등록 대상 상세는 [self:limb]{op:list,limb:이름/ID}로 조회한다.")
+        # 기기별 사실의 자리(2026-11-30): 드라이버는 어느 기기에나 통하는 부르는 법이고, 이 집의 이 기기가 실제로
+        # 어떻게 움직였는지는 기억 트리의 낱장에 있다. 낱장이 있는 기기에만 memo 를 붙여 헛읽기를 만들지 않는다.
+        if memories:
+            note += (f" memo 는 그 기기를 움직이며 알게 된 사실의 낱장이다({TASK_MEMORY_REF}/ 아래) — 그 기기를 움직이기 전에 읽는다. "
+                     f"기기·앱을 움직이다 새로 알게 된 것(안 되는 것, 통한 우회, 걸린 시간)은 그 턴에 "
+                     f"{TASK_MEMORY_REF}/{memories[0]}/ 의 낱장에 적는다(적는 법은 그 폴더의 지도.md).")
         return Block("connected_limbs", "connected_limbs",
                      f"<connected_limbs note={quoteattr(note)}>\n" + "\n".join(rows) + "\n</connected_limbs>", ids=names)
     return _step("limb_presence", run)

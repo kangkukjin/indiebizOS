@@ -268,8 +268,11 @@ def _script_args_flags(name: str, desc: str, src: str, contract=None) -> List[Di
     return flags
 
 
-def _untracked_script_flags(entries, tracked) -> List[Dict]:
+def _untracked_script_flags(entries, tracked, local=frozenset()) -> List[Dict]:
     """등록부가 가리키는 파일이 git 에 추적되는가 (순수 함수 — 시험용 분리).
+
+    local = 이 컴퓨터에만 두기로 한 사용자 스크립트의 파일 이름(_local_script_files). 추적하지 않는 것이 의도라
+    깃발이 아니다 — "같은 커밋에 소스를 실으라"는 안내가 맞지 않는 유일한 경우다.
 
     설명(registry.yaml)만 커밋하고 소스는 워킹 트리에 두면 args 대조가 초록이 된다 —
     감사는 워킹 트리를 읽으므로, 초록의 근거가 저장소 밖(추적 안 된 파일)에 선다.
@@ -278,7 +281,7 @@ def _untracked_script_flags(entries, tracked) -> List[Dict]:
     """
     out = []
     for name, fname in entries:
-        if fname and fname not in tracked:
+        if fname and fname not in tracked and fname not in local:
             out.append({"kind": "script_untracked",
                         "doc": f"data/scripts/registry.yaml#{name}", "line": 0,
                         "claim": f"등록부가 가리키는 파일이 git 에 없음: {fname}",
@@ -299,6 +302,36 @@ def _tracked_script_files():
     return {part.removeprefix("data/scripts/") for part in r.stdout.split("\0") if part}
 
 
+def _local_script_files(registry, root=None) -> set:
+    """이 컴퓨터에만 두기로 한 사용자 스크립트 — 등록부에 origin: user 이고, git 이 무시하거나(.gitignore·info/exclude) 디스크에 없는 파일.
+
+    실측(2026-11-26~30): 개인 앱의 얇은 연결 스크립트를 `.git/info/exclude` 로 저장소 밖에 두었는데 등록부 항목이 커밋되어
+    감사가 나흘 동안 "소스를 같은 커밋에 실으라"고 신고했다. 일부러 뺀 파일에는 맞지 않는 안내다.
+    디스크에 있고 무시되지도 않는 사용자 스크립트는 여기 들지 않는다 — 그것은 싣는 것을 잊은 것이라 깃발이 맞다.
+    origin 이 없는(코어) 스크립트는 어떤 경우에도 추적돼야 한다.
+    """
+    root = root or _source_root()
+    out = set()
+    for entry in registry.values():
+        if not isinstance(entry, dict) or str(entry.get("origin") or "").lower() != "user":
+            continue
+        fname = str(entry.get("file") or "")
+        if not fname:
+            continue
+        path = Path(root) / "data" / "scripts" / fname
+        if not path.is_file():
+            out.add(fname)
+            continue
+        try:
+            ignored = subprocess.run(["git", "-C", str(root), "check-ignore", "-q", "--", f"data/scripts/{fname}"],
+                                     capture_output=True, timeout=10).returncode == 0
+        except Exception:
+            ignored = False
+        if ignored:
+            out.add(fname)
+    return out
+
+
 def _check_script_registry(flags: List[Dict], unchecked: List[str]) -> None:
     import yaml
     reg_path = _ROOT / "data" / "scripts" / "registry.yaml"
@@ -315,7 +348,7 @@ def _check_script_registry(flags: List[Dict], unchecked: List[str]) -> None:
     else:
         flags.extend(_untracked_script_flags(
             [(n, str(e.get("file") or "")) for n, e in registry.items() if isinstance(e, dict)],
-            tracked))
+            tracked, _local_script_files(registry)))
     for name, entry in registry.items():
         if not isinstance(entry, dict):
             continue

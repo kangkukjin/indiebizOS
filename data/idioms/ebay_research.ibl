@@ -1,0 +1,13 @@
+#!ibl edition=2
+[def:이베이리서치]($검색어,$한국판매자=false,$기간=90,$행수=50,$상위=0,$범주="") {
+  $낱말 = replace(strip($검색어)," ","+")
+  $주소 = f"https://www.ebay.com/sh/research?marketplace=EBAY-US&keywords=${낱말}&dayRange=${기간}&tabName=SOLD&limit=${행수}" + ($한국판매자 ? "&sellerCountry=SellerLocation%3A%3A%3AKR" : "") + ($범주 != "" ? f"&categoryId=${범주}" : "")
+  [limbs:browser]{op:"navigate",driver:"embedded",url:$주소}
+  [try] { [limbs:browser]{op:"wait",driver:"embedded",text:"평균 판매 가격",timeout:20000} } [catch] { }
+  $화면 = [limbs:browser]{op:"content",driver:"embedded",limit:40000}
+  $찍음 = [try] { [limbs:browser]{op:"snapshot",driver:"embedded"} } [catch] { {부분:get($error,"partial",null)} }
+  $요소 = get($찍음,"elements",get(get($찍음,"부분",{}) ?? {},"elements",[]))
+  $링크 = $요소 >> [table:filter]{where:($r)=>contains(text(get($r,"href","")),"/itm/")} >> [table:select]{columns:["name","href"]}
+  $읽음 = [self:script]{id:"이베이리서치행",args:{text:$화면.content,상위:$상위,links:$링크}}
+  return {검색어:$검색어,한국판매자:$한국판매자,기간_일:$기간,범주:$범주,url:$주소,summary:$읽음.summary,items:$읽음.items,rows_read:$읽음.rows_read,sold_sum:$읽음.sold_sum,text_chars:$읽음.text_chars,note:get($읽음,"note","")}
+}

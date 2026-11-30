@@ -320,7 +320,8 @@
         "좌표"
       ],
       "file": "desktop.md",
-      "topic": "브라우저·데스크톱 제어"
+      "topic": "브라우저·데스크톱 제어",
+      "memory": "하드웨어"
     },
     {
       "id": "investment",
@@ -1172,7 +1173,7 @@
     {
       "id": "resale_survey",
       "name": "매물찾기 조사 가이드",
-      "description": "사서 되팔 물건이나 장사를 찾는 조사를 할 때, 매물찾기 보고서를 쓸 때 읽는다. 조사하며 알게 된 것은 업무 기억 data/task_memory/매물찾기 의 낱장에 쌓여 있고 지도.md 가 입구다. 얼린 낱말: 한달장사, 야후옥션낙찰, 보고서HTML.",
+      "description": "사서 되팔 물건이나 장사를 찾는 조사를 할 때, 매물찾기 보고서를 쓸 때 읽는다. 조사하며 알게 된 것은 업무 기억 data/task_memory/매물찾기 의 낱장에 쌓여 있고 지도.md 가 입구다. 얼린 낱말: 한달장사, 야후옥션낙찰, 공매노트낙찰, 이베이리서치, 링크확인, 보고서HTML.",
       "keywords": [
         "매물찾기",
         "매물 조사",
@@ -1387,7 +1388,8 @@
         "brief_section": "빠른 호출",
         "primary": true
       },
-      "delivery": "brief"
+      "delivery": "brief",
+      "memory": "하드웨어"
     },
     {
       "id": "pc_control",
@@ -1454,7 +1456,8 @@
           "unknown"
         ]
       },
-      "delivery": "brief"
+      "delivery": "brief",
+      "memory": "하드웨어"
     },
     {
       "id": "tv_control",
@@ -1495,7 +1498,8 @@
         "brief_section": "빠른 호출",
         "primary": true
       },
-      "delivery": "brief"
+      "delivery": "brief",
+      "memory": "하드웨어"
     },
     {
       "id": "remote_phone",
@@ -1537,7 +1541,8 @@
         "brief_section": "빠른 호출",
         "primary": false
       },
-      "delivery": "brief"
+      "delivery": "brief",
+      "memory": "하드웨어"
     },
     {
       "id": "music_player",
@@ -2446,7 +2451,8 @@
       "control_brief_section": "빠른 호출",
       "control_callables": [
         "script:Safari제어"
-      ]
+      ],
+      "memory": "하드웨어"
     },
     {
       "id": "chrome_control",
@@ -2478,7 +2484,8 @@
       "control_brief_section": "빠른 호출",
       "control_callables": [
         "script:Chrome제어"
-      ]
+      ],
+      "memory": "하드웨어"
     },
     {
       "id": "capability_change",
@@ -2547,7 +2554,8 @@
           "fn:외부PC재생"
         ],
         "brief_section": "빠른 호출"
-      }
+      },
+      "memory": "하드웨어"
     },
     {
       "id": "remote_pc_installation",
@@ -2592,7 +2600,8 @@
           "self:limb"
         ],
         "brief_section": "빠른 호출"
-      }
+      },
+      "memory": "하드웨어"
     }
   ],
   "driver_components": {

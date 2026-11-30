@@ -333,7 +333,7 @@ def _screen_context():
 
 
 def _site_notice(url):
-    """snapshot 의 현재 URL 도메인에 드라이버(사이트 실행 부품·관측)가 있으면 알린다(§5.2 발견 (a))."""
+    """snapshot 의 현재 URL 도메인에 드라이버(사이트 실행 부품)가 있으면 알린다(§5.2 발견 (a))."""
     try:
         from urllib.parse import urlsplit
         host = (urlsplit(str(url or "")).hostname or "").lower()
@@ -341,17 +341,12 @@ def _site_notice(url):
             return None
         from guide_registry import surface_control_guide
         found = surface_control_guide("site", host)
-        import control_observations
-        surface = "site:" + host
-        observed = control_observations.count(surface)
-        if not found and not observed:
+        if not found:
             return None
-        notice = {**(found or {}), "surface": surface, "observations": observed}
+        notice = {**found, "surface": "site:" + host}
         notice["note"] = (
-            "control_brief 범위는 바로 호출하고 검증·실패 복구를 유지하세요. 나머지만 control_guide를 읽으세요. " if notice.get("control_brief") else
-            "ref 조작 전에 control_guide 를 한 번 읽으세요. " if found else
-            "이 사이트에는 관측이 있습니다(실행 드라이버 등록은 없음). "
-        ) + ('관측 본문은 [self:limb]{op:"list",target:"' + surface + '"}로 조회하세요.' if observed else '')
+            "control_brief 범위는 바로 호출하고 검증·실패 복구를 유지하세요. 나머지만 control_guide를 읽으세요." if notice.get("control_brief") else
+            "ref 조작 전에 control_guide 를 한 번 읽으세요.")
         return notice
     except Exception:
         return None

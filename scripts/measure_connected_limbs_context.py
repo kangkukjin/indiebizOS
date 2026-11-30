@@ -20,7 +20,6 @@ from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
 import associative_recall as recall
-import control_observations
 import device_registry
 import guide_registry
 import hardware_registry
@@ -79,7 +78,7 @@ def main():
         with patch.object(limb_keys, 'list_keys', side_effect=lambda **kw: deepcopy(keys)), \
                 patch.object(hardware_registry, 'devices', side_effect=lambda: deepcopy(hardware)), \
                 patch.object(device_registry, 'live_with_capability', side_effect=lambda *a: deepcopy(live)), \
-                patch.object(control_observations, 'count', return_value=local_count), redirect_stdout(io.StringIO()):
+                redirect_stdout(io.StringIO()):
             before = old(request, None).text
             after = recall._connected_limbs(request, None).text
         before_rows = {r.attrib['device_id']: (r.attrib['name'], r.text) for r in ET.fromstring(before).findall('limb')}
@@ -100,7 +99,7 @@ def main():
     if args.live:
         snapshot = (limb_keys.list_keys(include_revoked=False), hardware_registry.devices(),
                     device_registry.live_with_capability(limb_keys.GUEST_PC_CLASS))
-        result, before, after = compare(snapshot, control_observations.count('device:__local__'))
+        result, before, after = compare(snapshot)
         report['live_snapshot'] = result
         rows = ET.fromstring(after).findall('limb')[1:]
         pc = next((r.attrib['device_id'] for r in rows if 'pc_control' in r.attrib.get('drivers', '').split(',')), None)

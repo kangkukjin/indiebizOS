@@ -30,8 +30,11 @@ def test_function_use_requires_current_identity_and_separates_success():
 
 
 @pytest.fixture(autouse=True)
-def isolated_hardware(monkeypatch):
+def isolated_hardware(monkeypatch, tmp_path):
+    import guide_registry
     monkeypatch.setattr(hardware_registry, "devices", lambda: [])
+    # 기기 낱장은 저장소 밖의 운영 기억이다 — 시험이 이 집의 실제 낱장을 보지 않게 빈 자리로 돌린다.
+    monkeypatch.setattr(guide_registry, "TASK_MEMORY_PATH", tmp_path / "task_memory")
 
 
 def limb_rows(text):
@@ -43,7 +46,7 @@ def limb_rows(text):
         elif node.tag == "class":
             assert len(node.findall("limb")) > 1          # 혼자인 기기는 묶지 않는다
             for limb in node.findall("limb"):
-                assert set(limb.attrib) == {"name", "device_id"}   # 묶인 줄에는 이름·ID 와 배치 설명만
+                assert set(limb.attrib) - {"memo"} == {"name", "device_id"}   # 묶인 줄에는 이름·ID 와 배치 설명, 낱장이 있으면 memo
                 limb.attrib.update(node.attrib)
                 rows.append(limb)
     return rows
@@ -177,7 +180,9 @@ def test_device_context_with_no_known_devices_still_introduces_local_body(monkey
     if host_os() in ("darwin", "windows"):
         assert "pc_control" in local["drivers"].split(",")
     assert "__local__" in block.text
-    assert "limb:이름/ID" in block.text and "target:device_id" in block.text
+    assert "limb:이름/ID" in block.text
+    # 기기별 사실의 자리는 관측 원장 조회가 아니라 드라이버에 딸린 기억 트리다(2026-11-30).
+    assert "target:device_id" not in block.text and "~workspace/data/task_memory/" in block.text
 
 
 def test_device_rows_introduce_the_indiebiz_body_and_the_helper_level_means(monkeypatch):
@@ -209,10 +214,8 @@ def test_device_rows_introduce_the_indiebiz_body_and_the_helper_level_means(monk
     assert '[limbs:guestpc]{op:"ibl",limb,code}' in note and "body 가 없는 기기의 길" in note
 
 
-def test_device_rows_do_not_read_or_expose_observations(monkeypatch):
-    """관측 개수와 본문은 기존 상세 조회에만 남긴다."""
-    import control_observations
-    monkeypatch.setattr(control_observations, "count", lambda *a: pytest.fail("observation lookup during introduction"))
+def test_device_rows_do_not_expose_leftover_observation_rows(monkeypatch):
+    """옛 관측 원장의 행이 등록 기록에 남아 있어도 소개에 싣지 않는다(원장은 2026-11-30 은퇴 — 사실의 자리는 기억 낱장)."""
     records = [{"device_id": "pc", "alias": "office", "registration": {
         "state": "active", "kind": "pc", "capabilities": {"os": "windows"}, "context": "서재",
         "observations": [{"observation_id": "obs_1", "fact": "비밀 사실", "observed_at": "2026-10-20T10:00",
@@ -223,6 +226,39 @@ def test_device_rows_do_not_read_or_expose_observations(monkeypatch):
     pc = [r for r in limb_rows(block.text) if r.attrib["device_id"] == "pc"][0]
     assert "observations" not in pc.attrib
     assert "비밀 사실" not in block.text
+
+
+def test_devices_with_a_memory_leaf_carry_a_pointer_and_the_note_names_the_place(monkeypatch, tmp_path):
+    """2026-11-30 사용자 결정 — 가이드·어휘·기억의 꼴을 하드웨어에도. 드라이버는 부르는 법, 낱장은 이 기기의 사실.
+
+    실측: 관측 원장은 40일 동안 10건에서 늘지 않았고 하드웨어 턴 167개 가운데 조회는 4번이었다. 낱장이 있는
+    기기에만 memo 를 붙여 헛읽기를 만들지 않고, 적을 자리는 안내문이 한 번 말한다. 트리의 이름은 가이드 등록부의
+    memory 칸이 정한다.
+    """
+    import guide_registry
+    records = [{"device_id": f"phone-{i}", "alias": name, "registration": {
+        "state": "active", "kind": "phone", "context": "거실", "adapter": "indiebiz-v1",
+        "capabilities": {"os": "android"}}} for i, name in enumerate(["폰A", "폰B"])]
+    monkeypatch.setattr(limb_keys, "list_keys", lambda **kw: records)
+    monkeypatch.setattr(device_registry, "live_with_capability", lambda _: [])
+    monkeypatch.setattr(guide_registry, "driver_memories", lambda: ["하드웨어"])
+    leaves = tmp_path / "task_memory" / "하드웨어" / "기기"
+    leaves.mkdir(parents=True)
+    (leaves / "폰A.md").write_text("# 폰A\n> 자체 업데이트가 거절된다", encoding="utf-8")
+    (leaves / "본체.md").write_text("# 본체\n> 밝기를 바꿀 수 없다", encoding="utf-8")
+    block = recall._connected_limbs(recall.RecallRequest(None, "거실에 음악 틀어줘", []), None)
+    rows = {r.attrib["name"]: r.attrib for r in limb_rows(block.text)}
+    assert rows["폰A"]["memo"] == "하드웨어/기기/폰A.md" and rows["본체"]["memo"] == "하드웨어/기기/본체.md"
+    assert "memo" not in rows["폰B"]                      # 낱장이 없는 기기에는 읽을 것이 없다
+    assert "자체 업데이트" not in block.text               # 낱장의 내용은 싣지 않는다 — 가리키기만 한다
+    note = ET.fromstring(block.text).attrib["note"]
+    assert "~workspace/data/task_memory/하드웨어/" in note and "지도.md" in note and "그 턴에" in note
+    # 같은 부류로 묶여도 memo 는 기기마다 따로 붙는다.
+    assert len(ET.fromstring(block.text).findall("class")) == 1
+    # 기억을 선언한 드라이버가 없으면(다른 몸) 안내문에 자리를 지어내지 않는다.
+    monkeypatch.setattr(guide_registry, "driver_memories", lambda: [])
+    bare = recall._connected_limbs(recall.RecallRequest(None, "상태", []), None)
+    assert "task_memory" not in bare.text and "memo=" not in bare.text
 
 
 @pytest.mark.parametrize("count", [1, 10, 100, 1000])

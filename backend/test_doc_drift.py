@@ -217,6 +217,31 @@ def test_t8_registry_points_at_untracked_source():
     assert not _untracked_script_flags([("등록", "없다.py")], tracked | {"없다.py"})
     # file 이 빈 항목은 이 검사의 몫이 아니다(읽기 실패가 unchecked 로 잡는다)
     assert not _untracked_script_flags([("빈칸", "")], tracked)
+    # 이 컴퓨터에만 두기로 한 사용자 스크립트는 추적하지 않는 것이 의도다(2026-11-30).
+    assert not _untracked_script_flags([("개인", "여기만.py")], tracked, {"여기만.py"})
+    assert len(_untracked_script_flags([("개인", "여기만.py"), ("깜빡", "없다.py")], tracked, {"여기만.py"})) == 1
+
+
+def test_local_user_scripts_are_those_ignored_or_absent_and_never_core(tmp_path):
+    """일부러 저장소 밖에 둔 사용자 스크립트만 면제한다 — 잊은 것과 코어는 여전히 깃발이다."""
+    import subprocess
+    from doc_drift import _local_script_files
+    scripts = tmp_path / "data" / "scripts"
+    scripts.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / ".git" / "info" / "exclude").write_text("/data/scripts/local_only.py\n", encoding="utf-8")
+    for name in ("local_only.py", "forgotten.py", "core_ignored.py"):
+        (scripts / name).write_text("print(1)\n", encoding="utf-8")
+    (tmp_path / ".gitignore").write_text("data/scripts/core_ignored.py\n", encoding="utf-8")
+    registry = {
+        "이컴퓨터만": {"file": "local_only.py", "origin": "user"},       # 무시됨 + 사용자 것 → 면제
+        "다른몸의것": {"file": "elsewhere.py", "origin": "user"},        # 이 몸에 파일이 없음 + 사용자 것 → 면제
+        "깜빡": {"file": "forgotten.py", "origin": "user"},              # 디스크에 있고 무시되지 않음 → 잊은 것
+        "코어": {"file": "core_ignored.py"},                             # 코어는 무시돼 있어도 추적돼야 한다
+        "코어없음": {"file": "missing_core.py"},
+        "빈칸": {"origin": "user"},
+    }
+    assert _local_script_files(registry, tmp_path) == {"local_only.py", "elsewhere.py"}
 
 
 def test_t6_real_repo_clean():

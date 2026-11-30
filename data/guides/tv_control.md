@@ -4,6 +4,8 @@ TV 전원·입력·음량·앱·DLNA 재생을 제어할 때 읽는다. 앱 모�
 등록 스크립트 `TV제어`를 함께 사용한다. 계약 조회는 `[self:script]{op:"list",id:"TV제어"}`다. 장치 소개의 `drivers` 가 `tv_control` 이면 그 가이드가
 이 파일이다(가이드 파일은 드라이버 이름.md). 현재 문맥에 계약이 있으면 다시 읽거나 같은 코드를 새로 만들지 않는다.
 
+**이 집의 TV를 움직이며 알게 된 사실은 `~workspace/data/task_memory/하드웨어/`에 있다.** 기기마다 `기기/<손발 이름>.md`, 앱마다 `앱/<앱 이름>.md` 낱장이고 뿌리의 `지도.md`에 읽는 법과 적는 법이 있다. 움직이기 전에 그 낱장이 있으면 읽고, 이 가이드대로 했는데 다르게 움직인 것·통한 우회·걸린 시간은 그 턴에 낱장에 적는다. 이 가이드에는 어느 기기에나 통하는 부르는 법만 둔다.
+
 TV 앱의 전원·입력, 볼륨, 앱, 방향키 탭은 열 때 상태를 자동 조회합니다.
 각 탭의 **⟳ 상태 새로고침**으로 다시 읽고, 제어 버튼 실행 뒤에도 상태를 재조회합니다.
 입력란 없는 탭에도 새로고침은 명시적인 버튼으로 제공합니다.
@@ -162,9 +164,8 @@ TV 모델이 해당 capability를 제공하지 않으면 연결해도 조회할 
 [MainTVAgent2 패킷 관측](https://github.com/casperboone/homey-samsung-smart-tv/blob/master/samsung.md),
 [SmartThings 상태 API](https://developer.smartthings.com/docs/service-integrations/query-and-list-devices).
 
-2026-10-21 실기 관측: 등록된 KU70UA8070FXKR에서 WOL 후 전원 on, 음량 0·음소거 false,
-DLNA NO_MEDIA_PRESENT·위치 0:00:00을 확인했다. `/dmr`에는 MainTVAgent2가 없었고
-7676 연결도 실패했다. SmartThings 실계정 조회·TV 자체 앱의 영상 진행 확인은 미검증이다.
+이 집의 TV에서 실제로 확인한 것과 안 되는 것은 기억 트리의 `기기/거실TV.md`에 있다(2026-10-21 실기 관측을 옮김).
+SmartThings 실계정 조회·TV 자체 앱의 영상 진행 확인은 어느 TV에서도 아직 검증하지 않았다.
 
 DLNA는 직접 미디어 주소용이다. 유튜브 웹페이지 주소는 미디어 주소가 아니며 TV 내 유튜브 앱
 실행과 구분한다. KT 편성표(`tv_epg.py`)는 공개 정보의 날짜별 캐시이며 현재 셋톱 채널을

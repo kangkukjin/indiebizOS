@@ -558,6 +558,10 @@ def op_register(tool_input):
     }
     if contract is not None:
         registry[sid]["callable_contract"] = contract
+    # origin: user 는 등록부에 손으로 적는 설치 제외 선언이다(build_core_manifest). 승계하지 않으면 재등록이
+    # 개인 업무 스크립트를 조용히 코어로 되돌려 설치 파일에 싣는다(2026-11-30 실측).
+    if prev.get("origin"):
+        registry[sid]["origin"] = prev["origin"]
     changed = any(prev.get(k) != registry[sid].get(k) for k in FIELDS)
     if not changed:
         return {'success': True, 'id': sid, 'updated': updated, 'changed': False,

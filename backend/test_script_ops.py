@@ -84,6 +84,30 @@ def test_reregistration_preserves_birth_and_legacy_unknown(ops, tmp_path, monkey
     assert registry['sample']['registered_at'] == registered
 
 
+def test_reregistration_keeps_the_installer_opt_out(ops, tmp_path, monkeypatch):
+    """origin: user 는 등록부 항목에 손으로 적는 설치 제외 선언이다. 설명이나 본문을 고쳐 다시 등록해도 남아야 한다.
+
+    2026-11-30 실측: 개인 업무 스크립트의 설명을 고쳐 재등록하자 이 칸이 사라졌다 — 그대로 빌드하면 그 스크립트가
+    코어 매니페스트에 들어 설치 파일에 실린다.
+    """
+    script = tmp_path / 'sample.py'
+    script.write_text('print(1)')
+    registry = {}
+    monkeypatch.setattr(ops, '_read_registry', lambda: registry)
+    monkeypatch.setattr(ops, '_write_registry', lambda value: registry.update(value))
+    monkeypatch.setattr(ops, '_resolve_path', lambda *a: script)
+    monkeypatch.setattr(ops, '_path', lambda name: tmp_path)
+    args = {'id': 'sample', 'path': str(script)}
+    assert ops.op_register(args)['success']
+    assert 'origin' not in registry['sample']                      # 선언이 없으면 만들지 않는다
+    registry['sample']['origin'] = 'user'
+    assert ops.op_register({**args, 'description': 'changed'})['success']
+    assert registry['sample']['origin'] == 'user' and registry['sample']['description'] == 'changed'
+    script.write_text('print(2)')
+    assert ops.op_register(args)['success']
+    assert registry['sample']['origin'] == 'user'
+
+
 if __name__ == '__main__':
     raise SystemExit(pytest.main([__file__]))
 

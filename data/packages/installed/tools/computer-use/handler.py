@@ -909,19 +909,21 @@ def _precheck(op):
 def _driver_notice(bundle_id):
     """탐색 도중 드라이버가 있음을 알린다(§5.2 발견 (a)). 매핑은 guide_db 데이터, 코드엔 앱 이름 없음."""
     try:
-        from guide_registry import surface_control_guide
+        from guide_registry import TASK_MEMORY_REF, surface_control_guide, surface_memory_leaf
         found = surface_control_guide("app", bundle_id)
-        import control_observations
         surface = "app:" + str(bundle_id).strip().lower()
-        observed = control_observations.count(surface)
-        if not found and not observed:
+        # 이 앱을 움직이며 알게 된 사실의 낱장(기억 트리, 2026-11-30). 드라이버는 부르는 법, 낱장은 이 앱의 사실이다.
+        leaf = surface_memory_leaf("app", str(bundle_id))
+        if not found and not leaf:
             return None
-        notice = {**(found or {}), "surface": surface, "observations": observed}
+        notice = {**(found or {}), "surface": surface}
+        if leaf:
+            notice["memory"] = f"{TASK_MEMORY_REF}/{leaf}"
         notice["note"] = (
             "control_brief 범위는 바로 호출하고 검증·실패 복구를 유지하세요. 나머지만 control_guide를 읽으세요. " if notice.get("control_brief") else
             "control_guide 의 실행 부품을 우선 쓰세요. " if found else
-            "이 앱에는 관측이 있습니다(실행 드라이버 등록은 없음). "
-        ) + ('관측은 [self:limb]{op:"list",target:"' + surface + '"}로 조회하세요. ' if observed else '')
+            "이 앱의 실행 드라이버 등록은 없습니다. "
+        ) + ("이 앱을 움직이며 알게 된 사실은 memory 의 낱장에 있습니다 — 조작 전에 읽고, 새로 알게 된 것은 그 낱장에 적으세요. " if leaf else '')
         notice["note"] += '통신 실패 뒤 변경을 재전송하지 않습니다.'
         return notice
     except Exception:

@@ -1020,9 +1020,25 @@ python_libraries:
   description: 이 컴퓨터의 개인 장부 폼 처리
   file: local_ledger_ui.py
   interpreter: python
+  origin: user
   registered_at: '2026-11-24T04:47:56.418514+00:00'
   registration_updated_at: '2026-11-24T04:47:56.418525+00:00'
   timeout: 300
+공매노트낙찰:
+  created_at: '2026-11-30T00:52:58.078901+00:00'
+  description: '공매노트(auction.minmins.kr)가 온비드 공개 자료로 모아 둔 동산 낙찰기록을 행으로 읽는다. 목록: args
+    분류(computers 컴퓨터·주변기기 | farm-machinery 농기계 | furniture 가구 | kitchen 주방·급식 | machinery
+    기계 | recycling 재활용, 기본 computers)·검색어(물건명에 든 낱말, 예 파산재단)·시작일·종료일(개찰일 YYYY-MM-DD)·쪽수(한
+    쪽 12건, 기본 1, 상한 10) → total(조건에 맞는 낙찰기록 수)과 items[id·title·result·location·price(원)·price_rate_pct(낙찰가율)·opened·url].
+    상세: args 물건번호(물건관리번호 목록, 10건까지) → 물건마다 name·asset_type·agency·rounds(회차별 최저입찰가·상태)·results(개찰일·결과·낙찰가·유효입찰자
+    수). 원문 물건명에 구성·대수가 없는 건이 많다 — 대수는 온비드 원 공고의 첨부에 있다. 읽는 법과 본 것은 업무 기억 매물찾기(~workspace/data/task_memory/매물찾기)의
+    장터/온비드_동산_공매 낱장에 있다. 사이트의 robots.txt 는 전부 허용이다(2026-11-30 확인).'
+  file: 공매노트낙찰.py
+  interpreter: python
+  origin: user
+  registered_at: '2026-11-30T00:52:58.078893+00:00'
+  registration_updated_at: '2026-11-30T01:09:47.744610+00:00'
+  timeout: 120
 구성요소수명:
   created_at: '2026-10-20T02:46:40.371811+00:00'
   description: 어휘·등록 스크립트·이름 붙은 관용구의 생성/변경/검증/수리/실행 시각과 구현 지문을 조회한다. 입력(args)은 op=list(기본)/history/sync/verify/repair,
@@ -1850,6 +1866,20 @@ python_libraries:
     evidence: 참조 0 · 쓸모 실행 0 · 첫 관측 2026-09-16
   registered_at: '2026-09-15T14:21:29'
   timeout: 300
+이베이리서치행:
+  created_at: '2026-11-30T00:52:58.779004+00:00'
+  description: 'eBay 판매자 허브 ‘제품 리서치’ 화면(판매됨 탭, 한국어 표기)의 본문 글에서 요약과 리스팅 행을 뽑는다. 화면을
+    열지는 않는다 — 화면을 열고 이 스크립트까지 부르는 것은 관용구 이베이리서치다. args: text(화면 본문 글, 필수)·상위(판 수가
+    많은 순으로 앞의 몇 행만, 선택)·links(화면에서 뽑은 [{name, href}], 선택 — 제목이 같은 /itm/ 주소를 행의 url
+    로 붙인다). 돌려주는 것: summary(avg_price_usd·price_low_usd·price_high_usd·avg_shipping_usd·free_shipping_pct·sell_through_pct
+    판매율·sellers 총 판매자)와 items[title·price·format·shipping·sold(기간 안에 그 리스팅이 판 수)·revenue·last_sold·url],
+    rows_read, sold_sum. 금액은 달러다. 표지를 못 찾으면 빈 값과 note 로 까닭을 알린다.'
+  file: 이베이리서치행.py
+  interpreter: python
+  origin: user
+  registered_at: '2026-11-30T00:52:58.778998+00:00'
+  registration_updated_at: '2026-11-30T01:07:28.641514+00:00'
+  timeout: 60
 인사말붙이기:
   description: '본문 wav의 음량을 정적 게인으로 정렬하고 첫·끝 장에 실음성 인사말을 접합 — args: lecture_id(필수),
     raw_dir(본문 wav 폴더, 기본 강의폴더/narration_raw), out_dir(결과 폴더, 기본 강의폴더/narration),

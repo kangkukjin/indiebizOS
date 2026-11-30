@@ -59,12 +59,18 @@ MIN_PUBLIC_ROUTES = 40
 # ★여기 추가하는 것은 "이 경로를 공개 인터넷에 익명으로 연다"는 선언이다.
 ANONYMOUS_ALLOW = {
     ("GET",  "/m/app"):                         "회원 로그인 셸 — 정적 HTML만 반환하며 데이터 API는 회원 열쇠 인증 필요",
+    # 회원 PC 등록(2026-10-15 추가, 2026-11-30 선언): 열쇠가 생기기 *전* 단계라 회원 열쇠 인증이 있을 수 없다.
+    # ★이 셋은 한 달 반 동안 선언 없이 열려 있었다 — 이 검사의 훅 발동 조건이 층 폴더 이동 뒤 죽어 있었기 때문이다.
+    ("POST", "/m/enroll/exchange"):              "회원 PC 등록 교환 — 일회용 등록 코드(base32 16자)와 설치 서명 증명(Ed25519)이 자격. 형식·서명·만료·재사용을 member_enrollment.exchange 가 거절한다",
+    ("GET",  "/m/desktop/installers"):           "회원 데스크톱 설치물 목록 — 초대받은 사람이 등록 전에 받는다. 고정된 세 설치물의 이름·크기만 낸다(비밀·주소 없음)",
+    ("GET",  "/m/desktop/download"):             "회원 데스크톱 설치물 내려받기 — 등록 전에 받는다. target 은 고정된 세 이름만, 심볼릭 링크 거절. 설치물에는 비밀이 없고 등록 코드 없이는 권한이 없다",
     ("GET",  "/m/records/app"):                 "공동 업무 로그인 셸 — 정적 HTML과 CSRF nonce만 반환하며 데이터 API는 회원 열쇠 인증 필요",
     ("GET",  "/ping"):                           "생존 핑 — 민감정보 없음, 다른 몸이 무인증으로 연결상태 확인",
     ("GET",  "/media/content/{ref}"):            "미디어 콘텐츠 전달 — 세션 소유 참조 + grant 토큰 자체 인증(media_sessions.content_file), 세션 종료 시 무효",
     ("GET",  "/launcher/app"):                   "런처 셸 — 로그인 화면 자체(로그인 전에 받아야 함)",
     ("GET",  "/launcher/ui/{path:path}"):        "정적 앱 번들 — serve_asset이 번들 내부 JS·CSS·이미지·폰트만 허용(설정·소스맵·경로 탈출 차단), 데이터 API는 세션 필요",
     ("GET",  "/launcher/lite"):                  "구형 기기 경량 런처 셸 — /launcher/app 과 같은 부류(셸은 정적, 데이터 API 는 세션 게이트 뒤)",
+    ("GET",  "/launcher/ui/"):                   "원격 도구창(화면 공유·통화) 셸 — /launcher/app 과 같은 정적 React 셸만 반환(데이터 없음), 데이터 API 는 세션 게이트 뒤",
     ("GET",  "/launcher/config"):                "런처 부트 설정 — 로그인 전에 읽히는 공개 상수",
     ("POST", "/launcher/auth/login"):            "로그인 엔드포인트 — 인증을 만드는 곳",
     ("POST", "/launcher/auth/logout"):           "로그아웃",

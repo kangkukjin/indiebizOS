@@ -206,7 +206,7 @@ def test_snapshot_announces_driver_for_mapped_app(screen, origin, monkeypatch, t
                                              "supported_platforms": ["darwin"]} if ident == "com.apple.Safari" else None)
     out = json.loads(screen.execute({"op": "snapshot"}, ToolContext(str(tmp_path), "computer_op")))
     assert out["control_guide"] == "safari_control.md" and out["driver"]["surface"] == "app:com.apple.safari"
-    assert "observations" in out["driver"]
+    assert "observations" not in out["driver"]        # 옛 관측 원장의 개수는 싣지 않는다(2026-11-30 은퇴)
     monkeypatch.setattr(screen, "_frontmost_app", lambda: {"name": "Other", "pid": 8, "bundle_id": "com.x.other"})
     out = json.loads(screen.execute({"op": "snapshot"}, ToolContext(str(tmp_path), "computer_op")))
     assert "control_guide" not in out
@@ -215,11 +215,10 @@ def test_snapshot_announces_driver_for_mapped_app(screen, origin, monkeypatch, t
 @pytest.mark.parametrize('kind', ['app', 'site'])
 def test_discovery_notice_provides_brief_without_empty_observation_lookup(screen, monkeypatch, kind):
     import guide_registry
-    import control_observations
     brief = {'file': 'driver.md', 'text': 'Call; verify; recover.'}
     monkeypatch.setattr(guide_registry, 'surface_control_guide', lambda *args: {
         'control_guide': 'driver.md', 'control_brief': brief})
-    monkeypatch.setattr(control_observations, 'count', lambda surface: 0)
+    monkeypatch.setattr(guide_registry, 'surface_memory_leaf', lambda *args: '')
     if kind == 'app':
         notice = screen._driver_notice('com.test.app')
     else:
@@ -227,6 +226,20 @@ def test_discovery_notice_provides_brief_without_empty_observation_lookup(screen
         notice = mod._site_notice('https://example.com/path')
     assert notice['control_brief'] == brief
     assert '바로 호출' in notice['note'] and 'self:limb' not in notice['note']
+
+
+def test_app_notice_points_to_the_memory_leaf_when_one_exists(screen, monkeypatch):
+    """앱을 움직이며 알게 된 사실의 자리는 기억 트리의 앱 낱장이다(2026-11-30). 낱장이 있으면 그것을 가리킨다."""
+    import guide_registry
+    monkeypatch.setattr(guide_registry, 'surface_control_guide', lambda *args: None)
+    monkeypatch.setattr(guide_registry, 'surface_memory_leaf', lambda kind, ident: '')
+    assert screen._driver_notice('com.test.app') is None                      # 드라이버도 낱장도 없으면 알릴 것이 없다
+    monkeypatch.setattr(guide_registry, 'surface_memory_leaf',
+                        lambda kind, ident: '하드웨어/앱/시험앱.md' if (kind, ident) == ('app', 'com.test.app') else '')
+    notice = screen._driver_notice('com.test.app')                            # 드라이버가 없어도 낱장이 있으면 알린다
+    assert notice['memory'] == '~workspace/data/task_memory/하드웨어/앱/시험앱.md'
+    assert '조작 전에 읽고' in notice['note'] and 'self:limb' not in notice['note']
+    assert 'observations' not in notice
 
 
 def test_browser_shared_state_reroutes_auto_and_refuses_explicit_chrome(origin, monkeypatch, tmp_path):
@@ -260,131 +273,6 @@ def test_browser_shared_state_reroutes_auto_and_refuses_explicit_chrome(origin, 
     seen.clear()
     asyncio.run(mod._route_execute({"op": "navigate", "url": "https://x"}, ctx, "o", True, {"available": True}))
     assert seen["chrome_connected"] is True and seen["driver"] == "chrome"
-
-
-# ---------------------------------------------------------------- §3·§12① 관측 원장
-
-@pytest.fixture
-def ledger(tmp_path, monkeypatch):
-    import control_observations as obs
-    monkeypatch.setattr(obs, "STORE_PATH", tmp_path / "control_observations.json")
-    return obs
-
-
-def _row(**over):
-    base = {"observed_at": "2026-10-20T10:00", "version": "Safari 26.6", "environment": {"device": "__local__"},
-            "fact": "숨은 Safari 첫 창 만들기 응답 20초 지연", "source": "test"}
-    base.update(over)
-    return base
-
-
-def test_observation_rows_require_time_and_environment_and_are_never_deleted(ledger):
-    with pytest.raises(ledger.ObservationError):
-        ledger.record("app:com.apple.Safari", [_row(observed_at=None)])
-    with pytest.raises(ledger.ObservationError):
-        ledger.record("app:com.apple.Safari", [_row(environment={})])
-    with pytest.raises(ledger.ObservationError):
-        ledger.record("tv1", [_row()])          # 접두사 없는 식별자
-    first = ledger.record("app:com.apple.Safari", [_row(observation_id="obs_1")])
-    assert first["count"] == 1 and ledger.count("app:com.apple.safari") == 1
-    # 정정: 상태만 바뀌고 fact·시각은 그대로. fact 를 바꾸는 정정은 거절(새 행 + supersedes).
-    ledger.record("app:com.apple.Safari", [{"observation_id": "obs_1", "observed_at": "2026-10-20T10:00",
-                                            "environment": {"device": "__local__"}, "fact": "숨은 Safari 첫 창 만들기 응답 20초 지연", "status": "recheck"}])
-    assert ledger.rows("app:com.apple.Safari")[0]["status"] == "recheck"
-    with pytest.raises(ledger.ObservationError):
-        ledger.record("app:com.apple.Safari", [_row(observation_id="obs_1", fact="다른 사실")])
-    # 대체: 새 행이 옛 ID 를 가리키면 옛 행은 superseded 로 남는다.
-    ledger.record("app:com.apple.Safari", [_row(observation_id="obs_2", fact="두 번째 창부터는 0.5초", supersedes="obs_1")])
-    rows = {r["observation_id"]: r for r in ledger.rows("app:com.apple.Safari")}
-    assert rows["obs_1"]["status"] == "superseded" and rows["obs_2"]["status"] == "valid" and len(rows) == 2
-    with pytest.raises(ledger.ObservationError):
-        ledger.record("app:com.apple.Safari", [_row(supersedes="obs_none")])
-    assert ledger.counts() == {"app:com.apple.safari": 2}
-
-
-def test_applicable_marks_other_version_as_recheck_without_writing(ledger):
-    ledger.record("site:example.com", [_row(observation_id="o1", version="unknown", environment={"site": "example.com", "account": "none"}),
-                                       _row(observation_id="o2", version="v1", environment={"site": "example.com"}),
-                                       _row(observation_id="o3", version="v1", status="refuted", environment={"site": "example.com"})])
-    rows = ledger.applicable("site:example.com", version="v2")
-    by = {r["observation_id"]: r for r in rows}
-    assert by["o1"]["status"] == "valid"            # 판본 모름 = 시각·환경이 판본 자리
-    assert by["o2"]["status"] == "recheck" and "recheck_reason" in by["o2"]
-    assert "o3" not in by
-    assert ledger.rows("site:example.com")[1]["status"] == "valid"   # 읽기는 쓰지 않는다
-
-
-def test_device_observations_live_in_registration_record(ledger, monkeypatch):
-    import limb_keys
-    import hardware_registry
-    store = {"registration": {"state": "active", "observations": []}}
-    monkeypatch.setattr(limb_keys, "get_by_device", lambda d: store if d == "pc-1" else None)
-    monkeypatch.setattr(hardware_registry, "contains", lambda t: False)
-    monkeypatch.setattr(hardware_registry, "devices", lambda: [])
-    written = {}
-    monkeypatch.setattr(limb_keys, "resident_update", lambda d, **ch: written.update({d: ch}))
-    out = ledger.record("device:pc-1", [_row(environment={"device": "pc-1"})])
-    assert out["count"] == 1 and list(written) == ["pc-1"] and len(written["pc-1"]["observations"]) == 1
-    assert not ledger.STORE_PATH.exists()        # 기기 행은 파일 원장에 남지 않는다
-    with pytest.raises(ledger.ObservationError):
-        ledger.record("device:nope", [_row()])
-    # 본체는 등록 기록이 없어 파일 원장이 맡는다
-    ledger.record("device:__local__", [_row()])
-    assert ledger.count("device:__local__") == 1
-
-
-def test_limb_register_with_observations_is_the_write_channel(ledger, monkeypatch):
-    handler = _load("control_driver_limb_handler", "data/packages/installed/tools/guest-helper/handler.py")
-    out = handler._OP_DISPATCHERS["limb_op"]["register"](
-        {"op": "register", "target": "app:com.apple.Safari", "observations": [_row()]})
-    assert out["success"] and out["count"] == 1 and out["observations"][0]["fact"].startswith("숨은 Safari")
-    bad = handler._OP_DISPATCHERS["limb_op"]["register"]({"op": "register", "target": "app:x", "observations": [{"fact": "시각 없음"}]})
-    assert bad["success"] is False and "observed_at" in bad["error"]
-    missing = handler._OP_DISPATCHERS["limb_op"]["register"]({"op": "register", "observations": [_row()]})
-    assert missing["success"] is False
-    local = handler._OP_DISPATCHERS["limb_op"]["register"]({"op": "register", "target": "__local__", "observations": [_row()]})
-    assert local["success"] and local["surface"] == "device:__local__"
-
-
-def test_registration_stores_accept_observation_column(tmp_path, monkeypatch):
-    import limb_keys
-    with pytest.raises(ValueError):
-        limb_keys.resident_update("x", observations="not-a-list")
-
-
-@pytest.mark.parametrize("target", ["__local__", "app:com.apple.Safari", "site:example.test"])
-def test_observation_write_discover_read_through_ibl_entry(ledger, monkeypatch, tmp_path, target):
-    from ibl_v2_entry import handle_request
-    import limb_keys, hardware_registry, device_registry
-    monkeypatch.setattr(limb_keys, "list_keys", lambda *a, **kw: [])
-    monkeypatch.setattr(hardware_registry, "devices", lambda: [])
-    monkeypatch.setattr(device_registry, "live_with_capability", lambda *a: [])
-    args = json.dumps({"op": "register", "target": target, "observations": [_row()]}, ensure_ascii=False)
-    query = json.dumps({"op": "list", "target": target})
-    result = handle_request({"edition": 2, "code":
-        "$write = [self:limb]" + args + '\n$index = [self:limb]{op:"list"}\n'
-        "$read = [self:limb]" + query + "\nreturn {index:$index,read:$read}"}, str(tmp_path))
-    assert result["success"], result
-    index, read = result["value"]["index"], result["value"]["read"]
-    assert read["count"] == 1 and read["items"] == read["observations"]
-    assert read["items"][0]["fact"] == _row()["fact"]
-    assert index["items"] == []  # 기기 목록의 기존 계약은 유지
-    assert index["control_observations"] == [{"surface": read["surface"], "count": 1}]
-    assert ledger.count(read["surface"]) == 1  # 조회가 행을 추가하거나 수정하지 않음
-
-
-def test_screen_announces_observation_without_inventing_guide(ledger, screen, origin, monkeypatch, tmp_path):
-    from tool_context import ToolContext
-    import guide_registry
-    origin("user")
-    ledger.record("app:com.example.test", [_row()])
-    monkeypatch.setattr(guide_registry, "surface_control_guide", lambda *args: None)
-    monkeypatch.setattr(screen, "_frontmost_app",
-                        lambda: {"name": "Test", "pid": 7, "bundle_id": "com.example.test"})
-    result = json.loads(screen.execute({"op": "snapshot"}, ToolContext(str(tmp_path), "computer_op")))
-    assert result.get("success") is not False and "control_guide" not in result
-    assert result["driver"]["observations"] == 1
-    assert result["driver"]["surface"] == "app:com.example.test"
 
 
 # ---------------------------------------------------------------- 걸음 3 Safari 부품 (사전 호출 모의)
@@ -563,14 +451,13 @@ def test_limb_list_filters_one_limb_without_changing_row_shape(monkeypatch):
         'guest_helper_handler_for_limb_filter', Path(__file__).resolve().parents[1] / 'data/packages/installed/tools/guest-helper/handler.py')
     handler = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(handler)
-    import limb_keys, device_registry, hardware_registry, control_observations
+    import limb_keys, device_registry, hardware_registry
     rows = [{'device_id': 'guestpc-a', 'alias': 'tv1', 'revoked': False, 'invitation': False, 'registration': {'state': 'active'}},
             {'device_id': 'guestpc-b', 'alias': 'tv1', 'revoked': True, 'invitation': False, 'registration': None},
             {'device_id': 'guestpc-c', 'alias': '맥26', 'revoked': False, 'invitation': False, 'registration': {'state': 'active'}}]
     monkeypatch.setattr(limb_keys, 'list_keys', lambda include_revoked=True: [dict(r) for r in rows])
     monkeypatch.setattr(device_registry, 'live_with_capability', lambda cls: [{'device_id': 'guestpc-a'}])
     monkeypatch.setattr(hardware_registry, 'devices', lambda: [{'device_id': 'hardware-1', 'alias': '거실TV'}])
-    monkeypatch.setattr(control_observations, 'counts', lambda: {})
     monkeypatch.setattr(handler, '_payload_dir_for', lambda alias, device_id: '/nonexistent')
     everything = handler._limb_list({})
     one = handler._limb_list({'limb': 'guestpc-a'})
@@ -581,4 +468,7 @@ def test_limb_list_filters_one_limb_without_changing_row_shape(monkeypatch):
     assert one['items'] == one['limbs'] and one['connected_count'] == 1
     assert [r['device_id'] for r in by_alias['limbs']] == ['guestpc-a', 'guestpc-b']   # 동명 폐기 키도 보인다(L49-1 자리)
     assert handler._limb_list({'limb': ''})['success'] is False
+    # 옛 관측 조회(list+target)는 없어졌다(2026-11-30). target 은 다른 op 처럼 기기를 가리켜 같은 행으로 좁힌다.
+    assert [r['device_id'] for r in handler._limb_list({'target': 'guestpc-a'})['limbs']] == ['guestpc-a']
+    assert 'control_observations' not in everything and 'observations' not in one
     assert [r['device_id'] for r in handler._limb_list({'limb': 'hardware-1'})['limbs']] == ['hardware-1']

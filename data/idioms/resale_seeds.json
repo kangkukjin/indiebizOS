@@ -1,0 +1,71 @@
+[
+ {
+  "alias": "이베이리서치",
+  "source_file": "ebay_research.ibl",
+  "intent": "eBay 미국에서 어떤 물건이 최근 기간에 실제로 얼마에 몇 개 팔렸는지를 판매자 허브의 제품 리서치 화면에서 요약(평균 판매 가격·판매율·총 판매자)과 리스팅별 판 수·리스팅 주소로 읽을 때. 내장 브라우저에 판매 계정이 로그인돼 있어야 한다. 한국 판매자만 보려면 한국판매자:true, 판 수가 많은 앞의 몇 줄만 받으려면 상위, 부속품이 섞이면 범주(eBay 범주 번호, 예: 게임기 본체 139971)를 준다.",
+  "category": "phrase",
+  "source": "manual_seed",
+  "always_on": false,
+  "nodes": "limbs,self",
+  "tags": "manual,resale_survey",
+  "topic": "쇼핑·중고",
+  "returns": "Record"
+ },
+ {
+  "alias": "링크확인",
+  "source_file": "link_check.ibl",
+  "intent": "보고서에 단 주소들이 열리는지를 한 번에 확인할 때. 로그인 없는 탐침이 막힌 주소는 웹 수집으로 다시 열어, 로그인된 내장 브라우저로만 열리는 주소와 정말 열리지 않는 주소를 가른다.",
+  "category": "phrase",
+  "source": "manual_seed",
+  "always_on": false,
+  "nodes": "sense,table",
+  "tags": "manual,resale_survey,report",
+  "topic": "쇼핑·중고",
+  "returns": "Record"
+ },
+ {
+  "intent": "eBay 미국에서 최근 90일 동안 화면 개조한 게임보이 어드밴스 SP가 얼마에 몇 개 팔렸는지 판 수가 많은 리스팅 열 줄과 함께 본다.",
+  "ibl_code": "#!ibl edition=2\n[fn:이베이리서치]{검색어:\"gba sp ips\",상위:10}",
+  "category": "composition",
+  "source": "manual_seed",
+  "nodes": "limbs,self",
+  "tags": "manual,resale_survey",
+  "topic": "쇼핑·중고"
+ },
+ {
+  "intent": "eBay 미국에 한국에서 보내는 판매자들이 어떤 한국 캐릭터 완구를 얼마나 팔았는지 한국 판매자만 걸러 본다.",
+  "ibl_code": "#!ibl edition=2\n$r = [fn:이베이리서치]{검색어:\"korean toy\",한국판매자:true}\n{summary:$r.summary,items:$r.items,note:$r.note}",
+  "category": "composition",
+  "source": "manual_seed",
+  "nodes": "limbs,self",
+  "tags": "manual,resale_survey",
+  "topic": "쇼핑·중고"
+ },
+ {
+  "intent": "매물찾기 보고서에 단 살 곳·팔 곳 링크가 열리는지 확인하고 열리지 않는 주소만 추린다.",
+  "ibl_code": "#!ibl edition=2\n$r = [fn:링크확인]{주소들:[\"https://m.bunjang.co.kr/products/437561574\",\"https://www.ebay.com/sch/i.html?_nkw=gba+sp+ips&LH_Sold=1&LH_Complete=1\"]}\n{열린_수:$r.열린_수,전체:$r.전체,안_열림:$r.items >> [table:filter]{where:($x)=>$x.열림 == false}}",
+  "category": "composition",
+  "source": "manual_seed",
+  "nodes": "sense,table",
+  "tags": "manual,resale_survey,report",
+  "topic": "쇼핑·중고"
+ },
+ {
+  "intent": "온비드 동산 공매에서 파산재단이 내놓은 컴퓨터류가 얼마에 낙찰됐는지 낙찰기록을 본다.",
+  "ibl_code": "#!ibl edition=2\n[self:script]{id:\"공매노트낙찰\",args:{분류:\"computers\",검색어:\"파산재단\"}}",
+  "category": "composition",
+  "source": "manual_seed",
+  "nodes": "self",
+  "tags": "manual,resale_survey",
+  "topic": "쇼핑·중고"
+ },
+ {
+  "intent": "온비드 공매 물건 한 건의 회차별 최저입찰가와 개찰 결과, 낙찰가, 유효입찰자 수를 물건관리번호로 읽는다.",
+  "ibl_code": "#!ibl edition=2\n[self:script]{id:\"공매노트낙찰\",args:{물건번호:[\"2026-1100-062801\"]}}",
+  "category": "composition",
+  "source": "manual_seed",
+  "nodes": "self",
+  "tags": "manual,resale_survey",
+  "topic": "쇼핑·중고"
+ }
+]

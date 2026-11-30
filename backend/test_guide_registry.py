@@ -241,3 +241,33 @@ def test_only_complete_current_brief_can_replace_primary_summary(catalog):
     assert guides.has_current_brief('one.md', text)
     assert not guides.has_current_brief('one.md', text.replace('Call then verify', 'Call'))
     assert not guides.has_current_brief('one.md', text.replace(brief['content_hash'], 'old'))
+
+
+def test_driver_memory_names_come_from_control_guides_and_leaves_are_found_by_name_or_surface(catalog, tmp_path, monkeypatch):
+    """드라이버에 딸린 기억(2026-11-30): 트리의 이름은 가이드 등록부의 memory 칸, 낱장은 기기 이름·앱 식별자로 찾는다.
+
+    드라이버는 어느 기기에나 통하는 부르는 법이고 이 집의 기기·앱이 실제로 어떻게 움직였는지는 낱장에 있다.
+    """
+    memory = tmp_path / "task_memory"
+    monkeypatch.setattr(guides, "TASK_MEMORY_PATH", memory)
+    catalog([{"file": "pc.md", "driver": {"id": "pc", "platforms": ["windows"]}, "memory": "하드웨어"},
+             {"file": "app.md", "control_callables": ["script:앱제어"], "control_surfaces": ["app:com.example.Browser"],
+              "memory": "하드웨어"},
+             {"file": "survey.md", "memory": "매물찾기"},                                  # 제어 가이드가 아니다
+             {"file": "escape.md", "driver": {"id": "x", "platforms": ["linux"]}, "memory": "../밖"},
+             {"file": "missing.md", "driver": {"id": "y", "platforms": ["linux"]}, "memory": "없는가이드"}],
+            {"pc.md": "# PC", "app.md": "# App", "survey.md": "# S", "escape.md": "# E"})
+    assert guides.driver_memories() == ["하드웨어"]          # 선언만 본다 — 폴더는 일하는 쪽이 만든다
+    assert guides.device_memory_leaf("거실PC") == "" and guides.surface_memory_leaf("app", "com.example.Browser") == ""
+    (memory / "하드웨어" / "기기").mkdir(parents=True)
+    (memory / "하드웨어" / "앱").mkdir()
+    (memory / "하드웨어" / "기기" / "거실PC.md").write_text("# 거실PC\n> 마지막 탭을 닫으면 끝난다", encoding="utf-8")
+    (memory / "하드웨어" / "앱" / "브라우저.md").write_text(
+        "# 브라우저\n> 대상 `app:com.example.browser`. 새 탭이 활성 탭이 된다\n\n본문의 app:com.other.app 은 대상이 아니다",
+        encoding="utf-8")
+    assert guides.device_memory_leaf("거실PC") == "하드웨어/기기/거실PC.md"
+    assert guides.device_memory_leaf("없는기기") == "" and guides.device_memory_leaf("../거실PC") == ""
+    assert guides.surface_memory_leaf("app", "com.example.Browser") == "하드웨어/앱/브라우저.md"   # 대소문자 무시
+    assert guides.surface_memory_leaf("app", "com.example.browser.beta") == ""                     # 식별자 전체가 맞아야 한다
+    assert guides.surface_memory_leaf("app", "com.other.app") == ""                                 # 머리 세 줄 밖은 보지 않는다
+    assert guides.surface_memory_leaf("site", "example.com") == "" and guides.surface_memory_leaf("기기", "x") == ""

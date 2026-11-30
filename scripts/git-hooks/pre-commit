@@ -411,7 +411,10 @@ fi
 # 공개 노출 ↔ 인증 대조 — is_public_remote_path 가 세션 없이 통과시키는 경로가 자체
 # 인증을 실제로 가졌는지. "자체 시크릿 게이트 보유"는 지금까지 주석으로만 있던 불변식이라
 # 등록만 하고 검사를 빠뜨리면 그 라우트가 조용히 공개 인터넷에 열렸다.
-if echo "$staged" | grep -qE '^(backend/api_.*\.py|backend/public_face\.py|scripts/check_public_routes\.py)$'; then
+# 발동 조건은 backend 의 모든 .py 다(2026-11-30). 예전 조건 backend/api_*.py 는 라우트 파일이 층 폴더(backend/surface/)로
+# 옮겨진 뒤 어떤 파일과도 맞지 않아, 이 검사는 스스로를 고칠 때만 돌았다 — 그 사이 무선언 공개 라우트 넷이 들어왔다.
+# 인증은 라우트 파일 밖의 도우미(member_enrollment·limb_keys)에서도 사라질 수 있고 검사는 1~2초다.
+if echo "$staged" | grep -qE '^(backend/.*\.py|scripts/check_public_routes\.py)$'; then
   repo_root=$(git rev-parse --show-toplevel)
   echo "[pre-commit] 공개 라우트 인증 대조 실행..."
   if ! python3 "$repo_root/scripts/check_public_routes.py"; then

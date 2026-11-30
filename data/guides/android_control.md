@@ -5,6 +5,8 @@
 동작별 인수·단위·조건은 `[self:script]{id:"Android제어부품",args:{op:"contract"}}`가 정본이다.
 등록·업데이트·범용 실행만 [remote_phone.md](remote_phone.md)를 참고한다.
 
+**이 집의 폰을 움직이며 알게 된 사실은 `~workspace/data/task_memory/하드웨어/`에 있다.** 기기마다 `기기/<손발 이름>.md`, 앱마다 `앱/<앱 이름>.md` 낱장이고 뿌리의 `지도.md`에 읽는 법과 적는 법이 있다. 움직이기 전에 그 낱장이 있으면 읽고, 이 가이드대로 했는데 다르게 움직인 것·통한 우회·걸린 시간은 그 턴에 낱장에 적는다. 이 가이드에는 어느 기기에나 통하는 부르는 법만 둔다.
+
 ## 빠른 호출
 
 대상은 등록된 Android의 `device_id`다. 호출은 `[fn:Android제어]{대상:$폰,요청:{action:"status"}}`, 동작·인수 계약은 `[self:script]{id:"Android제어부품",args:{op:"contract"}}`로 조회한다.

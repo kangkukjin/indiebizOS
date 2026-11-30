@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
+    import guide_registry
+    monkeypatch.setattr(guide_registry, 'TASK_MEMORY_PATH', tmp_path / 'task_memory')   # 운영 기기 낱장을 보지 않는다
     monkeypatch.setattr(limb_keys, '_store_path', lambda: tmp_path / 'keys.json')
     monkeypatch.setattr(limb_keys, '_cache', None)
     monkeypatch.setattr(limb_keys, '_cache_mtime', None)

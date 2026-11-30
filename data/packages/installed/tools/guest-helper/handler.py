@@ -830,22 +830,14 @@ def _issue_readme(minted: dict, base: str, copied) -> str:
 
 
 def _limb_list(tool_input: dict) -> dict:
-    import control_observations as obs
-    if tool_input.get("target") is not None:
-        try:
-            surface = _observation_surface(tool_input["target"])
-            observed = obs.rows(surface)
-            return {"success": True, "op": "list", "surface": surface,
-                    "observations": observed, "items": observed, "count": len(observed)}
-        except (ValueError, KeyError, StopIteration) as exc:
-            return {"success": False, "error": str(exc) or "관측 대상을 찾지 못했습니다"}
     import limb_keys
     import device_registry as dr
     live_ids = {e.get("device_id") for e in dr.live_with_capability(limb_keys.GUEST_PC_CLASS)}
     rows = [r for r in limb_keys.list_keys() if not r.get("invitation")]
     # limb(device_id·별칭) 필터 — 드라이버(PC제어·Android제어)가 호출마다 전체 원장(폐기 키 포함, 65KB)을
     # 실어 나르던 낭비(긴문장 87회차 W87-1: 한 프로그램에 26회·2.5MB). 같은 모양·같은 connected 계산, 행만 좁힌다.
-    limb_filter = tool_input.get("limb")
+    # target 은 다른 op 에서 기기를 가리키는 인자다 — list 에서도 같은 기기로 좁힌다(옛 관측 조회의 자리, 2026-11-30 은퇴).
+    limb_filter = tool_input.get("limb") if tool_input.get("limb") is not None else tool_input.get("target")
     if limb_filter is not None:
         if not isinstance(limb_filter, str) or not limb_filter.strip():
             return {"success": False, "error": "limb 은 손발의 device_id 또는 별칭 문자열입니다."}
@@ -886,8 +878,6 @@ def _limb_list(tool_input: dict) -> dict:
     # `limbs` 만 내면 `>> [table:*]` 가 "items 통화를 찾지 못했습니다"로 끊긴다.
     return {"success": True, "op": "list", "limbs": rows, "items": rows,
             **({"limb": limb_filter} if limb_filter is not None else {}),
-            "control_observations": [
-                {"surface": surface, "count": count} for surface, count in sorted(obs.counts().items())],
             "connected_count": sum(r.get("connected") is True for r in rows),
             "helper_dist_dir": os.path.join(_issue_root(), "helper", "dist"),
             "issue_parent_dir": _issue_parent()}
@@ -993,8 +983,6 @@ def _resident_registration(tool_input):
     op = tool_input.get("op")
     target = tool_input.get("target")
     try:
-        if op == "register" and tool_input.get("observations") is not None:
-            return _record_observations(target, tool_input.get("observations"))
         if op == "register":
             return {"success": True, **resident_pcs.prepare_usb(),
                     "message": "이 폴더를 통째로 USB에 복사하세요. 대상 PC에서 맞는 헬퍼를 실행하고 이름을 정해 등록합니다. 목록·해제는 조종실의 손발 (USB)에 있습니다."}
@@ -1008,46 +996,6 @@ def _resident_registration(tool_input):
             target, bool(tool_input.get("paused", True)))}
     except ValueError as exc:
         return {"success": False, "error": str(exc)}
-
-def _observation_surface(target):
-    """읽기와 쓰기가 같은 대상(기기 별칭·ID·조작면 식별자)을 해소한다."""
-    import control_observations as obs
-    if not isinstance(target, str) or not target.strip():
-        raise ValueError("target(기기 이름·ID·__local__ 또는 app:/site: 식별자)이 필요합니다.")
-    target = target.strip()
-    if target.partition(":")[0].lower() in ("app", "site", "device"):
-        return obs.normalize_surface(target)
-    if target == "__local__":
-        return "device:__local__"
-    import hardware_registry
-    import resident_pcs
-    if hardware_registry.contains(target):
-        row = next(r for r in hardware_registry.devices() if target in (r["device_id"], r["alias"]))
-        return "device:" + row["device_id"]
-    return "device:" + resident_pcs.resolve(target, active=False)["device_id"]
-
-
-def _record_observations(target, observations):
-    """제어 관측 행의 추가·정정 — CONTROL_DRIVER_DESIGN_2026_10_20 §12 ① (a).
-
-    새 낱말 없이 `[self:limb]{op:"register", target, observations:[...]}` 의 인자 확장이다. target 은
-    등록 기기(이름·device_id·`__local__`) 또는 조작면 식별자(`app:<bundle id>`·`site:<domain>`).
-    기기 행은 등록 기록의 observations 칸에, 앱·사이트 행은 data/control_observations.json 에 남는다.
-    의미는 행 단위 추가·정정(status 변경 포함)이며 목록 덮어쓰기가 아니다. 행 검증은 원장 모듈이 한다.
-    """
-    import control_observations as obs
-    if not isinstance(target, str) or not target.strip():
-        return {"success": False, "error": "observations 를 기록할 target(기기 이름·device_id·__local__ 또는 app:/site: 식별자)이 필요합니다."}
-    target = target.strip()
-    try:
-        surface = _observation_surface(target)
-        import thread_context
-        recorded = obs.record(surface, observations, source=thread_context.get_current_task_id() or "")
-        return {"success": True, "op": "register", "target": target, **recorded,
-                "observations": obs.rows(surface)}
-    except (obs.ObservationError, ValueError, KeyError, StopIteration) as exc:
-        return {"success": False, "error": str(exc) or "관측 기록 실패", "target": target}
-
 
 # === 디스패처 (진짜 함수 참조 — --check 가 이 dict 키로 src.ops.values 와 정확 비교) ===
 

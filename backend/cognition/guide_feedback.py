@@ -322,45 +322,6 @@ def _executed_pairs(tool_calls) -> set:
     return pairs
 
 
-def _store_driver_observations(guide, source_hash, observations, tool_calls):
-    """Only attributed observations enter device history; unscoped prose stays a proposal.
-
-    The reviewer must preserve the device, installation generation and observed
-    version from a structured execution result. No alias or current-state inference.
-    """
-    import control_observations
-
-    def environments(value):
-        if isinstance(value, dict):
-            if isinstance(value.get("environment"), dict):
-                yield value["environment"], value.get("version", "unknown"), value.get("observed_at")
-            for child in value.values():
-                yield from environments(child)
-        elif isinstance(value, list):
-            for child in value:
-                yield from environments(child)
-
-    evidence = [item for call in (tool_calls or []) if isinstance(call, dict)
-                for item in environments(call.get("result"))]
-    stored = 0
-    for raw in observations or []:
-        if not isinstance(raw, dict):
-            continue
-        env = raw.get("environment") or {}
-        if not isinstance(env, dict) or not env.get("device_id") or not env.get("generation"):
-            continue
-        if (env, raw.get("version", "unknown"), raw.get("observed_at")) not in evidence:
-            continue
-        try:
-            row = {**raw, "source": f"guide:{guide}@{source_hash}", "status": "recheck"}
-            control_observations.record("device:" + env["device_id"], row)
-            stored += 1
-        except (ValueError, TypeError, KeyError):
-            # Keep the unchanged review below, including failures to attribute/store.
-            continue
-    return stored
-
-
 def review_used_guides(guides: List[str], user_message: str, response: str,
                        tool_calls=None) -> Dict:
     """이번 턴에 쓰인 가이드를 검토하고 되돌려 쓴다. 증류 4단계.
@@ -368,7 +329,7 @@ def review_used_guides(guides: List[str], user_message: str, response: str,
     실패는 전부 삼킨다 — 되먹임이 턴을 망치면 안 된다.
     """
     result = {"reviewed": [], "skipped": [], "appended": 0, "fixed": 0,
-              "proposed": 0, "observed": 0, "rejected": []}
+              "proposed": 0, "rejected": []}
     if not guides:
         return result
 
@@ -423,7 +384,7 @@ def review_used_guides(guides: List[str], user_message: str, response: str,
             continue
         result["reviewed"].append(guide)
 
-        from guide_registry import guide_delivery
+        from guide_registry import guide_delivery, guide_memory
         try:
             current_hash = hashlib.sha256(path.read_bytes()).hexdigest()
         except OSError:
@@ -432,11 +393,8 @@ def review_used_guides(guides: List[str], user_message: str, response: str,
         if policy.get("driver_owned") or policy["mode"] == "reference" or current_hash != source_hash:
             if not any(out.get(key) for key in ("observations", "factual_fixes", "proposals")):
                 continue
-            if current_hash == source_hash:
-                result["observed"] += _store_driver_observations(
-                    guide, source_hash, out.get("observations"), tool_calls)
-            # Strings have no trustworthy device/version attribution. Preserve complete
-            # evidence for review instead of inventing an environment or editing prose.
+            # 드라이버 가이드의 본문에는 자동으로 쌓지 않는다. 기기·앱별 사실의 자리는 기억 트리의 낱장이고
+            # (data/task_memory/<memory>/), 그 낱장은 일한 에이전트가 그 턴에 적는다. 검토가 본 것은 근거와 함께 제안으로 남긴다.
             _queue_proposal(guide, "드라이버 관측·개정 제안 (본문 자동 누적 없음)",
                             feedback={"source_hash": source_hash, "review": out,
                                       "tool_calls": tool_calls or [], "request": user_message})
@@ -452,7 +410,13 @@ def review_used_guides(guides: List[str], user_message: str, response: str,
             continue
 
         obs = [str(o) for o in (out.get("observations") or []) if o][:4]
-        if obs:
+        if obs and guide_memory(guide):
+            # 기억이 딸린 가이드(업무 기억 트리가 있는 일)의 실측은 가이드 본문에 쌓지 않는다 — 사실의 자리는 낱장이다.
+            # 2026-11-29 에 얇은 뿌리로 고친 가이드에 이 통로로 실측 문단이 다시 붙었다(money_report.md). 제안으로 남긴다.
+            _queue_proposal(guide, "기억이 딸린 가이드의 실측 (본문 자동 누적 없음 — 기억 트리의 낱장에 적을 것)",
+                            feedback={"observations": obs, "memory": guide_memory(guide)})
+            result["proposed"] += 1
+        elif obs:
             n = _append_observation(path, obs)
             if n:
                 result["appended"] += n

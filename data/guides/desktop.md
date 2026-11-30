@@ -3,6 +3,8 @@
 `[limbs:screen]{op: ...}` 단일 액션으로 macOS 화면(좌표 기반, 브라우저 밖 일반 앱)을 제어한다. (구 `[limbs:desktop]` — 2026-06-04 개명)
 브라우저는 `[limbs:browser]{op: "click"}`·`[limbs:browser]{op: "type"}` 등 browser_action을 사용하라. 데스크톱과 브라우저는 **다른 도구다.**
 
+**본체의 화면과 앱을 움직이며 알게 된 사실은 `~workspace/data/task_memory/하드웨어/`에 있다.** 앱마다 `앱/<앱 이름>.md` 낱장이고(둘째 줄에 `app:<식별자>`를 적는다) 뿌리의 `지도.md`에 읽는 법과 적는 법이 있다. 움직이기 전에 그 낱장이 있으면 읽고, 이 가이드대로 했는데 다르게 움직인 것·통한 우회·걸린 시간은 그 턴에 낱장에 적는다. 이 가이드에는 어느 기기에나 통하는 부르는 법만 둔다.
+
 ## 먼저: 드라이버가 있으면 화면을 더듬지 않는다 (폴백 서열)
 
 화면 조작은 **계약 통로가 없는 면**의 탐색 도구다. 본체를 다룰 때는 ① 계약 통로 — 장치 소개의 본체 행(`device_id="__local__"`)의 `drivers`가 가리키는 드라이버 가이드(파일은 드라이버 이름.md. 음량·주소 열기·잠금은 `fn:PC제어`, 앱은 `guide_db` 의 `control_surfaces` 가이드, 없으면 셸·`open`·`defaults`·AppleScript 사전) → ② AX 동작 — `snapshot` 의 ref 로 AXPress(좌표 불필요) → ③ 좌표 — snapshot center·OCR 좌표, 사용자 입회. 이 순서다. `snapshot` 응답에 `control_guide` 가 실리면 앞 앱에 드라이버가 있다는 알림이니 그 가이드를 한 번 읽고 준비된 부품을 쓴다.

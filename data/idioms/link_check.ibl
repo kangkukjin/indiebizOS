@@ -1,0 +1,14 @@
+#!ibl edition=2
+[def:링크확인]($주소들) {
+  $행 = $주소들 >> [table:each]{parallel:4} {
+    $주소 = $it
+    $탐침 = [try] { $h = [sense:http]{url:$주소}; $h.items[0] } [catch] { {status:null,ok:false} }
+    [if:get($탐침,"ok",false) == true] { return {url:$주소,열림:true,길:"탐침",상태:get($탐침,"status",null)} }
+    $수집 = [try] { [sense:crawl]{url:$주소} } [catch] { {success:false,error:$error.message} }
+    [if:get($수집,"success",false) == true] { return {url:$주소,열림:true,길:get($수집,"method","수집"),상태:get($탐침,"status",null),제목:get($수집,"title",""),글자:get($수집,"length",0)} }
+    return {url:$주소,열림:false,길:"탐침과 수집 모두 실패",상태:get($탐침,"status",null),까닭:get($수집,"error","")}
+  }
+  $열림 = $행 >> [table:filter]{where:($r)=>$r.열림 == true}
+  $로그인 = $행 >> [table:filter]{where:($r)=>$r.길 == "embedded"}
+  return {items:$행,전체:len($행),열린_수:len($열림),로그인_화면으로_열린_수:len($로그인),note:"탐침(sense:http)은 로그인 없이 간다. 탐침이 막힌 주소는 웹 수집(sense:crawl)으로 다시 열었고, 길이 embedded 인 줄은 내장 브라우저의 로그인된 화면으로 열린 것이다 — 읽는 사람도 로그인해야 열린다. 열림:false 인 줄만 열리지 않는 주소다."}
+}

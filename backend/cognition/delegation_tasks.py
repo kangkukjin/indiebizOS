@@ -187,7 +187,14 @@ def get_task_row(owner: str, task_id: str):
         from system_ai_memory import get_task
         return get_task(task_id)
     db = project_db(owner)
-    return db.get_task(task_id) if db else None
+    if not db:
+        return None
+    row = db.get_task(task_id)
+    if row is None:
+        # 끝난 예행 작업은 예행 보관소로 옮겨져 있다 — 접수증의 상태·결과 조회가 거기까지 닿게 한다.
+        from rehearsal_store import archived_task
+        row = archived_task(db.db_path, task_id)
+    return row
 
 
 def _owner_db_path(owner: str):

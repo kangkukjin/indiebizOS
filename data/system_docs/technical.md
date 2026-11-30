@@ -28,7 +28,7 @@ see_also: [architecture.md, ibl.md]
 - `DELETE /projects/{project_id}/agents/{agent_id}` - 에이전트 삭제
 - `POST /projects/{project_id}/agents/{agent_id}/start` - 에이전트 시작
 - `POST /projects/{project_id}/agents/{agent_id}/stop` - 에이전트 중지
-- `POST /projects/{project_id}/agents/{agent_id}/command` - 명령 전송. `background:true` 면 접수증(`task_id`·`state`·`status_url`)을 즉시 돌려준다(2026-10-05, 작업 선발급). 리허설 명령(`origin:"training"`)은 `/system-ai/chat`과 같은 `session` 손잡이를 받는다(2026-11-27): `"new"` = 새 예행 대화, id = 그 대화를 잇기, 응답에 `session_id`. 새 예행 대화의 문답만 그 세션에 묶이고 기존 예행 이력(세션 없이 쌓인 문답)과 서로 보이지 않는다
+- `POST /projects/{project_id}/agents/{agent_id}/command` - 명령 전송. `background:true` 면 접수증(`task_id`·`state`·`status_url`)을 즉시 돌려준다(2026-10-05, 작업 선발급). 리허설 명령(`origin:"training"`)은 `/system-ai/chat`과 같은 `session` 손잡이를 받는다(2026-11-27): `"new"` = 새 예행 대화, id = 그 대화를 잇기, 응답에 `session_id`. 새 예행 대화의 문답만 그 세션에 묶이고 기존 예행 이력(세션 없이 쌓인 문답)과 서로 보이지 않는다 끝난 예행 대화의 글(메시지·작업·턴 이벤트)은 프로젝트 `conversations.db`에 두지 않고 `data/rehearsal_store/<프로젝트>.db`로 옮긴다(2026-11-30, `rehearsal_store`). 에이전트가 대화 DB를 셸이나 `[sense:sqlite]`로 직접 읽을 때 예행의 답이 지난 대화로 섞이지 않게 하려는 것이다. 예행 이력·예행 목록·끝난 예행 작업의 접수증은 보관소에서 읽고, 세션과 턴의 뼈대는 본체에 남아 예행 대화를 이을 수 있다. 예행의 결과를 받을 때는 `tasks` 표를 직접 읽지 말고 접수증의 `status_url`을 쓴다.
 - `GET /projects/{project_id}/agents/{agent_id}/tasks/{task_id}` - 접수한 작업의 상태·결과 조회(`?wait=`초 제한 대기, 상한 30). 경로의 agent 는 저장된 `delegated_to` 와 대조. 상태 투영=`delegation_tasks.task_view`
 - `GET /projects/{project_id}/agents/{agent_id}/role` - 역할 조회
 - `PUT /projects/{project_id}/agents/{agent_id}/role` - 역할 업데이트
@@ -451,7 +451,7 @@ PYTHONPATH=backend .venv/bin/python3 scripts/migrate_forage_evidence.py --backup
 
 <!-- IBL_STATS:START -->
 - `backend/`: 서버 소스 코드 — **층=디렉토리**(2026-08-05 물리 이동). 의존은 아래→위 한 방향:
-  `base`(123) → `datastore`(101) → `ibl`(100) → `cognition`(102) → `services`(116) → `surface`(106). `.py` 총 727개(test 제외).
+  `base`(123) → `datastore`(102) → `ibl`(100) → `cognition`(102) → `services`(116) → `surface`(106). `.py` 총 728개(test 제외).
   - ★**모듈 이름은 평면**(`import ibl_engine`) — `backend/boot_paths.py` 가 층 경로를 `sys.path` 에 얹는다.
   - 새 backend 모듈 = 층 폴더 바로 아래에 둔다. `scripts/check_backend_layers.py`가 실제 경로에서 소속을 파생하며 동명·중첩·잘못된 위치를 거절한다. 독립 스크립트는 맨 위에 `import boot_paths`.
   - 층 밖 공용: `backend/common/`(33) · `backend/providers/`(16, AI 프로바이더 스트리밍) · `backend/channels/`(4) · `backend/drivers/`(3)

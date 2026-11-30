@@ -116,7 +116,9 @@ async def get_messages(project_id: str, agent_id: str, limit: int = 50, offset: 
         if num_id is None:
             return {"messages": [], "agent_id": None}
 
-        with db.get_connection() as conn:
+        # 끝난 예행 문답은 예행 보관소에 있다 — 예행 목록은 보관소와 본체를 합쳐 읽는다.
+        import rehearsal_store
+        with (rehearsal_store.reader(str(db_path)) if rehearsal else db.get_connection()) as conn:
             cursor = conn.cursor()
             cursor.execute("""
                 SELECT id, from_agent_id, to_agent_id, content, message_time, images

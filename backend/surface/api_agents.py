@@ -276,8 +276,22 @@ def _open_command_turn(project_id: str, agent_id: str, runner, origin, session=N
         raise HTTPException(status_code=400, detail="session은 리허설(origin:'training') 명령에서만 지정합니다. "
                                                     "실제 대화의 세션은 /chat-sessions 로 엽니다.")
     db = ConversationDB(str(project_manager.get_project_path(project_id) / "conversations.db"))
+    if _command_origin(origin) == "training":
+        _settle_rehearsal(db.db_path)   # 앞선 예행이 남긴 글을 먼저 걷는다 — 이 턴이 대화 DB 를 직접 읽어도 보이지 않게
     return open_turn(db.db_path, "messages", _command_owner(db, runner, agent_id, origin), "agents/command",
                      session=session or None)
+
+
+def _settle_rehearsal(db_path, everywhere=False):
+    """끝난 예행 대화의 글을 예행 보관소로 옮긴다(rehearsal_store). 실패해도 턴을 막지 않는다 — 다음 예행 때 다시 옮긴다."""
+    try:
+        import rehearsal_store
+        if everywhere and rehearsal_store.store_path(db_path) is not None:
+            rehearsal_store.settle_all(Path(db_path).resolve().parents[2])
+        else:
+            rehearsal_store.settle(db_path)
+    except Exception as exc:
+        print(f"[예행 보관소] 옮기지 못함: {exc}")
 
 
 def _run_agent_command(project_id: str, agent_id: str, runner, command: str, origin=None, *, continuation=None, images=None,
@@ -439,6 +453,9 @@ def _run_agent_command(project_id: str, agent_id: str, runner, command: str, ori
             pass
         finally:
             clear_all_context()
+            if rehearsal and db is not None:
+                # 이 예행의 문답과, 예행 중 다른 프로젝트 에이전트와 주고받은 문답까지 보관소로 옮긴다.
+                _settle_rehearsal(db.db_path, everywhere=True)
 
 
 @router.post("/projects/{project_id}/agents/{agent_id}/command")

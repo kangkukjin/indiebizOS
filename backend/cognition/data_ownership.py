@@ -109,6 +109,7 @@ DECLARATIONS: List[tuple] = [
     # 대화·도메인 상태 (DB·디렉토리)
     ("data/conversation.db*",       "대화 DB(conversation_db)",                  "state"),
     ("data/conversations.db",       "대화 DB(conversation_db)",                  "state"),
+    ("data/rehearsal_store/**",     "예행 문답 보관소(rehearsal_store, 프로젝트별)", "state"),
     ("data/multi_chat.db",          "멀티채팅(multi_chat_db)",                   "state"),
     ("data/business.db",            "비즈니스/이웃(business_manager)",           "state"),
     ("data/phone_notifications.db", "폰 알림 포획소(phone_notifications)",       "state"),

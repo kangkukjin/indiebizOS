@@ -554,7 +554,9 @@ class ConversationDB:
         if limit is None:
             limit = HISTORY_LIMIT_USER
 
-        with self.get_connection() as conn:
+        # 끝난 예행 문답은 예행 보관소에 산다(rehearsal_store). 예행 이력은 보관소와 본체를 합쳐 읽는다.
+        import rehearsal_store
+        with (rehearsal_store.reader(self.db_path) if rehearsal else self.get_connection()) as conn:
             cursor = conn.cursor()
             sid = ((rehearsal_session or sessions.rehearsal_session(self.db_path)) if rehearsal else
                    sessions.resolve(conn, self.db_path, sessions.pair_owner(agent_id, user_id), "messages"))

@@ -366,6 +366,11 @@ def test_model_wire_omission_keeps_exact_typed_input(tmp_path, monkeypatch):
     original["value"] = projection(value)
     shown = view.project_result(original)
     assert shown["value"] == projection(value) and "value_wire" not in shown
+    # 접수증은 $입력이 봉투의 어느 자리인지 path 로 드러낸다 — 생략하던 때에는 모델이 봉투를 보고
+    # $입력.value 를 붙였다(2026-11-30 예행: 참조를 쓴 8번 중 8번 → 드러낸 뒤 8번 중 0번). 푸는 값은 생략과 같다.
+    assert shown["result_ref"]["input_args"] == {"입력": {"$ref": shown["result_ref"]["id"], "path": ["value"]}}
+    assert view.resolve_input_refs({"입력": {"$ref": shown["result_ref"]["id"]}}, store=store)[0] == \
+        view.resolve_input_refs(shown["result_ref"]["input_args"], store=store)[0]
     restored, _ = view.resolve_input_refs(shown["result_ref"]["input_args"], store=store)
     assert pack(restored["입력"]) == pack(value)
     assert isinstance(restored["입력"]["amount"], Decimal)

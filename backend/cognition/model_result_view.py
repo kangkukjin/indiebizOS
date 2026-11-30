@@ -571,10 +571,11 @@ def _read_reference(ref, result):
             if not _input_masked(result, masked, entry["path"]):
                 entry["input_args"] = {"입력": {"$ref": ref["id"], "path": entry["path"]}}
     elif typed_value:
-        wire = result.get("value_wire")
-        value_path = {} if isinstance(wire, dict) and "data" in wire else {"path": ["value"]}
-        out["input_args"] = {"입력": {"$ref": ref["id"], **value_path}}
-        out["input_hint"] = "다음 execute_ibl의 inputs에 input_args를 넣으면 $입력은 이미 업무 값입니다(.value를 다시 붙이지 않습니다). 이름 변경·path 선택 가능. 가공은 참조로 하고 판단에 필요한 경로만 read_result로 읽으세요."
+        # path 를 늘 적는다 — 풀이는 생략과 같지만(둘 다 손실 없는 wire 를 걷는다) 접수증의 모양이
+        # "$입력 = 이 봉투의 value" 임을 보여 준다. 생략하던 때에는 모델이 봉투를 보고 $입력.value 를 붙였다
+        # (2026-11-30 예행 6914~6916 세 번 모두. 같은 뜻의 문장은 접수증과 도구 설명 양쪽에 있어도 듣지 않았다).
+        out["input_args"] = {"입력": {"$ref": ref["id"], "path": ["value"]}}
+        out["input_hint"] = "다음 execute_ibl의 inputs에 input_args를 넣으면 $입력은 이미 업무 값입니다. 이름 변경·path 선택 가능. 가공은 참조로 하고 판단에 필요한 경로만 read_result로 읽으세요."
     diagnostic = result.get("diagnostic") or {}
     if result.get("edition") == 2 and isinstance(diagnostic, dict):
         out.update(_failed_partial_references(ref, result))

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getBackendOrigin } from '../lib/backend-origin';
 
-type Link = { source_ref: string; label: string; status?: string; range?: StepRange };
+type Link = { source_ref: string; label: string; status?: string; reply?: string; range?: StepRange };
 type StepRange = { offset: number; length: number };
-type ChartNavigation = { source_ref: string; state: string; steps: Record<string, StepRange> };
+type ChartNavigation = { source_ref: string; revision?: string; state: string; steps: Record<string, StepRange> };
 type Event = { source: string; source_record_id: string; kind: string; observed_at: string | null;
   summary: Record<string, unknown>; diagnostics: string[]; observations?: Event[];
   links: { relation?: string; source_record_id?: string }[] };
@@ -90,7 +90,9 @@ export function ExecutionTraceDetail({ episodeId }: { episodeId: number }) {
   const invalidate = useCallback(() => { ++generation.current; ++docGeneration.current; }, []);
   useEffect(() => { void load(); return invalidate; }, [load, invalidate]);
 
+  const [replyStatus, setReplyStatus] = useState('');
   const read = async (link: Link, previous?: Page) => {
+    if (!previous) setReplyStatus('');
     const request = ++docGeneration.current;
     const offset = previous?.next_offset ?? link.range?.offset ?? 0;
     const end = link.range && link.range.offset + link.range.length;
@@ -147,6 +149,7 @@ export function ExecutionTraceDetail({ episodeId }: { episodeId: number }) {
             <span key={j}>{j > 0 && '·'}{chart.steps[n] ? <button className="text-blue-700 underline"
               disabled={docBusy} aria-label={`걸음 ${n} 열기`} onClick={() => void read({
                 source_ref: chart.source_ref, label: `문제공간차트 · 걸음 ${n}`, range: chart.steps[n],
+                reply: chart.revision && `[[chart-step:${episodeId}:${chart.revision}:${n}]]`,
               })}>{n}</button> : n}</span>)}</span>)}</div>
         <button className={button} disabled={docBusy} onClick={() => void read({
           source_ref: chart.source_ref, label: '문제공간차트',
@@ -167,6 +170,19 @@ export function ExecutionTraceDetail({ episodeId }: { episodeId: number }) {
         {doc && <div className="space-y-2 rounded border bg-white p-2"><b>{doc.link.label}{doc.page.chars !== undefined ? ` · ${doc.page.chars.toLocaleString()}자` : ''}</b>
           {doc.page.status === 'ok' ? <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words text-[11px]">{doc.page.text || '(빈 원문)'}</pre>
             : doc.page.status !== 'loading' && <p role="alert">{label(doc.page.status)} · {reason(doc.page.reason)}</p>}
+          {doc.link.reply && doc.page.status === 'ok' && <div className="space-y-1">
+            <button className={button} onClick={async () => {
+              const reference = doc.link.reply;
+              if (!reference) return;
+              const serial = docGeneration.current;
+              try {
+                await navigator.clipboard.writeText(reference + '\n');
+                if (docGeneration.current === serial) setReplyStatus('copied');
+              } catch { if (docGeneration.current === serial) setReplyStatus(reference); }
+            }}>이 걸음의 답장 참조 복사</button>
+            {replyStatus === 'copied' ? <p role="status">복사했습니다. 원래 대화에 붙여넣고 다음 줄에 답을 적으세요.</p>
+              : replyStatus && <p role="status" className="select-all break-all"><span>원래 대화에 복사할 참조</span> <code>{replyStatus}</code></p>}
+          </div>}
           {docBusy && <p>원문 읽는 중…</p>}
           {doc.page.next_offset != null && <button className={button} disabled={docBusy} onClick={() => void read(doc.link, doc.page)}>원문 다음 페이지</button>}
         </div>}

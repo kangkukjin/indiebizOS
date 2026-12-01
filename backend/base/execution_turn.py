@@ -34,6 +34,7 @@ class Binding:
     on_change: object = None
     chart: object = None
     chart_lock: object = field(default_factory=threading.RLock)
+    chart_replies: set = field(default_factory=set)
     chart_closed: bool = False
     situation: object = None
     recovery_checkpoint: object = None

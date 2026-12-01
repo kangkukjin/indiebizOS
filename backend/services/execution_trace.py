@@ -387,7 +387,8 @@ class ExecutionTrace:
                 if include_navigation:
                     section = navigation(whole, row.get("records"))
                     if section:
-                        sections.append({"source_ref": ref, **section})
+                        sections.append({"source_ref": ref, **section, **(
+                            {"revision": row["name"][:-4]} if row.get("final") else {})})
             except (OSError, ValueError, TypeError, KeyError):
                 continue
         if not texts:

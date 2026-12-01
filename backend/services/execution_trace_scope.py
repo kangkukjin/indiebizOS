@@ -1,6 +1,5 @@
 """Trusted read scopes resolved from registered metadata, never from request paths."""
 import os
-import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,47 +27,12 @@ class ScopeResolver:
             Path(os.environ.get("INDIEBIZ_USERDATA") or self.root / "data") / "system_ai_memory.db")
 
     def store_id(self, recorded):
-        """Map an owner-recorded data address, never grant access to generation files.
-
-        A retired generation's data view can disappear. Its exact supervision
-        namespace still names the canonical store; arbitrary basename matches,
-        traversals and symlinks below the canonical store remain forbidden.
-        """
-        from supervision_store import trace_directory
-        path = Path(recorded)
-        if '..' in path.parts:
-            raise ReadFault('forbidden', 'access_denied')
-        try:
-            parts = path.relative_to(self.supervision).parts
-            if len(parts) != 1:
-                raise ValueError
-        except ValueError:
-            parts = path.relative_to(self.root / 'data/restart_control/generations').parts
-            if (len(parts) != 5 or not re.fullmatch(r'[0-9a-f]{32}', parts[0])
-                    or parts[1:4] != ('data', 'spill', 'supervision')):
-                raise ReadFault('forbidden', 'access_denied')
-        store_id = parts[-1]
-        trace_directory(self.supervision, store_id)
-        return store_id
+        from supervision_store import trace_store_id
+        return trace_store_id(self.root, recorded)
 
     def validate_store(self, store_id, task_id):
-        from supervision_store import read_trace_chart_owner, read_trace_events
-        binding = read_trace_events(self.supervision, store_id, limit=1)
-        if not binding['rows']:
-            # 사건 파일은 7일 뒤 지워지고 길 기록(문제공간차트)만 남는다. 그때는 차트 손잡이가 적어 둔 일로
-            # 이 저장소가 누구의 것인지 확인한다. 사건 파일이 있는 동안은 늘 사건 파일의 첫 줄이 기준이다.
-            if binding['status'] == 'missing':
-                owner = read_trace_chart_owner(self.supervision, store_id)
-                if owner is not None:
-                    if owner != task_id:
-                        raise ReadFault('forbidden', 'supervision_task_mismatch')
-                    return
-            raise ReadFault(binding['status'] if binding['status'] != 'empty' else 'missing',
-                            binding.get('reason') or 'store_identity_missing')
-        if binding['rows'][0].get('_offset') != 0:
-            raise ReadFault('partial', 'store_identity_missing')
-        if binding['rows'][0].get('task_id') != task_id:
-            raise ReadFault('forbidden', 'supervision_task_mismatch')
+        from supervision_store import validate_trace_store
+        validate_trace_store(self.supervision, store_id, task_id)
 
     def scopes(self, access):
         # Read the existing owner's metadata without ProjectManager's mkdir/init.

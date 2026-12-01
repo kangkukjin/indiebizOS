@@ -134,6 +134,7 @@
     "cognition/capability_guard",
     "cognition/capability_guard_runtime",
     "cognition/capability_inventory",
+    "cognition/chart_reply",
     "cognition/checked_program_sources",
     "cognition/client_workflows",
     "cognition/cognitive_consciousness",
@@ -672,8 +673,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 661,
-    "engine": 629,
+    "total": 662,
+    "engine": 630,
     "blocklist": 32
   }
 }

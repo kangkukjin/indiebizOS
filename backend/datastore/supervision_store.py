@@ -661,6 +661,50 @@ def _chart_pointer(path):
     return pointer if isinstance(key, str) and re.fullmatch(r"[0-9a-f]{64}", key) else None
 
 
+def trace_store_id(body_root, recorded):
+    """Map an owner-recorded data address, never grant access to generation files.
+
+    A retired generation's data view can disappear. Its exact supervision
+    namespace still names the canonical store; arbitrary basename matches,
+    traversals and symlinks below the canonical store remain forbidden.
+    """
+    from trace_read import ReadFault
+    supervision = body_root / "data/spill/supervision"
+    path = Path(recorded)
+    if '..' in path.parts:
+        raise ReadFault('forbidden', 'access_denied')
+    try:
+        parts = path.relative_to(supervision).parts
+        if len(parts) != 1:
+            raise ValueError
+    except ValueError:
+        parts = path.relative_to(body_root / 'data/restart_control/generations').parts
+        if (len(parts) != 5 or not re.fullmatch(r'[0-9a-f]{32}', parts[0])
+                or parts[1:4] != ('data', 'spill', 'supervision')):
+            raise ReadFault('forbidden', 'access_denied')
+    store_id = parts[-1]
+    trace_directory(supervision, store_id)
+    return store_id
+
+def validate_trace_store(supervision, store_id, task_id):
+    from trace_read import ReadFault
+    binding = read_trace_events(supervision, store_id, limit=1)
+    if not binding['rows']:
+        # 사건 파일은 7일 뒤 지워지고 길 기록(문제공간차트)만 남는다. 그때는 차트 손잡이가 적어 둔 일로
+        # 이 저장소가 누구의 것인지 확인한다. 사건 파일이 있는 동안은 늘 사건 파일의 첫 줄이 기준이다.
+        if binding['status'] == 'missing':
+            owner = read_trace_chart_owner(supervision, store_id)
+            if owner is not None:
+                if owner != task_id:
+                    raise ReadFault('forbidden', 'supervision_task_mismatch')
+                return
+        raise ReadFault(binding['status'] if binding['status'] != 'empty' else 'missing',
+                        binding.get('reason') or 'store_identity_missing')
+    if binding['rows'][0].get('_offset') != 0:
+        raise ReadFault('partial', 'store_identity_missing')
+    if binding['rows'][0].get('task_id') != task_id:
+        raise ReadFault('forbidden', 'supervision_task_mismatch')
+
 def read_trace_chart_link(root, store_id, *, final_only=False):
     """문제공간차트의 마지막 판본 위치만 읽는다. 차트를 적지 않은 턴에는 없고 그것이 정상이다.
 
@@ -680,6 +724,7 @@ def read_trace_chart_link(root, store_id, *, final_only=False):
         availability = inspect_trace_document(root, store_id, name)
         return result("supervision_chart", [{"name": name, "records": pointer.get("records"),
                                              "status": availability["status"],
+                                             "final": pointer.get("final") is True,
                                              "reason": availability.get("reason")}])
 
     return guarded("supervision_chart", read)

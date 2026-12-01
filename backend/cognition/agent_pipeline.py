@@ -534,6 +534,10 @@ class CognitivePipelineMixin:
         })
         # 스왑 헬퍼는 runner-제네릭(시스템AI 전용 아님) — system_ai_core에 기거할 뿐.
         from system_ai_core import _switch_to_role, _restore_provider
+        from chart_reply import reply_context
+        from execution_turn import current as current_execution
+        reply_binding = current_execution() if utterance_author != "agent" and not force_role and not parent_resume else None
+        prior_step = None
         consciousness_output = None
         original_provider = None
         _reframe_channel = None
@@ -595,7 +599,12 @@ class CognitivePipelineMixin:
                 # RED 쓰기는 게이트가 막고 [self:patch]{op:"propose"} 경로를 안내한다.
                 print(f"[수리] REPAIR 분류지만 출처={_origin or '자율'} — 그랜트 없이 THINK 로 진행")
         elif request_type == "THINK":
-            consciousness_output = self._run_consciousness_or_reuse(message, history, execution_memory)
+            # 되물지 결정하는 의식도 사용자가 직접 선택한 자료를 볼 수 있다.
+            prior_step = reply_context(message, history, reply_binding)
+            planning_memory = execution_memory
+            if prior_step:
+                planning_memory = "\n\n".join(filter(None, (execution_memory, prior_step.text)))
+            consciousness_output = self._run_consciousness_or_reuse(message, history, planning_memory)
             # 늦은 REPAIR 승격 (2026-08-20, ep1264): 분류기의 REPAIR 는 '수리' 의미론이라
             # 일반 프로그램 개발 명령("강의 창에 버튼 만들어줘")을 놓치고, 그러면 그랜트
             # 없이 주행해 apply 가 거부된다. 전체 맥락을 본 의식이 needs_repair 를 선언하면
@@ -668,6 +677,10 @@ class CognitivePipelineMixin:
         # 히스토리 편집 (명시적 빈 요약은 비움, 판단 부재만 원본 유지)
         history = self._apply_consciousness_to_history(history, consciousness_output)
         from execution_history import PendingExecutionHistory
+        if not _clarify_text and request_type in ("EXECUTE", "THINK"):
+            prior_step = prior_step or reply_context(message, history, reply_binding)
+            if prior_step and prior_step.text not in augmented_message:
+                augmented_message = prior_step.text + "\n\n" + augmented_message
         execution_history = PendingExecutionHistory(self)
 
         # 5~8. 실행 → 평가(THINK) → 반성(EXECUTE) — 궤적을 수집하며 이벤트 yield
@@ -844,6 +857,8 @@ class CognitivePipelineMixin:
                 _initial_stream = self.ai.process_message_stream(
                     message_content=execution_history.message(augmented_message),
                     history=history, images=images, cancel_check=cancel_check)
+            if prior_step and prior_step.key and not _clarify_text:
+                _initial_stream = prior_step.observe(_initial_stream, reply_binding)
             if _repair_granted_task is not None and not _clarify_text:
                 from repair_readiness import execution_stream
                 _initial_stream = execution_stream(_initial_stream)

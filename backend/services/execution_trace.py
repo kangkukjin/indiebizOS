@@ -324,7 +324,7 @@ class ExecutionTrace:
                         "source_ref": reference("supervision", row["name"], store_id=store_id)})
                 # 문제공간차트의 마지막 판본. 사건의 근거 목록 속에서 찾게 두지 않고 원문 목록에 이름으로 올린다.
                 for row in read_trace_chart_link(self.resolver.supervision, store_id, final_only=closed)["rows"]:
-                    ref = reference("supervision", row["name"], store_id=store_id)
+                    ref = reference("supervision", row["name"], store_id=store_id, document_kind="problem_chart")
                     charts.append((store_id, row, ref))
                     links["documents"].append({"label": "문제공간차트", "status": row["status"],
                         "reason": row.get("reason"),
@@ -370,7 +370,7 @@ class ExecutionTrace:
 
     def _path(self, charts, include_navigation):
         """같은 문서 판본의 요약과 원문 안 걸음 위치. 구형·부분 문서도 전문으로 연다."""
-        from problem_chart import digest, navigation
+        from problem_chart import digest, navigation, HISTORICAL_CONTEXT
         texts, sections, chars = [], [], 0
         for store_id, row, ref in charts:
             if row.get("status") != "ok":
@@ -394,7 +394,7 @@ class ExecutionTrace:
         if not texts:
             return None
         return {"kind": "문제공간차트(줄인 글)", "text": "\n\n".join(texts), "full_chars": chars,
-                **({"charts": sections} if sections else {}),
+                **({"charts": sections} if sections else {}), "read_context": HISTORICAL_CONTEXT,
                 "full": "links.documents 의 '문제공간차트' source_ref 를 view:document 로 읽는다"}
 
     def document(self, access, source_ref, *, episode_id=None, task_id=None, run_id=None,
@@ -429,6 +429,9 @@ class ExecutionTrace:
             rows = page.pop("rows")
             if rows:
                 page.update(rows[0])
+                if ref.get("document_kind") == "problem_chart":
+                    from problem_chart import HISTORICAL_CONTEXT
+                    page["read_context"] = HISTORICAL_CONTEXT
                 end = offset + len(page.get("text") or "")
                 page["next_offset"] = end if end < (page.get("chars") or 0) else None
                 page["next_cursor"] = seal({"purpose": "document", "scope": scope, "ref": fingerprint(source_ref),

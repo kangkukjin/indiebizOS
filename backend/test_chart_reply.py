@@ -33,6 +33,10 @@ def test_reply_from_journal_through_verified_document(trace, store, monkeypatch)
                       json.dumps({'store':str(directory)}),'test'))
     store.finish(old)
     chart, = service.query(ACCESS, episode_id=1, chart_navigation=True)['path']['charts']
+    from problem_chart import HISTORICAL_CONTEXT
+    archive = service.document(ACCESS, chart['source_ref'], episode_id=1)
+    assert archive['read_context'] == HISTORICAL_CONTEXT
+    assert HISTORICAL_CONTEXT not in archive['text']
     mark = f"[[chart-step:1:{chart['revision']}:1]]"
     prompt = mark + '\n11:15 NZDT.'
     current = store.begin(sid)

@@ -10,7 +10,7 @@ owner_code: >
   final_evaluator.py, distill_queue.py, execution_identity.py, pursuit_history.py, execution_trace.py,
   tree_recall.py, associative_recall.py, cognitive_recall.py,
   unified_distill.py, distill_route.py, distill_health_audit.py, recurring_failure_audit.py
-last_updated: 2026-11-29
+last_updated: 2026-12-01
 see_also: [architecture.md, ibl.md]
 ---
 
@@ -254,7 +254,7 @@ IBL 유무 대조가 없으므로 언어 도입 자체가 순비용 증가의 �
 - **실행 통합 조회(2026-09-11, `docs/EXECUTION_TRACE_VIEW_DESIGN_2026_09_11.md` §11–14)**: 에피소드·궤적·쓰기 원장·과제 원장·감독 작업대를 **읽기 전용**으로 한 페이지에 합쳐 보는 통로 — 원장 물리 통합이 아니라 소유자별 strict reader 의 조합이다(`backend/services/execution_trace.py`, 범위 해소 `execution_trace_scope.py`, 읽기 원시 `base/trace_read.py`·`base/episode_trace_reader.py`). HTTP `GET/POST /world-pulse/episodes/{id}/trace`·`/document`, task/run 은 `POST /world-pulse/execution-trace`(`backend/surface/api_execution_trace.py`); 소비처는 조종실 주행기록의 요청 행 펼치기. 로컬/원격 런처 인증 뒤이며 공개 경로가 아니다. 개요에는 원문을 싣지 않고 서버 발행 참조의 별도 페이지로 열며, 비용은 `model.usage` 의 `accounting=billable_usage` 만 합산한다(snapshot·boundary·cost.json 미합산). 범위를 증명 못하는 옛 run/write·FK 없는 옛 메시지는 `ambiguous`/`missing`/`partial` 로 드러내고 추정 조인하지 않는다. 새 IBL 낱말 없음(`[self:body]{op:"trajectory"}` 호환 유지).
 - **태스크 명시 바인딩(2026-09-06 ep2905)**: 이벤트 루프 *한 스레드*에서 여러 턴이 동시에 열리므로 thread-local task_id 를 시작 시점에 상속하면 *이웃 턴의* 태스크를 물려받는다(시스템 AI 턴이 설계 에이전트의 진행 중 task 를 받아 run 공유·조기 종료, 30일 12건). WebSocket 스트림 핸들러는 `start_episode(…, task_id=)` 로 자기 태스크를 먼저 정해 넘기고, None 일 때만 상속(동기 워커 진입점). 관문 `test_episode_task_binding_2026_09_06.py`.
 - **개별 회상**: 검색 대상은 보존된 실사용 요청문이다. 원장에서 드문 대상 이름은 한 낱말로도 찾을 수 있다. 결과에만 등장한 이름은 검색에서 빠질 수 있으므로 당시 작업의 결과는 `trace_args`로 원문을 열어 확인한다. [과거 요청 검색](../guides/body.md)
-  - 턴 시작에 현재 요청으로 과거 요청을 검색해 번호·날짜·행위자·발췌를 최대 3건 제시한다. 구획의 안내문이 번호가 그 실행의 기록을 여는 열쇠임과 여는 법(`view:"trace"`)을 말한다(줄에 쓰는 600자 예산 밖에 한 번 붙는다). 그 실행의 길 기록(문제공간차트)이 턴 저장소에 남아 있으면 줄에 "길 기록 있음"이 붙고, 그 실행의 `trace` 응답 첫 칸 `path`에 차트를 줄인 글이 실린다 — 같은 일을 잇거나 다시 하는 턴이 지난 턴이 닿은 곳과 닫은 길부터 읽게 하려는 것이다(2026-11-27, 설계 `docs/PROBLEM_SPACE_CHART_REDESIGN_2026_11_26.md` 14절). 차트는 턴 저장소의 7일 청소에서 빠져 그 실행의 일화가 남아 있는 동안 남는다(같은 문서 15절). 실행 중에는 `[self:body]{op:"trajectory",view:"search",query:"대상이나 작업명"}`으로 찾고 해당 번호의 원문을 연다. 상세가 만료되면 요청 요약만 남았다고 표시한다.
+  - 턴 시작에 현재 요청으로 과거 요청을 검색해 번호·날짜·행위자·발췌를 최대 3건 제시한다. 구획의 안내문이 번호가 그 실행의 기록을 여는 열쇠임과 여는 법(`view:"trace"`)을 말한다(줄에 쓰는 600자 예산 밖에 한 번 붙는다). 그 실행의 길 기록(문제공간차트)이 턴 저장소에 남아 있으면 줄에 "길 기록 있음"이 붙고, 그 실행의 `trace` 응답 첫 칸 `path`에 차트를 줄인 글이 실린다 — 같은 일을 잇거나 다시 하는 턴이 지난 턴이 닿은 곳과 닫은 길부터 읽게 하려는 것이다(2026-11-27, 설계 `docs/PROBLEM_SPACE_CHART_REDESIGN_2026_11_26.md` 14절). 차트는 턴 저장소의 7일 청소에서 빠져 그 실행의 일화가 남아 있는 동안 남는다(같은 문서 15절). 2026-12-01부터 의식의 규정이 없는 일반 EXECUTE 턴도 차트를 쓰므로 조회형 턴에도 길 기록이 남을 수 있다. 같은 대화의 앞선 작업은 `task_id`로 첫 `trace`를 열 수 있고(에피소드가 하나로 확인될 때만), 차트를 줄인 글과 원문 페이지에는 `read_context`가 붙는다 — 당시 판단의 원문이며, 찾아 열었다는 사실이 지금의 질문이나 승인을 특정하지 않는다. 사용자가 주행기록에서 고른 걸음의 답장 참조(`[[chart-step:…]]`)를 원래 대화에 붙이면 그 걸음 하나가 다음 실행 입력에 복원된다 — 회상이 고르는 것이 아니라 사용자가 고른 것이다(관련 걸음을 시스템이 추측해 띄울 근거는 얻지 못했다, `docs/experiments/chart_adoption_2026_12_01/`). 실행 중에는 `[self:body]{op:"trajectory",view:"search",query:"대상이나 작업명"}`으로 찾고 해당 번호의 원문을 연다. 상세가 만료되면 요청 요약만 남았다고 표시한다.
   - (단, 프로젝트 에이전트에는 `attempt_log` 테이블에 라운드별 시도·교훈을 적는 더 미세한 메커니즘이 별도로 존재.)
 
 ## 4. 절차 기억 — IBL 액션 + 워크플로우 + 해마 (핵심 학습 루프)

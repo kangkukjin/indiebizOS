@@ -2,7 +2,7 @@
 title: 기술 참조
 scope: API 엔드포인트, 설정 파일 위치, AI 프로바이더, 프롬프트 XML 구조, 감각 전처리
 owner_code: api_*.py, providers/, ibl_engine.py
-last_updated: 2026-11-24
+last_updated: 2026-12-01
 see_also: [architecture.md, ibl.md]
 ---
 
@@ -28,7 +28,7 @@ see_also: [architecture.md, ibl.md]
 - `DELETE /projects/{project_id}/agents/{agent_id}` - 에이전트 삭제
 - `POST /projects/{project_id}/agents/{agent_id}/start` - 에이전트 시작
 - `POST /projects/{project_id}/agents/{agent_id}/stop` - 에이전트 중지
-- `POST /projects/{project_id}/agents/{agent_id}/command` - 명령 전송. `background:true` 면 접수증(`task_id`·`state`·`status_url`)을 즉시 돌려준다(2026-10-05, 작업 선발급). 리허설 명령(`origin:"training"`)은 `/system-ai/chat`과 같은 `session` 손잡이를 받는다(2026-11-27): `"new"` = 새 예행 대화, id = 그 대화를 잇기, 응답에 `session_id`. 새 예행 대화의 문답만 그 세션에 묶이고 기존 예행 이력(세션 없이 쌓인 문답)과 서로 보이지 않는다 끝난 예행 대화의 글(메시지·작업·턴 이벤트)은 프로젝트 `conversations.db`에 두지 않고 `data/rehearsal_store/<프로젝트>.db`로 옮긴다(2026-11-30, `rehearsal_store`). 에이전트가 대화 DB를 셸이나 `[sense:sqlite]`로 직접 읽을 때 예행의 답이 지난 대화로 섞이지 않게 하려는 것이다. 예행 이력·예행 목록·끝난 예행 작업의 접수증은 보관소에서 읽고, 세션과 턴의 뼈대는 본체에 남아 예행 대화를 이을 수 있다. 예행의 결과를 받을 때는 `tasks` 표를 직접 읽지 말고 접수증의 `status_url`을 쓴다.
+- `POST /projects/{project_id}/agents/{agent_id}/command` - 명령 전송. `background:true` 면 접수증(`task_id`·`state`·`status_url`)을 즉시 돌려준다(2026-10-05, 작업 선발급). 리허설 명령(`origin:"training"`)은 `/system-ai/chat`과 같은 `session` 손잡이를 받는다(2026-11-27): `"new"` = 새 예행 대화, id = 그 대화를 잇기, 응답에 `session_id`. 새 예행 대화의 문답만 그 세션에 묶이고 기존 예행 이력(세션 없이 쌓인 문답)과 서로 보이지 않는다. 끝난 예행 대화의 글(메시지·작업·턴 이벤트)은 프로젝트 `conversations.db`에 두지 않고 `data/rehearsal_store/<프로젝트>.db`로 옮긴다(2026-11-30, `rehearsal_store`). 에이전트가 대화 DB를 셸이나 `[sense:sqlite]`로 직접 읽을 때 예행의 답이 지난 대화로 섞이지 않게 하려는 것이다. 예행 이력·예행 목록·끝난 예행 작업의 접수증은 보관소에서 읽고, 세션과 턴의 뼈대는 본체에 남아 예행 대화를 이을 수 있다. 예행의 결과를 받을 때는 `tasks` 표를 직접 읽지 말고 접수증의 `status_url`을 쓴다.
 - `GET /projects/{project_id}/agents/{agent_id}/tasks/{task_id}` - 접수한 작업의 상태·결과 조회(`?wait=`초 제한 대기, 상한 30). 경로의 agent 는 저장된 `delegated_to` 와 대조. 상태 투영=`delegation_tasks.task_view`
 - `GET /projects/{project_id}/agents/{agent_id}/role` - 역할 조회
 - `PUT /projects/{project_id}/agents/{agent_id}/role` - 역할 업데이트
@@ -243,7 +243,7 @@ IBL 쪽은 `self:document`·`self:sheet` 의 세션 op 가 같은 서비스를 �
 - `GET /world-pulse/consciousness` - 최근 의식 펄스 조회 (hours 파라미터로 시간 범위 지정)
 - `GET /world-pulse/self-checks` - 최근 자가점검 결과 (hours 파라미터로 시간 범위 지정)
 - `GET /world-pulse/health` - 시스템 건강 요약 (서비스 상태, 액션 성공률, 최근 펄스)
-- **실행 통합 조회**(`api_execution_trace.py`, `api_config` 라우터에 합류, 2026-09-11): `GET|POST /world-pulse/episodes/{episode_id}/trace`(개요 페이지 — 사건·현재 DB 상태·런타임 관측·측정 토큰·부모/자식·출처별 상태, HMAC 커서 15분·프로세스 교체 시 만료) · `POST …/trace/document`(원문 페이지 — 명시적으로 열 때만, 서버 발행 참조) · `POST /world-pulse/execution-trace`(project/owner + `task_id` 또는 `run_id` 직접 질의) · `POST /world-pulse/execution-trace/document`. POST 는 읽기 전용(긴 커서를 URL 에 싣지 않음, 부작용 0). `missing`→404 · `forbidden`→403 · 인증 미확인→401/503 · 읽기 실패→503 · 형식 오류→422, 일부 출처 실패는 200 안의 출처 상태/`partial`. 전역 `remote_access_guard` 에 더해 라우터 자신의 의존성 `launcher_access` 가 fail-closed 로 재확인하며 공개 경로에 등록하지 않는다(회귀 `test_execution_trace_api`). 기존 `/world-pulse/episodes/{id}/trajectory` 는 호환 유지.
+- **실행 통합 조회**(`api_execution_trace.py`, `api_config` 라우터에 합류, 2026-09-11): `GET|POST /world-pulse/episodes/{episode_id}/trace`(개요 페이지 — 사건·현재 DB 상태·런타임 관측·측정 토큰·부모/자식·출처별 상태, HMAC 커서 15분·프로세스 교체 시 만료) · `POST …/trace/document`(원문 페이지 — 명시적으로 열 때만, 서버 발행 참조) · `POST /world-pulse/execution-trace`(project/owner + `task_id` 또는 `run_id` 직접 질의) · `POST /world-pulse/execution-trace/document`. POST 는 읽기 전용(긴 커서를 URL 에 싣지 않음, 부작용 0). `missing`→404 · `forbidden`→403 · 인증 미확인→401/503 · 읽기 실패→503 · 형식 오류→422, 일부 출처 실패는 200 안의 출처 상태/`partial`. 전역 `remote_access_guard` 에 더해 라우터 자신의 의존성 `launcher_access` 가 fail-closed 로 재확인하며 공개 경로에 등록하지 않는다(회귀 `test_execution_trace_api`). 기존 `/world-pulse/episodes/{id}/trajectory` 는 호환 유지. 문제공간차트가 남은 실행은 개요의 `path`에 차트를 줄인 글·걸음별 원문 범위(`charts`)·`read_context`(당시 판단의 원문이며 지금의 승인을 특정하지 않는다)를 싣고, 차트 원문 페이지에도 `read_context`를 붙인다(2026-12-01). 주행기록 화면에서 걸음 번호를 열면 그 범위만 읽고, '이 걸음의 답장 참조 복사'는 `[[chart-step:<에피소드>:<판본 지문>:<걸음>]]` 한 줄을 만든다 — 원래 대화에 붙인 다음 줄의 답에는 `chart_reply`가 같은 대화의 완료 에피소드·마지막 판본을 검증한 뒤 그 걸음 하나를 실행 입력에 복원한다(새 라우트 없음).
 
 ### WebSocket (실시간 스트리밍)
 - `ws://127.0.0.1:8765/ws/chat/{client_id}` - 실시간 채팅 (스트리밍)

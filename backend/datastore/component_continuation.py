@@ -131,6 +131,9 @@ def _checkpoint(turn, event=None):
     if turn.task == row['execution_task_id']:
         row.update(component_key=turn.component_session or turn.component_resume_key,
                    followup_reason=turn.followup_reason)
+        chart = getattr(turn, "chart", None)
+        if chart and (snapshot := chart.checkpoint()):
+            row["chart_checkpoint"] = snapshot
         situation = turn.situation
         if situation and row.get('recovery_revision') != situation.revision:
             from situation_evidence import checkpoint as situation_checkpoint

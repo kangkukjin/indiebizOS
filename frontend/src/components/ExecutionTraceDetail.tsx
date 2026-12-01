@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getBackendOrigin } from '../lib/backend-origin';
 
-type Link = { source_ref: string; label: string; status?: string };
+type Link = { source_ref: string; label: string; status?: string; range?: StepRange };
+type StepRange = { offset: number; length: number };
+type ChartNavigation = { source_ref: string; state: string; steps: Record<string, StepRange> };
 type Event = { source: string; source_record_id: string; kind: string; observed_at: string | null;
   summary: Record<string, unknown>; diagnostics: string[]; observations?: Event[];
   links: { relation?: string; source_record_id?: string }[] };
-type Trace = { status: string; reason?: string; partial: boolean; cursor_expired?: boolean;
+type Trace = { path?: { charts?: ChartNavigation[] }; status: string; reason?: string; partial: boolean; cursor_expired?: boolean;
   identity?: { task_id: string; project: string | null; owner: string | null };
   state?: { task: string; runtime: { status: string }; assessment: string; episodes: { id: number; ended_at: string | null }[] };
   events: Event[]; sources: { source: string; status: string; reason?: string }[];
@@ -67,7 +69,7 @@ export function ExecutionTraceDetail({ episodeId }: { episodeId: number }) {
     try {
       const res = await fetch(`${await getBackendOrigin()}/world-pulse/episodes/${episodeId}/trace`, {
         method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cursor, limit: 50 }),
+        body: JSON.stringify({ cursor, limit: 50, chart_navigation: true }),
       });
       const page: Trace = await res.json();
       if (request !== generation.current) return;
@@ -76,7 +78,7 @@ export function ExecutionTraceDetail({ episodeId }: { episodeId: number }) {
         if (page.cursor_expired) setTrace(old => old ? { ...old, next_cursor: null } : old);
         return;
       }
-      setTrace(old => cursor && old ? { ...page, events: mergeEvents(old.events, page.events),
+      setTrace(old => cursor && old ? { ...page, path: old.path, events: mergeEvents(old.events, page.events),
         sources: [...new Map([...old.sources, ...page.sources].map(s => [s.source, s])).values()],
         diagnostics: [...new Set([...(old.diagnostics ?? []), ...(page.diagnostics ?? [])])],
         links: page.links && old.links ? { ...page.links,
@@ -90,15 +92,19 @@ export function ExecutionTraceDetail({ episodeId }: { episodeId: number }) {
 
   const read = async (link: Link, previous?: Page) => {
     const request = ++docGeneration.current;
+    const offset = previous?.next_offset ?? link.range?.offset ?? 0;
+    const end = link.range && link.range.offset + link.range.length;
     setDocBusy(true);
     if (!previous) setDoc({ link, page: { status: 'loading' } });
     try {
       const res = await fetch(`${await getBackendOrigin()}/world-pulse/episodes/${episodeId}/trace/document`, {
         method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source_ref: link.source_ref, offset: previous?.next_offset ?? 0,
-          cursor: previous?.next_cursor ?? null, limit: 12000 }),
+        body: JSON.stringify({ source_ref: link.source_ref, offset,
+          cursor: previous?.next_cursor ?? null, limit: end == null ? 12000 : Math.min(12000, end - offset) }),
       });
       const page: Page = await res.json();
+      if (end != null && page.next_offset != null && page.next_offset >= end) page.next_offset = null;
+      if (link.range && page.status === 'ok') page.chars = link.range.length;
       if (request === docGeneration.current) setDoc({ link,
         page: previous && page.status === 'ok' ? { ...page, text: (previous.text ?? '') + (page.text ?? '') } : page });
     } catch { if (request === docGeneration.current) setDoc({ link, page: { status: 'unavailable', reason: '네트워크 연결을 확인해 주세요.' } }); }
@@ -134,6 +140,18 @@ export function ExecutionTraceDetail({ episodeId }: { episodeId: number }) {
           {trace.links.pursuits.map(p => <p key={p.pursuit_id}>과제: {p.pursuit_id} · {p.status} · v{p.version} · 턴 {p.turn_state}</p>)}
           {!trace.links.parents.length && !trace.links.children.length && !trace.links.pursuits.length && <p>명시된 연결이 없습니다.</p>}
         </div></details>}
+      {trace.path?.charts?.map((chart, index, charts) => <section key={chart.source_ref} className="space-y-1 rounded bg-white p-2">
+        <b>문제공간차트{charts.length > 1 ? ` ${index + 1}` : ''} · 길의 상태</b>
+        <div className="whitespace-pre-wrap break-words">{chart.state.split(/(걸음 [0-9]+(?:·[0-9]+)*)/g).map((part, i) =>
+          i % 2 === 0 ? part : <span key={i}>걸음 {part.slice(3).split('·').map((n, j) =>
+            <span key={j}>{j > 0 && '·'}{chart.steps[n] ? <button className="text-blue-700 underline"
+              disabled={docBusy} aria-label={`걸음 ${n} 열기`} onClick={() => void read({
+                source_ref: chart.source_ref, label: `문제공간차트 · 걸음 ${n}`, range: chart.steps[n],
+              })}>{n}</button> : n}</span>)}</span>)}</div>
+        <button className={button} disabled={docBusy} onClick={() => void read({
+          source_ref: chart.source_ref, label: '문제공간차트',
+        })}>차트 전문 열기</button>
+      </section>)}
       <div className="space-y-2"><b>원문 페이지</b>
         <p className="text-[11px] text-stone-500">직접 열어 읽습니다. 이 조회는 검수 읽기 범위나 승인 상태를 변경하지 않습니다.</p>
         <div className="flex flex-wrap gap-1">{(trace.links?.documents ?? []).map(l =>

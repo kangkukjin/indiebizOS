@@ -83,13 +83,30 @@ class TurnChannel:
         self.current = project_framing(consciousness_output) or {}
         self.repair = bool(repair)
         self.registry_key = registry_key or "default"
-        self.chart = Chart()     # 문제공간차트 — 이 턴의 길 기록(problem_chart.py). 쌓이고, 덮어쓰지 않는다.
+        self._chart = None
+        self._chart_owner = None
         self.research_context = self.context.get("research")   # 이 턴에 붙은 연구 자료실(없으면 None)
         self.revisions = 0
         self.log: list = []          # [{trigger, broken, kind, ts}]
         self.opened_at = time.time()
         self.closed = False
         self.on_change = None
+
+    def bind_chart(self, owner):
+        with self.lock:
+            if owner.chart is None:
+                owner.chart = self._chart
+            self._chart_owner = owner
+            self._chart = None
+
+    @property
+    def chart(self):
+        with self.lock:
+            if self._chart_owner is not None:
+                return self._chart_owner.ensure_chart()
+            if self._chart is None:
+                self._chart = Chart()
+            return self._chart
 
     @property
     def revised(self) -> bool:
@@ -405,21 +422,6 @@ def chart_step(channel, payload, *, controller=None, riding=False):
     return record, chart.receipt(record, added)
 
 
-def turn_chart(channel, payload, *, controller=None):
-    """실행자의 차트 호출(reframe, kind=chart). chart 가 있으면 걸음을 쌓고 영수증 한 줄을, 없으면 차트 글을 돌려준다.
-
-    쓰기의 응답에 차트 전체를 싣지 않는다(2026-11-26: 갈래 12개에서 쓰기 한 번의 응답이 1만 8천 자였다).
-    """
-    if payload.get("chart") is not None:
-        _, line = chart_step(channel, payload, controller=controller)
-        return {"recorded": line}
-    if str(payload.get("evidence") or "").strip() or str(payload.get("progress") or "").strip():
-        raise ValueError("걸음을 적으려면 chart가 필요합니다. 차트를 읽으려면 evidence와 progress를 비우세요")
-    chart = _open_chart(channel)
-    _log_read(controller, chart)
-    return {"chart": chart.render(channel.current)}
-
-
 def chart_for_judgment(channel, *, budget=None, pending_round=None, always=False):
     """판단 앞에 놓는 차트 글 — 되돌아보기·감독 검토·재규정이 읽는다. 목표는 뺀다(그 독자는 규정을 따로 받는다).
 
@@ -437,17 +439,17 @@ def chart_for_judgment(channel, *, budget=None, pending_round=None, always=False
     return chart.render(channel.current, goal=False, budget=budget, pending_round=pending_round)
 
 
-def execute_reframe(tool_input: dict, agent_id: str, task_id: str = None) -> str:
+def execute_reframe(tool_input: dict, agent_id: str, task_id: str = None, *, call_id=None) -> str:
     """도구 진입점(두 경로 공용). 반환 = JSON 문자열."""
     tool_input = tool_input or {}
-    from supervision_bus import current as supervisor_current
-    supervisor = supervisor_current(agent_id, task_id)
     if tool_input.get("kind") == "chart":
-        channel = supervisor._framing_channel if supervisor else current(agent_id or "", task_id)
+        from execution_chart import operate
         try:
-            return json.dumps(turn_chart(channel, tool_input, controller=supervisor), ensure_ascii=False, indent=2)
+            return json.dumps(operate(tool_input, agent_id, task_id, call_id), ensure_ascii=False)
         except ValueError as exc:
             return json.dumps({"error": str(exc)}, ensure_ascii=False)
+    from supervision_bus import current as supervisor_current
+    supervisor = supervisor_current(agent_id, task_id)
     if supervisor:
         return supervisor.reframe(tool_input)
     if tool_input.get("kind") == "checkpoint":  # 감독이 없는 턴에는 되돌아보기도 없다

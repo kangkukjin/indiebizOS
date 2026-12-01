@@ -55,8 +55,8 @@
         "path": "$path"
       },
       "path_audited": {
-        "at": "2026-11-30",
-        "impl": "4ee6d86bcf32da6e"
+        "at": "2026-12-01",
+        "impl": "af7fa16902a758ce"
       }
     },
     "self:list": {
@@ -98,8 +98,8 @@
         "path": "$path"
       },
       "path_audited": {
-        "at": "2026-11-30",
-        "impl": "4ee6d86bcf32da6e"
+        "at": "2026-12-01",
+        "impl": "af7fa16902a758ce"
       }
     },
     "self:record": {
@@ -157,8 +157,8 @@
         "dependencies": "$dependencies"
       },
       "path_audited": {
-        "at": "2026-11-30",
-        "impl": "4ee6d86bcf32da6e"
+        "at": "2026-12-01",
+        "impl": "af7fa16902a758ce"
       }
     },
     "self:write": {
@@ -172,8 +172,8 @@
         "content": "$content"
       },
       "path_audited": {
-        "at": "2026-11-30",
-        "impl": "4ee6d86bcf32da6e"
+        "at": "2026-12-01",
+        "impl": "af7fa16902a758ce"
       }
     },
     "sense:crawl": {

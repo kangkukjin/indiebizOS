@@ -6031,8 +6031,8 @@ nodes:
           path: $path
         member_transform: member_documents:read_document
         path_audited:
-          at: '2026-11-30'
-          impl: 4ee6d86bcf32da6e
+          at: '2026-12-01'
+          impl: af7fa16902a758ce
         target_key: path
         aliases:
           offset:
@@ -6049,8 +6049,8 @@ nodes:
           path: $path
         member_transform: member_documents:fill_document
         path_audited:
-          at: '2026-11-30'
-          impl: 4ee6d86bcf32da6e
+          at: '2026-12-01'
+          impl: af7fa16902a758ce
         returns: items
         side_effect: true
         exempt: 템플릿 문서 경로 인자 필요(고정 fixture 부적합)
@@ -6128,8 +6128,8 @@ nodes:
           content: $content
         member_transform: member_documents:write
         path_audited:
-          at: '2026-11-30'
-          impl: 4ee6d86bcf32da6e
+          at: '2026-12-01'
+          impl: af7fa16902a758ce
         target_key: path
       list:
         callable_contract:
@@ -6706,7 +6706,7 @@ nodes:
         unknown_param_hint: '최근 에피소드: [self:body]{op:"trajectory",view:"episodes",limit:10}. 반환 episode_id로 view:"trace", 원문 source_ref로 view:"document"를 읽습니다. 과거 요청 검색은 view:"search",query:"대상이나 작업명"을 사용합니다.'
         description: 내 몸의 변화·실행 이력 회상 + 각인(commit). 과거 요청은 trajectory의 view=search와 query로 검색한다. 최근 에피소드 분석은 trajectory의 view=episodes로 종료 목록, trace로 통합 기록, document로 로그·응답 근거를 읽는다. git 변화·런타임 쓰기와 수리 각인도 담당한다.
         group: system
-        target_description: 'op — changes(기본): 최근 파일 단위 변화(days 기본 7, path 스코프, 미커밋 포함) / log: 커밋 단위 이력 / file: 한 파일의 일생(path 필수) / writes: 런타임 쓰기 원장(관문 통과분만) / trajectory: view=events(기본)는 핵심 사건(hash/ref), 식별자(run_id·episode_id·task_id 중 하나) 없으면 최근 종료된 실사용 실행. view=episodes는 종료 목록(limit 기본 10·상한 100). view=search는 전체 보존 요청 검색(query 필수, limit 기본 5·상한 100). view=trace는 episode_id의 통합 기록과 원문 source_ref(limit 기본 5·상한 100, next_cursor로 계속). view=document는 같은 episode_id와 source_ref로 로그·응답 근거 읽기(offset 기본 0, limit 문자 기본·상한 12000). 페이지/원문 재조회에는 반환된 episode_id를 고정. 종료는 달성 판정이 아니다 / diff: 실제 바뀐 줄 / commit: 각인 — message·paths 필수, 임시 인덱스로 공유 인덱스 불가침, pre-commit 관문 통과 필요. events와 git 조회 limit 기본 200·상한 1000(초과 요청은 신고 후 상한).'
+        target_description: 'op — changes(기본): 최근 파일 단위 변화(days 기본 7, path 스코프, 미커밋 포함) / log: 커밋 단위 이력 / file: 한 파일의 일생(path 필수) / writes: 런타임 쓰기 원장(관문 통과분만) / trajectory: view=events(기본)는 핵심 사건(hash/ref), 식별자(run_id·episode_id·task_id 중 하나) 없으면 최근 종료된 실사용 실행. view=episodes는 종료 목록(limit 기본 10·상한 100). view=search는 전체 보존 요청 검색(query 필수, limit 기본 5·상한 100). view=trace는 episode_id의 통합 기록과 원문 source_ref. 첫 조회는 같은 대화에서 보이는 완료 작업의 task_id로도 가능(limit 기본 5·상한 100, next_cursor로 계속). view=document는 같은 episode_id와 source_ref로 로그·응답 근거 읽기(offset 기본 0, limit 문자 기본·상한 12000). 페이지/원문 재조회에는 반환된 episode_id를 고정. 종료는 달성 판정이 아니다 / diff: 실제 바뀐 줄 / commit: 각인 — message·paths 필수, 임시 인덱스로 공유 인덱스 불가침, pre-commit 관문 통과 필요. events와 git 조회 limit 기본 200·상한 1000(초과 요청은 신고 후 상한).'
         target_key: op
         router: handler
         tool: body_op
@@ -7044,8 +7044,8 @@ nodes:
             '
         member_transform: script_ops:member_script
         path_audited:
-          at: '2026-11-30'
-          impl: 4ee6d86bcf32da6e
+          at: '2026-12-01'
+          impl: af7fa16902a758ce
         pipe_in: true
         lands_on: body
         limb_op:

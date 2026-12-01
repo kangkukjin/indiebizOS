@@ -58,6 +58,26 @@ def make(tmp_path, monkeypatch, scope, deep=FAST, framing=None, stream=None, rep
     return runner, controller
 
 
+def make_bound(tmp_path, monkeypatch, scope, **kwargs):
+    """실제 파이프라인처럼 감독의 수명을 등록된 사용자 실행 안에 둔다."""
+    import execution_chart
+    import execution_turn
+    runner, controller = make(tmp_path, monkeypatch, scope, **kwargs)
+    token = execution_turn.enter(runner, request=controller.message)
+    binding = execution_turn.current()
+    execution_chart.attach(binding, controller._framing_channel, controller)
+    close = controller.close
+
+    def finish():
+        if not binding.chart_closed:
+            execution_chart.finish(binding, controller.store.text if controller.store.version else "")
+            execution_turn.leave(token)
+        close()
+
+    monkeypatch.setattr(controller, "close", finish)
+    return runner, controller
+
+
 def script(monkeypatch, replies):
     """phase 별로 준비한 응답을 차례로 돌려주고, 불린 phase 와 지문을 기록한다."""
     seen = []
@@ -713,7 +733,7 @@ def test_working_chart_is_used_for_the_next_choice_and_direct_execution_skips_it
     from prompt_builder import compile_user_command
 
     assert '문제공간차트' not in compile_user_command('현재 가격은?', {})
-    _, controller = make(tmp_path, monkeypatch, scope, framing={'task_framing': '납기 비교', 'deep_execution': 1})
+    _, controller = make_bound(tmp_path, monkeypatch, scope, framing={'task_framing': '납기 비교', 'deep_execution': 1})
     assert '문제공간차트' in compile_user_command('납기 비교', controller.framing)
     monkeypatch.setattr(supervision_bus, 'current', lambda *args: controller)
     def chart(branch, evidence, judgment, action):
@@ -743,7 +763,7 @@ def test_checkpoint_requires_the_current_decision_before_consuming_a_round(tmp_p
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from system_tools import execute_tool
-    _, controller = make(tmp_path, monkeypatch, scope, framing={'task_framing': '배송 방법 비교', 'deep_execution': 2})
+    _, controller = make_bound(tmp_path, monkeypatch, scope, framing={'task_framing': '배송 방법 비교', 'deep_execution': 2})
     seen = script(monkeypatch, {'reflect': ['택배가 늦다', KEEP, '픽업을 계속한다', KEEP_LAST]})
     payload = {'kind': 'checkpoint', 'evidence': '배송표에서 택배 3일·픽업 당일을 확인', 'progress': '픽업 재고 조회'}
 

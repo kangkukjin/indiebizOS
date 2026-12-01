@@ -91,12 +91,23 @@ def executor_guide(research):
             "evidence=대상·시도·결과·출처, progress=다음에 하려는 것). "
             "그 자리에서 보였지만 지금 가지 않는 길은 chart.others=[{branch, why}]에 이유나 갈 조건과 함께 적는다. "
             "길을 닫으면 chart.state=\"closed\"로 적고, 무엇이 확인되면 다시 열지 chart.reopen에 적는다. "
+            "일부만 진행하고 기다릴 때는 누구에게 무엇까지 했고 어떤 확인이 오면 다음 행동이 바뀌는지 적는다. "
             "걸음은 쌓이므로 같은 길에 다시 적어도 앞선 걸음이 남는다. "
             "도구 호출 대상은 다음 판단에 필요한 미확인 자료로 좁힌다. 이미 확인한 결과는 재사용하고, 남은 독립 조회만 묶는다. "
             "닫은 길은 모든 조회 대상에서 빼고, 다시 열 조건이 확인됐을 때만 다시 연다. "
             "정정은 해당 길에만 걸음을 더하고 다른 길의 근거는 그대로 쓴다. "
             "권받은 접근과 다른 방법으로 하기로 했으면 그것도 선택이다. 마지막 점검을 지난 뒤라도 고른 방법과 이유를 걸음으로 적는다. "
             + read + " 예정된 checkpoint에 함께 적어도 된다.")
+
+
+def execute_guide(research=False):
+    if research:
+        return executor_guide(True)
+    return ("다음 행동이 분명하면 바로 진행한다. 관측으로 선택이 갈리면 reframe(kind=chart)에 "
+            "대상·이미 한 행동(evidence), 선택 이유(chart.branch, chart.judgment), "
+            "누가 무엇을 기다리며 어떤 확인이 오면 진행할지(progress)를 한 걸음으로 남긴다. "
+            "같은 턴은 reframe(kind=chart)로 읽는다. 후속 답은 현재 대화와 정정을 먼저 보고, "
+            "빠진 판단이 필요하면 원래 에피소드의 self:body trajectory trace에서 문제공간차트 원문을 연다.")
 
 
 def _text(value, name, limit, *, required=True):
@@ -129,8 +140,12 @@ class Chart:
         self.lock = threading.RLock()
         self.records = []      # 쌓인 순서대로. n 은 1부터
         self.branches = []     # 처음 나타난 순서대로. 번호(길N)는 여기서의 차례다
+        self.request = ""
+        self.saved_snapshot = None
+        self.sealed = False
         self.steps = 0         # 이 턴에 실행자가 적은 걸음 수(점검 관문이 본다). 이어받은 걸음은 세지 않는다
         self.receipts_seen = 0
+        self._receipt_ids = set()
         self.start = None      # 착수 때 규정에서 뜬 첫 걸음과 접근
         self.ended = False     # 이 턴이 끝났는가(end). 끝난 차트는 길 상태의 말이 달라진다
 
@@ -197,6 +212,8 @@ class Chart:
         if not isinstance(raw_others, list) or len(raw_others) > LIMITS["others"]:
             raise ValueError(f"chart.others는 목록이고 한 걸음에 {LIMITS['others']}개까지입니다")
         with self.lock:
+            if self.sealed:
+                raise ValueError("현재 작업의 차트가 닫혀 있습니다")
             found, name = self._lookup(label)
             others = []
             for item in raw_others:
@@ -237,6 +254,8 @@ class Chart:
 
     def _append(self, record):
         with self.lock:
+            if self.sealed:
+                return None
             record = {"n": len(self.records) + 1, **record}
             self.records.append(record)
             return record
@@ -261,10 +280,16 @@ class Chart:
 
     def add_receipts(self, pins):
         """연구 질문에 저장한 판단의 영수증. 다음 턴으로 넘기는 판단은 연구 질문이 맡고, 여기에는 한 줄로 실린다."""
-        for pin in pins or ():
-            self._append({"kind": "receipt", **{k: pin.get(k) for k in (
-                "question_id", "revision", "revision_digest", "answer_excerpt", "next_probes", "subjects",
-                "gaps")}})
+        with self.lock:
+            for pin in pins or ():
+                key = (pin.get("question_id"), pin.get("revision_digest"))
+                if all(key) and key in self._receipt_ids:
+                    continue
+                self._append({"kind": "receipt", **{k: pin.get(k) for k in (
+                    "question_id", "revision", "revision_digest", "answer_excerpt", "next_probes", "subjects",
+                    "gaps")}})
+                if all(key):
+                    self._receipt_ids.add(key)
 
     def end(self, response=""):
         """턴이 끝났다. 최종 답변이 있으면 도착으로 한 번 싣는다 — 어떻게 여기까지 왔는가의 '여기'다.
@@ -321,6 +346,8 @@ class Chart:
                         "step", "map", "reframe", "receipt", "arrival", "review"):
                     continue
                 record = copy.deepcopy(record)
+                if record["kind"] == "receipt":
+                    self._receipt_ids.add((record.get("question_id"), record.get("revision_digest")))
                 if record["kind"] == "map":
                     row = rows.pop(record.get("round"), None)
                     if row is None:
@@ -532,6 +559,8 @@ class Chart:
             task = str((framing or {}).get("task_framing") or "").strip()
             if goal and task:
                 title += " — " + task
+            elif goal and self.request:
+                title += " — 사용자 요청: " + _clip(self.request, 300)
             head = [title]
             start = self.start or {}
             if start.get("first_step") or start.get("approach"):
@@ -571,6 +600,28 @@ _HEAD = re.compile(r"^(\d+)\. \[([^\]\n]*)\]", re.M)   # 기록의 머리는 줄
 STATE_TITLE = "## 길의 지금 상태"
 STEPS_TITLE = "## 지나온 걸음"
 DIGEST_CHARS = 9000
+
+
+def navigation(text, count):
+    """저장된 판본의 실제 문자 범위. 구조가 모호한 문서는 전문으로 읽는다."""
+    parts = text.split("\n" + STEPS_TITLE + "\n")
+    if len(parts) != 2:
+        return None
+    blocks = parts[1].split("\n\n" + STATE_TITLE + "\n")
+    if len(blocks) != 2:
+        return None
+    body, state = blocks
+    heads = list(_HEAD.finditer(body))
+    if not heads or len(heads) != count or heads[0].start() != 0:
+        return None
+    start = len(text) - len(parts[1])
+    steps = {}
+    for n, head in enumerate(heads, 1):
+        if head[1] != str(n):
+            return None
+        end = heads[n].start() - 1 if n < len(heads) else len(body)
+        steps[n] = {"offset": start + head.start(), "length": end - head.start()}
+    return {"state": state, "steps": steps}
 
 
 def digest(text, limit=DIGEST_CHARS):

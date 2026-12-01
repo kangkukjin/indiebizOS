@@ -5,7 +5,7 @@ import re
 import unicodedata
 from typing import Optional, List
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 router = APIRouter(prefix="/ibl", tags=["ibl"])
 from api_supervision import router as supervision_router
@@ -122,6 +122,7 @@ class ReframeRequest(BaseModel):
     progress: str = ""
     kind: str = "other"
     chart: Optional[dict] = None
+    chart_call_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     unchanged_reason: str = ""
     agent_id: Optional[str] = None
     task_id: Optional[str] = None
@@ -470,7 +471,12 @@ async def reframe_bridge(req: ReframeRequest):
                 payload["unchanged_reason"] = req.unchanged_reason
             if req.chart is not None:
                 payload["chart"] = req.chart
-            raw = execute_reframe(payload, req.agent_id or "system_ai", req.task_id or "")
+            if req.kind == "chart":
+                from execution_turn import adopt_session
+                with adopt_session(req.agent_id, req.task_id):
+                    raw = execute_reframe(payload, req.agent_id or "", req.task_id or "", call_id=req.chart_call_id or req.ticket)
+            else:
+                raw = execute_reframe(payload, req.agent_id or "system_ai", req.task_id or "")
             try:
                 result = json.loads(raw)
             except (TypeError, ValueError):

@@ -10,7 +10,7 @@ import pytest
 import boot_paths  # noqa: F401
 import deep_execution as de
 from problem_chart import Chart, LIMITS, digest
-from test_deep_execution import (EARLIER, HANDOFF, KEEP_LAST, copy_session, logged, make,  # noqa: F401
+from test_deep_execution import (EARLIER, HANDOFF, KEEP_LAST, copy_session, logged, make_bound as make,  # noqa: F401
                                  no_live_config, resumed_turn, scope, script)
 
 LISTED = "1. 없음\n2. 택배로 받는다 / 직접 가서 받는다(새로 열림) / 다른 매장(닫힘: 재고 없음)\n3. 픽업 재고"
@@ -288,39 +288,46 @@ def test_stuck_review_is_given_the_chart_and_shared_state_is_left_alone(turn, mo
     assert view.index("[길1 · 다시 엶]") < view.index("[감독 검토 · 실패 반복 · 재작업]")   # 쌓인 순서대로
 
 
-def test_reframing_reads_the_chart_and_becomes_a_place_on_the_path():
+def test_reframing_reads_the_chart_and_becomes_a_place_on_the_path(tmp_path, monkeypatch):
+    import execution_turn
+    import execution_chart
+    from thread_context import actor_context
+    monkeypatch.setattr("common.spill.spill_dir", lambda: str(tmp_path))
     import reframe
     from consciousness_agent import ConsciousnessAgent
     from test_reframe import _BASE, _NEW, _Runner
     runner = _Runner([_NEW])
-    reframe._channels.clear()
-    try:
-        reframe.open_turn("agent_chart", runner, "m", [], "", _BASE)
-        told = json.loads(reframe.execute_reframe({
-            "kind": "chart", "evidence": "원장 경로가 비어 있다", "progress": "원장 없이 가는 길을 본다",
-            "chart": {"branch": "원장 대조", "judgment": "대조할 원장이 없다", "state": "closed",
-                      "reopen": "원장 파일이 생기면",
-                      "others": [{"branch": "전체를 신규로 본다", "why": "원장을 만들 수 없으면"}]}}, "agent_chart"))
-        assert "걸음 1 기록" in told["recorded"]
-        out = json.loads(reframe.execute_reframe({"broken_assumption": "원장 파일이 있다", "evidence": "경로가 비어 있다",
-                                                  "kind": "impossible"}, "agent_chart"))
-        assert out["revised"] is True
-        revision = runner.calls[0]["revision"]
-        assert "대조할 원장이 없다" in revision["problem_chart"] and "안 감: 길2 전체를 신규로 본다" in revision["problem_chart"]
-        agent = ConsciousnessAgent.__new__(ConsciousnessAgent)
-        text = agent._build_input("m", [], "", "", "sys", "", "", None, revision=revision)
-        assert "<problem_chart" in text and "다시 열 조건: 원장 파일이 생기면" in text
-        assert text.index("<problem_chart") < text.index("</framing_revision>")
-        bare = agent._build_input("m", [], "", "", "sys", "", "", None, revision={**revision, "problem_chart": ""})
-        assert "<problem_chart" not in bare
-        view = json.loads(reframe.execute_reframe({"kind": "chart"}, "agent_chart"))["chart"]
-        assert "[재규정 1 · 실행자가 청함] 깨진 것: 원장 파일이 있다" in view
-        assert _BASE["task_framing"] in view and _NEW["task_framing"] in view     # 앞선 규정과 새 규정
-        assert view.index("대조할 원장이 없다") < view.index("[재규정 1")           # 앞선 길은 그대로 남는다
-        assert view.startswith("# 문제공간차트 — " + _NEW["task_framing"])
-        assert "착수: 첫 걸음 (적지 않음)\n착수: 접근 원장부터 읽어라" in view       # 착수는 첫 규정의 것이다
-    finally:
-        reframe._channels.clear()
+    with actor_context(agent_id="agent_chart", task_id="reframe-chart"):
+        token = execution_turn.enter(runner, request="m")
+        channel = reframe.open_turn("agent_chart", runner, "m", [], "", _BASE)
+        execution_chart.attach(execution_turn.current(), channel)
+        try:
+            told = json.loads(reframe.execute_reframe({
+                "kind": "chart", "evidence": "원장 경로가 비어 있다", "progress": "원장 없이 가는 길을 본다",
+                "chart": {"branch": "원장 대조", "judgment": "대조할 원장이 없다", "state": "closed",
+                          "reopen": "원장 파일이 생기면",
+                          "others": [{"branch": "전체를 신규로 본다", "why": "원장을 만들 수 없으면"}]}}, "agent_chart"))
+            assert "걸음 1 기록" in told["recorded"]
+            out = json.loads(reframe.execute_reframe({"broken_assumption": "원장 파일이 있다", "evidence": "경로가 비어 있다",
+                                                      "kind": "impossible"}, "agent_chart"))
+            assert out["revised"] is True
+            revision = runner.calls[0]["revision"]
+            assert "대조할 원장이 없다" in revision["problem_chart"] and "안 감: 길2 전체를 신규로 본다" in revision["problem_chart"]
+            agent = ConsciousnessAgent.__new__(ConsciousnessAgent)
+            text = agent._build_input("m", [], "", "", "sys", "", "", None, revision=revision)
+            assert "<problem_chart" in text and "다시 열 조건: 원장 파일이 생기면" in text
+            assert text.index("<problem_chart") < text.index("</framing_revision>")
+            bare = agent._build_input("m", [], "", "", "sys", "", "", None, revision={**revision, "problem_chart": ""})
+            assert "<problem_chart" not in bare
+            view = json.loads(reframe.execute_reframe({"kind": "chart"}, "agent_chart"))["chart"]
+            assert "[재규정 1 · 실행자가 청함] 깨진 것: 원장 파일이 있다" in view
+            assert _BASE["task_framing"] in view and _NEW["task_framing"] in view     # 앞선 규정과 새 규정
+            assert view.index("대조할 원장이 없다") < view.index("[재규정 1")           # 앞선 길은 그대로 남는다
+            assert view.startswith("# 문제공간차트 — " + _NEW["task_framing"])
+            assert "착수: 첫 걸음 (적지 않음)\n착수: 접근 원장부터 읽어라" in view       # 착수는 첫 규정의 것이다
+        finally:
+            execution_turn.leave(token)
+            reframe.close_turn("agent_chart", expected=channel)
 
 
 @pytest.mark.parametrize("shape", ["general", "research_talk_without_plan", "project_deep_research",

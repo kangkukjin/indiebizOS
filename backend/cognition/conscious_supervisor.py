@@ -160,7 +160,8 @@ class Supervisor:
 
     def close(self):
         from deep_execution import save_chart
-        save_chart(self, "turn_closed")   # 문제공간차트의 마지막 판본을 남긴다(관측용 — 못 남겨도 닫는다)
+        if not getattr(self, "execution_chart", None):
+            save_chart(self, "turn_closed")   # 문제공간차트의 마지막 판본을 남긴다(관측용 — 못 남겨도 닫는다)
         self.stopped.set()
         self._framing_channel.closed = True
         unregister(self)
@@ -365,6 +366,11 @@ class Supervisor:
             channel.revision_lock = self.review_lock
             channel.on_change = self._framing_changed
         self.framing = framing
+        from execution_turn import current as current_execution
+        from execution_chart import attach as attach_chart
+        binding = current_execution()
+        if binding and binding.task == self.task and self.owner in binding.aliases:
+            attach_chart(binding, self._framing_channel, self)
         self._framing_channel.repair = repair
         self._framing_channel.request_intent = self.request_intent
         self._framing_channel.cancel_check = self.cancelled

@@ -352,13 +352,15 @@ def prepare(controller):
     plan["research"] = bool(research)   # 이 턴이 연구인가는 여기서 한 번 정한다(research_turn)
     controller._deep_plan = plan
     channel = getattr(controller, "_framing_channel", None)
-    chart = getattr(channel, "chart", None)
-    if chart is not None:
+    chart = getattr(channel, "chart", None) if controller.framing or research or facts else None
+    if channel:
         channel.research_context = research
+    if chart is not None:
         try:
             if facts:   # 이어받은 수리: 앞선 턴의 길 기록을 잇는다. 되돌아보기가 돌지 않는 턴에도 잇는다
                 chart.load(facts.get("chart"), facts.get("memo"), facts.get("depth"))
             chart.begin(controller.framing)
+            plan["chart_revision"] = chart.steps
         except Exception:
             pass  # 길 기록을 잇지 못해도 턴은 간다
     if plan["unmet"]:
@@ -380,7 +382,7 @@ def _state(controller):
         eligible = (getattr(controller, "enabled", False)
                     and getattr(controller, "request_intent", "task") == "task")
         state = controller._deep = {
-            "chart_revision": 0, "question_offset": 0,
+            "chart_revision": plan.get("chart_revision", 0), "question_offset": 0,
             "cfg": cfg, "depth": plan["depth"] if eligible else 0, "done": plan["done"] if eligible else 0,
             "ordered": plan["ordered"], "last_calls": 0, "next": "",
             # 앞선 턴의 되돌아보기. 그 판단은 그 턴에서 이미 전했거나 그 턴과 함께 끝났다
@@ -498,30 +500,15 @@ def save_chart(controller, reason):
             return None
         from problem_chart import sync_research
         sync_research(chart, getattr(channel, "research_context", None))
-        if not chart.records:
-            return None
-        if reason == "turn_closed":
-            # 길의 끝. 최종 답변을 도착으로 싣고, 끝난 턴의 길 상태로 그린다. 적은 것이 없는 턴에는 차트도 없다.
-            chart.end(controller.store.text if getattr(controller.store, "version", 0) else "")
-        text = chart.render(channel.current)
-        if getattr(controller, "_chart_saved", None) == text:
-            return None
-        ref = controller.store.evidence(text)
-        directory = controller.store.directory
-        kept = controller.store.read_evidence(ref["id"], 0, None)["text"]   # 비밀 값을 가린 판본
-        (directory / "problem_chart.md").write_text(kept, encoding="utf-8")
-        pointer = directory / "problem_chart.json"
-        temp = pointer.with_suffix(".json.tmp")
-        # task_id — 7일 청소 뒤 이 저장소에는 차트만 남는다. 그때 누구의 길인지 말하는 것은 이 손잡이뿐이다.
-        temp.write_text(json.dumps({"id": ref["id"], "chars": ref["chars"], "records": len(chart.records),
-                                    "task_id": getattr(controller, "task", None)},
-                                   ensure_ascii=False), encoding="utf-8")
-        temp.replace(pointer)
-        controller._chart_saved = text
-        controller.log("chart.snapshot", role="harness", reason=reason, records=len(chart.records), evidence=ref)
-        return ref
+        from execution_chart import persist
+        state = getattr(controller, "execution_chart", None)
+        response = controller.store.text if getattr(controller.store, "version", 0) else ""
+        return persist(chart, channel.current, state.store if state else controller.store,
+                       getattr(controller, "task", None), state.log if state else controller.log, reason, response)
     except Exception:
+        __import__("logging").getLogger(__name__).exception("문제공간차트 판본 저장 실패")
         return None
+
 
 
 # ── 되돌아보기 ─────────────────────────────────────────────────────────────────

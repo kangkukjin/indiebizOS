@@ -595,7 +595,7 @@ def request_turn(sid):
     return binding.turn_id if binding and binding.session_id == sid else None
 
 
-def history_episodes(conn, sid, turns):
+def history_episodes(conn, sid, turns, *, task=None):
     turns = sorted({turn for turn in turns if turn})
     if not turns or not conn.execute(
             "SELECT 1 FROM sqlite_master WHERE name='execution_identity'").fetchone():
@@ -603,8 +603,9 @@ def history_episodes(conn, sid, turns):
     marks = ",".join("?" for _ in turns)
     rows = conn.execute(f"""SELECT l.turn_id,e.episode_id FROM conversation_task_links l
         JOIN execution_identity e ON e.task_id=l.task_id
-        WHERE l.session_id=? AND l.turn_id IN ({marks}) AND substr(e.agent_key,-length(?))=?""",
-                        (sid, *turns, "@session:" + sid, "@session:" + sid))
+        WHERE l.session_id=? AND l.turn_id IN ({marks}) AND substr(e.agent_key,-length(?))=?
+        AND (? IS NULL OR l.task_id=?)""",
+                        (sid, *turns, "@session:" + sid, "@session:" + sid, task, task))
     by_turn = {}
     for turn, episode in rows:
         by_turn.setdefault(turn, []).append(episode)

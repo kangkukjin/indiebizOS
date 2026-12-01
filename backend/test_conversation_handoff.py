@@ -335,3 +335,36 @@ def test_research_preview_uses_same_delivery_rule_and_scoped_source(tmp_path):
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__]))
+
+
+def test_manual_prior_task_requires_same_owner_session_visible_turn_and_unique_episode(store):
+    from conversation_handoff import prior_task_episode
+    from execution_identity import record
+    from dataclasses import replace
+    import turn_checkpoints
+
+    sid = store.create()["id"]
+    old = store.begin(sid)
+    with sessions.scope(old):
+        record(store.path, "worker@session:" + sid, "pickup", 71, session=old)
+        assert prior_task_episode("pickup") is None
+        with sessions.connection(store.path) as conn:
+            conn.execute("INSERT INTO conversations(id,session_id,request_turn_id,content) VALUES(1,?,?,?)",
+                         (sid, old.turn_id, "픽업"))
+    store.finish(old)
+    following = store.begin(sid)
+    with sessions.scope(following):
+        assert prior_task_episode("pickup") == 71
+    with sessions.scope(replace(following, owner="another")):
+        assert prior_task_episode("pickup") is None
+    with sessions.scope(store.begin(store.create()["id"])):
+        assert prior_task_episode("pickup") is None
+    with sessions.scope(following):
+        record(store.path, "worker@session:" + sid, "pickup", 72)
+        assert prior_task_episode("pickup") is None
+    store.finish(following)
+    with sessions.connection(store.path) as conn:
+        conn.execute("DELETE FROM execution_identity WHERE episode_id='72'")
+        turn_checkpoints.switch(conn, store.table, sid, {"messages": []})
+    with sessions.scope(store.begin(sid)):
+        assert prior_task_episode("pickup") is None

@@ -216,7 +216,8 @@ class DeepSeekHTTPProvider(BaseProvider):
                     args, parse_error = json.loads(fn.get('arguments') or '{}'), False
                 except (json.JSONDecodeError, TypeError):
                     args, parse_error = {}, True
-                calls.append({'name': fn.get('name', ''), 'input': args, 'original': tc, 'parse_error': parse_error})
+                calls.append({'id': tc.get('id'), 'name': fn.get('name', ''), 'input': args,
+                              'original': tc, 'parse_error': parse_error})
             for call, outcome in self._tool_batch(calls, execute_tool, cancel_check):
                 tc, name, args = call['original'], call['name'], call['input']
                 try:

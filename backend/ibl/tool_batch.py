@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from execution_capacity import fanout, scope
 
 
+provider_tool_id = ContextVar("provider_tool_id", default=None)
 _prepared = ContextVar("tool_batch_prepared_plan", default=None)
 
 
@@ -138,11 +139,13 @@ started outcomes are published, and unstarted calls receive explicit results.
                 if cancel_check and cancel_check():
                     return Outcome({'success': False, 'execution_status': 'not_started', 'error': '도구 제출 전 취소됨'}, started=False)
                 token = _prepared.set(prepared)
+                identity = provider_tool_id.set(call.get("id"))
                 try:
                     return Outcome(copy.deepcopy(invoke(call)))
                 except Exception as exc:
                     return Outcome(error=exc)
                 finally:
+                    provider_tool_id.reset(identity)
                     _prepared.reset(token)
 
             def accept(i, future):

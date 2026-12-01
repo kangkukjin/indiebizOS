@@ -71,11 +71,18 @@ def _excluded_turns(conn, sid, turns):
     marks = ",".join("?" * len(turns))
     first = conn.execute(f"SELECT MIN(created_at) FROM turn_checkpoints WHERE session_id=? AND turn_id IN ({marks})",
                          (sid, *turns)).fetchone()[0]
+    # 현재 판본으로 되감은 직후에는 다음 체크포인트에서 이미 숨긴 메시지가 빠져 있다.
+    excluded = set()
+    for table in ("messages", "conversations"):
+        columns = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if {"session_id", "request_turn_id"} <= columns:
+            excluded.update(r[0] for r in conn.execute(f"""SELECT DISTINCT m.request_turn_id FROM {table} m
+                JOIN conversation_hidden_messages h ON h.message_id=m.id AND h.session_id=m.session_id
+                WHERE m.session_id=? AND m.request_turn_id IN ({marks})""", (sid, *turns)))
     if first is None:
-        return set()
+        return set(turns)
     rows = conn.execute("SELECT turn_id,messages FROM turn_checkpoints WHERE session_id=? AND created_at>=? "
                         "ORDER BY created_at,rowid", (sid, first)).fetchall()
-    excluded = set()
     for index, row in enumerate(rows):
         if row[0] not in turns:
             continue
@@ -84,6 +91,30 @@ def _excluded_turns(conn, sid, turns):
         if (seen | (later - seen)) & hidden:
             excluded.add(row[0])
     return excluded
+
+
+def prior_task_episode(task):
+    """현재 대화에서 보이는 종료 턴과 작업이 유일하게 가리키는 에피소드."""
+    import principal
+    import turn_checkpoints
+    b = sessions.current()
+    if not principal.recall_allowed("associative") or not b or not b.turn_id:
+        return None
+    with sessions.connection(b.db_path) as conn:
+        conn.execute("BEGIN")
+        if turn_checkpoints.revision(conn, b.session_id) != b.revision:
+            return None
+        row = conn.execute("""SELECT l.turn_id FROM conversation_task_links l
+            JOIN conversation_turns t ON t.id=l.turn_id AND t.session_id=l.session_id
+            JOIN conversation_sessions s ON s.id=l.session_id
+            WHERE l.task_id=? AND l.session_id=? AND s.owner=? AND t.id!=? AND t.state='completed'""",
+                           (task, b.session_id, b.owner, b.turn_id)).fetchone()
+        if not row or _excluded_turns(conn, b.session_id, [row[0]]):
+            return None
+        ids = sessions.history_episodes(conn, b.session_id, [row[0]], task=task).get(row[0], [])
+        if len(ids) == 1 and str(ids[0]).isdigit():
+            return int(ids[0])
+    return None
 
 
 class Handoff:
@@ -282,6 +313,7 @@ class Handoff:
                 WHERE t.session_id=? AND s.owner=? AND t.id!=? AND t.state='completed'
                 ORDER BY t.started_at DESC LIMIT ?""", (b.session_id, b.owner, b.turn_id, REFERENCE_TURNS)).fetchall()
             excluded = _excluded_turns(conn, b.session_id, [t[0] for t in turns])
+            episodes = sessions.history_episodes(conn, b.session_id, [t[0] for t in turns if t[0] not in excluded])
             # 이 대화가 접수증으로 소유한 작업만 참조 후보다(다른 대화의 작업을 조회만 한 기록은 싣지 않는다).
             owned = {(r[0], r[1]) for r in conn.execute(
                 "SELECT kind,task_id FROM conversation_owned_receipts WHERE session_id=?", (b.session_id,))} if turns else set()
@@ -340,7 +372,8 @@ class Handoff:
             source = {**self._source_ref(turn), "evidence_store": group["store"]}
             out["rows"].append(({"observations": group["rows"]}, source, origin))
             index["turns"].append({"turn_id": turn, "finished_at": group["finished_at"],
-                                   "request_excerpt": group["request"], "records": len(group["rows"])})
+                                   "request_excerpt": group["request"], "records": len(group["rows"]),
+                                   **({"episode_ids": episodes[turn]} if episodes.get(turn) else {})})
             for row in group["rows"]:
                 if row["latest"]["subject"].get("kind") == "resident_job":
                     out["jobs"].append((row["latest"]["subject"], row["latest"].get("source_cursor")))

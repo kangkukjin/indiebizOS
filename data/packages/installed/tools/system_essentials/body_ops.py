@@ -357,8 +357,20 @@ def _read_trajectory_view(params, root):
         return result
     if view not in {"episodes", "trace", "document"}:
         return _trace_failure("view는 events(기본)·episodes(종료 목록)·search(과거 요청 검색)·trace(통합 기록)·document(원문)입니다.")
+    linked_task = None
+    if (view == "trace" and params.get("task_id") and not any(params.get(k) is not None
+            for k in ("run_id", "episode_id", "cursor"))):
+        from conversation_handoff import prior_task_episode
+        try:
+            episode = prior_task_episode(params["task_id"])
+        except (ValueError, OSError, sqlite3.Error):
+            episode = None
+        if not episode:
+            return _trace_failure("현재 대화에서 이 작업에 연결된 이전 에피소드를 확인할 수 없습니다.")
+        linked_task = params["task_id"]
+        params = {**params, "task_id": None, "episode_id": episode}
     if params.get("run_id") or params.get("task_id"):
-        return _trace_failure("이 view는 episode_id로 지정하세요. run_id/task_id 사건 조회는 view: events입니다.")
+        return _trace_failure("통합 기록은 episode_id, 첫 trace는 같은 대화의 완료 task_id로도 열 수 있습니다. 사건 조회는 view: events입니다.")
     if view == "episodes" and any(params.get(k) is not None for k in ("episode_id", "cursor", "source_ref", "offset")):
         return _trace_failure("view: episodes는 식별자·cursor·source_ref·offset 없이 최근 종료 목록을 조회합니다.")
     if view == "trace" and (params.get("source_ref") is not None or params.get("offset") is not None):
@@ -401,6 +413,8 @@ def _read_trajectory_view(params, root):
         access = TraceAccess(None, True)
         if view == "trace":
             result = service.query(access, episode_id=episode_id, limit=limit, cursor=params.get("cursor"))
+            if linked_task and (result.get("identity") or {}).get("task_id") != linked_task:
+                return _trace_failure("에피소드와 원래 작업의 결속을 확인할 수 없습니다.")
             items = result.pop("events", [])
         else:
             result = service.document(access, params["source_ref"], episode_id=episode_id,

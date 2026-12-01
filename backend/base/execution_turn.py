@@ -32,6 +32,9 @@ class Binding:
     allowed_set: object = None
     repair_limits: dict = field(default_factory=dict)
     on_change: object = None
+    chart: object = None
+    chart_lock: object = field(default_factory=threading.RLock)
+    chart_closed: bool = False
     situation: object = None
     recovery_checkpoint: object = None
     principal: object = field(default_factory=lambda: __import__("principal").current())
@@ -66,7 +69,8 @@ def enter(runner, enabled=True, component_repair=False, cancel_check=None, reque
         b.cancel_check = cancel_check
         b.request = request
         provider = getattr(getattr(runner, "ai", None), "_provider", None)
-        b.aliases = {b.agent, str(getattr(provider, "agent_id", "") or "")} - {""}
+        b.aliases = {b.agent, str(getattr(getattr(runner, "ai", None), "agent_id", "") or ""),
+                     str(getattr(provider, "agent_id", "") or "")} - {""}
         with _lock:
             if b.task in _sessions:
                 raise ValueError("이미 실행 중인 task_id입니다")
@@ -77,6 +81,8 @@ def enter(runner, enabled=True, component_repair=False, cancel_check=None, reque
 def leave(token):
     b = current()
     if b:
+        with b.chart_lock:
+            b.chart_closed = True
         try:
             if b.situation:
                 b.situation.close()

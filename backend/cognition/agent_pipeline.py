@@ -184,9 +184,15 @@ class CognitivePipelineMixin:
         self.ai.system_prompt = stable
         if self.ai._provider:
             self.ai._provider.system_prompt = stable
+        from execution_turn import current as current_execution
+        available_tools = getattr(self, "_get_available_tools", None)
         if consciousness_output:
             from prompt_builder import compile_user_command
             message = compile_user_command(message, consciousness_output, repair=repair)
+        elif current_execution() and available_tools and "reframe" in available_tools():
+            from problem_chart import execute_guide
+            from research_context import current as current_research
+            dynamic = "\n\n".join(filter(None, (dynamic, execute_guide(bool(current_research())))))
         return f"{dynamic}\n\n{message}" if dynamic else message
 
     # ── 턴 사유 AI 뷰 (2026-08-31) ────────────────────────────────────────────
@@ -411,6 +417,8 @@ class CognitivePipelineMixin:
                     parent_continuation.finish(_execution, _parent_response)
                 finally:
                     try:
+                        from execution_chart import finish as finish_chart
+                        finish_chart(_execution, _parent_response)
                         if _supervisor:
                             _supervisor.close()
                     finally:
@@ -822,6 +830,10 @@ class CognitivePipelineMixin:
             _supervisor = _supervisor_current()
             _evaluation_enabled = (bool(consciousness_output)
                                    and not force_role and not _clarify_text)
+            if not _supervisor:
+                from execution_chart import attach as attach_chart
+                from execution_turn import current as current_execution
+                attach_chart(current_execution(), _reframe_channel)
             if _supervisor:
                 _supervisor.request_intent = "context_update" if context_update else "task"
                 _supervisor.configure(consciousness_output if _evaluation_enabled else None,

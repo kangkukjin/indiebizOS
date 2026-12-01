@@ -156,6 +156,7 @@
     "cognition/doc_drift",
     "cognition/evaluation_evidence",
     "cognition/evaluation_input",
+    "cognition/execution_chart",
     "cognition/execution_history",
     "cognition/final_evaluator",
     "cognition/fixture_sweeps",
@@ -671,8 +672,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 660,
-    "engine": 628,
+    "total": 661,
+    "engine": 629,
     "blocklist": 32
   }
 }

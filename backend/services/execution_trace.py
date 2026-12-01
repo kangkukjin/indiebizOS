@@ -95,7 +95,7 @@ class ExecutionTrace:
                             access.evidence, query])
 
     def query(self, access, *, episode_id=None, task_id=None, run_id=None, project=None,
-              owner=None, cursor=None, limit=50):
+              owner=None, cursor=None, limit=50, chart_navigation=False):
         query = {"episode_id": episode_id, "task_id": task_id, "run_id": run_id,
                  "project": project, "owner": owner}
         try:
@@ -313,6 +313,8 @@ class ExecutionTrace:
                 if ep.get("parent_run_id"):
                     links["parents"].append({"run_id": ep["parent_run_id"], "relationship": "explicit"})
                 links["documents"].append({"label": f"episode {ep['id']} log", "source_ref": reference("episode", ep["id"])})
+            charts = []
+            closed = bool(resolved["episodes"]) and all(ep.get("ended_at") for ep in resolved["episodes"])
             for store_id in stores:
                 response_link = read_trace_response_link(self.resolver.supervision, store_id)
                 # 응답 없는 EXECUTE 작업은 정상이다. 원문 읽기의 승인·해시 검사는 그대로 유지한다.
@@ -321,13 +323,15 @@ class ExecutionTrace:
                         "reason": row.get("reason"),
                         "source_ref": reference("supervision", row["name"], store_id=store_id)})
                 # 문제공간차트의 마지막 판본. 사건의 근거 목록 속에서 찾게 두지 않고 원문 목록에 이름으로 올린다.
-                for row in read_trace_chart_link(self.resolver.supervision, store_id)["rows"]:
+                for row in read_trace_chart_link(self.resolver.supervision, store_id, final_only=closed)["rows"]:
+                    ref = reference("supervision", row["name"], store_id=store_id)
+                    charts.append((store_id, row, ref))
                     links["documents"].append({"label": "문제공간차트", "status": row["status"],
                         "reason": row.get("reason"),
-                        "source_ref": reference("supervision", row["name"], store_id=store_id)})
+                        "source_ref": ref})
             # 길 기록 — 이 실행이 어디에 닿았고 무엇을 닫고 남겼는가. 다른 턴이 이 실행을 열 때 가장 먼저 필요한 것이라
             # 원문 목록에서 한 번 더 열게 두지 않고 첫 쪽에 줄인 글로 싣는다(전문은 위 '문제공간차트' 문서).
-            path = None if previous else self._path(stores)
+            path = self._path(charts, chart_navigation) if access.evidence and not previous else None
             links["children"] = [{**r, "relationship": "explicit"} for r in task_source["rows"] if r.get("parent_task_id") == ident["task_id"]]
             for binding in resolved["bindings"]:
                 for field in ("input", "response"):
@@ -364,31 +368,32 @@ class ExecutionTrace:
             return {"status": "unavailable", "reason": "scope_resolution_failed", "partial": True,
                     "events": [], "sources": [], "next_cursor": None}
 
-    def _path(self, stores):
-        """턴 저장소에 남은 문제공간차트를 줄인 글. 차트를 적지 않은 실행에는 없다. 읽지 못해도 조회는 간다."""
-        from problem_chart import digest
-        texts, chars = [], 0
-        for store_id in stores:
+    def _path(self, charts, include_navigation):
+        """같은 문서 판본의 요약과 원문 안 걸음 위치. 구형·부분 문서도 전문으로 연다."""
+        from problem_chart import digest, navigation
+        texts, sections, chars = [], [], 0
+        for store_id, row, ref in charts:
+            if row.get("status") != "ok":
+                continue
             try:
-                for row in read_trace_chart_link(self.resolver.supervision, store_id)["rows"]:
-                    if row.get("status") != "ok":
-                        continue
-                    whole, offset = "", 0
-                    while offset is not None and offset < 400_000:
-                        page = read_trace_document(self.resolver.supervision, store_id, row["name"], offset, 12000)
-                        rows = page.get("rows") or []
-                        if page.get("status") != "ok" or not rows or not rows[0].get("text"):
-                            break
-                        whole += rows[0]["text"]
-                        offset = len(whole) if len(whole) < (rows[0].get("chars") or 0) else None
-                    if whole:
-                        texts.append(digest(whole))
-                        chars += len(whole)
+                page = read_trace_document(self.resolver.supervision, store_id, row["name"], 0,
+                                           4 * 1024 * 1024 if include_navigation else 400_000)
+                if page["status"] != "ok" or not page["rows"]:
+                    continue
+                document = page["rows"][0]
+                whole = document["text"]
+                texts.append(digest(whole))
+                chars += document["chars"]
+                if include_navigation:
+                    section = navigation(whole, row.get("records"))
+                    if section:
+                        sections.append({"source_ref": ref, **section})
             except (OSError, ValueError, TypeError, KeyError):
                 continue
         if not texts:
             return None
         return {"kind": "문제공간차트(줄인 글)", "text": "\n\n".join(texts), "full_chars": chars,
+                **({"charts": sections} if sections else {}),
                 "full": "links.documents 의 '문제공간차트' source_ref 를 view:document 로 읽는다"}
 
     def document(self, access, source_ref, *, episode_id=None, task_id=None, run_id=None,

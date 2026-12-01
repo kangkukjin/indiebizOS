@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sys
+import uuid
 import urllib.request
 from typing import Annotated, Optional, List, Literal
 
@@ -23,6 +24,7 @@ ChartDelta = Annotated[dict, Field(json_schema_extra=REFRAME_SCHEMA["input_schem
 ResultRead = Annotated[dict, Field(json_schema_extra=read_result_schema())]
 
 mcp = FastMCP("indiebiz")
+_STDIO_SESSION = uuid.uuid4().hex
 BASE = os.environ.get("INDIEBIZOS_BACKEND_URL", "http://localhost:8765")
 # 내부 spawn 시 부모(indiebizOS)가 현재 작업 컨텍스트의 project_path를 env로 주입
 DEFAULT_PROJECT_PATH = os.environ.get("INDIEBIZOS_PROJECT_PATH", ".")
@@ -523,6 +525,20 @@ async def todo_write(todos: List[dict], ctx: Context = None):
     return raw
 
 
+def _chart_call_id(ctx):
+    """MCP 재전달은 같은 세션의 요청 번호로 식별한다. 회수 티켓은 전송마다 독립이다."""
+    if ctx is None:
+        return None
+    context = ctx.request_context
+    request = context.request
+    session = request.headers.get("mcp-session-id") if request is not None else _STDIO_SESSION
+    if not session or context.request_id is None:
+        return None
+    import hashlib
+    identity = json.dumps([session, context.request_id], ensure_ascii=False)
+    return hashlib.sha256(identity.encode()).hexdigest()
+
+
 @mcp.tool()
 async def reframe(evidence: str = "", broken_assumption: str = "", progress: str = "",
                   kind: str = "other", ctx: Context = None, chart: ChartDelta | None = None,
@@ -570,6 +586,8 @@ async def reframe(evidence: str = "", broken_assumption: str = "", progress: str
         payload["unchanged_reason"] = unchanged_reason
     if chart is not None:
         payload["chart"] = chart
+        if kind == "chart" and (call_id := _chart_call_id(ctx)):
+            payload["chart_call_id"] = call_id
     # 통신 대기와 의식의 호출 한도는 별개다. 재제출 없이 같은 결과를 회수한다.
     import threading
     import uuid

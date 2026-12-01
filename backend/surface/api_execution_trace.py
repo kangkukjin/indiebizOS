@@ -29,6 +29,7 @@ def launcher_access(request: Request):
 
 
 class TracePage(BaseModel):
+    chart_navigation: bool = False
     project: str | None = Field(default=None, max_length=200)
     owner: str | None = Field(default=None, max_length=200)
     cursor: str | None = Field(default=None, max_length=64000)

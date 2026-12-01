@@ -107,7 +107,10 @@ def execute_guide(research=False):
             "대상·이미 한 행동(evidence), 선택 이유(chart.branch, chart.judgment), "
             "누가 무엇을 기다리며 어떤 확인이 오면 진행할지(progress)를 한 걸음으로 남긴다. "
             "같은 턴은 reframe(kind=chart)로 읽는다. 후속 답은 현재 대화와 정정을 먼저 보고, "
-            "빠진 판단이 필요하면 원래 에피소드의 self:body trajectory trace에서 문제공간차트 원문을 연다.")
+            "빠진 판단이 필요하면 원래 에피소드의 self:body trajectory trace에서 문제공간차트 원문을 연다. "
+            "후속 답의 값과 승인은 바로 앞 질문이 지정한 대상과 행동에 적용한다. 이미 마친 일은 이어서 다시 실행하지 않는다. "
+            "다른 대상에 새 값을 적용하거나 외부에 알리려면 그 대상에 대한 근거와 요청을 각각 확인한다. "
+            "일부만 확인됐으면 그 일부터 끝내고 나머지는 무엇을 기다리는지 사용자에게 알린다.")
 
 
 def _text(value, name, limit, *, required=True):

@@ -2,7 +2,7 @@
 title: 시스템 아키텍처
 scope: 설계 의도, 신체 구조 비유, 인지 파이프라인 큰 그림, 핵심 컴포넌트 개요
 owner_code: 전체 backend/ (개념 수준)
-last_updated: 2026-12-01
+last_updated: 2026-12-05
 see_also: [system_structure.md, memory.md, ibl.md, packages.md, technical.md]
 ---
 
@@ -93,7 +93,7 @@ EXECUTE                          [2] 의식이 이번 요청의 문제와 달성
     (자동 변속기[무의식 분류기]가 작업마다 티어를 고르고, 수동 레버[절약/균형/최대]가 전체를 변속.
      상세: system_structure.md "모델 기어")
     ↓
-[3a] 심층실행 (THINK·사본 단계의 자기수리) → 실행자가 첫 걸음 뒤 돌아와 알게 된 것을 적고, 의식이 방향을 다시 본다
+[3a] 심층실행 (THINK) → 실행자가 첫 걸음 뒤 돌아와 알게 된 것을 적고, 의식이 방향을 다시 본다
      일반 THINK는 기본 1회, 명시한 단계가 있으면 그 횟수. 마지막 확인 사항은 실행자에게 전달
 [4a] 하네스 관찰 → 실패 반복·정체·긴 작업에서만 의식 검토 (상시 모델 호출 아님)
 [4b] 실행 AI가 실제 결과를 확인하고 종료. 기준의 존재만으로 별도 평가를 켜지 않음
@@ -305,7 +305,7 @@ IBL 파서 밖에서 코드나 긴 텍스트를 전달하기 위한 메커니즘
 도구 패키지들이 IBL 노드의 실제 구현체로 동작(수는 아래 '시스템 통계'·목록은 packages.md — 둘 다 빌드 파생). 폴더 기반 탐지 + 동적 로딩. op 분기 패키지는 `_OP_DISPATCHERS` 표준 채택(2026-05-28~) — `build_ibl_nodes.py --check`가 AST 정확 비교로 src↔tool.json↔handler 일치 검증. 패키지 구조·설치·생성 절차는 **packages.md** 참조.
 
 **보유 전체 사전집 vs 몸별 활성 원장 (어휘 레고박스, 2026-09-13)** — 추적 사전집(`ibl_nodes.yaml`)은 기본 자리(`installed/`)에서만 빌드되고, 이 몸에 들인 부품(`data/parts/`)의 낱말은 부품 사전(`data/parts/.catalog.json`)으로 실행 때 합쳐진다. `not_installed/`는 설치할 수 있는 원본을 두는 선반이라 빌드도 실행기도 읽지 않는다(2026-12-04). 보유(기본 + 들인 부품) 가운데 어느 묶음이 이 몸에서 깨어 있는지는 몸별 로컬 원장 `data/vocabulary/activation.json`(`backend/datastore/vocabulary_state.py`)이 유일한 정본이다 — 최초 이관 때 installed=활성·not_installed=잠듦으로 한 번 기록되고, 그 뒤 폴더 이름은 활성 의미를 갖지 않는다(PC·폰 선택은 동기화하지 않는다).
-- **스위치는 빌드가 아니다**: 깨우기/잠재우기(`vocabulary_lifecycle.set_package_active` 하나)는 폴더를 옮기지도 파생물을 쓰지도 않고 원장 `revision` + 런타임 캐시(`ibl_routing.invalidate_runtime_caches`)만 바꾼다. 잠재우기는 파일·설정을 **보존**한다 — 관용구·카탈로그 캐시가 `revision` 으로 활성 집합만 거른다. 새 묶음 등록·정의 변경은 보유 집합 변경이라 빌드가 따르며(가져오기 절차가 자동 수행) 둘을 구분한다.
+- **스위치는 빌드가 아니다**: 깨우기/잠재우기(`vocabulary_lifecycle.set_package_active` 하나)는 폴더를 옮기지도 파생물을 쓰지도 않고 원장 `revision` + 런타임 캐시(`ibl_routing.invalidate_runtime_caches`)만 바꾼다. 잠재우기는 파일·설정을 **보존**한다 — 관용구·카탈로그 캐시가 `revision` 으로 활성 집합만 거른다. 부품 설치·제거는 로컬 부품 사전을 갱신한다. 추적 사전을 재빌드하는 경우는 코어 어휘 원천이나 기본 묶음의 정의를 바꿨을 때다.
 - **호출 관문 두 층**: 잠든 묶음의 낱말은 로드 시 prune 되어 카탈로그·회상에서 빠지고(`ibl_registry` 의 `action_reason`), 직접 도구 호출도 `vocabulary_state.require_tool_active` 가 `tool_loader`·`api_engine`·`system_tools` 에서 거절한다("잠들어 있습니다 — 내 어휘에서 깨워 주세요").
 - **필수어휘 보호는 선언 한 곳**: `data/vocabulary_policy.yaml`(`standard_nodes` + `required_packages`)을 잠재우기·제거·파일 가져오기·데스크톱 이동·`apply_edition`·빌드 검증이 전부 같은 곳에서 읽는다. 기능어 노드의 `always_on` 과 그 아래 사용자 묶음의 보호를 혼동하지 않는다. 사람 권한 게이트(`api_vocabulary.human_authority`) 밖의 AI 호출(`[self:package]{op}`)은 제안만 한다.
 - **교환 단위 `.iblpack`**(ZIP: `manifest.json`+`ibl_actions.yaml`+`handler.py`+`examples.json`, `vocabulary_archive`/`vocabulary_import`): 가져온 묶음은 잠든 채 등록되고 동봉 용례는 형식 검증만 거치며, 가져오기 중 핸들러를 import 하지 않는다 — 깨우기가 곧 코드 실행 허용이다. 옛 `===PACKAGE_START===` 텍스트 형식은 변환 입구로만 남았다. 정본 `docs/IBLPACK_FORMAT.md`.
@@ -573,14 +573,11 @@ Cloudflare Tunnel을 통해 외부에서 IndieBiz OS를 제어합니다:
 
 ## 표준 코어 vs 사용자 경계 (설치·업데이트 이음매)
 
-IndieBiz OS는 **표준 코어**(IBL 문법 + 기능어 노드 + 백엔드/프론트 엔진 + 도구 패키지·앱 카탈로그)를 배포하지만, 설치되는 순간 *사용자의 인스턴스*가 된다 — 사용자는 어휘를 더하고, 앱을 설치·저술하고, 대화·설정을 쌓는다. 이 둘의 경계는 **단일 진실** `data/core_manifest.json` 하나로 그어진다(`scripts/build_core_manifest.py`가 **git 추적 집합**=배포에 딸려오는 것에서 파생, 손목록 없음). 원래 이 경계는 `.gitignore`·electron-builder 필터·업데이트 heuristic 셋에서 제각각 인코딩돼 서로 어긋났는데(어휘가 stale 보존되는 등), 이 매니페스트로 접어 네 곳이 한 진실을 향하게 했다.
+패키지에는 **배포 출처·보유·활성**이라는 서로 다른 속성이 있다. 설치본 업데이터는 `data/core_manifest.json`을 보고 배포자가 갱신하는 항목을 식별한다. 패키지의 코어 목록은 `scripts/build_core_manifest.py`가 기본 자리의 추적 파일과 배포 제외 표시(`.origin`)에서 파생한다.
 
-두 불변식:
+실행기는 기본 묶음과 이 몸에 설치한 부품을 합쳐 보유 사전을 구성하고, 활성 원장을 읽어 소개하고 실행할 낱말을 고른다. 선반의 원본은 설치할 때 읽는다. 따라서 같은 기본판을 설치한 두 몸도 서로 다른 낱말과 앱을 쓸 수 있다. [기본판과 몸에 들인 부품](packages.md#기본판과-몸에-들인-부품)
 
-- **설치가 다 깔지 않는다.** 많은 패키지가 자기 API 키를 요구해, 다 활성화하면 못 쓰는 것에 파묻힌다. 전체 카탈로그는 배포되되 **큐레이션된 소수만 기본 활성**(2026-09-13 부터 활성 여부의 정본은 폴더가 아니라 몸별 원장 `data/vocabulary/activation.json` — 최초 이관 때 `installed`=활성·`not_installed`=잠듦으로 한 번 기록되고, 그 뒤 폴더 이름은 활성 의미를 갖지 않는다. 위 '도구 패키지 시스템'). 각 패키지는 `origin`(core/user)을 갖고, 설치 파일 패키징(`build_dist_filter.py`)이 매니페스트 주도라 사용자의 커밋한 개인 앱·파일은 배포로 새지 않는다. 개인 패키지를 커밋해도 코어에서 빼려면 opt-out(`.origin`=`user`).
-- **업데이트가 사용자 것을 안 덮는다.** 재설치·업데이트는 코어 소유 파일만 갱신한다(`main.js` `initUserData`). 사용자의 **설치 상태**(어떤 묶음을 깨우고/재웠는지 — 활성 원장과 폴더 배치), 저술한 어휘·앱, 설정, 대화 이력은 그대로 살아남는다 — 업데이터가 번들 기본 배치를 다시 강요하지 않고 사용자가 고른 폴더 위치를 존중(`syncPackagesPreservingState`). 코어 어휘 산출물만 매니페스트 기준 강제 갱신.
-
-헌법적으로 이건 하부/상부 이음매(substrate/superstructure)와 표준-코어(기능어 self/others/table=표준 vs 내용어=사전) 원칙을 **패키지·앱·설치·업데이트 층까지 밀어낸 것**이다. 상세: technical.md '설정 파일 위치'.
+현행 데스크톱 설치본은 매니페스트의 `edition_locations: 1`을 보고 기본·선반 파일을 각각 배포 위치에 동기화한다. 각 몸이 들인 부품과 활성 원장은 별도 경로에 있다. 코어 파일 갱신과 은퇴 항목 격리는 [설정 파일 위치](technical.md#설정-파일-위치)에 정리했다.
 
 ## 이음매 시민권 (커밋·부팅 게이트, 2026-07-25~26)
 

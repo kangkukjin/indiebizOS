@@ -2,7 +2,7 @@
 
 ## 프로젝트
 
-이 기기의 프로젝트 목록은 런처에서 확인합니다.
+이 기기의 활성 프로젝트는 런처에서 확인합니다. 현황을 갱신할 때 프로젝트 목록은 같은 디렉터리의 `projects.local.md`에 기록됩니다. 프로젝트·에이전트 변경 이벤트는 `activity.local.log`에 쌓입니다. 두 파일은 기기별 기록이며, 공유 변경 이력은 [changelog.log](changelog.log)에서 확인합니다.
 
 ## 도구 패키지 (Tools)
 기본판에 든 어휘 묶음. 묶음마다의 설명은 `packages.md` 의 패키지 표에 있다.
@@ -34,4 +34,4 @@
 이 몸이 실제로 소개·실행하는 묶음은 활성 원장 `data/vocabulary/activation.json`이 정하며, 런처 안경 메뉴 → **내 어휘**에서 깨우고 잠재운다(필수 공급자는 `data/vocabulary_policy.yaml`이 보호). 선반(`data/packages/not_installed/`)에서 들인 부품은 `data/parts/` 에 산다. → packages.md '기본판과 몸에 들인 부품'
 
 ---
-*마지막 업데이트: 2026-12-03 20:48*
+*마지막 업데이트: 2026-12-05*

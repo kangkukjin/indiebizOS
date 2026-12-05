@@ -2,7 +2,7 @@
 title: 도구 패키지 시스템
 scope: 패키지 구조(handler/tool.json), 설치 절차, 설치 패키지 목록(수·표=빌드 파생). IBL 어휘는 코어 `ibl_nodes_src`와 패키지 `ibl_actions.yaml`이 소유권별 정본이며, op 분기 패키지는 `_OP_DISPATCHERS` 표준 채택.
 owner_code: package_manager.py, tool_loader.py
-last_updated: 2026-11-24
+last_updated: 2026-12-05
 see_also: [architecture.md, ibl.md]
 ---
 
@@ -44,9 +44,9 @@ see_also: [architecture.md, ibl.md]
 검증 후 잠든 상태로 보관하며 사람이 깨운다. 동봉된 용례는 형식 검증만 거친다. **내보내기**는 공개 소스와
 배포 용례를 한 파일로 만든다. manifest가 없는 옛 묶음은 공개 fixture를 용례로 쓰며,
 추가 자원은 제작자의 manifest 선언이 필요하다. 개인 기억·설정을 자동 동봉하지 않는다.
-형식·변환·등록 경계의 정본은 `docs/IBLPACK_FORMAT.md`다.
+파일에 담기는 내용과 가져오기 절차는 [묶음 파일 형식](../../docs/IBLPACK_FORMAT.md)을 따른다.
 
-새 파일 등록에는 사전집 갱신이 필요하지만 깨우기/잠재우기에는 빌드가 없다.
+파일 가져오기는 이 몸의 부품 사전(`data/parts/.catalog.json`)을 갱신한다. 묶음을 깨우거나 잠재울 때는 활성 선택만 바뀐다.
 정본 배포에서 기존 묶음을 나누는 경우에는 `vocabulary_policy.yaml`의 `bundle_splits`가
 소유권 이동을 확인한 뒤 기존 활성 선택·분류·쓰레기통 복원 위치를 새 묶음에 한 번만
 이어 준다. 새 묶음에 이미 선택 기록이 있으면 덮어쓰지 않는다. 학술은 논문·연구자 /
@@ -263,8 +263,7 @@ python3 scripts/build_ibl_nodes.py --check  # 삼각 검증 + 파생물 신선�
 
 ### 잠재우기
 
-POST /packages/{id}/uninstall은 사람의 요청임(`api_vocabulary.human_authority` — 브라우저 출처, 원격은 런처 세션 인증; 로컬 무인 HTTP·IBL 은 사람 선택으로 보지 않는다)을 검사한 뒤 공통 생명주기로
-활성 선택을 해제한다. 소개·호출을 차단하고 파일·설정을 보존한다.
+보유한 묶음을 잠재우려면 내 어휘에서 **저장고에 넣기**를 선택한다. 활성 API는 `POST /vocabulary/{id}/activation`에 `{"active": false}`를 받는다. 파일과 설정은 보존되며 `{"active": true}`로 다시 켤 수 있다. 설치한 부품의 파일까지 제거하려면 **부품 제거**를 사용한다.
 코드 업데이트 후 형제 모듈을 교체하는 경우의 기존 재시작 제약은 그대로다.
 
 ### 주의사항
@@ -410,9 +409,11 @@ POST /packages/{id}/uninstall은 사람의 요청임(`api_vocabulary.human_autho
 
 ## API 엔드포인트
 - `GET /packages` - 전체 패키지 목록
-- `GET /packages/installed` - 활성 묶음
-- `GET /packages/available` - 보유 묶음
-- `POST /packages/{id}/install` · `POST /packages/{id}/uninstall` - 깨우기·잠재우기(사람 권한 검사, 공통 생명주기)
+- `GET /packages/installed` — 이 몸이 보유한 묶음. 잠든 묶음도 포함하며 `active`로 활성 여부를 확인한다.
+- `GET /packages/available` — 보유 묶음과 설치 가능한 선반 원본. `location`이 `shelf`면 아직 들이지 않은 부품이다.
+- `POST /packages/{id}/install` — 선반 부품을 설치한다. 이미 보유한 묶음에는 `already_owned`를 반환한다.
+- `GET /packages/{id}/impact` — 제거가 영향을 줄 대상과 함께 제거할 부품을 확인한다.
+- `POST /packages/{id}/uninstall` — 설치한 부품을 제거한다. 다른 부품이 의존하면 함께 제거할 때 `{"cascade": true}`를 보낸다. 기본 묶음이 의존하면 제거가 막힌다.
 - `POST /packages/reload` - 런타임 캐시 초기화(`[self:package]{op:"reload"}` 와 같은 몸통)
 - `GET /tools` - 활성 도구 목록
 - `GET /vocabulary` · `POST /vocabulary/{id}/activation` · `GET /vocabulary/{id}/words` - 레고박스 목록·활성 선택·낱말

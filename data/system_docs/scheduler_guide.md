@@ -2,7 +2,7 @@
 title: 스케줄러 가이드
 scope: 정기 작업 스케줄, 트리거 엔진, 워크플로우, 캘린더 연동
 owner_code: scheduler.py, trigger_engine.py, workflow_engine.py, workflow_contract.py, calendar_actions.py, calendar_manager.py
-last_updated: 2026-11-24
+last_updated: 2026-12-05
 see_also: [architecture.md, communication.md, memory.md]
 ---
 
@@ -106,7 +106,7 @@ CalendarManager는 실행 가능한 스케줄뿐 아니라 순수 캘린더 이�
 ### 5. 액션 유형 (action)
 
 #### run_pipeline - IBL 코드 직접 실행 (가장 유연)
-IBL 코드를 직접 실행합니다. 음악 재생, 웹 검색, 파일 저장 등 모든 IBL 액션을 예약 실행할 수 있습니다.
+저장한 IBL 코드를 실행합니다. 파이프라인이 부르는 낱말을 이 몸에서 쓸 수 없으면 예약 목록에 `paused: true`와 `missing_actions`가 표시되고 즉시 실행도 누락된 낱말을 알려 줍니다. **내 어휘**에서 필요한 묶음을 설치하거나 다시 켜면 다음 실행 시각부터 원래 일정에 따라 실행할 수 있습니다. [부품과 활성 선택](packages.md#기본판과-몸에-들인-부품)
 
 action_params:
 ```json

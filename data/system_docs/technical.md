@@ -2,7 +2,7 @@
 title: 기술 참조
 scope: API 엔드포인트, 설정 파일 위치, AI 프로바이더, 프롬프트 XML 구조, 감각 전처리
 owner_code: api_*.py, providers/, ibl_engine.py
-last_updated: 2026-12-01
+last_updated: 2026-12-05
 see_also: [architecture.md, ibl.md]
 ---
 
@@ -61,16 +61,17 @@ see_also: [architecture.md, ibl.md]
 
 ### 도구 패키지 관리
 - `GET /packages` - 전체 패키지 목록
-- `GET /packages/installed` - 설치된 패키지 목록
-- `GET /packages/available` - 설치 가능한 패키지 목록
+- `GET /packages/installed` — 이 몸에 있는 묶음(잠든 묶음 포함, 활성 여부는 `active`).
+- `GET /packages/available` — 보유 묶음과 선반 원본(`location: "shelf"`).
 - `GET /packages/{package_id}` - 패키지 상세 정보
-- `POST /packages/{package_id}/install` - 패키지 설치
-- `POST /packages/{package_id}/uninstall` - 패키지 제거
+- `POST /packages/{package_id}/install` — 선반 부품 설치. 이미 보유하면 `already_owned`를 반환한다.
+- `GET /packages/{package_id}/impact` — 제거 전 영향 조회.
+- `POST /packages/{package_id}/uninstall` — 들인 부품 제거. 함께 제거할 부품까지 확인했으면 `{"cascade": true}`로 요청한다. `DELETE /packages/{package_id}/remove`는 연쇄 제거 없이 같은 제거 절차를 호출한다.
 - `GET /install-approvals` · `POST /install-approvals/approve|reject` - `[self:install_lib]` 공급망 방어 게이트의 **사람 전용 승인 채널**(조종실 도구 관리 창 '라이브러리 설치 승인' 판이 부른다, 2026-09-06). AI 는 `check:true`(부작용 0)로 있는지 보고, 없으면 `{package, reason}` 으로 대기열 등록+알림만 — 자동 설치는 없다(사용자 판정). 이미 깔린 배포판은 승인 없이 installed 즉답. 어떤 도구가 세상에 있는지는 **세상의 도구 지도** `data/guides/world_tools.md`(guide_db 등록, 12_ibl_only Key Principles 2 가 입구) — AI 가 쓰고 사람이 고치는 목차. 가드 `test_world_tools_install_gate_2026_09_06`.
 - `POST /packages/analyze-folder` - 폴더 분석
 - `POST /packages/analyze-folder-ai` - AI 폴더 분석
 - `POST /packages/register` - 외부 도구 등록
-- **어휘 레고박스 (`/vocabulary`, `api_vocabulary.py` — `/packages` 라우터에 합류, 2026-09-13)**: `GET /vocabulary`(보유 묶음 전체 + 활성·준비 상태 + `revision`) · `POST /vocabulary/{package_id}/activation`(`{active}` — 깨우기/잠재우기. 폴더 이동·빌드 없음, `vocabulary_lifecycle.set_package_active`) · `GET /vocabulary/{package_id}/export`(`.iblpack`) · `POST /vocabulary/import`(잠든 채 등록, 실패 시 전체 롤백) · `GET|POST /vocabulary/desktop`(내 어휘 아이콘 데스크톱 — 폴더·저장고·필수·휴지통 배치, `vocabulary_desktop.py`) · `GET /vocabulary/{package_id}/words`. `POST /packages/{id}/install|uninstall`·`DELETE /packages/{id}/remove`·`POST /packages/register` 도 같은 생명주기 함수로 흘러든다. **사람 권한 게이트** `human_authority`(외부=런처 세션, 로컬=브라우저 Origin+Fetch Metadata) — AI 의 `[self:package]{op}` 는 권한 없이 불러 제안만 한다(`human_required`). 필수어휘(`data/vocabulary_policy.yaml` `required_packages`)는 잠재우기·제거·파일 덮어쓰기·필수 폴더 밖 이동이 모든 경로에서 거절된다. 형식 정본 `docs/IBLPACK_FORMAT.md`, 설계·구현 기록 `docs/VOCAB_LEGO_PLAN_2026_09_13.md`.
+- **내 어휘** — `GET /vocabulary`는 보유 묶음과 선반 항목, 활성·준비 상태, 원장 판본(`revision`)을 반환한다. `POST /vocabulary/{package_id}/activation`은 사람의 요청을 확인하고 `active` 값에 따라 보유 묶음을 깨우거나 잠재운다. 필수 묶음은 활성 상태를 유지한다. `GET /vocabulary/{package_id}/words`는 낱말, `GET|POST /vocabulary/desktop`은 아이콘 배치를 다룬다. `GET /vocabulary/{package_id}/export`로 묶음을 내보내고 `POST /vocabulary/import`로 들인 파일은 잠든 상태로 시작한다. [부품 관리](packages.md#기본판과-몸에-들인-부품) · [파일 형식](../../docs/IBLPACK_FORMAT.md)
 
 ### 도구 관리
 - `GET /tools` - 활성 도구 목록
@@ -294,11 +295,13 @@ execute_ibl(code='$s=[sense:host]{op:"status"}; [if:$s.cpu_percent>80] { [self:n
 
 문법 정본은 **ibl.md**, 주 작성 교재는 `data/guides/ibl_composition.md`, 상시 실행기 교재는 `data/common_prompts/fragments/12_ibl_only.md`(에이전트 + 조종실 번역기 공용, **캐시 없음 = 수정 즉시 라이브**)다. 새 저장 코드는 `#!ibl edition=2`, 실행 전 검사는 `check:true`를 쓴다. 표현식 파싱과 값 의미론은 `backend/common/`이 소유하며 현행 IBL 파서와 컴파일러가 이를 사용한다.
 
-**어휘 등록**: 코어·패키지 소스를 빌드한 `ibl_nodes.yaml`만 공개 사전이다. `api_registry.yaml`은 내부 API 연결 정의이며 독립 액션을 추가하지 않는다.
+**어휘 등록**: 실행기는 코어·기본 묶음을 빌드한 `data/ibl_nodes.yaml`과 설치한 부품의 `data/parts/.catalog.json`을 합쳐 읽는다. `api_registry.yaml`은 내부 API 연결 정의이며 독립 액션을 추가하지 않는다.
 
 **인프라 노드 (항상 허용)**: `self`, `others`, `table` — 모든 에이전트에 자동 제공. 노드 yaml의 `always_on: true` 플래그가 단일 소스 (`ibl_access._always_allowed()`가 레지스트리에서 읽음, 노드 on/off 기능의 토대)
 
 ## 설정 파일 위치
+
+공용 등록부에 이 기기의 등록을 더해 읽는 곳은 두 군데다. 스크립트는 `data/scripts/registry.yaml`과 `registry.local.yaml`을 합치며, 양쪽에 같은 이름이 있으면 오류를 낸다. 가이드 목차는 `data/guide_db.json`과 `data/guide_db.local.json`의 항목을 함께 읽는다. 두 로컬 파일은 Git 추적 밖에 둔다.
 - **모델 기어 (계기판 변속)**: `data/model_gear.json` — 현재 기어(절약/균형/최대) + 프리셋(기어 × 축 → 티어) + 에이전트 핀(overrides). `backend/base/model_resolver.py`가 *역할 → 축 → 기어 → 티어*로 해소하고 매 호출 읽기(핫리로드). 아래 3개 티어 설정은 이제 **모델 슬롯**(고급=system_ai 재사용)이고, 어느 축이 어느 슬롯을 쓰는지는 기어가 정함. 에이전트별 모델 설정은 폐지(yaml provider/model/apiKey 무시, 모델·키 모두 티어 상속).
 - **고급 AI 슬롯 (구 '본격' / 시스템 AI config 재사용)**: `data/system_ai_config.json`
 - **중급 AI 슬롯**: `data/midtier_ai_config.json`
@@ -333,12 +336,12 @@ execute_ibl(code='$s=[sense:host]{op:"status"}; [if:$s.cpu_percent>80] { [self:n
 - **이음매 가드(액션 아닌 것의 시민권, 2026-07-25~26)**: `scripts/check_event_loop.py`(async 본문의 동기 블로킹 = 자기교착 부류) · `scripts/check_public_routes.py`(공개 노출 ↔ 인증 대조 — 오라클은 살아있는 `app.routes`, 공허한 통과 금지) · `scripts/check_win_portability.py`(유닉스 전용 stdlib 무가드 import — ★위험지대는 `data/packages/`) · `scripts/ci_import_smoke.py`. pre-commit + `.github/workflows/`(우분투 정적 스캔 + windows-latest 부팅 등가 스모크 + **신선 clone** 게이트).
 - **경로 펼침 단일 해소점 (2026-09-02)**: `backend/base/runtime_utils.expand_body_path` — `~workspace/…`(몸의 기준 경로 = `get_base_path()`)·`~` 를 펼치는 유일한 자리. IBL 표면의 경로 파라미터는 전부 이 함수를 지난다(`scripts/check_body_path_expansion.py`, pre-commit — 직접 `expanduser` 금지, 예외는 `# path-ok: <사유>`). 셸 표면은 `$INDIEBIZ_BASE_PATH`(api.py 가 부팅 때 수출). 언어 조항은 ibl.md scope 절.
 - **부팅 관측**: `backend/datastore/boot_status.py` — lifespan 의 '실패(무시)' 블록 10개를 성패 계측, `/world-pulse/health` 의 `boot` 절로 노출(하나라도 실패면 overall=degraded).
-- **표준 코어 경계 (설치·업데이트 이음매, 2026-07-10~)**: `data/core_manifest.json` — 코어 vs 사용자(어휘·앱) 경계의 **단일 진실**. `scripts/build_core_manifest.py`가 **git 추적 집합**(=배포에 딸려오는 것)에서 파생·커밋(installed+not_installed 양쪽 패키지·계기·중앙 어휘). 손목록 없음. **opt-out**: 개인 패키지·앱·절차를 커밋해도 코어에서 빼려면 `<패키지>/.origin` 파일에 `user`(계기 yaml 최상위 `origin: user`, 등록 스크립트는 `data/scripts/registry.yaml` 항목의 `origin: user` — 2026-09-02, 매니페스트 `core.scripts`·설치 필터 `!scripts/<파일>` 로 집행). 런타임 origin은 `backend/package_manager.resolve_package_origin()`가 이 매니페스트로 해소해 `/packages` 응답에 `origin: core|user` 노출. **가드**: pre-commit + `build_ibl_nodes.py --check`에 core_manifest·dist_filter 신선도 합류.
+- **표준 코어 경계 (설치·업데이트 이음매, 2026-07-10~)**: `data/core_manifest.json` — 코어 vs 사용자(어휘·앱) 경계의 **단일 진실**. `scripts/build_core_manifest.py`가 **git 추적 집합**(=배포에 딸려오는 것)에서 파생·커밋한다. 패키지 목록은 `installed/`의 추적 묶음에서 배포 제외 표시를 반영해 만든다. 손목록 없음. **opt-out**: 개인 패키지·앱·절차를 커밋해도 코어에서 빼려면 `<패키지>/.origin` 파일에 `user`(계기 yaml 최상위 `origin: user`, 등록 스크립트는 `data/scripts/registry.yaml` 항목의 `origin: user` — 2026-09-02, 매니페스트 `core.scripts`·설치 필터 `!scripts/<파일>` 로 집행). 런타임 origin은 `backend/package_manager.resolve_package_origin()`가 이 매니페스트로 해소해 `/packages` 응답에 `origin: core|user` 노출. **가드**: pre-commit + `build_ibl_nodes.py --check`에 core_manifest·dist_filter 신선도 합류.
 - **설치 파일 필터 (코어 기준 배포)**: `scripts/build_dist_filter.py` — `frontend/package.json`의 electron-builder `data` 필터에서 sentinel(`!__GEN_START/END__`) 구간을 매니페스트 주도로 생성(비-코어 패키지·계기 제외 + 개인 크러프트 `.fuse_hidden*`·최상위 `*.md/*.html/*.png`·`*.bak*` 제외). 기존 secret 손목록은 보존(순수 추가). `npm run electron:build*`가 `dist:filter`(predist=매니페스트 재생성)를 프리스텝으로 실행. **2026-09-06 원천 교체**: data 항목의 `from` 이 `../data` 통째가 아니라 **git 추적 스테이지** `frontend/.dist_stage/data`(`scripts/build_dist_stage.py`, `dist:stage` 프리스텝, 정본과 inode를 공유하지 않는 독립 복사)다 — 개발 몸의 173개 최상위 항목 중 추적은 28개뿐이라 denylist 로는 백업 8.9G·쇼케이스 5.1G·개인 원장·기억 트리가 새어 로컬 빌드가 18GB 가 됐다(DMG 복사 중 사망). 스테이지 재생성은 기존 하드링크도 제거하고 현재 정본 바이트를 독립 복사한다. 정본 문서 쓰기와 배포 사본의 내용·권한 변경이 서로 영향을 주지 않는다. 되돌림은 `build_dist_stage.py --check`(pre-commit)가 막는다.
 - **git 경로 업그레이드 레시피**: `scripts/update.py`(bootstrap.py 의 짝, 2026-09-02) — 코어 패키지의 사용자 배치(installed↔not_installed, git 기본과 다른 것)를 걷었다가 `git pull --ff-only` 뒤 다시 놓는다. 켜고 끄기는 2026-09-13부터 활성 원장이, 넣고 빼기는 2026-12-04부터 `data/parts/` 가 맡아 폴더를 옮길 일이 없다 — 이 단계는 손으로 옮겨 둔 몸에만 걸리고, 당기는 동안만 배치를 비운다. 실패 시 배치 원복·정직한 중단(stash 없음). 양쪽에 다 있는 패키지(맨손 pull 의 흔적 — 상류가 고친 파일만 옛 자리에 되살아난 반쪽)는 충돌로 신고. requirements 변경 시 .venv 재설치. 상류 은퇴 패키지는 신고만.
 - **모델 프로바이더 카탈로그**: `data/ai_provider_catalog.yaml` — 프로바이더별 env 변수·CLI 명령·로그인 흔적·로컬 tags URL·기본 모델(세계의 명사=데이터). `model_resolver.env_var_for_provider` 와 온보딩 후보 탐지가 읽는다. 새 벤더는 코드가 아니라 여기.
 - **스키마 버전 레지스트리**: `backend/datastore/schema_migrations.py` — SQLite `PRAGMA user_version` 기준, DB 이름별 `(version, 설명, fn)` 목록. 각 DB 모듈 `_init_db` 가 CREATE TABLE 뒤 `apply()`. 한 버전=한 트랜잭션, 실패=예외(반쯤 적용 금지 → 서브시스템 실패로 boot_status 기록). 옛 `migrate_storage_action.py`·`migrate_cctv_action.py` 의 DB 부분은 v1 로 흡수·은퇴.
-- **업데이트 시 사용자 보존 규칙 (`frontend/electron/userdata_sync.js`, 2026-09-02 트랜잭션화 — 종전 `bootstrap.js` `initUserData` 위임)**: 덮어쓰기 전 원본을 `data/_backups/<날짜>_upgrade/files/` 로 뜨고 저널(`journal.jsonl`, `{op, path, backup}`)에 한 줄 → `data/.upgrade_pending` 표식 → 완료 시 회수. 다음 기동에 표식이 남아 있으면(도중 죽음) 저널로 되감고 재동기화. 내용 같은 파일은 무변경(같은 버전 재기동=저널 0줄). 매니페스트 `retired`(코어였다가 사라진 패키지·계기·어휘 조각, `build_core_manifest.py` 가 직전 매니페스트 차집합을 누적)는 **격리 이동**(`_backups/<날짜>_upgrade/retired/`, 실삭제 아님 — 사용자 판정). 관문=`scripts/ci_upgrade_smoke.py`(직전 태그 설치본 → 업그레이드 → 부팅·보존·롤백·은퇴, CI `upgrade-smoke`). 종전 규칙: 재설치·업데이트가 **코어 소유 파일만 갱신**하고 사용자 것은 불가침. (1) 코어 어휘 산출물(`ibl_nodes.yaml`·코어 패키지 `ibl_actions.yaml`·코어 계기 yaml)은 매니페스트 기준 강제 갱신(`makeCoreForceOverwrite`). (2) 패키지 **설치 상태**(installed/not_installed 폴더 배치=사용자의 켜고/끈 선택)는 `syncPackagesPreservingState`가 userData의 *현재 위치*에서 그 자리 갱신, 신규만 번들 기본 폴더로 추가 → 사용자 선택 불가침. (3) 대화(`.db`)·설정(json)·사용자 직접만든(미추적) 패키지는 애초에 건드리지 않음.
+- **업데이트 시 사용자 보존 규칙 (`frontend/electron/userdata_sync.js`, 2026-09-02 트랜잭션화 — 종전 `bootstrap.js` `initUserData` 위임)**: 덮어쓰기 전 원본을 `data/_backups/<날짜>_upgrade/files/` 로 뜨고 저널(`journal.jsonl`, `{op, path, backup}`)에 한 줄 → `data/.upgrade_pending` 표식 → 완료 시 회수. 다음 기동에 표식이 남아 있으면(도중 죽음) 저널로 되감고 재동기화. 내용 같은 파일은 무변경(같은 버전 재기동=저널 0줄). 매니페스트 `retired`(코어였다가 사라진 패키지·계기·어휘 조각, `build_core_manifest.py` 가 직전 매니페스트 차집합을 누적)는 **격리 이동**(`_backups/<날짜>_upgrade/retired/`, 실삭제 아님 — 사용자 판정). 관문=`scripts/ci_upgrade_smoke.py`(직전 태그 설치본 → 업그레이드 → 부팅·보존·롤백·은퇴, CI `upgrade-smoke`). 종전 규칙: 재설치·업데이트가 **코어 소유 파일만 갱신**하고 사용자 것은 불가침. (1) 코어 어휘 산출물(`ibl_nodes.yaml`·코어 패키지 `ibl_actions.yaml`·코어 계기 yaml)은 매니페스트 기준 강제 갱신(`makeCoreForceOverwrite`). (2) `syncPackages`는 현행 매니페스트(`edition_locations: 1`)의 기본·선반 파일을 각 배포 위치에 동기화한다. 이전 매니페스트를 읽을 때는 기존 배치 위치를 우선한다. 사용자의 활성 선택은 별도 원장에 있다. (3) 대화(`.db`)·설정(json)·사용자 직접만든(미추적) 패키지는 애초에 건드리지 않음.
 
 ## 포식 기억의 저장·관측·이관
 

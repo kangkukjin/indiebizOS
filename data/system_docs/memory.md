@@ -10,7 +10,7 @@ owner_code: >
   final_evaluator.py, distill_queue.py, execution_identity.py, pursuit_history.py, execution_trace.py,
   tree_recall.py, associative_recall.py, cognitive_recall.py,
   unified_distill.py, recurring_failure_audit.py, guide_registry.py
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 see_also: [architecture.md, ibl.md]
 ---
 
@@ -92,8 +92,7 @@ see_also: [architecture.md, ibl.md]
 (`POST /projects/{id}/agents/{agent}/command`, `origin:"training"`)에 `recall_exclude: ["공급원 이름"]` 을 주면 그 턴의
 연상 회상에서 그 공급원이 빠지고 제시 기록에 `excluded` 로 남는다. 리허설 턴에서만 듣는다 — 실사용 턴은 끌 수 없다.
 
-이 스위치로 해마기억을 켠 판과 끈 판을 견준 방법·수치·한계는
-[해마를 켠 판과 끈 판](../../docs/HIPPOCAMPUS_ABLATION_2026_11_29.md)에 있다.
+2026-11-29에는 이 스위치로 실행기억(해마)이 행동에 주는 차이를 비교했다. 12월 4일에 해마 공급원을 걷어낸 뒤에도 현재 등록된 회상 공급원은 같은 방식으로 비교할 수 있다. [당시 비교 방법과 한계](../../docs/HIPPOCAMPUS_ABLATION_2026_11_29.md)
 
 ## 통합 증류 — 저장 가치가 있는 것만 (2026-09-21)
 

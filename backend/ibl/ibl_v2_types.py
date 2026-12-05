@@ -132,6 +132,10 @@ def rows_type(typ):
         items = dict(typ.fields).get("items")
         if items is not None and items.kind == "List":
             return items
+        if items is not None and items.kind == "Unknown":
+            # items 의 타입을 모르는 봉투(결과 계약 없는 스크립트·도구에서 온 값)는 실행 때 확인한다 — 모르는 것을
+            # 틀린 것으로 거절하면, 그런 값을 돌려주는 함수의 결과를 표 연산에 바로 이을 수 없다(2026-12-05 전수: 1건).
+            return Type("List", item=UNKNOWN)
     return typ
 
 
@@ -155,6 +159,26 @@ def static_text(typ):
     if typ is not None and typ.kind == "Text" and isinstance(typ.literal, str):
         return typ.literal
     return None
+
+
+def static_value(typ, unknown=None):
+    """컴파일 때 아는 값 — 글자·수·참거짓, 그리고 그것들로만 이루어진 닫힌 레코드·자리 고정 목록.
+
+    모르면 `unknown` 을 돌려준다. 여러 인자로 이루어진 자원 정체(조회 열쇠·작업 참조)의 재료다."""
+    if typ is None:
+        return unknown
+    if typ.kind in ("Text", "Number", "Bool"):
+        return unknown if typ.literal is None else typ.literal
+    if typ.kind == "Record" and not typ.open:
+        fields = {k: static_value(v, _UNKNOWN_VALUE) for k, v in typ.fields}
+        return unknown if any(v is _UNKNOWN_VALUE for v in fields.values()) else fields
+    if typ.kind == "List" and typ.positions is not None:
+        items = [static_value(v, _UNKNOWN_VALUE) for v in typ.positions]
+        return unknown if any(v is _UNKNOWN_VALUE for v in items) else items
+    return unknown
+
+
+_UNKNOWN_VALUE = object()
 
 
 @lru_cache(maxsize=8192)

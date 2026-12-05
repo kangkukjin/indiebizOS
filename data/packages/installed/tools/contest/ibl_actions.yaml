@@ -1,6 +1,8 @@
 node: sense
 actions:
   contest:
+    # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
+    read_resources: {contest: []}
     aliases:   # ★정본(check_param_canon) — 관습어는 별칭으로 수용
       limit: [count]
       query: [keyword]

@@ -1,7 +1,7 @@
 node: table
 actions:
   filter:
-    authoring_hint: 'where는 행을 받아 Bool을 반환하는 람다다. 예: $행 >> [table:filter]{where:($r)=>len($r.text)>200}. 결과는 List<Record>. 문맥 발췌는 [fn:본문에서찾기]의 계약을 조회한다.'
+    authoring_hint: 'where는 원소를 받아 Bool을 반환하는 람다다. 예: $행 >> [table:filter]{where:($r)=>len($r.text)>200}. 문자열·숫자 목록도 거른다(예: $줄 >> [table:filter]{where:($s)=>contains($s,"AI")}). 결과는 입력과 같은 원소의 목록. 문맥 발췌는 [fn:본문에서찾기]의 계약을 조회한다.'
     # 판본 1 저장 함수의 단순 전달 경계를 검사하는 계약. 판본 2 콜백 계약과 구분한다.
     legacy_callable_contract:
       version: 1
@@ -26,17 +26,21 @@ actions:
       adapter:
         protocol: legacy-envelope
         value_path: ""
+    # 원소 타입을 묻지 않는다(2026-12-05 언어 개정, 사용자 승인): 람다 where 는 원소 하나를 받아 Bool 을 내므로
+    # 레코드가 아닌 목록(문자열·숫자)도 같은 연산이다. table:each·take 는 이미 받는데 filter 만 List<Record> 로
+    # 닫혀 있어 `$줄 >> [table:filter]{where:($s)=>contains($s,…)}` 가 검사에서 거절됐다(실행 기록 10건).
+    # 결과 원소 타입은 flow(columns: keep)가 입력에서 이어받는다.
     callable_contract:
       execution: {concurrency: reentrant}
       version: 1
       params:
-        items: List<Record>
+        items: List
         where: Callable
       required:
       - items
       - where
       pipe_input: items
-      result: List<Record>
+      result: List
       effects:
       - pure
       nondeterministic: false
@@ -59,7 +63,7 @@ actions:
       row_condition_params: [where, condition]  # 첫 비어 있지 않은 슬롯, 실행 파서와 공유
     runs_on: anywhere
     scope: workspace
-    description: "행 목록에서 where 람다가 참인 행을 선택해 List<Record>로 반환한다. 람다 안에서 길이·비교 등 순수 식을 계산할 수 있다. 원문 문맥 발췌는 [fn:본문에서찾기]."
+    description: "목록에서 where 람다가 참인 원소만 골라 같은 원소의 목록으로 반환한다(레코드 행·문자열·숫자 목록 모두). 람다 안에서 길이·비교 등 순수 식을 계산할 수 있다. 원문 문맥 발췌는 [fn:본문에서찾기]."
     target_description_edition: 1
     target_description: 'where 왼쪽은 필드명이며 계산식이 아니다. 길이는 먼저 compute{set:{문자수:"len(text)"}} 후 filter{where:"문자수 > 200"}. where(필터 조건): 문자열 "필드 op 값"(op=기호 >= <= > < == != · 워드 contains/in/not_in/not_contains/matches/startswith/endswith/eq/ne/lt/le/lte/gt/ge/gte — 예 "아파트명 matches 자이" · not_in 값=배열(구조형 {field, op: "not_in", value: [...]} — 원장 제외 등 안티조인) · "A and B or C" 논리식(조각 전부 비교식일 때, 우선순위 SQL — or 최하위; 비교식·비-비교식 혼합은 중의성 거절, 값 속의 and/or 는 구조형으로) · 연산자 없는 문자열은 전 필드 부분일치(예 "전세") · {field, op, value} 구조형 · {열:값} 단축형 · 조건 배열(AND). 모르는 op 은 정직 거절(침묵 == 폴백 없음). ~=는 지원하지 않는다. 정규식은 {field:"title",op:"matches",value:"패턴"}으로 쓴다. check:true도 실행과 같은 조건 파서로 연산자·정규식을 검사한다. 날짜 하한은 YYYY-MM-DD 로 — 달력 날짜는 시간대 있는 시각(Z·+09:00)과도 그 값의 자기 시간대 날짜로 비교된다(2026-09-05); 시각이 있는 naive 와 aware 의 비교는 판정 불능 거절. >> 파이프로 앞 통화를 자동 수용하고, items 파라미터로 행 목록(리터럴·`$변수` 원형)을 직접 받을 수도 있다(언어 개정 2026-08-27). 도메인 무관 — 모든 검색·목록 생산자에 적용. context:{before,after,by,limit}은 일치 행 앞뒤의 같은 그룹 이웃을 입력 순서로 보존한다(기본 0,0,[],전체 일치). limit은 문맥을 붙일 일치 수이며 행수 제한이 아니다. 겹친 문맥은 한 번만, 실패(_error) 행은 항상 남기며 문맥 경계가 된다. by 키가 없으면 이웃을 잇지 않는다. match_info는 전체·선택·생략 일치 수와 입력 기준 1부터의 행 위치를 담는다. 원문 검색 관용구는 [fn:본문에서찾기].'
     group: transform

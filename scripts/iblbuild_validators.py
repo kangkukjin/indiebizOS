@@ -163,6 +163,9 @@ def _check_op_axis(qualified: str, action: dict, ops: dict, values: dict) -> lis
         ("ai_call", lambda v: isinstance(v, bool), "true|false"),
         ("runs_on", lambda v: isinstance(v, str) and v in OP_RUNS_ON_ENUM,
          "|".join(sorted(OP_RUNS_ON_ENUM))),
+        # op 별 자원 선언(2026-12-05) — 그 op 에서는 낱말의 선언을 대신한다. 빈 매핑 = 그 op 는 선언 없음.
+        ("read_resources", lambda v: isinstance(v, dict), "{영역: 인자}"),
+        ("write_resources", lambda v: isinstance(v, dict), "{영역: 인자}"),
     ):
         block = ops.get(field)
         if block is None:

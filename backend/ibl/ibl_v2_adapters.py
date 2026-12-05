@@ -39,7 +39,10 @@ def validate_contract(contract):
         raise ValueError("callable_contract.version은 1이어야 합니다.")
     if not isinstance(contract.get("params"), dict):
         raise ValueError("callable_contract.params가 필요합니다.")
-    for spec in contract["params"].values():
+    for name, spec in contract["params"].items():
+        if "." in name:
+            # 점은 중첩 부품의 인자를 가리키는 자원 선택자(`바깥인자.안인자`)의 자리다.
+            raise ValueError("인자 이름에는 점(.)을 쓸 수 없습니다.")
         declared(spec)
     declared(contract["result"])
     effects = contract.get("effects")
@@ -546,7 +549,16 @@ def load_registry(project_path=".", agent_id=None):
                     if current_scope() is None:
                         import posixpath
                         return posixpath.normpath(value.replace('\\', '/'))
-                return file_resource_identity(value, base) if realm == 'file' else value
+                if realm == 'file':
+                    return file_resource_identity(value, base)
+                if realm == 'limb':
+                    # 몸의 명사 — 손발 하나. 별칭과 device_id 는 같은 기기다(파일의 realpath 와 같은 자리).
+                    try:
+                        from limb_keys import hardware_identity
+                        return hardware_identity(value)
+                    except Exception:
+                        return value
+                return value
             from ibl_script_session import is_stateful
             from ibl_file_script import invocation_identity
             result[key] = Adapter(contract, run, authorize,

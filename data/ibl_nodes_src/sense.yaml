@@ -1,6 +1,9 @@
   sense:
     actions:
       world:
+        # 자원 선언(2026-12-05): trend 는 저장된 세계 맥박(world_pulse_db.json)만 읽는다. snapshot·refresh 는 그 파일을 잠금 없이 고쳐 쓰고
+        # 다른 낱말의 수집기까지 부르므로 쓰기 선언을 두지 않는다.
+        read_resources: {world_pulse: []}
         # 닫힌 인자 계약(2026-09-29 78회차 F78-2 census) — 구현이 실제로 읽는 키. 밖의 인자는 check·실행이 UNKNOWN_ARGUMENT.
         open_params: false
         params: {op: string, days: integer}
@@ -48,6 +51,8 @@
         - 재수집
         - 갱신
       self_check:
+        # 자원 선언(2026-12-05): results 는 점검 기록(world_pulse.db)을 읽는다. run 은 점검·정리 번들 전체를 돌리므로 쓰기 선언을 두지 않는다.
+        read_resources: {self_check: []}
         # 닫힌 인자 계약(2026-09-29 78회차 F78-2 census) — 구현이 실제로 읽는 키. 밖의 인자는 check·실행이 UNKNOWN_ARGUMENT.
         open_params: false
         params: {op: string, limit: integer, source: string}

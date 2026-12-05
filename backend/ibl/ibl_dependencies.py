@@ -194,7 +194,12 @@ def script_contract(base, args):
     # Nested input aliases/defaults use the same boundary resolver as the runner.
     from ibl_v2_component import lift_completion
     completion = lift_completion(contract.get('completion', []), 'args')
+    # 스크립트가 선언한 자원도 같이 올린다 — 병렬 입장·영수증이 낱말의 자원 선언과 같은 길로 읽는다.
+    # (올리지 않던 때는 등록 때 검증만 받고 쓰이지 않아, 자원을 선언한 쓰기 스크립트도 병렬에서 늘 거절됐다.)
+    from ibl_callable_contract import lift_resources
+    resources = {name: lift_resources(contract[name], 'args')
+                 for name in ('read_resources', 'write_resources') if contract.get(name)}
     return {**base, 'nested_contracts': {'args': contract}, 'completion': completion,
             'result': contract['result'], 'effects': contract['effects'],
             'per_run': contract.get('per_run', False) or contract['effects'] != ['pure'],
-            'script_contract': contract}
+            'script_contract': contract, **resources}

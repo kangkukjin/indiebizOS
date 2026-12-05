@@ -220,10 +220,15 @@ def test_dynamic_limit_is_checked_before_source_call(registry):
     assert not result['success'] and '50' in result['error']
 
 
-def test_join_diagnostic_supplies_argument_order():
+def test_join_reads_either_argument_order_and_names_its_parts_on_error():
+    """2026-12-05 언어 개정: (목록, 구분자) 순서도 받는다. 오류는 원소·인자 타입이 맞지 않을 때만 남는다."""
     from ibl_v2_compile import compile_program
-    issues = compile_program('return join(["a"], ",")').report()['issues']
-    assert issues and all('join(Text, List<Text>)' in i['hint'] for i in issues)
+    from ibl_v2_runtime import Runtime
+    plan = compile_program('return join(["a","b"], ",")')
+    assert not plan.issues, plan.report()
+    assert Runtime(plan).run()['value'] == 'a,b'
+    issues = compile_program('return join([1], ",")').report()['issues']
+    assert issues and all('구분자(Text)와 문자열 목록' in i['hint'] for i in issues)
 
 
 def test_legacy_zigbang_limit_rejects_before_geocoding(monkeypatch):

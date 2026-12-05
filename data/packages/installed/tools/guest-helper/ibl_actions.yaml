@@ -6,6 +6,11 @@ nodes:
   limbs:
     actions:
       guestpc:
+        # 자원 선언(2026-12-05): 대상은 손발 하나다(limb — 별칭·device_id 는 같은 기기로 본다, 생략하면 미정). 중앙 원장(phone_jobs.db)은
+        # 트랜잭션이라 기기가 다르면 서로 독립이다. transfer 는 허브의 local_path 파일도 건드린다. 선언이 없어 여러 기기에
+        # 병렬로 명령을 보내는 `[table:each]{parallel:N}` 이 "자원 미상"으로 거절됐다(실행 기록 10-14 이후 17건).
+        read_resources: {limb: limb}
+        write_resources: {limb: limb, file: {param: local_path, optional: true}}
         receipt_ref: true  # 원 접수 영수증을 후속 확인에 연결
         per_run: true  # 원격 관측은 새 실행마다 현재 값을 읽는다. resume 영수증은 유지.
         params:
@@ -40,6 +45,12 @@ nodes:
         scope: system
         runs_on: pc_only   # 허브(데스크톱)에서 실행 → 손발로 하달. 폰/손발 자신은 이 액션의 주체가 아니다.
         ops:
+          # result·cancel 은 기기가 아니라 접수증(job)을 가리킨다 — [self:task] 와 같은 영역. result 는 1회 회수라
+          # 같은 job 을 두 가지가 받으면 한쪽만 받는다(읽기끼리는 막지 않는다 — 기다리기는 [self:task]{op:"wait"}).
+          read_resources:
+            result: {task: []}
+          write_resources:
+            cancel: {task: []}
           default: shell
           side_effect:
             read: false
@@ -100,6 +111,10 @@ nodes:
   self:
     actions:
       limb:
+        # 자원 선언(2026-12-05): 손발 원장(limb_keys.json)은 한 덩어리다(잠금 아래 통째로 읽고-고쳐-쓴다). 등록·해제·갱신은
+        # 그 손발로 가는 명령과도 겹친다(remove 는 대기 작업을 취소한다) — 그래서 쓰기는 손발 영역 전체도 건드린다.
+        read_resources: {limb_registry: []}
+        write_resources: {limb_registry: [], limb: []}
         per_run: true  # 연결·등록·중지 상태를 다른 실행의 읽기 결과로 대체하지 않는다.
         params:
           key: string

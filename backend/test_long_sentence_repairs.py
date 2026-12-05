@@ -55,8 +55,10 @@ def test_interpolation_names_at_every_depth(registry, expr):
 
 
 def test_quote_diagnostic_and_unbound_name(registry):
+    # 2026-12-05 언어 개정: ${…} 안 문자열은 바깥과 같은 따옴표를 그대로 쓴다. 따옴표 진단은 이스케이프에 남는다.
+    assert run('$x={a:["p"]};return f"${join(", ",$x.a)}"', registry) == 'p'
     with pytest.raises(Fault, match='따옴표'):
-        compile_program('$x={a:["p"]};return f"${join(", ",$x.a)}"', registry)
+        compile_program('$x={a:["p"]};return f"${join(\\", \\",$x.a)}"', registry)
     plan = compile_program('return f"${len(missing.a)}"', registry)
     assert any(i['code'] == 'UNBOUND' for i in plan.issues)
 

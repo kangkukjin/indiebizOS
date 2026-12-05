@@ -21,6 +21,76 @@ PRECEDENCE = {"??": 1, ">>": 2, "&": 3, "or": 4, "||": 4,
               "*": 8, "/": 8, "//": 8, "%": 8, "**": 9}
 
 
+def _starts_string(source, i):
+    """i 가 문자열 리터럴의 첫 글자인가 — 따옴표, 또는 이름의 꼬리가 아닌 f 접두."""
+    char = source[i:i + 1]
+    if char in ('"', "'"):
+        return True
+    return (char == "f" and source[i + 1:i + 2] in ('"', "'")
+            and not (i and (source[i - 1].isalnum() or source[i - 1] == "_")))
+
+
+def _string_end(source, start):
+    """문자열 리터럴이 끝난 바로 뒤 위치(짝이 없으면 None).
+
+    f 문자열의 `${…}` 안은 식이다 — 그 안의 따옴표는 안쪽 문자열을 열고 닫을 뿐 바깥 문자열을 닫지 않는다
+    (2026-12-05 언어 개정, 사용자 승인). 정규식 하나로 끊던 때에는 `f"… ${get($it,"k","?")} …"` 의 첫 안쪽
+    따옴표에서 바깥이 닫혀 거절됐다(실행 기록 18건). 렉서와 format_text 가 이 한 스캐너를 같이 쓴다."""
+    formatted = source[start] == "f"
+    i = start + formatted
+    delimiter = source[i:i + 3] if source[i:i + 3] in ('"""', "'''") else source[i:i + 1]
+    if delimiter not in ('"', "'", '"""', "'''"):
+        return None
+    i += len(delimiter)
+    while i < len(source):
+        if source.startswith(delimiter, i):
+            return i + len(delimiter)
+        if source[i] == "\\":
+            i += 2
+        elif formatted and source.startswith("${", i):
+            i = _interpolation_end(source, i + 2)
+            if i is None:
+                return None
+        else:
+            i += 1
+    return None
+
+
+def _interpolation_end(source, i):
+    """`${` 바로 다음 위치에서 시작해 짝이 맞는 `}` 의 바로 뒤 위치(없으면 None). 안쪽 문자열은 통째로 건너뛴다."""
+    depth = 1
+    while i < len(source):
+        char = source[i]
+        if char == "\\":
+            i += 2
+            continue
+        if _starts_string(source, i):
+            i = _string_end(source, i)
+            if i is None:
+                return None
+            continue
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if not depth:
+                return i + 1
+        i += 1
+    return None
+
+
+def _lex(source):
+    """(종류, 시작, 끝) — TOKEN 과 같되 f 문자열의 끝만 보간 짝을 세어 정한다. 짝이 안 맞으면 옛 경계 그대로."""
+    position = 0
+    while position < len(source):
+        match = TOKEN.match(source, position)
+        end = match.end()
+        if match.lastgroup == "string" and match[0].startswith("f"):
+            end = _string_end(source, match.start()) or end
+        yield match.lastgroup, match.start(), end
+        position = end
+
+
 def edition_of(source, requested=None):
     from ibl_edition import source_edition
     try:
@@ -47,8 +117,8 @@ class Parser:
     def __init__(self, source, offset=0, *, interpolation=False):
         self.interpolation = interpolation
         self.source = source
-        raw = [Token(m[0], m.start() + offset, m.end() + offset, m.lastgroup)
-               for m in TOKEN.finditer(source) if m.lastgroup not in ("space", "comment")]
+        raw = [Token(source[begin:end], begin + offset, end + offset, kind)
+               for kind, begin, end in _lex(source) if kind not in ("space", "comment")]
         for token in raw:
             if (token.kind == "string" and not token.text.startswith("f")
                     and not token.text.startswith((chr(34) * 3, chr(39) * 3))
@@ -350,26 +420,24 @@ class Parser:
             if literal:
                 parts.append(self._format_literal(literal, delimiter))
                 literal = ""
-            begin, cursor, depth, quote = cursor + 2, cursor + 2, 1, None
+            begin, cursor, depth = cursor + 2, cursor + 2, 1
             while cursor < len(raw) and depth:
                 char = raw[cursor]
-                if not quote and char == "\\" and cursor + 1 < len(raw) and raw[cursor + 1] in "\"'":
-                    self.fail("보간식 안의 이스케이프 따옴표는 해석할 수 없습니다. 바깥과 다른 따옴표 또는 삼중 따옴표를 사용하세요.")
-                if quote:
-                    if char == "\\":
-                        cursor += 2
-                        continue
-                    if char == quote:
-                        quote = None
-                elif char in "\"'":
-                    quote = char
-                elif char == "{":
+                if char == "\\" and cursor + 1 < len(raw) and raw[cursor + 1] in "\"'":
+                    self.fail("보간식 안에서는 따옴표를 이스케이프하지 않습니다. ${…} 안의 문자열은 따옴표를 그대로 쓰세요(바깥과 같은 따옴표도 됩니다).")
+                if _starts_string(raw, cursor):
+                    closed = _string_end(raw, cursor)
+                    if closed is None:
+                        break
+                    cursor = closed
+                    continue
+                if char == "{":
                     depth += 1
                 elif char == "}":
                     depth -= 1
                 cursor += 1
             if depth:
-                self.fail("보간의 닫는 }가 없거나 안쪽 따옴표가 바깥 문자열을 닫았습니다. }를 확인하고 안쪽에는 다른 따옴표 또는 바깥에 삼중 따옴표를 사용하세요.")
+                self.fail("보간의 닫는 }가 없습니다. ${ 와 } 의 짝, ${…} 안 문자열의 따옴표 짝을 확인하세요.")
             source = raw[begin:cursor - 1]
             parser = Parser(source, token.start + prefix + begin, interpolation=True)
             value = parser.expr()

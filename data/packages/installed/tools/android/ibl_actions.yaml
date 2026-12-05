@@ -2,6 +2,8 @@ nodes:
   sense:
     actions:
       phone:
+        # 자원 선언(2026-12-05): 폰이 포획해 둔 알림 기록을 읽기만 한다(adb cat 또는 로컬 보관본).
+        read_resources: {phone_notifications: []}
         params:
           package_name: string
           pkg: string
@@ -48,6 +50,11 @@ nodes:
         - gps
         - location
       listen:
+        # 자원 선언(2026-12-05, 핸들러 확인): 읽는 것 = path 의 소리 파일(없으면 마이크 — 미정).
+        # 쓰는 것 = out 의 전사문. out 을 생략하면 outputs/transcripts/<원본 줄기>.<요청 해시>.txt 라 원본마다 다른
+        # 자리다 — 그 정체를 원본 경로로 대신한다(원본이 다르면 독립, 같으면 충돌). 구간 캐시는 원본 해시별 폴더(android_audio.py).
+        read_resources: {file: path}
+        write_resources: {file: {param: out, fallback: path}}
         returns: items
         # path 없는 기존 마이크 호출은 하드웨어 부작용. 파일 검사도 원본은 보존한다.
         side_effect: true

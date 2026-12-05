@@ -129,7 +129,10 @@ def validate_extensions(contract):
     for variant in contract.get('variants', []):
         if not isinstance(variant.get('when'), dict) or not variant['when'] or set(variant['when']) - params.keys():
             raise ValueError('variants.when은 선언 인자의 리터럴 값입니다')
-        if set(variant) - {'when', 'result', 'effects', 'required', 'required_any', 'enums', 'integers', 'integer_values', 'minimum', 'maximum', 'nonempty', 'forbidden', 'exclusive'}:
+        # 자원 선언도 조건부다 — 한 낱말의 op 마다 건드리는 것이 다르다(취소는 접수증, 명령은 기기). 빈 선언({})은
+        # 그 조건에서 '선언 없음'으로 되돌린다(무엇을 건드릴지 모르는 op).
+        if set(variant) - {'when', 'result', 'effects', 'required', 'required_any', 'enums', 'integers', 'integer_values', 'minimum', 'maximum', 'nonempty', 'forbidden', 'exclusive',
+                           'read_resources', 'write_resources'}:
             raise ValueError('조건부 계약의 변경 가능 필드가 아닙니다')
         from ibl_v2_adapters import validate_contract
         validate_contract({**{k:v for k,v in contract.items() if k!='variants'},
@@ -161,35 +164,80 @@ def validate_resources(resources, params):
     for realm, item in resources.items():
         if isinstance(item, str):
             names = [item]
-        elif isinstance(item, list) and realm != 'file' and item:
-            names = item
-        elif isinstance(item, dict) and realm == 'file' and set(item) <= {'param', 'fallback', 'parent'}:
+        elif isinstance(item, list) and realm != 'file':
+            names = item  # 빈 목록 = 열쇠 없는 자원 — 그 영역 전체(등록부·목록 같은 한 덩어리 저장소)
+        elif isinstance(item, dict) and realm == 'file' and set(item) <= {'param', 'fallback', 'parent', 'optional'}:
             names = [item.get('param')] + ([item['fallback']] if 'fallback' in item else [])
-            if 'parent' in item and type(item['parent']) is not bool:
-                raise ValueError('자원 parent는 Bool입니다.')
+            if any(name in item and type(item[name]) is not bool for name in ('parent', 'optional')):
+                raise ValueError('자원 parent·optional은 Bool입니다.')
         else:
-            raise ValueError('파일 자원은 인자 또는 {param,fallback,parent}, 외부 자원은 인자 또는 인자 목록입니다.')
+            raise ValueError('파일 자원은 인자 또는 {param,fallback,parent,optional}, 외부 자원은 인자 또는 인자 목록(빈 목록=영역 전체)입니다.')
         if any(not isinstance(n, str) or n not in params for n in names):
             raise ValueError('자원은 선언된 인자를 참조해야 합니다.')
 
 
-def resource_values(declaration, args, identity=None, *, allow_bare=True):
+def lift_resources(declaration, parameter):
+    """중첩 부품(등록 스크립트)의 자원 선언을 바깥 낱말의 선언으로 올린다 — 인자는 `바깥인자.안인자`로 가리킨다.
+
+    저장하는 선언에는 이 꼴을 쓸 수 없다(validate_resources 는 선언된 인자 이름만 받는다). 계약 해소기가
+    그때그때 만드는 파생 꼴이며, 풀이는 resource_values 한 곳이 맡는다."""
+    def lift(item):
+        if isinstance(item, str):
+            return f'{parameter}.{item}'
+        if isinstance(item, list):
+            return [lift(name) for name in item]
+        return {k: lift(v) if k in ('param', 'fallback') else v for k, v in item.items()}
+    return {realm: lift(item) for realm, item in declaration.items()}
+
+
+def _resource_argument(args, name, nested):
+    """(있음, 값). `바깥인자.안인자` 는 중첩 인자 레코드에서 읽는다 — 별칭·기본값은 그 부품의 계약대로."""
+    head, dot, field = name.partition('.')
+    if not dot:
+        return name in args, args.get(name)
+    container = args.get(head, {})
+    spec = (nested or {}).get(head) or {}
+    if container is None:
+        container = {}
+    if not isinstance(container, dict):
+        return True, UNRESOLVED
+    try:
+        values = {**spec.get('defaults', {}), **normalize(spec, container)}
+    except Fault:
+        return True, UNRESOLVED
+    return field in values, values.get(field)
+
+
+#: `{영역: []}` 선언의 정체 — 열쇠 없이 그 영역 전체를 가리킨다. 같은 영역의 모든 자원과 겹친다.
+WHOLE_REALM = '*'
+
+
+def resource_values(declaration, args, identity=None, *, allow_bare=True, nested=None):
     """Resolve declared values identically for compiler and journal; missing is unknown."""
     import os
     from ibl_v2_ir import digest
     result = []
     for realm, item in declaration.items():
         if isinstance(item, list):
-            values = {k: args[k] for k in item if k in args}
-            if not values or any(v is UNRESOLVED for v in values.values()):
+            values = {k: v for k in item for present, v in [_resource_argument(args, k, nested)] if present}
+            # 열쇠 인자를 선언했는데 하나도 주지 않은 호출은 그 영역의 어느 것을 건드릴지 모른다(미정).
+            if item and not values or any(v is UNRESOLVED for v in values.values()):
                 return None
-            result.append((realm, digest(values)))
+            # 빈 목록 = 그 영역 전체. 같은 영역의 어느 열쇠와도 겹친다(resource_conflicts).
+            result.append((realm, digest(values) if item else WHOLE_REALM))
             continue
         key = item if isinstance(item, str) else item['param']
-        value = args.get(key)
-        if value in (None, '') and isinstance(item, dict):
-            value = args.get(item.get('fallback'))
+        _, value = _resource_argument(args, key, nested)
+        if value in (None, '') and isinstance(item, dict) and item.get('fallback'):
+            _, value = _resource_argument(args, item['fallback'], nested)
+        if value in (None, '') and isinstance(item, dict) and item.get('optional'):
+            # 이 인자를 주지 않은 호출은 그 파일을 건드리지 않는다(내려받을 자리를 줄 때만 파일을 쓰는 낱말).
+            # 값을 아직 모르는 인자(UNRESOLVED)는 여기 오지 않는다 — 아래에서 미정이 된다.
+            continue
         if not isinstance(value, str) or not value.strip():
+            return None
+        if realm == 'file' and '.' in key and not os.path.isabs(value):
+            # 중첩 부품은 제 작업 폴더에서 돈다 — 상대 경로가 어느 파일인지는 그 부품만 안다.
             return None
         if realm == 'file' and '/' not in value and not allow_bare:
             return None  # A bare output may be redirected by the output-path policy.
@@ -205,5 +253,5 @@ def resource_values(declaration, args, identity=None, *, allow_bare=True):
 def resource_conflicts(left, right):
     """Named resource overlap shared by static and runtime checks (inodes add at runtime)."""
     return {a for a in left for b in right if a[0] == b[0] and
-            (a[1] == b[1] or a[0] == 'file' and
+            (a[1] == b[1] or WHOLE_REALM in (a[1], b[1]) or a[0] == 'file' and
              (a[1].startswith(b[1].rstrip('/') + '/') or b[1].startswith(a[1].rstrip('/') + '/')))}

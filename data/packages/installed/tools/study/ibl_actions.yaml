@@ -1,6 +1,8 @@
 node: sense
 actions:
   paper:
+    # 자원 선언(2026-12-05): search 는 원격 조회뿐. download 는 <project>/papers/ 에 쓰므로 쓰기 선언을 두지 않는다
+    read_resources: {paper: []}
     aliases:   # ★정본(check_param_canon) — 관습어는 별칭으로 수용
       limit: [max_results, display]
       query: [q, keyword]
@@ -65,6 +67,8 @@ actions:
     - 논문검색
     - 학위논문
   researcher:
+    # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
+    read_resources: {researcher: []}
     aliases:   # ★정본(check_param_canon) — 관습어는 별칭으로 수용
       limit: [max_results, display]
       name: [name_ko, searchTerm, query]   # query: 핸들러가 name 의 대체로 읽고 fixture 도 쓴다 (2026-09-18 선언 보충)

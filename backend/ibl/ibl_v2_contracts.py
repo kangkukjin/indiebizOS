@@ -42,6 +42,18 @@ def project_ops(contract, config):
                 variants.append(variant)
             inherited = variant.get(field, out.get(field, []))
             variant[field] = list(inherited) + [v for v in rules if v not in inherited]
+    # op 마다 건드리는 자원이 다르면 그 op 의 선언이 낱말의 선언을 대신한다(`ops.read_resources.<op>`).
+    # 손으로 쓴 변이가 이미 적은 선언은 덮지 않는다.
+    for field in ("read_resources", "write_resources"):
+        for op, declaration in (ops.get(field) or {}).items():
+            if op not in values:
+                raise ValueError(f"ops.{field}: 알 수 없는 op {op}")
+            variants = out.setdefault("variants", [])
+            variant = next((v for v in variants if v.get("when") == {"op": op}), None)
+            if variant is None:
+                variant = {"when": {"op": op}}
+                variants.append(variant)
+            variant.setdefault(field, copy.deepcopy(declaration))
     return out
 
 

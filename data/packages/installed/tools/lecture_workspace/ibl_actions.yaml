@@ -4,6 +4,9 @@ task_kinds:
 node: self
 actions:
   lecture:
+    # 자원 선언(2026-12-05): list·load 는 강의 폴더를 읽는다. 쓰는 op 와 [self:slide] 는 deck.json 을 잠금 없이 읽고-고쳐-쓰므로
+    # (같은 강의의 병렬 편집은 갱신이 유실된다) 쓰기 선언을 두지 않는다 — 병렬 거절이 맞는 판정이다.
+    read_resources: {lecture: []}
     returns: items
     side_effect: true     # 파괴적 op 보유 — 통화(returns)와 안전은 다른 축
     fixture: '[self:lecture]{op: "list"}'

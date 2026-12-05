@@ -209,6 +209,8 @@ _OP_DEFAULTS    = { "my_action": "list" }   # op 미지정 시 폴백
 > `--check` 가 `side_effect: true|false` 선언을 요구한다(`iblbuild_side_effect_scan.py` — 이름이 아니라 코드가 앵커). 캐시만 쓰면 사유 주석과 **false**.
 > **op 축**(2026-08-05): `side_effect: true` 를 액션에 달면 그 안의 **읽기 op 까지** 건강검진에서 빠진다 — 읽기 op 는
 > `ops.side_effect: {<op>: false}` 로 풀되 **코드를 열어보고**(실측: `sense:world` snapshot 은 이름과 달리 저장을 했다). 상세 `ibl.md` "op 축".
+> **자원 선언**(2026-12-05): 바깥을 읽거나 쓰는 낱말은 `read_resources`·`write_resources` 로 무엇을 건드리는지 적는다 — 없으면 쓰기가 낀
+> 병렬 가지에서 늘 거절된다. 관문 `scripts/check_resource_declarations.py`(pre-commit). 꼴과 고르는 법은 [자원 선언](ibl_v2_adapter.md).
 
 ### 빌드
 ```bash

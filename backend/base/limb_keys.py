@@ -478,6 +478,28 @@ def hardware_of(device_id: str) -> Optional[str]:
         return owner["device_id"] if owner else None
 
 
+def hardware_identity(name: str) -> str:
+    """손발을 가리키는 이름(별칭·device_id) → 하드웨어 하나의 정체. 모르는 이름은 받은 그대로.
+
+    같은 기기를 별칭과 device_id 로 달리 불러도 한 자원으로 보게 하는 자리다 — 병렬 가지가 같은 기기를
+    건드리는지 판정할 때 쓴다(자원 영역 `limb`). 손발의 단위는 하드웨어이므로 한 PC 에 딸린 통로는 주 등록으로 모은다.
+    이름이 둘 이상의 기기에 걸리면 고르지 않는다(낱말이 직접 거절한다)."""
+    if not isinstance(name, str) or not name:
+        return name
+    with _lock:
+        data = _load()
+        found = {}
+        for rec in data["keys"].values():
+            device = rec.get("device_id")
+            if not device:
+                continue
+            if device == name or (rec.get("alias") == name and not rec.get("revoked")
+                                  and (rec.get("registration") or {}).get("state") != "removed"):
+                owner = _primary_locked(data, rec) if _alive(rec) else None
+                found[owner["device_id"] if owner else device] = True
+        return next(iter(found)) if len(found) == 1 else name
+
+
 def channels(device_id: str) -> List[Dict]:
     """주 등록에 딸린 살아 있는 통로들(내부용 사본, key 포함)."""
     with _lock:

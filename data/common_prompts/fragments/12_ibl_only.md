@@ -108,6 +108,7 @@ return $결과
 `revise_args` 없이 고친 프로그램에서 이전 읽기를 이어 쓸 때는 `continuation.reuse_args`를 요청에 합친다. 최신 상태가 필요하면 새로 조회한다. 다음 계산은 `inputs:result_ref.input_args`와 `$입력`으로 연결한다. 직접 쓸 때는 `inputs:{입력:{"$ref":"결과 id"}}`이며 선택 경로는 그 값 안에 `path`로 넣는다. 본문을 재입력하지 않는다.
 
 일반 문자열은 문자 그대로다. `f"${row.id}: ${1+2}"`만 보간하며 한 번만 해석한다.
+`${…}` 안의 문자열엔 바깥과 같은 따옴표를 그대로 쓴다(이스케이프하지 않는다): `f"${get($r,"url","")}"`.
 보간은 Text·Number·Bool 및 이들로만 구성된 조건부 값을 받는다. 구조는 `json($x)`, 결측은 `has($r,"key")`와
 `get($r,"key",기본값)`을 사용한다(기본값 생략 = null). null은 존재하는 값이다. `"007"`을 복사하면 문자열이 유지된다.
 산술·동등·순서의 숫자 관측 정책은 기존 `common/value_semantics.py`를 공유한다.
@@ -179,7 +180,7 @@ Callable의 외부 JSON·Script·HTTP/MCP 전송은 지원하지 않으며 전�
 | --- | --- |
 | split | `split(text, sep=null, maxsplit=-1)` → List<Text>; null 구분자는 공백 분리 |
 | replace / strip | `replace(text, old, new, count=-1)`, `strip(text, chars=null)` → Text |
-| upper / lower / contains / join | `upper(text)`, `lower(text)`, `contains(text, part)` → Bool, `join(sep, List<Text>)` → Text. contains는 기존 부분일치 정책(NFC·대소문자 정규화)을 공유 |
+| upper / lower / contains / join | `upper(text)`, `lower(text)`, `contains(text, part)` → Bool, `join(sep, List<Text>)` → Text(두 인자의 순서는 바꿔도 된다). contains는 기존 부분일치 정책(NFC·대소문자 정규화)을 공유 |
 | unique / union / intersection / difference | `unique(list)`, `union(a,b,...)`, `intersection(a,b)`, `difference(a,b)` → List |
 | zip / enumerate | `zip(a,b,...)`은 가장 짧은 입력 길이의 행 목록, `enumerate(list,start=0)`은 `[번호,값]` 목록 |
 | any / all | List<Bool> → Bool. 빈 목록은 각각 false/true. 입력 전체의 Bool 타입을 검사 |
@@ -248,7 +249,7 @@ each는 바깥 값을 읽을 수 있지만 재바인딩하지 못한다. `$it`, 
 
 | 어휘 | 입력/결과 |
 | --- | --- |
-| table:filter | items와 `where:($r)=>Bool` → List<Record> |
+| table:filter | items(레코드·문자열·숫자 등 어떤 원소의 목록이든)와 `where:($x)=>Bool` → 같은 원소의 List |
 | table:select | items와 columns(열 목록 또는 Record 반환 콜백) → List<Record> |
 | table:compute | items와 `set:($r)=>Record` → 새 필드를 합친 List<Record> |
 | table:sort | items, by(Text 또는 목록 — 다단계), descending(Bool, 선택) → List<Record> |

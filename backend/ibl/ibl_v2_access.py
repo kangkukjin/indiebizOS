@@ -18,6 +18,15 @@ class Access:
     action: str
     declared: bool
     relations: tuple = ()
+    # 선언이 가리키는 자원 영역들. 값이 아직 정해지지 않아도(resources=None) 어느 영역 안인지는 안다.
+    # None = 선언이 없어 영역조차 모른다.
+    realms: tuple | None = None
+
+    def scope(self):
+        """이 접근이 닿을 수 있는 영역 집합, 모르면 None."""
+        if self.resources is not None:
+            return {realm for realm, _identity, _inode in self.resources}
+        return None if self.realms is None else set(self.realms)
 
 
 def accesses(spec, contract, args, action, *, runtime=False, argument_types=None):
@@ -27,8 +36,14 @@ def accesses(spec, contract, args, action, *, runtime=False, argument_types=None
     result = set()
     for mode in ('read', 'write'):
         declaration = contract.get(mode + '_resources')
-        needed = (mode + '_external' in effects or mode == 'write' and 'unknown' in effects)
-        if not declaration and not needed:
+        # 자원 선언은 낱말 단위, 효과는 op 단위다 — 고른 op 가 하지 않는 방식의 선언은 접근이 아니다.
+        # 읽기만 하는 op 가 낱말의 쓰기 선언 때문에 쓰기로 잡히면 같은 대상을 읽는 두 가지가 서로 막힌다.
+        # 쓰는 op 는 읽기도 한다 — 읽기 선언이 있으면 그것도 접근이다.
+        if mode == 'write':
+            applies = bool(effects & {'write_external', 'unknown'})
+        else:
+            applies = 'read_external' in effects or bool(declaration) and bool(effects & {'write_external', 'unknown'})
+        if not applies:
             continue
         if runtime:
             values = call_resources(spec, contract, args, mode,
@@ -36,17 +51,24 @@ def accesses(spec, contract, args, action, *, runtime=False, argument_types=None
             resources = None if values is None else tuple(
                 (r, p, tuple(i) if i else None) for r, p, i in values)
         else:
-            values = resource_values(declaration, args, spec.resource_identity) if declaration else None
+            values = resource_values(declaration, args, spec.resource_identity,
+                                     nested=contract.get('nested_contracts')) if declaration else None
             resources = None if values is None else tuple((r, p, None) for r, p in values)
         from ibl_v2_requirements import origin
         relations = []
         for realm, selector in (declaration or {}).items():
             params = selector if isinstance(selector, list) else [selector] if isinstance(selector, str) else [selector['param'], selector.get('fallback')]
             for name in params:
+                if not isinstance(name, str):
+                    continue
                 typ = (argument_types or {}).get(name, UNKNOWN)
+                head, dot, field = name.partition('.')
+                if dot:  # 중첩 부품의 인자 — 바깥 인자 레코드의 그 필드가 값의 출처다.
+                    typ = dict(getattr((argument_types or {}).get(head), 'fields', ())).get(field, UNKNOWN)
                 if (variable := origin(typ)):
                     relations.append((realm, name, variable))
-        result.add(Access(mode, resources, action, bool(declaration), tuple(relations)))
+        result.add(Access(mode, resources, action, bool(declaration), tuple(relations),
+                          tuple(sorted(declaration)) if declaration else None))
     return result
 
 
@@ -59,6 +81,11 @@ def conflicts(left, right, *, unresolved=False):
                 continue
             if a.resources is None or b.resources is None:
                 if not unresolved:
+                    continue
+                # 값이 정해지지 않은 자원도 선언한 영역 밖으로는 나가지 않는다 — 두 접근의 영역이 서로 다르면
+                # 겹칠 수 없다(작업 참조를 기다리는 읽기와 다른 기기에 대한 쓰기). 영역을 모르면 종전대로 충돌이다.
+                left_scope, right_scope = a.scope(), b.scope()
+                if left_scope is not None and right_scope is not None and not left_scope & right_scope:
                     continue
             if resources_overlap(a.resources, b.resources):
                 result.add((a.action, b.action))
@@ -179,14 +206,19 @@ def ensure_admitted(runtime, spec, contract, args, *, force=False, known=False):
     reservations = getattr(runtime.local, 'resource_admissions', ())
     if not reservations or not (force or getattr(runtime, 'control_resource_guard', False)):
         return
+    from ibl_callable_contract import WHOLE_REALM
     current = accesses(spec, contract, args, '<invocation>', runtime=True)
     for reserved in reservations:
         for access in current:
             same_mode = [item for item in reserved if item.mode == access.mode]
-            if not known and any(item.resources is None for item in same_mode):
-                continue  # Already admitted as unknown against every sibling.
+            scope = access.scope()
+            if not known and any(item.resources is None and (item.realms is None or (
+                    scope is not None and scope <= set(item.realms))) for item in same_mode):
+                continue  # Already admitted as unknown against every sibling (within that realm).
             allowed = {(r, p) for item in same_mode for r, p, _inode in (item.resources or ())}
-            if access.resources is None or any((r, p) not in allowed for r, p, _inode in access.resources):
+            # 영역 전체로 입장한 예약은 그 영역의 어느 열쇠든 덮는다(거꾸로 — 열쇠로 입장해 영역 전체를 건드리는 것 — 은 벗어남).
+            if access.resources is None or any(
+                    (r, p) not in allowed and (r, WHOLE_REALM) not in allowed for r, p, _inode in access.resources):
                 raise Fault('PARALLEL_RESOURCE_CHANGED',
                             '조향 이후의 호출이 병렬 진입 때 확인한 자원 범위를 벗어납니다. 효과를 시작하지 않습니다.',
                             kind='protocol', details={'mode': access.mode})

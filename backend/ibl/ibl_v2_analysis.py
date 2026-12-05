@@ -245,9 +245,9 @@ def finish_diagnostics(compiler):
             elif (entry['code'] == 'TYPE' and entry.get('expected') == 'List<Record>'
                     and str(entry.get('actual', '')).startswith('List<')):
                 entry['hint'] = ('이 입력은 객체 행 목록을 요구합니다. zip/enumerate의 행은 목록입니다. '
-                                 '각 원소를 table:each로 명시적 필드의 레코드로 변환하거나, '
-                                 '원소를 그대로 거를 때는 table:each 안에서 조건에 따라 '
-                                 '[$it] 또는 []를 반환하고 mode:"flat_map"을 사용하세요.')
+                                 '각 원소를 table:each로 명시적 필드의 레코드로 변환하세요. '
+                                 '원소를 그대로 거르는 일은 [table:filter]{where:($x)=>…}가 '
+                                 '문자열·숫자 목록에도 합니다.')
             for frame in entry.get('call_path', []):
                 for key in ('call', 'definition'):
                     if frame.get(key):
@@ -597,8 +597,11 @@ def builtin_type(compiler, node, name, types, env=None, names=None, readonly=Non
     from ibl_v2_types import declared
     if name in CONTRACTS:
         spec = CONTRACTS[name]
+        # join 은 두 인자의 순서를 묻지 않는다 — 첫 인자가 목록이거나, 둘째만 Text 로 확정이면 (목록, 구분자)로 읽는다.
+        swapped = (name == 'join' and len(types) == 2
+                   and (types[0].kind == 'List' or (types[1].kind == 'Text' and types[0].kind != 'Text')))
         for i, typ in enumerate(types):
-            expected = spec[2][min(i, len(spec[2]) - 1)]
+            expected = spec[2][1 - i if swapped else min(i, len(spec[2]) - 1)]
             before = len(compiler.issues)
             compiler.need(node.data['args'][i], typ, declared(expected))
             for issue in compiler.issues[before:]:
@@ -607,10 +610,11 @@ def builtin_type(compiler, node, name, types, env=None, names=None, readonly=Non
                     issue['hint'] = ('contains는 문자열의 부분 검색입니다. 목록의 값 일치는 '
                                      '$찾는값 in $목록으로 표현하세요.')
                 elif name == 'join':
-                    issue['hint'] += (' join(구분자, 문자열목록) 순서입니다. '
-                                      '예: join(", ", ["가", "나"]). '
-                                      'each 결과를 $rows에 받은 뒤 join("\\n", $rows)로 합치세요. '
-                                      '$it는 each 본문 안에서만 정의됩니다.')
+                    issue['hint'] = ('join은 구분자(Text)와 문자열 목록을 받습니다(순서는 어느 쪽이든). '
+                                     '예: join(", ", ["가", "나"]). 목록의 원소는 Text여야 하니 '
+                                     '숫자·레코드는 each에서 text()나 필드로 바꾼 뒤 합치세요. '
+                                     'each 결과를 $rows에 받은 뒤 join("\\n", $rows)로 합치세요. '
+                                     '$it는 each 본문 안에서만 정의됩니다.')
         result = declared(spec[3])
         if name in ('map', 'filter') and types and types[0].kind == 'List':
             item = types[0].item or UNKNOWN
@@ -746,3 +750,35 @@ def assigned_names(node):
                 visit(child)
     visit(node)
     return result
+
+
+def similar_names(name, candidates, limit=3):
+    """받지 않는 이름 대신 권할 이름 — 왜 비슷한지 말할 수 있는 것만.
+
+    글자 거리만으로 고르면 뜻이 다른 인자를 권한다(실행 기록 2026-12-05: `command`→`format`, `device`→`elevate`,
+    `end_year`→`indicator`, `start`→`target` — 권고 41꼴 가운데 절반). 권고는 실행자가 그대로 따르므로 틀린 권고는
+    없는 것보다 나쁘다. 남기는 것은 셋: 오타(거의 같은 글자), 이름 조각의 포함(`start`→`start_date`,
+    `task_ref`→`ref`), 줄임(`command`→`cmd`, `mapping`→`map`). 나머지는 이어지는 전체 인자 목록에서 뜻으로 고른다.
+    """
+    import re
+    from difflib import SequenceMatcher
+
+    def tokens(text):
+        return {part for part in re.split(r"[_\W]+", text.lower()) if part}
+
+    def abbreviates(short, long):
+        if len(short) < 3 or len(short) >= len(long) or short[0] != long[0]:
+            return False
+        rest = iter(long)
+        return all(ch in rest for ch in short)
+
+    target, parts = name.lower(), tokens(name)
+    scored = []
+    for candidate in candidates:
+        other = candidate.lower()
+        ratio = SequenceMatcher(None, target, other).ratio()
+        pieces = tokens(candidate)
+        contained = bool(parts and pieces) and (parts <= pieces or pieces <= parts)
+        if ratio >= 0.8 or contained or abbreviates(other, target) or abbreviates(target, other):
+            scored.append((ratio, candidate))
+    return [candidate for _ratio, candidate in sorted(scored, key=lambda item: (-item[0], item[1]))[:limit]]

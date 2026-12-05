@@ -2,6 +2,10 @@ nodes:
   limbs:
     actions:
       youtube:
+        # 자원 선언(2026-12-05, 핸들러 확인): 조회 op(search·info·transcript·languages·channel·relay)는 원격만 읽는다. queue 는 전역 재생기를
+        # 읽지만 그것을 바꾸는 op(play·add·skip·seek·stop)와 파일을 쓰는 op(download·summarize)는 쓰기 자원을 선언하지
+        # 않았으므로 어떤 가지와도 함께 돌지 않는다 — 쓰기 선언을 붙일 때는 재생기와 출력 파일을 함께 적어야 한다.
+        read_resources: {youtube: []}
         description: YouTube 탐색·조회·요약·재생·큐·다운로드를 한 대상의 op로 제공. search(기본), info/transcript/languages/channel/summarize, play/add/skip/seek/queue/stop/download/relay.
           내 파일 음악은 self:music.
         target_description: 'op 생략 시 search(재생하지 않음). search: query 또는 queries(배열·쉼표/개행 문자열), limit 기본5·최대75; 검색어별 sections와

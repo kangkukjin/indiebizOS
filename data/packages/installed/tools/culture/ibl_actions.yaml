@@ -1,6 +1,8 @@
 node: sense
 actions:
   performance:
+    # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
+    read_resources: {performance: []}
     aliases:   # ★정본(check_param_canon) — 관습어는 별칭으로 수용
       query: [keyword]
     # ★B35-3 ①(2026-08-24 #repair): op 하위 param 의 타입 단일 소스.
@@ -74,6 +76,8 @@ actions:
         - '{prfpdfrom}~{prfpdto}'
         - '{area} · {prfstate}'
   exhibit:
+    # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
+    read_resources: {exhibit: []}
     aliases:
       query: [keyword]
     returns: items

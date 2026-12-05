@@ -92,7 +92,8 @@ def test_explicit_location_bypasses_failed_query(commercial, monkeypatch, locati
 
 @pytest.mark.parametrize("code,hint", [
     ('return contains(["식료품 소매","의원"],"의원")', "$찾는값 in $목록"),
-    ('return join(["가","나"],", ")', 'join(구분자, 문자열목록)'),
+    # join 은 2026-12-05 언어 개정으로 두 순서를 모두 받는다 — 남는 오류는 원소가 Text 가 아닌 경우다.
+    ('return join([1,2],", ")', '구분자(Text)와 문자열 목록'),
 ])
 def test_type_error_provides_existing_expression_repair(code, hint):
     from ibl_v2_compile import compile_program

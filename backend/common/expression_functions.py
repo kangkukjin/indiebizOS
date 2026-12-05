@@ -18,6 +18,9 @@ CONTRACTS = {
     # 세 번째 인자 exact(기본 false): true 면 대소문자를 가리는 부분 문자열 판정(NFC 만) — 약어(AI·LLM·fMRI)
     # 필터가 'pAInting' 을 AI 로 읽던 거짓 양성(2026-09-29 언어 개정, 상상훈련 77회차 G77-1·사용자 판정).
     'contains': (2, 3, ('Text', 'Text', 'Bool'), 'Bool'),
+    # 두 인자의 순서를 묻지 않는다(2026-12-05 언어 개정, 사용자 승인): 구분자는 Text, 합칠 것은 목록이라
+    # 타입이 자리를 가린다. join(목록, 구분자)로 쓴 호출이 검사에서 거절되던 것(실행 기록 11건)을 받는다.
+    # 표기의 기준 순서는 그대로 join(구분자, 목록)이다.
     'join': (2, 2, ('Text', 'List<Text>'), 'Text'),
     'unique': (1, 1, ('List',), 'List'),
     'union': (2, 1000, ('List',), 'List'),
@@ -124,6 +127,9 @@ def call(name, args, tick, callback=None):
         return format(value, spec)
     if name in ('date_add', 'date_diff', 'month_end'):
         return _date_call(name, args)
+    if name == 'join' and isinstance(first, list) and len(args) == 2 and isinstance(args[1], str):
+        args = [args[1], first]  # join(목록, 구분자) — 타입이 자리를 가린다
+        first = args[0]
     if name in ('split', 'replace', 'strip', 'upper', 'lower', 'contains', 'join'):
         s = text(first)
         if name == 'split':

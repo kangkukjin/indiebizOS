@@ -835,14 +835,15 @@ class Compiler(CallAnalysis):
         if contract.get("open_params"):
             allowed.update({k: UNIT for k in args if not k.startswith("_")})
         self.arguments(node, args, allowed, pipe_receiver(contract, args), piped,
-                       hint=contract.get("unknown_param_hint"))
+                       hint=contract.get("unknown_param_hint"),
+                       values=values, enums=contract.get("enums"))
         if contract.get("adapter", {}).get("protocol") == "core-table/2" and "items" in args:
             # 행 목록 자리의 봉투는 그 행 목록이다 — join·groupby·dedup 의 결과를 그대로 이어 받는다.
             args["items"] = rows_type(args["items"])
         from ibl_v2_semantic import apply_primitive
         return apply_primitive(self, node, key, spec, contract, args, fields, values, env, names, readonly)
 
-    def arguments(self, node, args, params, receiver, piped, hint=None):
+    def arguments(self, node, args, params, receiver, piped, hint=None, values=None, enums=None):
         if piped is not None:
             if receiver is None or receiver in args:
                 from ibl_v2_analysis import pipe_collision_hint, pipe_collision_message
@@ -858,12 +859,25 @@ class Compiler(CallAnalysis):
             elif name not in args and default is None:
                 self.issue(node, "MISSING_ARGUMENT", f"필수 인자 누락: {name}")
         for name in args.keys() - params.keys():
-            from difflib import get_close_matches
-            candidates = get_close_matches(name, params, n=3, cutoff=0.45)
+            from ibl_v2_analysis import similar_names
+            candidates = similar_names(name, params)
             near = f" 비슷한 인자: {', '.join(candidates)}." if candidates else ""
+            # 이름은 틀렸어도 값이 자리를 말한다(2026-12-05): 값이 아직 안 준 다른 인자의 선언 값이면 그 인자를 짚는다.
+            # 실행 기록 — `[sense:crawl]{extract:"links"}` 처럼 이미 있는 op 값을 여섯 이름으로 추측한 호출 24건이
+            # 인자 나열만 받고 같은 추측을 되풀이했다. 어느 낱말인지는 보지 않는다 — 계약의 enums 만 읽는다.
+            value = (values or {}).get(name)
+            home = "" if not isinstance(value, str) else "".join(
+                f' 값 "{value}" 은 {p} 의 값입니다 — {p}:"{value}" 로 쓰세요.'
+                for p, allowed in sorted((enums or {}).items())
+                if p in params and p not in args and value in allowed)
+            # 이름 자체가 선언 값인 꼴도 같다 — `{content:true}` 는 op:"content" 를 스위치로 적은 것이다(기록 3건).
+            home = home or "".join(
+                f' {name} 은 {p} 의 값입니다 — {p}:"{name}" 로 쓰세요.'
+                for p, allowed in sorted((enums or {}).items())
+                if p in params and p not in args and name in allowed)
             # 계약의 안내(선언 데이터)가 있으면 덧붙인다 — 받지 않는 필터를 어디서 하는지(예: 받은 행을 거르는 자리).
             note = f". {hint}" if hint else ""
-            self.issue(node, "UNKNOWN_ARGUMENT", f"알 수 없는 인자: {name}.{near} 사용 가능한 인자: {', '.join(sorted(params))}{note}")
+            self.issue(node, "UNKNOWN_ARGUMENT", f"알 수 없는 인자: {name}.{home}{near} 사용 가능한 인자: {', '.join(sorted(params))}{note}")
 
     def each(self, node, args, env, names, piped):
         self.arguments(node, args, {"items": None, "mode": UNIT, "on_error": UNIT, "parallel": UNIT}, "items", piped)

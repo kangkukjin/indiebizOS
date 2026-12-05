@@ -112,7 +112,9 @@ def call_resources(spec, contract, args, mode, *, allow_bare=None):
     if not declaration:
         return None
     from ibl_callable_contract import resource_values
-    resolved = resource_values(declaration, args, spec.resource_identity, allow_bare=mode != 'write' if allow_bare is None else allow_bare)
+    resolved = resource_values(declaration, args, spec.resource_identity,
+                               allow_bare=mode != 'write' if allow_bare is None else allow_bare,
+                               nested=contract.get('nested_contracts'))
     if resolved is None:
         return None
     resources = []

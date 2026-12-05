@@ -878,18 +878,62 @@ arch_render:
   registered_at: '2026-09-06T15:16:23'
   timeout: 300
 arxiv최신피드:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    effects:
+    - read_external
+    params:
+      categories: List<Text> | Text
+      limit: Number
+      max_results: Number
+      sort: Text
+    required: []
+    result:
+      categories: List<Text>
+      count: Number
+      items: List<Record>
+      sort: Text
+      success: Bool
+    version: 1
+  created_at: null
   description: 'arXiv 카테고리 최신 제출 다건 피드 — args: categories(기본 cs.AI·cs.CL·cs.LG), limit(기본
     60, 별칭 max_results), sort(submitted|updated). UA·백오프·카테고리별 폴백 포함'
   file: arxiv최신피드.py
   interpreter: python
   registered_at: '2026-08-25T12:31:26'
+  registration_updated_at: '2026-12-05T03:33:22.013330+00:00'
   timeout: 180
 github저장소메타:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    effects:
+    - read_external
+    params:
+      limit: Number
+      order: Text
+      query: Text
+      repos: List<Text> | Text
+      repositories: List<Text> | Text
+      sort: Text
+    required: []
+    required_any:
+    - - repos
+      - repositories
+      - query
+    result:
+      count: Number
+      items: List<Record>
+      success: Bool
+    version: 1
+  created_at: null
   description: 'GitHub 저장소 탐색·메타 다건 조회 — args: repos:[owner/repo,...](별칭 repositories)
     또는 query, limit·sort·order. repos는 최대 8개 병렬 조회, items에 stars·forks·pushed 등 반환'
   file: github저장소메타.py
   interpreter: python
   registered_at: '2026-08-25T12:31:26'
+  registration_updated_at: '2026-12-05T03:33:20.617630+00:00'
   timeout: 180
 nethack:
   created_at: '2026-10-23T15:19:19.658342+00:00'
@@ -1016,6 +1060,37 @@ python_libraries:
   registration_updated_at: '2026-11-03T08:03:04.942608+00:00'
   timeout: 300
 공매노트낙찰:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    effects:
+    - read_external
+    enums:
+      분류:
+      - computers
+      - farm-machinery
+      - furniture
+      - kitchen
+      - machinery
+      - recycling
+    integers:
+    - 쪽수
+    minimum:
+      쪽수: 1
+    params:
+      검색어: Text
+      물건번호: Unknown
+      분류: Text
+      시작일: Text
+      종료일: Text
+      쪽수: Number
+    required: []
+    result:
+      items: List<Record>
+      mode: Text
+      source: Text
+      success: Bool
+    version: 1
   created_at: '2026-11-30T00:52:58.078901+00:00'
   description: '공매노트(auction.minmins.kr)가 온비드 공개 자료로 모아 둔 동산 낙찰기록을 행으로 읽는다. 목록: args
     분류(computers 컴퓨터·주변기기 | farm-machinery 농기계 | furniture 가구 | kitchen 주방·급식 | machinery
@@ -1028,7 +1103,7 @@ python_libraries:
   interpreter: python
   origin: user
   registered_at: '2026-11-30T00:52:58.078893+00:00'
-  registration_updated_at: '2026-11-30T01:09:47.744610+00:00'
+  registration_updated_at: '2026-12-05T03:33:23.284999+00:00'
   timeout: 120
 구성요소수명:
   created_at: '2026-10-20T02:46:40.371811+00:00'
@@ -1522,6 +1597,23 @@ python_libraries:
   registration_updated_at: '2026-11-29T09:06:24.705327+00:00'
   timeout: 300
 에피소드통계:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    effects:
+    - read_external
+    params:
+      agent: Text
+      ids: Unknown
+      include_test: Bool
+      last: Number
+      mode: Text
+    read_resources:
+      주행기록: []
+    required: []
+    result: Record
+    version: 1
+  created_at: null
   description: '주행기록(에피소드) 집계 — args: last(기본10)·ids·agent·include_test·mode(episodes|totals).
     IBL 총호출을 실행·계약조회·결과열람·회수·빈호출·종류미상으로 구분하고, 조회는 문법오류로 세지 않는다. IBL 계수·실패·fn([fn:]
     호출 수)은 궤적(trajectory_event)이 정본, 코드 원문은 코퍼스(2026-09-07 — 로그 줄 쪼개짐과 무관), 조합 지표(문장·조합률·최대단계·seq/par/fb/블록/each)는
@@ -1530,6 +1622,7 @@ python_libraries:
   file: 에피소드통계.py
   interpreter: python
   registered_at: '2026-08-23T21:52:31'
+  registration_updated_at: '2026-12-05T05:30:49.984343+00:00'
   timeout: 300
 연구판단보기:
   callable_contract:
@@ -1825,6 +1918,25 @@ python_libraries:
   registered_at: '2026-09-15T14:21:29'
   timeout: 300
 이베이리서치행:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    effects:
+    - pure
+    params:
+      links: Unknown
+      text: Text
+      상위: Number
+    required:
+    - text
+    result:
+      items: List<Record>
+      rows_read: Number
+      sold_sum: Number
+      success: Bool
+      summary: Record
+      text_chars: Number
+    version: 1
   created_at: '2026-11-30T00:52:58.779004+00:00'
   description: 'eBay 판매자 허브 ‘제품 리서치’ 화면(판매됨 탭, 한국어 표기)의 본문 글에서 요약과 리스팅 행을 뽑는다. 화면을
     열지는 않는다 — 화면을 열고 이 스크립트까지 부르는 것은 관용구 이베이리서치다. args: text(화면 본문 글, 필수)·상위(판 수가
@@ -1836,7 +1948,7 @@ python_libraries:
   interpreter: python
   origin: user
   registered_at: '2026-11-30T00:52:58.778998+00:00'
-  registration_updated_at: '2026-11-30T01:07:28.641514+00:00'
+  registration_updated_at: '2026-12-05T05:30:32.493950+00:00'
   timeout: 60
 인사말붙이기:
   description: '본문 wav의 음량을 정적 게인으로 정렬하고 첫·끝 장에 실음성 인사말을 접합 — args: lecture_id(필수),
@@ -1864,6 +1976,41 @@ python_libraries:
   registration_updated_at: '2026-11-29T08:37:00.145301+00:00'
   timeout: 180
 일감공고수집:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    defaults:
+      track: false
+    effects:
+    - read_external
+    - write_external
+    enums:
+      source:
+      - wishket
+      - g2b
+    params:
+      source: Text
+      track: Bool
+    read_resources:
+      일감공고:
+      - source
+    required:
+    - source
+    result:
+      items: List<Record>
+      scope: Text
+      source: Text
+      success: Bool
+      warnings: List<Text>
+    variants:
+    - effects:
+      - read_external
+      when:
+        track: false
+    version: 1
+    write_resources:
+      일감표본:
+      - source
   created_at: null
   description: 위시켓 공개 모집 최신 3쪽 또는 나라장터 직전 24시간의 전국 용역 공고 전체를 읽는다. args의 source는 wishket
     또는 g2b. track(선택, 기본 false)이 true면 출처별 날짜 표본을 저장하고 직전 조사일 대비 new_to_sample을 표시한다.
@@ -1874,7 +2021,7 @@ python_libraries:
   file: work_market_scan.py
   interpreter: python
   registered_at: '2026-11-14T08:38:59.684817+00:00'
-  registration_updated_at: '2026-11-14T08:38:59.684825+00:00'
+  registration_updated_at: '2026-12-05T05:30:48.243956+00:00'
   timeout: 240
 일감표본조회:
   created_at: '2026-11-29T08:36:59.597353+00:00'

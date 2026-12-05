@@ -93,6 +93,8 @@ return $결과
 가공을 같은 프로그램에 두고 기존 성공 읽기를 `reuse`로 잇는다.
 
 일반 문자열은 문자 그대로다. `f"${row.id}: ${1+2}"`만 보간하며 한 번만 해석한다.
+`${…}` 안은 식이다. 그 안의 문자열은 바깥과 같은 따옴표를 그대로 쓴다(`f"${get($r,"url","")}"`, 중첩 f 문자열 포함 — 2026-12-05 개정,
+렉서가 `${`와 `}`의 짝과 안쪽 문자열을 세어 바깥 문자열의 끝을 찾는다). 보간식 안의 따옴표는 이스케이프(`\"`)하지 않으며 쓰면 구문 오류다.
 보간은 Text·Number·Bool 및 이들로만 구성된 조건부 값을 받는다. 구조는 `json($x)`, 결측은 `has($r,"key")`와
 `get($r,"key",기본값)`을 사용한다(기본값을 생략하면 null — 2026-09-30 개정). null은 존재하는 값이다. `"007"`을 복사하면 문자열이 유지된다.
 산술·동등·순서의 숫자 관측 정책은 기존 `common/value_semantics.py`를 공유한다.
@@ -175,7 +177,7 @@ Callable의 외부 JSON·Script·HTTP/MCP 전송은 지원하지 않으며 전�
 | format_number | `format_number(number, spec)` → Text. `",.2f"`는 천 단위 쉼표·소수 2자리, `".1%"`는 백분율. f/%·선택 쉼표·소수 0~28자리만 지원, 중간값은 짝수 반올림 |
 | split | `split(text, sep=null, maxsplit=-1)` → List<Text>; null 구분자는 공백 분리 |
 | replace / strip | `replace(text, old, new, count=-1)`, `strip(text, chars=null)` → Text |
-| upper / lower / contains / join | `upper(text)`, `lower(text)`, `contains(text, part, exact=false)` → Bool, `join(sep, List<Text>)` → Text. contains는 기존 부분일치 정책(NFC·대소문자 정규화)을 공유하고, `exact:true`(세 번째 인자)면 대소문자를 가리는 부분 문자열 판정(NFC만)이다 — 약어(AI·LLM)가 'painting'에 걸리지 않게(2026-09-29 개정, 77회차 G77-1) |
+| upper / lower / contains / join | `upper(text)`, `lower(text)`, `contains(text, part, exact=false)` → Bool, `join(sep, List<Text>)` → Text(`join(List<Text>, sep)` 순서도 받는다 — 구분자는 Text, 목록은 List라 타입이 자리를 가린다. 2026-12-05 개정). contains는 기존 부분일치 정책(NFC·대소문자 정규화)을 공유하고, `exact:true`(세 번째 인자)면 대소문자를 가리는 부분 문자열 판정(NFC만)이다 — 약어(AI·LLM)가 'painting'에 걸리지 않게(2026-09-29 개정, 77회차 G77-1) |
 | unique / union / intersection / difference | `unique(list)`, `union(a,b,...)`, `intersection(a,b)`, `difference(a,b)` → List |
 | zip / enumerate | `zip(a,b,...)`은 가장 짧은 입력 길이의 행 목록, `enumerate(list,start=0)`은 `[번호,값]` 목록 |
 | any / all | List<Bool> → Bool. 빈 목록은 각각 false/true. 입력 전체의 Bool 타입을 검사 |
@@ -287,7 +289,7 @@ reuse는 두 실행에서 이 범위의 충돌을 함께 검사한다. 선언·�
 
 | 어휘 | 입력/결과 |
 | --- | --- |
-| table:filter | items와 `where:($r)=>Bool` → List<Record> |
+| table:filter | items(레코드 행·문자열·숫자 등 어떤 원소의 목록이든)와 `where:($x)=>Bool` → 같은 원소의 List |
 | table:select | items와 columns(열 목록 또는 Record 반환 콜백) → List<Record> |
 | table:compute | items와 `set:($r)=>Record` → 새 필드를 합친 List<Record> |
 | table:sort | items, by(Text), descending(Bool, 선택) → List<Record> |
@@ -326,6 +328,7 @@ reuse는 두 실행에서 이 범위의 충돌을 함께 검사한다. 선언·�
 병렬 쓰기 검사의 자원 정체는 타입 검사가 아는 컴파일 시 Text 값(리터럴·변수·기본값·특수화 인자·정적 보간·문자열 연결)이다.
 가지별 항목이 정수여도 `f"${$it}"`·`text($it)`로 만든 경로는 실행 입장(admit)에서 글자로 정해진 자원이다(2026-10-28). 효과 미상 호출(파일 스크립트 등)이 든 병렬 가지·반복은 자원 독립성을 확정할 수 없어 실행에서 거절되고(`PARALLEL_RESOURCE_CONFLICT`), 검사는 `PARALLEL_RESOURCE_UNKNOWN` 경고로 미리 말한다 — 순차로 돌리거나 효과를 선언한 등록 스크립트를 쓴다.
 파일은 실행 시 잠금과 같은 경로 해소기로 정규화해 `a.txt`·`./a.txt`와 심볼릭 링크의 같은 대상을 감지한다.
+낱말이 건드리는 자원은 선언에서 온다(2026-12-05 개정): 선언은 낱말 단위·효과는 op 단위라 읽기 op 는 쓰기 선언을 건드리지 않고, op 마다 다른 자원은 그 op 의 선언이 대신한다. 값이 가지 안에서 정해지는 자원은 선언한 영역 안에서만 다른 접근과 겹치며(가지마다 제 작업을 기다리는 읽기는 다른 기기로 가는 쓰기와 함께 돈다), 선언이 없는 접근은 종전대로 모든 것과 겹친다. 등록 스크립트의 자원 선언도 같은 판정에 쓰인다. 문법 = [자원 선언](../guides/ibl_v2_adapter.md).
 반환 뒤 코드·0회 반복·빈 each는 정적 오류 검사를 유지하되 실행 가능한 쓰기에 넣지 않는다.
 `&` 가지와 병렬 each 반복 모두에 적용한다. 흐름 합류로 값이 둘일 수 있거나
 실행 값에 따르는 자원은 증명하지 않는다. 컴파일 진단 코드마다 전용 안내가 있으며 범용 문구로 떨어지지 않는다.

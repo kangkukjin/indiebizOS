@@ -1,6 +1,8 @@
 node: sense
 actions:
   freelance:
+    # 자원 선언(2026-12-05, 핸들러 확인): api.kmong.com 조회뿐 — 로컬 상태 없음(tool_freelance.py). 열쇠 없는 원격 영역.
+    read_resources: {freelance: []}
     aliases:
       query: [q, keyword]
     returns: items

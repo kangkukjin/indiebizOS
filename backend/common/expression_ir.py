@@ -13,7 +13,12 @@ from common.foreign_ref import ForeignRef
 
 @dataclass(frozen=True)
 class Unit:
-    pass
+    # 값 없음은 하나뿐이다 — 복사해도 같은 객체라야 `is UNIT` 판정(Fault.partial 등)이 복사 뒤에도 맞다.
+    def __copy__(self):
+        return self
+
+    def __deepcopy__(self, memo):
+        return self
 
 
 UNIT = Unit()
@@ -83,6 +88,18 @@ class Fault(Exception):
         self.partial, self.details = partial, details or {}
         self.frames = []
         self.evidence = []
+
+    def __deepcopy__(self, memo):
+        """예외의 기본 복사는 args(메시지 하나)로 생성자를 다시 불러 실패한다 — 상태를 그대로 옮긴다.
+
+        on_error:"collect" 의 실패 Result 는 이 Fault 를 품는다. 그런 목록을 표 연산(take·filter)에 넘기면
+        도구 경계의 인자 복사에서 "Fault.__init__() missing … 'message'" 로 죽었다(2026-12-05)."""
+        import copy
+        clone = type(self).__new__(type(self))
+        Exception.__init__(clone, *self.args)
+        memo[id(self)] = clone
+        clone.__dict__.update(copy.deepcopy(self.__dict__, memo))
+        return clone
 
     @property
     def catchable(self):

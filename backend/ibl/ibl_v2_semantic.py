@@ -709,7 +709,7 @@ def apply_primitive(compiler, node, key, spec, contract, args, fields, values, e
     the adapter boundary; all value/effect transfer comes through this kernel.
     The compiler no longer reconstructs the result alongside the interface.
     """
-    from ibl_v2_types import declared, static_text
+    from ibl_v2_types import declared
     params = contract['params']
     for k, t in args.items():
         if k in params:
@@ -718,8 +718,17 @@ def apply_primitive(compiler, node, key, spec, contract, args, fields, values, e
     compiler.call_effects.setdefault(node.id, set()).update(contract["effects"])
     # 자원 정체 = 타입 검사가 아는 컴파일 시 값(리터럴·변수·기본값·특수화 인자·정적 보간). 같은 값이면 같은 자원이다.
     from ibl_callable_contract import UNRESOLVED
-    resource_args = {k: static_text(t) if static_text(t) is not None else UNRESOLVED
-                     for k, t in args.items()}
+    from ibl_v2_types import static_value
+
+    def known(typ):
+        return static_value(typ, UNRESOLVED)
+    resource_args = {k: known(t) for k, t in args.items()}
+    for name in contract.get('nested_contracts', {}):
+        # 중첩 부품(등록 스크립트)의 인자 레코드는 필드별로 내려 보낸다 — 그 부품이 선언한 자원이 여기서 풀린다.
+        # 열린 레코드는 없는 필드가 실행 때 생길 수 있으니 통째로 미정이다.
+        typ = args.get(name)
+        if typ is not None and typ.kind == 'Record' and not typ.open:
+            resource_args[name] = {field: known(t) for field, t in typ.fields}
     from ibl_v2_access import accesses
     if compiler.reachable:
         compiler.access_log.update(accesses(spec, contract, {**contract.get('defaults', {}), **resource_args}, key,

@@ -1,6 +1,8 @@
 node: sense
 actions:
   commercial:
+    # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
+    read_resources: {commercial: []}
     # ★B35-3 ①(2026-08-24 #repair): op 하위 param 의 타입 단일 소스.
     #   target_key 는 액션의 주 param 하나뿐이라 op 어휘의 나머지 자리를 못 덮었다.
     #   빌드가 이 블록을 input_schema.properties 로 주입한다(어긋남이 존재 불가).
@@ -70,6 +72,8 @@ actions:
                 label: 카카오맵·상세 보기 →
   realty:
     callable_contract:
+      # 자원 선언(2026-12-05): 원격 조회 + 패키지 전용 지역 코드표(codes 의 refresh 만 원자 교체로 다시 쓴다)
+      read_resources: {realty: []}
       version: 1
       params:
         city: Unknown

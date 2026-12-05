@@ -27,5 +27,6 @@
     assert $error.code=="PARTIAL_SOURCE" and $error.has_partial,"수집 마무리 실패",{error:$error}
     $error.partial
   }
-  return {**$마무리,ok:$마무리.error_count==0,sources:$관측}
+  $항목 = $마무리.items >> [table:each]{} { return $it }
+  return {**$마무리,items:$항목,ok:$마무리.error_count==0,sources:$관측}
 }

@@ -198,8 +198,8 @@ return $결과
 `unwrap`으로 꺼내 다시 사용할 수 있다. 함수가 들어 있는 결과 목록 자체를 JSON이나
 외부 결과로 전송하지 않고, 함수를 적용해 얻은 일반 값을 반환한다.
 
-`each`의 `parallel`·`mode`·`on_error`는 컴파일 시점 리터럴이다(`STATIC_OPTION`). 입력 변수로 바꿀 수 없으므로, 폭을 바꿔 돌리려면 요청을 조립하는 단계에서 리터럴을 치환한다(2026-10-27 실측).
-병렬 each 안의 효과 미상 호출(`[self:script]{path}` 등)은 실행에서 거절된다(검사 경고 `PARALLEL_RESOURCE_UNKNOWN`) — 순차로 돌리거나 효과를 선언한 등록 스크립트([Script 계약](script.md))를 쓴다. 가지별 다른 파일에 쓰는 병렬은 경로가 글자로 정해져야 한다(`"a_"+$it`·`f"a_${$it}"`, 정수 항목도 됨). 평문 `"a_{$it}"`는 보간이 아니라 글자다(`LITERAL_BRACE` 경고, 2026-10-28).
+`each`의 `parallel`·`mode`·`on_error`는 컴파일 시점 리터럴이다(`STATIC_OPTION`). 입력 변수로 바꿀 수 없으므로, 폭을 바꿔 돌리려면 요청을 조립하는 단계에서 리터럴을 치환한다.
+병렬 each 안의 효과 미상 호출(`[self:script]{path}` 등)은 실행에서 거절된다(검사 경고 `PARALLEL_RESOURCE_UNKNOWN`) — 순차로 돌리거나 효과·자원을 선언한 등록 스크립트([Script 계약](script.md))를 쓴다. 가지별 다른 파일에 쓰는 병렬은 경로가 글자로 정해져야 한다(`"a_"+$it`·`f"a_${$it}"`, 정수 항목도 됨). 평문 `"a_{$it}"`는 보간이 아니라 글자다(`LITERAL_BRACE` 경고, 2026-10-28).
 
 ## 3. 빈값과 실패는 별개
 
@@ -353,9 +353,9 @@ assert len($결과)==2, "처리 결과 수가 다릅니다", {actual:len($결과
 return {목록:$결과,앞쪽:$결과[:1],표시:join(", ",$결과)}
 ```
 
-`split/replace/strip/upper/lower/contains`는 Text를 받는다. `join(구분자,문자열목록)`으로 합친다.
-each 밖에선 `$it` 대신 결과 변수로 `join("\n",$rows)`를 쓴다. 파이프는 첫 인자이므로
-`$rows >> join("\n")`은 순서가 틀린다. 보간은 `f"${$it.title}"`; `f"{$it.title}"`은 문자 그대로다.
+`split/replace/strip/upper/lower/contains`는 Text를 받는다. `join(구분자,문자열목록)`으로 합친다(순서 무관).
+each 밖에선 `$it` 대신 결과 변수로 `join("\n",$rows)`나 `$rows >> join("\n")`을 쓴다.
+보간은 `f"${$it.title}"`; `f"{$it.title}"`은 문자 그대로다. `${…}` 안 문자열엔 바깥과 같은 따옴표도 쓴다.
 `unique/union/intersection/difference`는 순서 보존 목록 연산이며 집합 타입을 만들지 않는다.
 `zip/enumerate`의 각 행도 목록이다. `any/all`은 Bool 목록을 받으며,
 `sorted($행,"점수",true)` 또는 `sorted($행,($r)=>$r.점수)`로 키를 지정한다.
@@ -385,7 +385,7 @@ count/sum/avg/min/max 집계 명세를 전달한다. JSON 도구 인자 안에 �
 `json([{면적:72.5}])`는 실제 숫자가 담긴 JSON을 만든다.
 떨어지지 않는 몫은 실수 근사값이다(자릿수는 `round`). 긴 정확 소수는 JSON 숫자가
 못 돼 오류다(`text()`).
-`table:filter`는 레코드 행, `filter`는 문자열·숫자·목록도 받는다.
+`table:filter`·`filter`는 레코드·문자열·숫자 목록을 거른다.
 `format_number`는 f/%·선택 쉼표·소수 0~28자리이며 중간값은 짝수 반올림이다.
 `keys/values/entries`로 레코드를 열거한다. `**` 펼침은 뒤 필드 우선이고 중복 명시 키는 오류다.
 값으로 정한 키는 `from_entries(map($행,($r)=>[$r.key,$r.value]))`로 레코드를 만든다(`{[$k]:…}` 문법은 없음). 입력은 두 원소 쌍의 목록·Text 키만 허용하고 빈 목록은 `{}`, 중복 키는 실패다. 키 원문·순서를 보존하며 선택 키는 `has/get`으로 조회한다. 내부 조회용 색인이나 JSON·API 본문에 쓸 수 있고, 행 처리는 `{key:$k,value:…}` 목록으로 이어간다.

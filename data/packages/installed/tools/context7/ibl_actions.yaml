@@ -1,6 +1,8 @@
 node: sense
 actions:
   devdocs:
+    # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
+    read_resources: {devdocs: []}
     aliases:
       library_name: [library, lib, name]
       library_id: [id, lib_id]

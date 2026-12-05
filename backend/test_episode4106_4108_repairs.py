@@ -117,10 +117,13 @@ def test_email_count_is_honored_with_either_existing_size_argument(params, monke
 
 
 def test_list_filter_recovery_hint_and_both_recovery_forms(registry):
-    plan = compile_program('enumerate(["a","b"]) >> [table:filter]{where:($r)=>$r[1]=="b"}', registry)
+    # 레코드 행만 받는 연산에 목록 행을 넘기면 복구 방법을 안내한다.
+    plan = compile_program('enumerate(["a","b"]) >> [table:select]{columns:["a"]}', registry)
     issue = next(i for i in plan.report()["issues"] if i["code"] == "TYPE")
-    assert 'mode:"flat_map"' in issue["hint"]
+    assert 'table:each' in issue["hint"] and '[table:filter]' in issue["hint"]
     sources = [
+        # filter 는 2026-12-05 언어 개정으로 레코드가 아닌 원소([번호, 값] 목록)도 그대로 거른다.
+        ('enumerate(["a","b"]) >> [table:filter]{where:($r)=>$r[1]=="b"}', [[1, "b"]]),
         ('enumerate(["a","b"]) >> [table:each]{mode:"flat_map"}'
          '{[if:$it[1]=="b"]{return [$it]}; return []}', [[1, "b"]]),
         ('["a","b"] >> [table:each]{return {번호:$i,내용:$it}} '

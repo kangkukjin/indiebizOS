@@ -21,6 +21,9 @@
         - 대화이력
         - 이전
       manage_events:
+        # 자원 선언(2026-12-05): 일정 원장(calendar_events.json)은 한 덩어리 — 변이는 전역 잠금 아래 원자 교체로 저장된다.
+        read_resources: {calendar: []}
+        write_resources: {calendar: []}
         open_params: false
         params:
           op: string
@@ -61,6 +64,13 @@
         func: manage_events
         runs_on: pc_only   # event_engine→api_system_ai 무거운 의존(폰 미번들). 폰은 맥 라우팅으로 접근.
         ops:
+          # create 는 새 일정 하나를 덧붙인다(새 id, 잠금 아래) — 내용이 다른 두 일정은 서로 다른 자원이다. 목록 조회와는 겹친다.
+          # run_now 는 그 일정의 파이프라인을 돌리므로 무엇을 건드릴지 모른다(선언 없음 = 병렬 불가).
+          read_resources:
+            create: {}   # 덧붙이기는 기존 일정을 읽지 않는다 — 비워 두지 않으면 낱말의 읽기 선언(원장 전체)을 물려받아 create 끼리 겹친다
+          write_resources:
+            create: {calendar: [title, date, time]}
+            run_now: {}
           returns:
             create: effect
             update: effect
@@ -420,6 +430,10 @@
         open_params: false
         params: {url: string, path: string, filename: string, save_dir: string}
         returns: effect
+        # 쓰기 자원 선언(2026-12-05): path 가 있으면 구현은 정확히 그 파일 하나만 쓴다(output_download). 선언이 없어
+        # 서로 다른 path 로 받는 `[self:download] & [self:download]` 가 "자원 미상"으로 병렬 입장에서 거절됐다
+        # (실행 기록 11-24 이후 5건). path 없이 filename·save_dir 로 받는 호출은 값이 없어 미상으로 남는다(보수).
+        write_resources: {file: path}
         description: URL에서 파일 다운로드해 로컬 저장. HTML 페이지 텍스트 추출은 sense:crawl.
         target_description: 'url=다운로드 URL. path=저장 전체 경로(상대면 프로젝트 기준, 최우선) 또는 filename(파일 이름)+save_dir(폴더, 생략 시 저장소 outputs/).'
         group: output
@@ -440,9 +454,17 @@
           # 접수증 칸 이름(task_ref)을 그대로 되넣는 관습어(2026-11-14). 되풀이 실패 감사 실측: `task_ref:` 로 불러
           # "알 수 없는 인자"로 거절된 턴이 10-15 이후 10건·6일. guestpc 의 job←job_id 와 같은 선례.
           ref: [task_ref]
+          # 기다릴 시간을 `wait:30` 으로 적는 관습어(2026-12-05). 실행 기록 11-20·11-26·12-01 세 건 모두 op:"wait" 에
+          # 초 단위로 적었고, 거절문의 "비슷한 인자: wait_ms"(process 출력 조회의 밀리초 대기 — 다른 인자)를 따라
+          # wait_ms:8000 으로 고쳐 의도와 다른 대기로 통과한 턴이 있었다(11-20). 단위가 같은 timeout(초)에 묶는다.
+          timeout: [wait]
         # 반환 칸 선언(2026-10-07 긴문장 26회차 L26-1): 선언이 없어 검사기가 `$r.error` 같은 없는 칸을 못 잡았고,
         # 실행 중 MISSING_FIELD 는 이미 시작한 작업을 남긴 채 프로그램을 끝냈다. 투영은 항상 이 칸들을 갖는다.
         callable_contract:
+          # 자원 선언(2026-12-05): 접수증 저장소는 한 영역으로 본다 — 참조 표기가 여럿(레코드·"kind:id"·평탄 인자)이라 열쇠로 나누면
+          # 같은 작업이 다른 자원으로 보인다. 읽기끼리는 겹치지 않으므로 가지마다 제 작업을 기다리는 꼴은 그대로 병렬이다.
+          read_resources: {task: []}
+          write_resources: {task: []}
           version: 1
           params: {op: Text, ref: Unknown, kind: Text, task_id: Text, owner: Text, timeout: Number, suspend: Bool, cursor: Number, message: Text, request_id: Text, action: Text, text: Text, base64: Text, newline: Bool, cols: Number, rows: Number, generation: Text, limit_bytes: Number, wait_ms: Number}
           required: []
@@ -851,6 +873,22 @@
         params: {package: string, check: boolean, reason: string}
         aliases:
           package: [name, lib]   # _install_lib 폴백 키
+        # 확인만 하는 호출(check:true)은 읽기다(2026-12-05). 낱말 전체가 쓰기 하나로 선언돼 있어, 후보 셋을 한꺼번에 확인하는
+        # `[self:install_lib]{…, check:true} & [self:install_lib]{…, check:true}` 가 병렬 입장에서 거절됐다(실행 기록 4건).
+        # 구현의 check 경로는 등록·알림·설치가 0 이다. 설치는 공용 폴더(pylibs)를 --upgrade 로 고치므로 패키지가 달라도
+        # 한 덩어리다(영역 전체) — 설치끼리, 설치와 확인은 병렬로 돌지 않는다.
+        callable_contract:
+          version: 1
+          params: {package: Text, check: Unknown, reason: Text}
+          required: []
+          result: Record
+          effects: [write_external]
+          adapter: {protocol: legacy-envelope, value_path: ""}
+          read_resources: {python_env: []}
+          write_resources: {python_env: []}
+          variants:
+          - when: {check: true}
+            effects: [read_external]
         returns: effect
         description: 파이썬 라이브러리(pip) 확인·승인 설치. 이미 있으면 installed 즉답, check:true=확인만(부작용 0, installed/approved/pending/missing). ★사람 승인 게이트 — 미승인은 대기열+알림(approval_required), 사용자가 도구 관리 창에서 승인한 뒤 같은 호출을 다시 하면 설치.
         target_description: 'package(필수) — pip 패키지명(공식 배포 문서에서 확인한 이름). check(선택, bool) — 확인만. reason(선택) — 왜 필요한지 한 줄(승인 화면에 보임). 설치 위치=쓰기가능 pylibs, 재기동 불요. package="playwright"면 chromium 바이너리도 함께. 예: {package: "duckdb", check: true}.'

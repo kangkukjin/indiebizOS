@@ -510,10 +510,18 @@ def refresh_region_catalog(save=True):
         "codes": codes,
     }
     if save:
-        tmp = _CATALOG_PATH + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(blob, f, ensure_ascii=False, indent=1, sort_keys=True)
-        os.replace(tmp, _CATALOG_PATH)  # 원자적 교체 — 반쯤 쓰인 파일을 읽는 일이 없다
+        # 임시 파일 이름은 호출마다 다르게 — 고정 이름이면 겹친 갱신 둘이 서로의 임시 파일을 옮기거나 덮는다
+        # (codes 는 읽기 op 라 병렬 가지로 함께 돌 수 있다).
+        import tempfile
+        fd, tmp = tempfile.mkstemp(prefix=os.path.basename(_CATALOG_PATH) + ".", suffix=".tmp",
+                                   dir=os.path.dirname(_CATALOG_PATH))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(blob, f, ensure_ascii=False, indent=1, sort_keys=True)
+            os.replace(tmp, _CATALOG_PATH)  # 원자적 교체 — 반쯤 쓰인 파일을 읽는 일이 없다
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
 
     return {
         "success": True,

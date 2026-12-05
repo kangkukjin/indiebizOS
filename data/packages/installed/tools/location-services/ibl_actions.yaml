@@ -2,6 +2,8 @@ nodes:
   sense:
     actions:
       weather:
+        # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
+        read_resources: {weather: []}
         aliases:   # ★정본(check_param_canon) — 관습어는 별칭으로 수용
           lng: [lon]
           city: [place]
@@ -51,6 +53,8 @@ nodes:
             k: '{date}'
             v: '{condition} {min_temp|round}° / {max_temp|round}°{precipitation_mm|opt: ☔,mm}'
       restaurant:
+        # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
+        read_resources: {restaurant: []}
         returns: items
         fixture: '[sense:restaurant]{query: "강남 파스타"}'
         description: 맛집/음식점 검색 (카카오+네이버 Local API, 최대 45건) — 상호·주소·전화·place 링크 + 네이버 블로그 후기 근거(blog_count·reason), 언급 많은 순. 별점 숫자는 공개 API 미제공. 커뮤니티 후기 원문은 [sense:search] 의 naver 소스(블로그·카페).
@@ -91,6 +95,8 @@ nodes:
                 href: '{url}'
                 label: 지도/상세 →
       place:
+        # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
+        read_resources: {place: []}
         shape_axes: {source: kakao}
         aliases:   # ★정본(check_param_canon) — 관습어는 별칭으로 수용
           lng: [lon]
@@ -289,6 +295,8 @@ nodes:
                 - '예상 요금 {fare_krw}원 · 도보 {walking_distance_m}m'
                 - 'ODsay 도시내 경로 · 실시간 도착 정보 미포함'
       navigate_route:
+        # 자원 선언(2026-12-05): 원격 길찾기. 출발지를 생략하면 사용자가 적어 둔 위치(body_location.json)를 읽는다
+        read_resources: {navigate_route: []}
         # 핸들러(handler.py:992-993)가 from/to 를 먼저 읽고 origin/destination 을 별칭으로
         # 받는다 — 그 사실을 데이터로 옮긴다(2026-08-23). 관측 destination 97 / to 18.
         aliases:
@@ -317,6 +325,8 @@ nodes:
         - 환승
         guides: [transit_route.md]
       reverse_geocode:
+        # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
+        read_resources: {reverse_geocode: []}
         aliases:   # ★정본(check_param_canon) — 관습어는 별칭으로 수용
           lng: [lon]
         returns: items   # 1행 스냅샷 — 주소 레코드는 표의 한 줄 (2026-08-24 B36-2)
@@ -328,6 +338,8 @@ nodes:
         tool: reverse_geocode
         implementation: Kakao Map API로 GPS 좌표→주소 변환
       stay:
+        # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
+        read_resources: {stay: []}
         aliases:
           region: [query, city, keyword, location]
           checkin: [check_in, start_date, startDate]

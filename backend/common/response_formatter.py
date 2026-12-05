@@ -106,11 +106,22 @@ def save_large_data(data: Any, category: str, identifier: str, base_dir: str = N
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     # identifier에서 파일명에 부적합한 문자 제거
     safe_id = "".join(c for c in str(identifier) if c.isalnum() or c in "-_.")
-    filename = f"{safe_id}_{timestamp}.json"
-    filepath = output_dir / filename
+    require_finite_numbers(data)   # 못 쓰는 값이면 빈 파일을 남기기 전에 끝낸다
 
-    with open(filepath, 'w', encoding='utf-8') as f:
-        require_finite_numbers(data)
+    # 이름은 초 단위라 같은 식별자를 같은 초에 두 번 저장하면 한 파일이 됐다 — 조회 낱말은 읽기라서 병렬
+    # 가지로 함께 돌 수 있고(같은 회사의 연도만 다른 재무제표 둘), 두 결과가 한 경로를 가리킨 채 한쪽 내용만 남았다.
+    # 배타 생성('x')으로 자리를 먼저 잡고, 이미 있으면 뒤에 번호를 붙인다. 평소 이름은 그대로다.
+    for attempt in range(1, 1000):
+        suffix = "" if attempt == 1 else f"_{attempt}"
+        filepath = output_dir / f"{safe_id}_{timestamp}{suffix}.json"
+        try:
+            handle = open(filepath, 'x', encoding='utf-8')
+        except FileExistsError:
+            continue
+        break
+    else:
+        raise OSError(f"결과 파일 이름을 정하지 못했습니다: {safe_id}_{timestamp}")
+    with handle as f:
         json.dump(data, f, ensure_ascii=False, indent=2, allow_nan=False)
 
     return str(filepath)

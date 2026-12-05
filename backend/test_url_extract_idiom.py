@@ -86,6 +86,16 @@ def test_same_url_different_patterns_and_pipe_to_consumer():
     assert seen == ["a", "a"]
 
 
+def test_result_record_feeds_table_ops_without_naming_items():
+    """반환 Record 를 표 연산에 바로 잇는다(2026-12-05) — 실패 주소가 섞여도 행 타입이 드러난다."""
+    out, _ = execute(
+        [{"url": "good", "pattern": "price"}, {"url": "bad", "pattern": "price"}],
+        {"good": page("good", ["price 10"]), "bad": Fault("CRAWL_FAILED", "fixture failure")},
+        '$r >> [table:filter]{where:($행)=>has($행,"text")} >> [table:select]{columns:["request_index","text"]}')
+    assert out["success"], out
+    assert out["value"] == [{"request_index": 0, "text": "price 10"}]
+
+
 def test_no_match_is_distinct_from_failed_source_with_partial_evidence():
     error = Fault("PARTIAL_SOURCE", "원문 일부 누락", kind="partial",
                   partial={"items": [{"url": "bad", "text": "남아 있는 원문"}]})

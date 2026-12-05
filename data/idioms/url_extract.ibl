@@ -21,5 +21,6 @@
     match_info:get(get($행,"value",{}),"match_info",null),
     error:get($행,"error",null)
   }}
-  return {**$모음,ok:$모음.error_count==0,sources:$관측}
+  $항목 = $모음.items >> [table:each]{} { return $it }
+  return {**$모음,items:$항목,ok:$모음.error_count==0,sources:$관측}
 }

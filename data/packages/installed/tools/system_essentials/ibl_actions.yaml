@@ -30,6 +30,8 @@ nodes:
         tool: get_current_time
         implementation: Python datetime으로 현재 시간 조회 (로컬 시스템 시계)
       ask:
+        # 자원 선언(2026-12-05): 모델 한 번 호출뿐 — 로컬 파일·DB 를 건드리지 않는다. 가지마다 판정을 맡기는 병렬이 "자원 미상"으로 거절됐다(11-18).
+        read_resources: {model: []}
         returns: scalar
         pipe_in: true   # 앞 통화(_prev_result)를 읽는다 — 정적 검사 T3(죽은 이음매)의 소비자 선언 (2026-09-18)
         ai_call: true  # F14-4 (2026-08-20): 실행마다 모델 호출 — dry-run 고지·포털 기본 거부(포털은 self 노드 자체도 차단)
@@ -324,6 +326,8 @@ nodes:
         target_key: pattern
       grep:
         callable_contract:
+          # 자원 선언(2026-12-05): path(파일 또는 폴더 — 하위 전체) 를 읽기만 한다. path 를 생략한 호출은 어느 폴더인지 미정으로 남는다.
+          read_resources: {file: path}
           version: 1
           pipe_input: pattern
           per_run: true  # 이전 불일치 파일과 새 파일의 변화를 포함해 다시 검색한다.
@@ -579,6 +583,9 @@ nodes:
         implementation: os.makedirs(exist_ok=True)로 빈 디렉토리 생성
         target_key: path
       patch:
+        # 자원 선언(2026-12-05): status 는 이 턴의 변경 기록을 읽는다(프로세스 간 잠금 아래). 쓰는 op(apply 는 빌더·커밋으로 저장소 전체)는
+        # 무엇을 건드릴지 적을 수 없어 쓰기 선언을 두지 않는다 — 병렬 가지에 낄 수 없다.
+        read_resources: {turn_changes: []}
         returns: effect
         description: 이 턴이 정본 프로그램에 남긴 변경의 현황·확정·되돌리기. 프로그램은 [self:edit]·[self:write]로 정본을 직접 고치고, 봉인 세대의 원천(backend·scripts·도구 패키지·어휘 원천)은 같은 턴 안에 apply로 확정해야 남는다.
         group: file
@@ -975,6 +982,8 @@ nodes:
               count: Number
               items: List<Record>
             effects: [read_external]
+            # 읽는 자원(2026-12-05): 목록은 등록부, 상태는 백그라운드 작업의 접수증([self:task] 와 같은 영역).
+            read_resources: {script_registry: []}
           - when: {op: status}
             result:
               success: Bool
@@ -987,6 +996,7 @@ nodes:
               running: List<Text>
               text: Text
             effects: [read_external]
+            read_resources: {task: []}
         authoring_examples:
           - mode: path
             contract: 임시 Python은 args 객체를 stdin으로 읽고 결과 파일에 JSON을 쓴다. stdout은 진단이다.
@@ -1105,6 +1115,9 @@ nodes:
   sense:
     actions:
       sqlite:
+        # 자원 선언 없음(2026-12-05, 일부러): 핸들러가 상대 path 를 저장소 루트 기준으로 푼다(sqlite_ops._db_path).
+        # `file` 영역의 정체는 project_path 기준이라 같은 글자의 상대 경로가 다른 파일을 가리킨다 — 틀린 선언은
+        # 경합을 허용하므로 적지 않는다. 쓰기가 낀 병렬에서는 순차로 돈다.
         returns: items
         columns_from: data   # 반환 열은 질의·표가 정한다 — 정적 검사기는 fixture 열을 이 낱말의 열로 쓰지 않는다
         side_effect: false    # 읽기 전용 — mode=ro 연결 + 문장 머리 관문(SELECT/WITH/PRAGMA/EXPLAIN 만)

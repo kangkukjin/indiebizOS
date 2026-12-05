@@ -1,6 +1,8 @@
 node: sense
 actions:
   book:
+    # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
+    read_resources: {book: []}
     aliases:   # ★정본(check_param_canon) — 관습어는 별칭으로 수용
       query: [keyword]
       base_date: [date]        # trending 기준일 관습어
@@ -380,6 +382,8 @@ actions:
               href: '{html_url}'
               label: 원문 읽기 →
   classic:
+    # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
+    read_resources: {classic: []}
     returns: items
     side_effect: false    # 전 op 읽기 전용
     fixture: '[sense:classic]{op: "western", query: "plato"}'

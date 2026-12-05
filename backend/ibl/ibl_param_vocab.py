@@ -12,7 +12,6 @@ check_params는 같은 집합으로 경고·최근접 제안을 반환하며, �
 """
 
 import ast
-import difflib
 import json
 import time
 from datetime import datetime
@@ -369,6 +368,7 @@ def _check_param_keys(node: str, action: str, params: Any,
     # 통과했다. 문서화 어휘 밖 + 성공한 실행 기록에도 없는 키 + 문서화 키 근접(제안 키가
     # params 에 없음)일 때만 조용히 무시될 가능성을 경고한다 — 이미 성공하며 쓰인 키는
     # 경고하지 않으므로 기존 정상 용법은 오탐하지 않는다.
+    from ibl_v2_analysis import similar_names  # 권고할 이름은 한 곳에서 고른다(뜻이 다른 키를 글자 거리로 권하지 않는다)
     soft: Dict[str, str] = {}
     _soft_cands = sorted((user_keys & allowed) - vocab)
     if _soft_cands:
@@ -377,7 +377,7 @@ def _check_param_keys(node: str, action: str, params: Any,
             for k in _soft_cands:
                 if k in attested:
                     continue
-                close = difflib.get_close_matches(k, sorted(vocab), n=1, cutoff=0.55)
+                close = similar_names(k, sorted(vocab), 1)
                 if close and close[0] not in user_keys:
                     soft[k] = close[0]
 
@@ -386,7 +386,7 @@ def _check_param_keys(node: str, action: str, params: Any,
 
     suggest: Dict[str, str] = {}
     for k in unknown:
-        close = difflib.get_close_matches(k, sorted(vocab - {k}), n=1, cutoff=0.55)
+        close = similar_names(k, sorted(vocab - {k}), 1)
         if close:
             suggest[k] = close[0]
 

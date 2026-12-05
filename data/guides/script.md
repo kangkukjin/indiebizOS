@@ -376,6 +376,9 @@ JSON 계약은 기존 `success:false`/`error`와 `operation_outcome` 의미를 �
 선언한 반환 값은 완료 뒤 `self:task`의 `result`에 있다. Python 코드·지역 import·환경
 지문은 실행 의존성에 포함된다. 외부 자원에 의존하는 Script는 보수적으로 새 실행의
 읽기 재사용을 막는다. `pure`는 작성자가 보증하는 명시 계약이며 자동 추론하지 않는다.
+계약에 `read_resources`·`write_resources`를 적으면 병렬 가지 판정에 쓰인다(인자는 `args` 안의 이름). 효과만 적고
+자원을 적지 않은 쓰기 Script는 다른 쓰기와 병렬로 돌지 못한다. 파일 자원은 절대 경로를 받을 때만 정해진다
+(Script는 제 폴더에서 돈다). 문법은 [자원 선언](ibl_v2_adapter.md)을 읽는다.
 
 ## 실행 안에서 객체를 이어 쓰는 등록 스크립트
 

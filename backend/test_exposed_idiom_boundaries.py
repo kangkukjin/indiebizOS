@@ -33,7 +33,7 @@ def call(installed_functions, monkeypatch, tmp_path):
     def execute(name, params, downstream=False):
         code = "[fn:" + name + "]{" + ",".join(k + ":$" + k for k in params) + "}"
         if downstream:
-            code = "$r=" + code + "\nreturn $r.items"
+            code = "$r=" + code + "\nreturn " + (downstream if isinstance(downstream, str) else "$r.items")
         return handle_request({"edition": 2, "code": code, "inputs": params}, str(tmp_path))
     execute.calls = calls
     return execute
@@ -103,6 +103,16 @@ def test_real_crawl_failure_is_reported_per_url_without_hiding_successes(call):
     assert value["sources"][0]["error"]
     assert [row["url"] for row in value["items"] if row.get("_error")] == ["https://fixture.test/bad"]
     assert [row["text"] for row in value["items"] if not row.get("_error")] == ["본문"]
+
+
+def test_result_record_feeds_table_ops_without_naming_items(call):
+    """반환 Record 를 표 연산에 바로 잇는다(2026-12-05) — 실패 주소가 섞여 부분 결과와 합쳐진 뒤에도."""
+    rows = [{"url": "https://fixture.test/bad"}, {"url": "https://fixture.test/good"}]
+    out = call("주소마다읽기", params("주소마다읽기", rows, 2),
+               downstream='$r >> [table:select]{columns:["url"]}')
+    assert out["success"], out.get("error")
+    assert sorted(row["url"] for row in out["value"]) == [
+        "https://fixture.test/bad", "https://fixture.test/good"]
 
 
 def test_url_strings_are_candidates_like_url_rows(call):

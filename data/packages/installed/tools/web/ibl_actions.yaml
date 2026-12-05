@@ -7,6 +7,8 @@ nodes:
       search:
         research_coverage: snippet
         callable_contract:
+          # 자원 선언(2026-12-05): 원격 검색만 읽는다. source:"google" 은 내장 브라우저에 제 탭을 열어 읽으므로 브라우저 조작과는 겹친다.
+          read_resources: {search: [], browser: []}
           version: 1
           params:
             query: Text
@@ -138,7 +140,8 @@ nodes:
           result:
             items: List<Record>
             url: Text
-          read_resources: {url: url}
+          # 정적 수집이 막히면 내장 브라우저에 제 탭을 열어 읽는다(2026-12-05) — 브라우저 조작([limbs:browser] 쓰기)과는 겹친다.
+          read_resources: {url: url, browser: []}
           effects:
           - read_external
           adapter:
@@ -206,6 +209,8 @@ nodes:
         # search_guardian)은 2026-08-05 어휘 압축 (2)에서 source 축으로 흡수 — 검색 5액션 → search 하나.
         # 신문 계기(NewspaperInstrument.tsx)는 [sense:search]{source: gnews|hn} 배치 경로를 쓴다.
       http:
+        # 자원 선언(2026-12-05, 핸들러 확인): urllib HEAD/GET 뿐 — 로컬 파일·캐시 없음(web/tool_http.py). 영역은 sense:crawl 과 같은 url.
+        read_resources: {url: url}
         returns: items
         side_effect: false    # HEAD/GET 만 — 부작용 요청은 이 낱말이 아니다
         runs_on: anywhere
@@ -265,6 +270,8 @@ nodes:
         - curl
         - Range
       feed:
+        # 자원 선언(2026-12-05): 인자 url 의 RSS/Atom 만 읽는다(로컬 쓰기 없음).
+        read_resources: {url: url}
         returns: items
         fixture: '[sense:feed]{url: "https://www.pewresearch.org/feed/", limit: 3}'
         description: RSS/Atom 피드 읽기 — 어떤 사이트든 피드 URL 하나로 최신 글 목록을 items(제목·날짜·링크·요약)로. 블로그·뉴스·연구기관 새 글 확인용. crawl 은 피드 항목 구조를 뭉개므로 피드 URL 은 이쪽. 이웃·커뮤니티 타임라인은 others:feed.

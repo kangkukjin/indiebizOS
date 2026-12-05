@@ -97,13 +97,19 @@ def test_other_arithmetic_type_errors_keep_their_own_advice():
     assert not Runtime(plan, {'x': []}).run()['executed']
 
 
-def test_collected_result_filter_reports_actionable_error_without_huge_type(registry):
+def test_collected_result_into_record_op_reports_actionable_error_without_huge_type(registry):
     prefix = '$r=[{text:"ok"}] >> [table:each]{on_error:"collect"}{return $it}\n'
-    bad = compile_program(prefix + '$r >> [table:filter]{where:($r)=>is_ok($r)}', registry)
+    # 레코드 행만 받는 연산은 Result 목록을 안내와 함께 거절한다.
+    bad = compile_program(prefix + '$r >> [table:select]{columns:["text"]}', registry)
     issue = next(i for i in bad.issues if i['code'] == 'TYPE')
     assert len(issue['message']) < 250 and 'flat_map' in issue['message']
     assert issue['actual'].startswith('List<Result<')
     assert not Runtime(bad).run()['executed']
+    # filter 는 원소 타입을 묻지 않는다(2026-12-05 언어 개정) — is_ok 로 바로 거른다.
+    direct = compile_program(prefix + 'return $r >> [table:filter]{where:($r)=>is_ok($r)}'
+                             ' >> [table:each]{return unwrap($it)}', registry)
+    assert not direct.issues, direct.issues
+    assert Runtime(direct).run()['value'] == [{'text': 'ok'}]
     fixed = compile_program(prefix + '$r >> [table:each]{mode:"flat_map"}{'
                             '[if:is_ok($it)]{return [unwrap($it)]} return []}', registry)
     assert not fixed.issues, fixed.issues

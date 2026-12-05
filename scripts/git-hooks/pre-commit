@@ -204,6 +204,22 @@ if echo "$staged" | grep -qE '^(data/packages/installed/tools/.*/(ibl_actions\.y
   echo "[pre-commit] 파라미터/op 정본 OK ✓"
 fi
 
+# 자원 선언 — 바깥을 읽거나 쓰는 낱말은 무엇을 건드리는지 선언한다(없으면 쓰기가 낀 병렬 가지에서 늘 거절된다).
+# 기존 미선언은 스크립트 내 BASELINE 동결, 새 낱말·새 op 만 게이트 (2026-12-05 병렬 거절 실측).
+if echo "$staged" | grep -qE '^(data/packages/installed/tools/.*/ibl_actions\.yaml|data/ibl_nodes_src/.*\.yaml|data/ibl_nodes\.yaml|backend/ibl/ibl_(v2_contracts|callable_contract)\.py|scripts/check_resource_declarations\.py)$'; then
+  repo_root=$(git rev-parse --show-toplevel)
+  echo "[pre-commit] 자원 선언 검사 실행..."
+  if ! python3 "$repo_root/scripts/check_resource_declarations.py"; then
+    echo "" >&2
+    echo "[pre-commit] 자원 선언 위반 — 커밋 차단." >&2
+    echo "[pre-commit]   • 낱말 원천에 read_resources / write_resources 를 적고 빌드 (문법: data/guides/ibl_v2_adapter.md '자원 선언')" >&2
+    echo "[pre-commit]   • 핸들러가 실제로 건드리는 것을 확인한 뒤에만 — 틀린 선언은 경합을 허용한다" >&2
+    echo "[pre-commit]   • 우회: \`git commit --no-verify\` (권장 X)" >&2
+    exit 1
+  fi
+  echo "[pre-commit] 자원 선언 OK ✓"
+fi
+
 # 맨 문자열 반환 — 도구 결과 경로(execute/디스패처 op 함수)의 문자열 리터럴 return 차단.
 # 관례: 에러={"success":False,"error"} / 효과·빈 결과={"success":True,"message"[,"items":[]]}
 # (2026-08-05 감사 ② 수렴 완료 후 재발 봉쇄. system_essentials 텍스트 계약만 BASELINE 래칫.)

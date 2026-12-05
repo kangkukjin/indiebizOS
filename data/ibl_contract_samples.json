@@ -19,6 +19,10 @@
       {"op": "urls", "source": {"items": [{"url": "https://example.test", "text": "needle", "title": "title"}]}},
       {"op": "match", "source": {"items": [{"url": "https://example.test", "text": "needle", "title": "title"}]}, "pattern": "needle", "limit": 2},
       {"op": "collect", "results": [{"ok": true, "value": {"items": [{"url": "https://example.test", "text": "needle"}]}}]}
+    ],
+    "이베이리서치행": [
+      {"text": "제품 리서치\nUS$12.50\n평균 판매 가격\nUS$8.00 – US$20.00\n판매 가격 범위\nUS$3.20\n평균 배송비\n40%\n무료 배송\n55.5%\n판매량\n1,234\n총 판매자\n리스팅\n마지막으로 판매된 날짜\n머리줄, 전체 크기의 이미지 미리 보기\nSample Seaweed Snack 10 Pack\n편집\nUS$12.50\n즉시 구매\n무료 배송\n-\n42\nUS$525.00\n-\n2026. 11. 28.\n", "상위": 5},
+      {"text": "아직 뜨지 않은 화면"}
     ]
   },
   "idioms": {

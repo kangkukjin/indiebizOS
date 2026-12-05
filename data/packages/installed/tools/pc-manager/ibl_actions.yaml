@@ -2,6 +2,8 @@ nodes:
   sense:
     actions:
       host:
+        # 자원 선언(2026-12-05): 이 기계의 현재 상태(프로세스·디스크·배터리)만 읽는다.
+        read_resources: {host: []}
         returns: scalar
         side_effect: false    # 전 op 읽기 전용
         fixture: '[sense:host]{op: "status"}'
@@ -202,6 +204,9 @@ nodes:
             detail: 저장된 폴더 주석 조회 (볼륨 생략 시 전체 통합, 기본)
         implementation: annotate_folder/get_folder_annotations op 분기 (pc-manager)
       forage:
+        # 자원 선언(2026-12-05): recall 은 포식 기억 저장소를 읽는다(문서를 따라가는 색인 동기화는 즉시 트랜잭션). 쓰는 op 는 다른 locus 의
+        # 문서를 다시 쓰기도 해(문서 뿌리 = 경로 상위 세 단) 열쇠로 나눌 수 없다 — 쓰기 선언을 두지 않는다.
+        read_resources: {forage: []}
         params:
           evidence_check: string
           note: string

@@ -425,6 +425,7 @@ PYTHONPATH=backend .venv/bin/python3 scripts/migrate_forage_evidence.py --backup
 - 어휘 소스는 소유권에 따라 둘이다: `data/ibl_nodes_src/` 7개 yaml(meta + 6개 노드)은 패키지와 무관한 코어 어휘, 설치 패키지의 `ibl_actions.yaml`은 그 능력과 함께 설치·제거되는 패키지 어휘다
 - `python3 scripts/build_ibl_nodes.py`로 `data/ibl_nodes.yaml` 빌드 (명시적, 자동 등록 없음)
 - 빌드는 **기본 묶음**(`installed/`)의 package fragment 를 합쳐 `ibl_nodes.yaml`·`tool.json`·fixture·문서 마커를 파생한다(선반 `not_installed/` 는 읽지 않는다, 2026-12-04 — 활성 여부는 사전집이 아니라 몸별 원장 `data/vocabulary/activation.json` 이 로드 시 prune 한다). 기본 묶음의 추가·정의 변경은 빌드가 필요하다. 선반에서 꺼내거나 파일로 들인 부품은 빌드 없이 부품 사전(`data/parts/.catalog.json`)으로 합쳐지고, 깨우기/잠재우기는 빌드 없이 원장+런타임 캐시만 바꾼다
+- **병렬 자원 선언 검사** — 새 낱말이나 연산의 외부 읽기·쓰기를 추가하면 `.venv/bin/python3 scripts/check_resource_declarations.py`로 선언 누락을 점검한다. `--list`는 미선언 현황을 보여 준다. 핸들러가 실제로 어떤 파일·기기·저장소를 건드리는지 확인해 `read_resources`와 `write_resources`에 적는다. 연산마다 범위가 다르면 `ops.read_resources.<op>` 또는 `ops.write_resources.<op>`에 선언한다. [자원 선언](../guides/ibl_v2_adapter.md#자원-선언)
 - **삼각 검증** (`--check`): src ↔ tool.json ↔ handler.py `_OP_DISPATCHERS` 3중 일치 AST 정확 비교
   - 등록: src.tool ↔ tool.json.name
   - op enum: src.ops.values 키 ↔ tool.json input_schema.properties.op.enum

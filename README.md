@@ -234,7 +234,13 @@ $rows = [{id:"a",score:3},{id:"b",score:7},{id:"c",score:5}]
 $rows >> [table:filter]{where:($row)=>$row.score>=5} >> [table:sort]{by:"score",descending:true} >> [table:select]{columns:["id","score"]}
 ```
 
-Coverage is the nouns; depth is the currency verbs. A language *with an algebra* is what turns a search into a report.
+A list of strings can flow through the same filter. This example skips the empty name and returns `draft, plan`.
+
+```ibl
+#!ibl edition=2
+$names = ["draft", "", "plan"]
+return $names >> [table:filter]{where:($name)=>len($name)>0} >> join(", ")
+```
 
 ### → Sentences, not just pipes
 
@@ -242,7 +248,7 @@ A pipe can only say "then". Real requests also say "for each of those", "only if
 
 - **`[table:each] { … }`** receives each input row as `$it` and `$i`. `mode:"map"` returns one result per input, `flat_map` flattens one level, and `effect` returns no value; `parallel` still preserves output order.
 - **Blocks** — `[if:Bool expression] { … } [else] { … }`, `[case:expression] { … }`, `[repeat:…] { … }`, and `[try] { … } [catch] { … } [finally] { … }`. Conditions, arguments, and callbacks share one expression language, and an undecidable value is never guessed to be false.
-- **Parallel branches** — `&` and `each{parallel}` run branches concurrently and keep output order. A nested program borrows whatever slots its parent left free, and read-only API bundles the engine has verified as safe run in parallel at one common boundary; the tree shares one budget.
+- **Parallel branches** — `&` and parallel `[table:each]` return results in input order. Two downloads can run together when they save to distinct files. If both name the same file, the engine reports a write conflict before either starts. Nested branches share the parent’s execution slots. [Resource declarations](data/guides/ibl_v2_adapter.md#자원-선언)
 
 Adding grammar exposed a useful failure class: places where the system *couldn't tell* and reported something definite anyway. Those became explicit failures, and the pattern is now deliberate: anywhere there is a fallback branch, check whether "I don't know" is being rendered as "no".
 
@@ -250,7 +256,7 @@ Adding grammar exposed a useful failure class: places where the system *couldn't
 
 The current grammar treats explicit values, functions, repetition, and failure as one system. A newly saved program begins with `#!ibl edition=2`, and `check:true` runs the same compiler without effects before execution:
 
-- **Values** — a list is always a list; it has no virtual `.items`. Only a tool that declares a Record result is projected through fields such as `.items` or `.text`. String interpolation is explicit as `f"${value}"`.
+- **Values** — a list is always a list; it has no virtual `.items`. Only a tool that declares a Record result is projected through fields such as `.items` or `.text`. Use `f"${value}"` for interpolation. Inside the braces, a string argument can use the same quotes as the outer string, as in `f"${get($row,"title","")}"`.
 - **Functions** — define `[def:name]($first,$optional=default){…}` and call `[fn:name]{optional:value}`. The first argument is the pipe slot; free variables and recursion are rejected.
 - **Failure and repetition** — sequential execution stops on failure. Recovery is written with `try/catch`; per-item failures become values only through `each{on_error:"collect"}` and `Result`. Repetition explicitly states a count, `while`, or `until` condition.
 - **Evidence and resume** — values, source completeness, and evidence remain separate. Large results are read by reference, and an interrupted run resumes with `resume:{run_id}` plus the same code and inputs, without repeating completed external work.

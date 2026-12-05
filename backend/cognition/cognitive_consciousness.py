@@ -61,36 +61,20 @@ class CognitiveConsciousnessMixin:
     """의식(메타 판단)·무의식(분류) 메서드 모음."""
 
     def _run_consciousness_or_reuse(self, user_message: str, history: list,
-                                    execution_memory: str = "",
-                                    repair: bool = False) -> Optional[dict]:
-        """새 요청은 규정하고, 승인된 자기수리의 재개는 기존 규정을 계승한다."""
-        from repair_continuation import inherited_framing
-        inherited = inherited_framing(user_message) if repair else None
-        if inherited:
-            # 사용자의 말로 이은 수리는 의식이 지금 상태에서 남은 일을 새로 규정한다(완료 기준은 그대로).
-            # 하네스가 자동으로 잇는 턴은 보존된 규정 그대로다 — repair_resume.rethink.
-            from repair_resume import rethink
-            return project_framing(rethink(self, user_message, history, execution_memory, inherited))
-        # 수리 판정을 받은 일은 누가 판정했든 의식이 어떻게 고칠지 규정한다. 사용자가 #repair 를 붙인 것은
-        # 무의식이 수리로 판정한 것과 같다(2026-11-17 사용자 판정, data/decisions.yaml
-        # `repair-always-framed-by-consciousness`). 그 전(2026-10-03~)에는 #repair 가 붙으면 의식 없이 요청문을
-        # 그대로 과제와 완료 기준으로 썼다. 의식을 부르지 않는 것은 위의 자동 이어가기(보존된 규정대로 하는 일)와,
-        # 이 함수를 거치지 않는 업무 도중의 한정 수리(task_repair — repair_policy.direct_framing)다.
-        from thread_context import get_task_origin
-        # THINK 판정이면 의식이 새로 규정한다. 직전 규정을 물려받아 경량 모델이 고쳐 쓰던 '규정 계승'
-        # (후속 턴·같은 문장의 정기 실행, 2026-10-07)은 2026-11-17 사용자 판정으로 없앴다 — 되살리지 말 것
-        # (data/decisions.yaml `think-always-fresh-framing`, 사정은 framing_record.py 머리말).
-        # 수리 재개는 repair_continuation 이 따로 잇는다(위).
-        result = project_framing(self._run_consciousness(user_message, history, execution_memory, repair=repair))
+                                    execution_memory: str = "") -> Optional[dict]:
+        """THINK 판정이면 의식이 새로 규정한다.
+
+        직전 규정을 물려받아 경량 모델이 고쳐 쓰던 '규정 계승'(후속 턴·같은 문장의 정기 실행, 2026-10-07)은
+        2026-11-17 사용자 판정으로 없앴다 — 되살리지 말 것(data/decisions.yaml `think-always-fresh-framing`,
+        사정은 framing_record.py 머리말).
+        """
+        result = project_framing(self._run_consciousness(user_message, history, execution_memory))
         if result:
             result["_framing_source"] = "fresh_consciousness"
-        if repair and isinstance(result, dict) and get_task_origin() == "user":
-            result["_repair_policy"] = 2
         return result
 
     def _run_consciousness(self, user_message: str, history: list,
-                           execution_memory: str = "", repair: bool = False,
-                           revision: dict = None, resume: dict = None) -> dict:
+                           execution_memory: str = "", revision: dict = None) -> dict:
         """의식 에이전트 실행 — 메타 판단
 
         사용자 메시지와 히스토리를 분석하여 프롬프트 최적화 지침을 반환합니다.
@@ -137,11 +121,11 @@ class CognitiveConsciousnessMixin:
             from supervision_bus import current as _supervisor_current
             _supervisor = _supervisor_current()
             topic_loader = getattr(self, '_research_planning_context', None)
-            research_topic = topic_loader() if topic_loader and not repair else None
+            research_topic = topic_loader() if topic_loader else None
             previous_plan = (revision or {}).get("previous_research_plan")
             if research_topic is not None:
                 previous_plan = research_topic['receipt']
-            elif previous_plan is None and history and not repair:
+            elif previous_plan is None and history:
                 # 같은 대화 신원의 최근 계획은 후보 자료다. 관련성은 현재 요청을 읽는 의식이 판단한다.
                 from framing_record import _load, agent_key, _age_s, RECENT_WINDOW_S
                 last = _load(agent_key(self)).get("last") or {}
@@ -150,15 +134,13 @@ class CognitiveConsciousnessMixin:
             result = agent.process(
                 user_message=user_message,
                 history=history,
-                associative_memory=execution_memory,  # 연상기억(해마+심층 지도+가이드 목차) 묶음 — 가이드는 <guide_map>
+                associative_memory=execution_memory,  # 연상기억(심층 지도·선택 기억+가이드 목차) 묶음 — 가이드는 <guide_map>
                 world_pulse=get_world_pulse_text(),
                 agent_name=agent_name,
                 agent_role=agent_role,
                 agent_notes=agent_notes,
                 available_tools=available_tools,
-                repair=repair,
                 revision=revision,
-                **({"resume": resume} if resume else {}),
                 project_path=getattr(self, "project_path", None) or getattr(getattr(self, "ai", None), "project_path", None),
                 previous_research_plan=previous_plan,
                 **({'research_topic': research_topic} if research_topic is not None else {}),
@@ -166,8 +148,7 @@ class CognitiveConsciousnessMixin:
             )
 
             if result:
-                self._log(f"[의식] 태스크{'(수리 교리 적재)' if repair else ''}: "
-                          f"{result.get('task_framing', '')[:60]}")
+                self._log(f"[의식] 태스크: {result.get('task_framing', '')[:60]}")
             return result
 
         except (FramingContractError, ConsciousnessCallSkipped):
@@ -198,11 +179,6 @@ class CognitiveConsciousnessMixin:
             return task_framing.strip()
         return None
 
-    def _consciousness_needs_repair(self, consciousness_output: dict) -> bool:
-        """THINK에서 일반 프로그램 사본 작업이 필요하다고 선언했는가."""
-        from program_boundary import repair_requested
-        return repair_requested('THINK', consciousness_output)
-
     def _apply_consciousness_to_history(self, history: list, consciousness_output: dict) -> list:
         """의식 에이전트의 판단에 따라 히스토리를 편집합니다.
 
@@ -228,84 +204,36 @@ class CognitiveConsciousnessMixin:
 
     def _tag_override(self, message: str) -> Optional[str]:
         """명령에 박힌 명시 태그로 판정을 강제한다 — 사용자 결정이므로 분류를 이긴다.
-        #repair → REPAIR(시스템 수리 경로), #think → THINK, #execute → EXECUTE.
-        대소문자 무시, 여럿이면 #repair > #think > #execute (보수적)."""
+        #think → THINK, #execute → EXECUTE. 대소문자 무시, 둘 다 있으면 #think (보수적).
+        #repair 는 수리 경로가 따로 있던 때의 태그다 — 지금은 프로그램을 고치는 일도 평소 턴이므로 #think 로 읽는다."""
         low = (message or "").lower()
-        if "#repair" in low:
-            return "REPAIR"
-        if "#think" in low:
+        if "#think" in low or "#repair" in low:
             return "THINK"
         if "#execute" in low:
             return "EXECUTE"
         return None
 
-    # 시스템 수리(REPAIR) 결정론 단서 — 구역어와 수리동사가 *함께* 나타날 때만
-    # (한쪽만으로는 "백엔드가 뭐야?"·"사진 고쳐줘" 같은 무관 요청을 오폭한다).
-    # 분류기(경량 LLM)보다 먼저 돌아 의식 OFF 경로에서도 REPAIR 를 잡는다.
-    _REPAIR_ZONE_WORDS = (
-        "시스템", "백엔드", "backend", "프론트엔드", "frontend",
-        "코어", "런처", "api.py", "인지 파이프라인", "스케줄러 코드",
-    )
-    _REPAIR_VERB_WORDS = (
-        "수리", "수정", "고쳐", "고치", "패치", "버그", "fix",
-    )
-
-    def _is_repair_cue(self, message: str) -> bool:
-        """직접 수리 단서만 강제한다. 인용·금지·가정은 일반 의도 판정에 남긴다."""
-        low = (message or "").lower()
-        # 인용된 요청/코드가 현재 사용자의 수리 요청이 되는 것을 막는다.
-        low = re.sub(r'```[\s\S]*?```', ' ', low)
-        def quoted(match):
-            text = match.group()[1:-1]
-            # 따옴표 친 파일/구역 이름은 직접 요청의 목적어일 수 있다.
-            return (' ' if any(z in text for z in self._REPAIR_ZONE_WORDS)
-                    and any(v in text for v in self._REPAIR_VERB_WORDS) else text)
-        low = re.sub(r'`[^`]*`|"[^"\n]*"|“[^”]*”|‘[^’]*’|(?<!\w)\'[^\'\n]*\'(?!\w)', quoted, low)
-        low = re.sub(r'(?m)^\s*>.*$', ' ', low)
-        clauses = re.split(r'[;\n,]|[.!?。](?=\s|$)|(?<=말고)|(?<=않고)|(?<=지만)|\bbut\b', low)
-        for clause in clauses:
-            if not (any(z in clause for z in self._REPAIR_ZONE_WORDS)
-                    and any(v in clause for v in self._REPAIR_VERB_WORDS)):
-                continue
-            if re.search(r'(?:하지|고치지)\s*(?:마|말|않)|안\s*(?:수리|수정|고치|고쳐|패치)|'
-                         r'(?:수리|수정|패치)(?:은|는|을|를)?\s*안\s*|'
-                         r'(?:수리|수정|패치)\s*(?:금지|불필요)|'
-                         r'(?:요청|원하|필요로\s*하)지\s*않|필요(?:가|는)?\s*없|'
-                         r'\b(?:do\s+not|don[’\x27]t|never|without|no\s+(?:fix|repair))\b', clause):
-                continue
-            if re.search(r'(?:수리|수정|패치)(?:한다면|하면|했다고\s*가정|할\s*경우)|고치면|'
-                         r'\b(?:suppose|hypothetically|what\s+if)\b', clause):
-                continue
-            return True
-        return False
-
-    def _decide_request_type(self, message: str, hippocampus_score: float,
-                             top_code: str, history=None, images=None) -> tuple:
+    def _decide_request_type(self, message: str, history=None, images=None) -> tuple:
         """요청 판정 단일 진입점 — 명시 태그(무조건) → 무의식 분류.
 
         4개 호출처(시스템AI×2·프로젝트 에이전트·채널)가 같은 결정을 쓰도록 중앙화.
         print 로 남기는 판정 로그는 episode_logger 가 정규식으로 읽어 episode_summary 에
         unconscious_decision 으로 적재하므로 형식([무의식] 분류: / [연상→실행])을 보존한다.
 
-        해마 점수·코드 인자와 반환 튜플의 둘째 자리(None)는 호출부 호환을 위해 유지한다.
-        기억 검색·주입은 별도 흐름이며 이 판정은 회상 점수에 의존하지 않는다.
+        반환 튜플의 둘째 자리(None)는 호출부 호환을 위해 유지한다.
+        기억 검색·주입은 별도 흐름이며 이 판정은 회상에 의존하지 않는다.
         """
         tag = self._tag_override(message)
         if tag:
             # 태그 강제 — episode 추출이 잡도록 "[무의식] 분류: X" 형식 유지(+강제 표기)
             print(f"[무의식] 분류: {tag} (태그 #{tag.lower()} 강제 — 분류 무시)")
             return tag, None
-        # 시스템 수리 단서: 수리 요청은 고급 모델·의식 경로로 보낸다.
-        # 의식 OFF 경로(분류기 스킵)에서도 이 결정론 검사가 REPAIR 를 잡는다.
-        if self._is_repair_cue(message):
-            print("[무의식] 분류: REPAIR (결정론 단서 — 직접 수리 요청)")
-            return "REPAIR", None
         # 위임받은 에이전트의 완료 통지(`[task:…] 완료.`)는 사실 통보다 — 분류기가 THINK 로 올려
         # 의식 29초+상태 조회 5라운드를 돌던 자리(ep4388, 2026-10-07). 통보 범위(turn_scope)로 처리.
         if is_delegation_report(message):
             print("[무의식] 분류: CONTEXT_UPDATE (결정론 단서 — 위임 완료 통지)")
             return "CONTEXT_UPDATE", None
-        # 의식 토글 OFF는 분류를 생략한다. 해마 유사도는 실행 경로를 바꾸지 않는다.
+        # 의식 토글 OFF는 분류를 생략한다.
         try:
             from model_resolver import consciousness_enabled
             _conscious = consciousness_enabled()
@@ -327,7 +255,7 @@ class CognitiveConsciousnessMixin:
                           execution_memory: str = "") -> str:
         """사용자 요청을 SESSION_RESET / EXECUTE / THINK로 분류한다.
 
-        무의식 에이전트 — 경량 AI 호출로 분류한다. 해마 고확신도 이 분류를 우회하지 않는다.
+        무의식 에이전트 — 경량 AI 호출로 분류한다.
 
         execution_memory는 받지만 분류 입력에 합치지 않는다.
         호출자가 전달한 현재 메시지·짧은 직전 대화·첨부 유무만 판단한다.
@@ -350,7 +278,7 @@ class CognitiveConsciousnessMixin:
             result = response.strip().upper()
             if result == "RESET":  # 기존 단일 토큰 별칭
                 return "SESSION_RESET"
-            if result in {"SESSION_RESET", "CONTEXT_UPDATE", "EXECUTE", "THINK", "REPAIR"}:
+            if result in {"SESSION_RESET", "CONTEXT_UPDATE", "EXECUTE", "THINK"}:
                 return result
             # 오류 문구·부분 토큰·설명문은 분류가 아니다. 포함 문자열로 경로를 추측하지 않는다.
             self._log("[무의식] 분류 실패: 허용된 단일 분류값이 아님 — EXECUTE 기본 경로")

@@ -3,13 +3,10 @@
 계약:
   · scripts/ibl_composition_cost_metrics.py — 에피소드별 호출 경제(호출·1액션 호출·타이핑·되읽기·실패·
     첫 프로그램 성공·통화 부류 실패)를 world_pulse 궤적에서 센다. 정기 보고서(`보고서 써줘`)는 기본 제외.
-  · hippo_tree.note_run — 주행 머리에 `· 호출 k · 실패 m · 타이핑 NK자` 꼬리, 되풀이 검토는 `놓침: ` 한 줄.
-    parse_run_heads 가 새 머리와 옛 머리(꼬리 없음)를 다 읽고, render_names_first 의 주행 줄에 최근 비용이 실린다.
   · cognitive_trace.build_reflection_message — 궤적 앞에 `이번 주행: execute_ibl k회(액션 1개 호출 j회) · 실패 m ·
     타이핑 NK자` 한 줄(수치만, 질문 없음).
-  · ibl_usage_rag — 증류 프롬프트의 되풀이 검토(retyped·mergeable) 규칙과 JSON 칸, note_run 으로의 전달.
 
-★실 DB·실 트리 무접촉: 궤적은 tmp sqlite, 가지 문서는 hippo_tree.DOC_DIR 임시화(pitfall_test_writes_to_real_store).
+★실 DB 무접촉: 궤적은 tmp sqlite.
 실행: .venv/bin/python -m pytest -q backend/test_composition_metrics_2026_09_05.py
 """
 import importlib.util
@@ -17,7 +14,6 @@ import json
 import os
 import sqlite3
 import sys
-import types
 from datetime import datetime, timedelta
 
 import pytest
@@ -143,69 +139,8 @@ def test_currency_failure_class_is_counted_from_log(pulse):
     assert M.currency_failures(None) == 0
 
 
-# ---------------------------------------------------------------- 주행 머리 비용 (임시 트리)
-def _mk_usage_db(path):
-    conn = sqlite3.connect(path)
-    conn.executescript("""
-        CREATE TABLE ibl_examples (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, intent TEXT NOT NULL, ibl_code TEXT NOT NULL,
-            nodes TEXT DEFAULT '', category TEXT DEFAULT 'single', difficulty INTEGER DEFAULT 1,
-            source TEXT DEFAULT 'synthetic', success_count INTEGER DEFAULT 0, fail_count INTEGER DEFAULT 0,
-            avg_ms REAL DEFAULT -1.0, avg_tokens REAL DEFAULT -1.0, tags TEXT DEFAULT '',
-            created_at TEXT NOT NULL, updated_at TEXT NOT NULL, topic TEXT DEFAULT '', alias TEXT DEFAULT '');
-    """)
-    conn.commit(); conn.close()
-
-
-@pytest.fixture
-def tree(tmp_path, monkeypatch):
-    import hippo_tree as HT
-    db = str(tmp_path / "usage.db"); _mk_usage_db(db)
-    monkeypatch.setattr(HT, "DOC_DIR", str(tmp_path / "tree"))          # ★실 트리 무접촉
-    monkeypatch.setattr(HT, "GUIDE_DB_PATH", str(tmp_path / "guide_db.json"))
-    monkeypatch.setattr(HT, "_default_db_path", lambda: db)
-    return HT, db
-
-
 S1 = '[self:memory]{op: "recall", node: "보고서/X"}'
 S2 = '[sense:search]{query: "${주제}"} >> [table:take]{n: 5}'
-
-
-def test_note_run_head_carries_cost_and_missed_line(tree):
-    HT, db = tree
-    r = HT.note_run("보고서/X", "보고서 · 27호", [S1, S2], ok=True, when="2026-09-05", db_path=db,
-                    calls=23, failed=7, typed_chars=18432,
-                    missed={"retyped": ["뉴스모아쓰기", "outputs/x/경로.json", "뉴스모아쓰기"],
-                            "mergeable": ["3-7", "12", "이상한 값"]})
-    assert r["success"]
-    assert HT.doc_path("보고서/X").startswith(HT.DOC_DIR)                  # 임시 트리에 썼다
-    text = open(HT.doc_path("보고서/X"), encoding="utf-8").read()
-    assert "### 2026-09-05 · 보고서 27호 · 문장 2 · ✓ · 호출 23 · 실패 7 · 타이핑 18K자" in text
-    assert "놓침: 이름 재타이핑 뉴스모아쓰기 · 묶을 수 있던 문장 3-7, 12" in text
-    assert "경로.json" not in text and "이상한 값" not in text              # 개인 명사·잡값은 거른다
-    # 옛 머리(비용 없음)와 새 머리를 파서가 함께 읽는다
-    HT.note_run("보고서/X", "옛 주행", [S1, S2], ok=False, when="2026-08-28", db_path=db)
-    HT.note_run("보고서/X", "짧은 주행", [S1, S2], ok=True, when="2026-08-30", db_path=db, calls=9, failed=0, typed_chars=850)
-    sec = HT._split_runs(open(HT.doc_path("보고서/X"), encoding="utf-8").read())[1]
-    heads = HT.parse_run_heads(sec)
-    assert [h["calls"] for h in heads] == [9, None, 23] and heads[0]["typed_chars"] == 850 and heads[2]["typed_chars"] == 18000
-    assert heads[1]["ok"] is False and heads[1]["intent"] == "옛 주행"
-    assert HT.runs_of(HT.doc_path("보고서/X")) == 3                         # 놓침 줄은 주행으로 세지 않는다
-    # 이름 먼저 회상의 주행 줄 — 건수 + 최근 비용 + 최소 호출, 본문은 없다
-    out = HT.render_names_first("보고서/X", [], [], open(HT.doc_path("보고서/X"), encoding="utf-8").read())
-    assert "## 주행 3건 — 최근: 호출 9·실패 0·타이핑 850자 / 최소 호출: 9(2026-08-30) — expand:\"주행\"" in out
-    assert S2 not in out
-    # 비용 머리가 하나도 없으면 옛 줄 그대로
-    HT.note_run("보고서/Y", "무비용", [S1, S2], when="2026-09-01", db_path=db)
-    out_y = HT.render_names_first("보고서/Y", [], [], open(HT.doc_path("보고서/Y"), encoding="utf-8").read())
-    assert "## 주행 1건 — expand:\"주행\"" in out_y
-
-
-def test_note_run_without_cost_keeps_old_head(tree):
-    HT, db = tree
-    HT.note_run("보고서/Z", "부동산 보고서 27호", [S1, S2], when="2026-09-04", db_path=db)
-    text = open(HT.doc_path("보고서/Z"), encoding="utf-8").read()
-    assert "### 2026-09-04 · 부동산 보고서 27호 · 문장 2 · ✓\n1. `" in text and "\n놓침:" not in text
 
 
 # ---------------------------------------------------------------- 자기반성 비용 줄
@@ -229,30 +164,6 @@ def test_reflection_message_leads_with_run_cost():
         {"calls": 1, "single": 0, "failed": 1, "typed_chars": len(S2)}
     assert run_cost_line([{"name": "Bash", "input": {}}]) == ""
     assert "이번 주행:" not in build_reflection_message("초안", [{"name": "Bash", "input": {}, "result": ""}])
-
-
-# ---------------------------------------------------------------- 증류의 세 번째 질문
-def test_distill_prompt_asks_for_retyped_and_mergeable():
-    import ibl_usage_rag as rag
-    p = rag._build_distill_prompt("u", "  1. " + S1, "", "")
-    assert "되풀이 검토" in p and '"retyped"' in p and '"mergeable"' in p
-    assert "[node:" not in p                                                # G5 자리표 금지 유지
-
-
-def test_selected_run_passes_cost_and_missed_to_note_run(monkeypatch):
-    import hippo_tree
-    from ibl_distill_value import note_selected_run
-    got = {}
-    monkeypatch.setattr(hippo_tree, "note_run",
-                        lambda topic, intent, sentences, ok=True, **kw: got.update(kw, topic=topic) or {"success": True, "sentences": len(sentences)})
-    calls = [{"tool_name": "execute_ibl", "input": {"code": S1}, "success": True},
-             {"tool_name": "execute_ibl", "input": {"code": S2}, "success": True},
-             {"tool_name": "execute_ibl", "input": {"code": "[self:time]"}, "success": False}]
-    reply = {"retyped": ["뉴스모아쓰기"], "mergeable": ["1-2"]}
-    note_selected_run("보고서/X", "선택 절차", S1 + "\n" + S2, False, calls, reply, None)
-    assert got["topic"] == "보고서/X" and got["calls"] == 3 and got["failed"] == 1
-    assert got["typed_chars"] == len(S1) + len(S2) + len("[self:time]")
-    assert got["missed"] == reply
 
 
 # ---------------------------------------------------------------- 이음매 지표(셸↔IBL, 모델 경유)

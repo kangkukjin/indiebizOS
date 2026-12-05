@@ -382,7 +382,7 @@ export function useChatHost({ chatTarget, layout = 'fullpage', show = true, onCl
           break;
 
         case 'cognition':
-          // 자율주행 작업전 공개 — 실행 직전 해마점수·판단·달성기준을 칩으로 노출
+          // 자율주행 작업전 공개 — 실행 직전 판단·달성기준을 칩으로 노출
           setMessages(prev => [...prev, {
             id: `cognition-${Date.now()}`,
             role: 'assistant',
@@ -390,8 +390,6 @@ export function useChatHost({ chatTarget, layout = 'fullpage', show = true, onCl
             timestamp: new Date(),
             cognition: {
               decision: data.decision,
-              score: typeof data.score === 'number' ? data.score : 0,
-              action: data.action || '',
               criteria: data.criteria || '',
             },
           }]);

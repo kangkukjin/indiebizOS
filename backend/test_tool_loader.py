@@ -12,12 +12,10 @@ from test_vocabulary_state import box
 @pytest.fixture
 def packages(box, monkeypatch):
     import runtime_utils
-    import program_runtime
     monkeypatch.setattr(loader, 'get_base_path', lambda: box)
     monkeypatch.setattr(loader, 'get_tools_path', lambda: box / 'data/packages/installed/tools')
     monkeypatch.setattr(runtime_utils, 'get_installed_packages_root', lambda: box / 'data/packages/installed')
     monkeypatch.setattr(runtime_utils, 'get_source_root', lambda: box)
-    monkeypatch.setattr(program_runtime, '_programs', {})
     for name in ('_package_handlers_cache', '_package_handler_mtimes', '_tool_to_package_map'):
         monkeypatch.setattr(loader, name, {})
     monkeypatch.setattr(loader, '_tool_map_source', None)
@@ -56,8 +54,7 @@ def test_running_generator_survives_clear(packages):
     assert next(pending) == 1
     loader.clear_cache()
     new = loader.load_tool_handler('b')
-    assert new is old
-    assert list(pending) == [2]
+    assert list(pending) == [2]          # 돌던 호출은 캐시를 비워도 끝까지 간다
     assert list(new.execute({}, None)) == [1, 2]
 
 

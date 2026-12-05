@@ -732,22 +732,6 @@ def _collect_self_state() -> Dict:
     except Exception:
         pass
 
-    # 7) IBL 실행 통계 (오늘)
-    try:
-        from ibl_usage_db import IBLUsageDB
-        db = IBLUsageDB()
-        today = date.today().isoformat()
-        conn = db._get_connection()
-        # 오늘 실행 횟수
-        row = conn.execute(
-            "SELECT COUNT(*) FROM usage_log WHERE date(timestamp) = ?",
-            (today,)
-        ).fetchone()
-        proprioception["ibl_executions_today"] = row[0] if row else 0
-        conn.close()
-    except Exception:
-        pass
-
     if proprioception:
         state["proprioception"] = proprioception
 

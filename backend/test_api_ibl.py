@@ -78,13 +78,12 @@ def test_agent_reentry_restores_project_owner_on_reused_worker(tmp_path, monkeyp
     from concurrent.futures import ThreadPoolExecutor
     from fastapi import HTTPException
     from api_ibl import IBLRequest, execute_ibl_code
-    from red_report import current_owner
-    from thread_context import get_current_project_id, set_current_project_id
+    from thread_context import get_current_agent_id, get_current_project_id, set_current_project_id
 
     seen = []
 
     def execute(*args, **kwargs):
-        seen.append(current_owner())
+        seen.append((get_current_project_id(), get_current_agent_id()))
         if raises:
             raise ValueError('execution failed')
         return {'success': True}
@@ -106,45 +105,7 @@ def test_agent_reentry_restores_project_owner_on_reused_worker(tmp_path, monkeyp
             assert await asyncio.to_thread(get_current_project_id) == '앱모드'
 
     asyncio.run(run())
-    assert seen == ['하드웨어:agent_001', 'agent_001']
-
-
-@pytest.mark.parametrize('explicit', [False, True])
-def test_project_reentry_passes_own_repair_gate_but_rejects_other_owner(tmp_path, monkeypatch, explicit):
-    import unicodedata
-    from types import SimpleNamespace
-    from api_ibl import IBLRequest, execute_ibl_code
-    from project_manager import ProjectManager
-    from repair_policy import VERSION, prepare
-
-    project = tmp_path / 'projects' / '하드웨어'
-    project.mkdir(parents=True)
-    monkeypatch.setattr(ProjectManager, 'get_project_path', lambda self, name: project)
-    controller = SimpleNamespace(cancelled=lambda: False,
-                                 _final_criteria_contract={'criteria': [{'id': 'C1'}]})
-
-    inspected = []
-    def refresh(repo, session):
-        inspected.append(session['owner'])
-        raise ValueError('소유권 통과 뒤 사본 검사 도달')
-    candidate = SimpleNamespace(refresh=refresh)
-
-    def execute(*args, **kwargs):
-        # 조건별 계획 관문 없이 실제 사본 준비로 넘어가는 소유자와 거절 대상을 구분한다.
-        own = prepare(controller, str(tmp_path),
-                      {'owner': '하드웨어:agent_001', 'repair_policy': VERSION, 'worktree': '.'}, None, candidate)
-        other = prepare(controller, str(tmp_path),
-                        {'owner': '다른프로젝트:agent_001', 'repair_policy': VERSION}, None, candidate)
-        assert own['stage'] == 'prepare' and '사본 검사 도달' in own['error']
-        assert other['stage'] == 'ownership'
-        assert inspected == ['하드웨어:agent_001']
-        return {'success': True}
-
-    monkeypatch.setattr('system_tools._execute_ibl_unified', execute)
-    req = IBLRequest(code='return 1', edition=2, agent_id='agent_001',
-                     project_path=str(project),
-                     project_id=unicodedata.normalize('NFD', '하드웨어') if explicit else None)
-    assert asyncio.run(execute_ibl_code(req))['success']
+    assert seen == [('하드웨어', 'agent_001'), ('', 'agent_001')]
 
 
 def test_catalog_preserves_request_scope_in_worker(monkeypatch):
@@ -189,21 +150,6 @@ def test_catalog_teaches_same_current_contract_as_describe():
             assert (shown['ops'] or {}).get('values', {}) == current['operations']
         else:
             assert shown['ops'] is None
-
-
-
-def test_manual_learning_uses_recorded_current_call(monkeypatch):
-    from api_ibl import DistillRequest, distill_ibl
-    import ibl_continuations, ibl_usage_rag
-    call = {'tool_name': 'execute_ibl', 'input': {'edition': 2, 'code': 'return 7'},
-            'result': {'success': True, 'executed': True, 'source_complete': True, 'value': 7}}
-    captured = []
-    monkeypatch.setattr(ibl_continuations, 'completed_call', lambda ref, source: call if source == 'return 7' else None)
-    monkeypatch.setattr(ibl_usage_rag, 'distill_experience', lambda intent, calls, score: captured.append(calls) or True)
-    assert asyncio.run(distill_ibl(DistillRequest(intent='seven', code='return 7', task_ref={})))['distilled']
-    assert captured == [[call]]
-    assert not asyncio.run(distill_ibl(DistillRequest(intent='eight', code='return 8', task_ref={})))['distilled']
-    assert len(captured) == 1
 
 
 def test_reframe_worker_keeps_result_after_http_wait_is_cancelled(monkeypatch):

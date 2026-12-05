@@ -31,7 +31,7 @@ def selected_memory():
     """Use the shared recall lifecycle with an isolated fixture channel policy."""
     import associative_recall
     runner = types.SimpleNamespace(config={'allowed_nodes': ['table']})
-    with patch.dict(associative_recall.CHANNELS, {'sample': {'only': {'hippocampus'}}}), \
+    with patch.dict(associative_recall.CHANNELS, {'sample': {'only': {'selected_action'}}}), \
             patch('episode_logger.record_trajectory_event'):
         recall = associative_recall.begin(runner, '선택한 액션으로 처리', channel='sample',
                                          action_hint='table:select', deep=False)

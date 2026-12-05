@@ -4,7 +4,7 @@
 - 시스템 AI 채팅, 프로젝트 에이전트 채팅, 스위치 실행
 """
 
-from runtime_utils import get_vocabulary_path
+from runtime_utils import get_base_path, get_vocabulary_path
 from fastapi import APIRouter, Request, HTTPException, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
@@ -165,7 +165,7 @@ IBL_NODES_PATH = str(get_vocabulary_path())
 # 어휘 없는 순수 앱(상부구조): 파일 하나 = 앱 하나. app: 블록과 동일 스키마이되
 # 노드 액션에 매달리지 않는다 — 모드의 action: 은 전부 일반 어휘를 호출한다.
 # (하부구조=어휘 / 상부구조=앱 의 깨끗한 이음매 — docs/APP_AS_MANIFEST_DESIGN.md)
-INSTRUMENTS_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "..", "data", "instruments")
+INSTRUMENTS_DIR = str(get_base_path() / "data/instruments")
 _instruments_cache = {"mtime": None, "payload": None}
 
 
@@ -190,19 +190,30 @@ def _subst_base(obj, base: str):
     return obj
 
 
-def _load_standalone_instruments() -> list:
+def _load_standalone_instruments(source_files=None) -> list:
     """data/instruments/*.yaml → [(instrument_id, app_dict), ...]. %BASE% 치환 적용."""
     import glob
     import yaml
     out = []
     base = _repo_base()
-    for fp in sorted(glob.glob(os.path.join(INSTRUMENTS_DIR, "*.yaml"))):
+    from edition_parts import part_directories
+    if source_files is None:
+        files = glob.glob(os.path.join(INSTRUMENTS_DIR, "*.yaml"))
+        from vocabulary_state import is_active
+        for part in part_directories():
+            if not is_active(part.name):
+                continue
+            files.extend(str(p) for p in part.glob("*.yaml") if p.name != "ibl_actions.yaml")
+    else:
+        files = source_files
+    for fp in sorted(files):
         try:
             with open(fp, "r", encoding="utf-8") as f:
                 m = yaml.safe_load(f) or {}
             if not isinstance(m, dict) or not m.get("instrument"):
                 continue
-            m = _subst_base(m, base)
+            if source_files is None:
+                m = _subst_base(m, base)
             out.append((m["instrument"], m))
         except Exception:
             continue  # 깨진 매니페스트는 조용히 건너뜀(build --check 가 저술 시점에 잡음)
@@ -248,7 +259,9 @@ def _phone_runnable_actions():
             s = None  # 매니페스트 없으면 필터 비활성(안전)
         _phone_runnable_cache["set"] = s
         _phone_runnable_cache["loaded"] = True
-    return _phone_runnable_cache["set"]
+    from part_manifest import part_surfaces
+    base = _phone_runnable_cache["set"]
+    return base | part_surfaces()[1] if base is not None else None
 
 
 _IBL_CALL_RE = re.compile(r"\[([a-z_]+):([a-z_0-9]+)\]")
@@ -300,7 +313,11 @@ def _drop_unrunnable_buttons(scope: dict) -> None:
                           if not (isinstance(b, dict) and _unrunnable_call(b.get("action")))]
 
 
-def _derive_instruments(include_standalone=True) -> dict:
+from vocabulary_state import inventory_scope
+
+
+@inventory_scope(pinned=True)
+def _derive_instruments(include_standalone=True, include_sleeping_apps=False, *, source_nodes=None, source_files=None) -> dict:
     """ibl_nodes.yaml 의 app: 블록 → 원격 앱 표면 계기 매니페스트 합성.
 
     - app.instrument 가 같은 액션들은 한 계기의 modes(탭)로 병합 (mode_order 정렬)
@@ -308,10 +325,10 @@ def _derive_instruments(include_standalone=True) -> dict:
     - 홈 그리드 정렬은 app.order (미지정 999)
     """
     import yaml
-    with open(IBL_NODES_PATH, 'r', encoding='utf-8') as f:
-        nodes = (yaml.safe_load(f) or {}).get("nodes", {})
+    from edition_parts import load_catalog
+    nodes = source_nodes if source_nodes is not None else load_catalog(IBL_NODES_PATH).get("nodes", {})
 
-    runnable = _phone_runnable_actions()  # 폰이면 집합, PC면 None
+    runnable = None if source_nodes is not None else _phone_runnable_actions()  # 폰이면 집합, PC면 None
     # 잠든(비활성) 패키지의 앱은 표면에서 빠진다 — packages.md '보유와 활성': 잠든 묶음은 소개·회상·실행에서 빠진다.
     # 앱 블록만 남기면 홈에 아이콘은 보이는데 누르면 "낱말은 잠들어 있습니다"로 거절되는 반쪽 상태였다(2026-10-05 실측, record-ops).
     try:
@@ -334,7 +351,7 @@ def _derive_instruments(include_standalone=True) -> dict:
             app = action.get("app")
             if not isinstance(app, dict):
                 continue
-            if _asleep(node_name, action_name, action):
+            if source_nodes is None and _asleep(node_name, action_name, action):
                 continue
             # 폰 프로파일: app: 블록은 기본 노출 — 실행은 라우팅(phone_api._code_needs_mac)이
             # 로컬/맥 자동 결정한다(폰 불가 액션도 맥 위임 후 폰서 렌더). phone_render:false 만
@@ -348,7 +365,11 @@ def _derive_instruments(include_standalone=True) -> dict:
             groups[gid].append((action_name, app))
 
     # (신규) 어휘 없는 순수 앱 — data/instruments/*.yaml. 노드 app: 블록과 동일 처리.
-    for gid, app in (_load_standalone_instruments() if include_standalone else []):
+    standalone = []
+    if include_standalone:
+        standalone = (_load_standalone_instruments() if source_files is None
+                      else _load_standalone_instruments(source_files))
+    for gid, app in standalone:
         if runnable is not None and app.get("phone_render") is False:
             continue
         if gid not in groups:
@@ -358,6 +379,12 @@ def _derive_instruments(include_standalone=True) -> dict:
 
     instruments = []
     for gid in group_seq:
+        from part_references import source_availability
+        from vocabulary_state import read_state
+        if not include_sleeping_apps and read_state().get("apps", {}).get(gid, "active") != "active":
+            continue
+        if source_nodes is None and source_availability([app for _, app in groups[gid]])[1]:
+            continue
         members = sorted(groups[gid], key=lambda m: m[1].get("mode_order", 0))
         primary = next((a for _, a in members if a.get("icon") and a.get("name")), members[0][1])
         inst = {
@@ -415,7 +442,7 @@ def _derive_instruments(include_standalone=True) -> dict:
     # 컴퓨트 몸(데스크톱·원격런처=맥의 얼굴): 이 몸의 사전에 없는 호출만 하는 버튼은 내놓지 않는다.
     # 원격런처는 폰 브라우저로 보더라도 실행은 맥이라 [limbs:phone] 버튼이 "사용 불가: 폰 전용"으로
     # 거절됐다(2026-10-05 실측, 신문 '폰에 저장·공유'). 손 표식(phone_only) 대신 사전에서 파생한다.
-    if runnable is None:
+    if runnable is None and source_nodes is None:
         for inst in instruments:
             _drop_unrunnable_buttons(inst)
             if isinstance(inst.get("modes"), list):
@@ -711,6 +738,14 @@ def app_source(app_id: str):
         if code is not None:
             return {"kind": "component", "path": rel, "lang": "tsx", "code": code}
 
+    from edition_parts import load_catalog, part_directories
+    for package in part_directories():
+        if package.name == app_id:
+            source = package / (package.name + ".yaml")
+            if source.is_file():
+                return {"kind": "instrument", "path": f"data/parts/{app_id}/{source.name}",
+                        "lang": "yaml", "code": source.read_text(encoding="utf-8")}
+
     # 2) 독립 instruments yaml (data/instruments/<id>.yaml)
     code = _read(os.path.join("data", "instruments", f"{app_id}.yaml"))
     if code is not None:
@@ -718,8 +753,7 @@ def app_source(app_id: str):
 
     # 3) 선언형 app: 블록 (액션의 app.instrument==id 또는 액션명==id)
     try:
-        with open(IBL_NODES_PATH, "r", encoding="utf-8") as f:
-            nodes = (yaml.safe_load(f) or {}).get("nodes", {})
+        nodes = source_nodes if source_nodes is not None else load_catalog(IBL_NODES_PATH).get("nodes", {})
     except Exception:
         nodes = {}
     for nname, nd in nodes.items():
@@ -823,7 +857,7 @@ async def set_config(update: ConfigModel):
     return {"success": True}
 
 @router.get("/instruments")
-async def get_instruments():
+async def get_instruments(include_sleeping_apps: bool = False):
     """앱 표면 계기 매니페스트 — ibl_nodes.yaml app: 블록에서 파생 (mtime 캐시).
 
     표면은 이걸 해석만 한다 (선언형). 새 IBL 액션에 app: 블록만 달면 자동 등장.
@@ -837,8 +871,10 @@ async def get_instruments():
             mtime = (_instruments_mtime(), _vocab_revision())
         except Exception:
             mtime = _instruments_mtime()
+        mtime = (mtime, include_sleeping_apps)
         if _instruments_cache["mtime"] != mtime:
-            _instruments_cache["payload"] = _derive_instruments()
+            _instruments_cache["payload"] = (_derive_instruments(include_sleeping_apps=True)
+                                              if include_sleeping_apps else _derive_instruments())
             _instruments_cache["mtime"] = mtime
         payload = _instruments_cache["payload"]
         # 보고 있는 주체(② 권한 연결 2026-10-05) — 표면의 $principal(읽기 전용 표시·분기). 캐시 밖에서 요청마다 붙인다(주체는 요청마다 다르다).

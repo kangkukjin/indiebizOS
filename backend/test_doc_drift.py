@@ -57,13 +57,13 @@ def test_generated_tables_follow_registry_sets_and_keep_curated_descriptions(gen
     build, facts, root = generated_docs
     facts["nodes"]["newnode"] = 9
     facts["node_descriptions"]["newnode"] = "새 노드 | 설명"
-    facts["packages"] = [("newpkg", "New", "새 설명 | 전체"), ("radio", "ignored", "ignored")]
+    facts["packages"] = [("newpkg", "New", "새 설명 | 전체"), ("visualization", "ignored", "ignored")]
     readme, issues = build._render_doc(root, "README.md", facts)
     assert not issues and "| **newnode** | 9 | 새 노드 \\| 설명 |" in readme
     packages, issues = build._render_doc(root, "data/system_docs/packages.md", facts)
     assert not issues
     assert "| newpkg | New | 새 설명 \\| 전체 |" in packages
-    assert "| radio | Radio | 인터넷 라디오 검색 및 재생 |" in packages
+    assert "| visualization | Visualization | 범용 데이터 시각화 (차트/그래프 PNG/HTML) |" in packages
     assert "| android |" not in packages
 
 

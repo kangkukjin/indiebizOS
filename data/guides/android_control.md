@@ -163,7 +163,7 @@ return [fn:Android제어확인]{작업:$작업,대기:60}
 되돌리지 않으며, 호출 반환과 실행 자리 해제 전에는 종료됐다고 보고하지 않는다.
 통신은 연결을 재사용하고 새 허브에서는 결과를 수신 long-poll과 별도 경로로 즉시 보고한다.
 앱과 AI는 같은 판본·같은 검증을 쓴다. UI 확장은 접근성 관측·판본 검사·앱 실행 다리를 포함한 APK가 필요하다.
-의미 검색 시드는 `android_control_seeds.json`, 등록은 `.venv/bin/python3 scripts/register_webapp_idioms.py --seed-file android_control_seeds.json --apply`다.
+등록 자료는 `android_control_seeds.json`, 등록은 `.venv/bin/python3 scripts/register_webapp_idioms.py --seed-file android_control_seeds.json --apply`다.
 
 아래 표의 `op`는 실행 부품 내부 계약이다. 일반 호출은 위 공개 `action`을 사용한다.
 

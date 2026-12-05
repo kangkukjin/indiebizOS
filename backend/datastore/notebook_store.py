@@ -7,7 +7,6 @@ Notebook Core — 근거 고정 질의(Grounded Query)의 저장·색인·검색
 
 설계 정본: docs/NOTEBOOK_GROUNDED_QUERY_DESIGN.md
 엔진 계보: blog/tool_blog_rag.py (KThoughts 하이브리드 검색) 이식·코퍼스-무관 일반화.
-★해마 임베딩 모델(ibl_embedding)은 쓰지 않는다 — IBL 코드 연상 특화라 일반 문서 부적합.
 
 Dependencies:
   Required: sqlite3 (stdlib)

@@ -207,13 +207,14 @@ Nostr 키는 IndieNet identity와 연동 가능:
 | 특별한 관계 | 전용 배관(특권) | **이웃 등급**(`body_trust`) — 폰-맥도 "최고 레벨 이웃"일 뿐 |
 
 - **보유 전체 사전집 + 몸별 활성 원장**(2026-09-13 개정 — 옛 '설치본은 자기 어휘만 싣는다'를 대체): 보유 정본은
-  `data/packages/{installed,not_installed}/tools/` 두 보관 폴더이고(`vocabulary_state.inventory`), 어느 묶음을 깨울지는
+  기본 자리 `data/packages/installed/` 와 이 몸에 들인 부품 `data/parts/` 이고(`vocabulary_state.inventory` — 선반
+  `not_installed/` 는 보유가 아니다, 2026-12-04), 어느 묶음을 깨울지는
   몸별 활성 선택이다. 켜고 끄는 유일한 경로는 `vocabulary_lifecycle.set_package_active`(HTTP `/vocabulary/*`·IBL·조종실
-  공통, 사람 권한 `HUMAN_AUTHORITY` 필수 — IBL 인자로 위조 불가)이며 보유 파일·해마 기억은 보존하고 선택만 바꾼다
+  공통, 사람 권한 `HUMAN_AUTHORITY` 필수 — IBL 인자로 위조 불가)이며 보유 파일은 보존하고 선택만 바꾼다
   (진행 중 호출은 취소하지 않음, 필수 묶음은 `vocabulary_policy` 가 보호). 활성 어휘가 바뀌면 `vocabulary_state.revision()`
   이 올라 상주 시스템 AI 의 프롬프트·IBL 환경이 재조립되고(인지 경로를 건너뛰는 순찰도 이동 이후 사전 사용) 회상
-  캐시 세대가 바뀐다. 카탈로그와 해마 회상이 활성-필터를 지나 **"잠든(남의) 어휘를 학습하지 않는다"**(미지 어휘=남의 것).
-- **컴파일러 능력 축은 해마 유무**: 용례가 있으면 조종실 경로로, 없으면 사전-동봉 경량 모델로 컴파일한다.
+  캐시 세대가 바뀐다. 카탈로그가 활성-필터를 지나 잠든(남의) 어휘를 싣지 않는다(미지 어휘=남의 것).
+- **컴파일러**: 사전-동봉 경량 모델로 컴파일하고, 그 수단이 없으면 조종실 번역기로 넘긴다.
 - **`delegate` 와의 구별**: `[others:delegate]`=**인격**(에이전트)에게 일을 맡김 / `[others:ask]`=**몸**에게 능력을 부탁함.
 - **표면 분리**: 원격 런처(=PC의 일부)와 폰 네이티브(=독립 시스템)를 조립 모듈로 갈랐다
   (`launcher_surface_remote.py` / `launcher_surface_phone.py`). 폰 조종실은 로컬 완결(translate·validate·distill·catalog).
@@ -635,8 +636,8 @@ agents:
   localhost·런처 세션=`owner`, 외부 공개 경로=`anonymous`, `/nodes/ask` 의 신뢰 판정 뒤 `body:<이웃id>`, 포털 게이트는
   `portal:<이웃id>`/`anonymous` 로 **좁힌다**. 주체는 좁힐 수만 있고 넓힐 수 없다(본문의 device_id·origin 은 주장이지
   증거가 아니다). 실행 에이전트 이름은 판정 축이 아니다 — 부탁 수신은 `agent_id="system_ai"` 로 돈다. 주체가 owner 가
-  아니면 회상(해마·연상기억·심층메모리·포식)이 주인 것을 내지 않고, 증류를 쓰지 않으며, RED 그랜트가 발급·조회되지
-  않는다(origin=='user' 와 별개의 한도). 설계 정본 `docs/EXTERNAL_SERVICE_APP_HANDOFF.md` §3-3·§4.
+  아니면 회상(연상기억·심층메모리·포식)이 주인 것을 내지 않고, 증류를 쓰지 않으며, 봉인 세대의 원천을 쓰거나 확정하지
+  못한다(쓰기 관문의 '주인이 직접 시킨 턴' = owner 이면서 origin=='user'). 설계 정본 `docs/EXTERNAL_SERVICE_APP_HANDOFF.md` §3-3·§4.
 
 ## 태스크 (Task)
 

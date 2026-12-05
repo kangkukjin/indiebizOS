@@ -14,7 +14,6 @@ check_params는 같은 집합으로 경고·최근접 제안을 반환하며, �
 import ast
 import difflib
 import json
-import re
 import time
 from datetime import datetime
 from pathlib import Path
@@ -367,13 +366,13 @@ def _check_param_keys(node: str, action: str, params: Any,
 
     # 소프트 층 (2026-08-16 상상훈련 F2): 패키지 AST 합집합(allowed)은 내부 파이썬
     # 식별자까지 품는 과대 허용이라, [self:notebook]{notebook: ...} 같은 오타가 침묵
-    # 통과했다. 문서화 어휘 밖 + 코퍼스 용례에도 없는 키 + 문서화 키 근접(제안 키가
-    # params 에 없음)일 때만 조용히 무시될 가능성을 경고한다 — 코퍼스=관용 사전이라
-    # 기존 정상 용법(측정: 94키/599히트)은 구조적으로 오탐하지 않는다.
+    # 통과했다. 문서화 어휘 밖 + 성공한 실행 기록에도 없는 키 + 문서화 키 근접(제안 키가
+    # params 에 없음)일 때만 조용히 무시될 가능성을 경고한다 — 이미 성공하며 쓰인 키는
+    # 경고하지 않으므로 기존 정상 용법은 오탐하지 않는다.
     soft: Dict[str, str] = {}
     _soft_cands = sorted((user_keys & allowed) - vocab)
     if _soft_cands:
-        attested = _corpus_action_keys(node, action)
+        attested = _attested_action_keys(node, action)
         if attested is not None:
             for k in _soft_cands:
                 if k in attested:
@@ -404,7 +403,7 @@ def _check_param_keys(node: str, action: str, params: Any,
         if suggest:
             parts.append("비슷한 키: " + ", ".join(f"{k}→{v}" for k, v in suggest.items()) + ".")
     for k, v in soft.items():
-        parts.append(f"'{k}' 는 이 액션의 문서화된 파라미터가 아니고 용례에도 없습니다 — "
+        parts.append(f"'{k}' 는 이 액션의 문서화된 파라미터가 아니고 성공한 실행 기록에도 없습니다 — "
                      f"'{v}' 를 의도했나요? (핸들러가 읽지 않는 키는 조용히 무시됩니다.)")
     if direct_items_warning and "items" not in unknown:
         unknown.append("items")
@@ -415,29 +414,32 @@ def _check_param_keys(node: str, action: str, params: Any,
             "message": " ".join(parts)}
 
 
-# === 코퍼스 관용 사전 (soft 층의 오탐 방지 장치) ===
+# === 쓰인 적 있는 키 (soft 층의 오탐 방지 장치) ===
 
-_corpus_keys_cache: Dict[str, tuple] = {}  # "node:action" -> (computed_at, keys|None)
-_CORPUS_KEYS_TTL = 600
+_attested_keys_cache: Dict[str, tuple] = {}  # "node:action" -> (computed_at, keys|None)
+_ATTESTED_KEYS_TTL = 600
 
 
-def _corpus_action_keys(node: str, action: str) -> Optional[Set[str]]:
-    """해마 코퍼스에서 이 액션의 실사용 파라미터 키 집합. 실패 시 None(=soft 층 스킵 — 안전측)."""
+def _attested_action_keys(node: str, action: str) -> Optional[Set[str]]:
+    """실행 원장에서 이 액션이 성공한 프로그램에 실제로 쓰인 파라미터 키 집합.
+
+    기록이 한 건도 없거나 읽지 못하면 None(=soft 층 스킵 — 견줄 근거가 없으면 경고하지 않는다)."""
     qualified = f"{node}:{action}"
-    hit = _corpus_keys_cache.get(qualified)
+    hit = _attested_keys_cache.get(qualified)
     now = time.time()
-    if hit and now - hit[0] < _CORPUS_KEYS_TTL:
+    if hit and now - hit[0] < _ATTESTED_KEYS_TTL:
         return hit[1]
     keys: Optional[Set[str]] = None
     try:
         import sqlite3
         from runtime_utils import get_base_path
-        db_path = Path(get_base_path()) / "data" / "ibl_usage.db"
+        db_path = Path(get_base_path()) / "data" / "world_pulse.db"
         if db_path.is_file():
-            conn = sqlite3.connect(str(db_path), timeout=10)
+            conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=10)
             try:
                 rows = conn.execute(
-                    "SELECT ibl_code FROM ibl_current_examples WHERE ibl_code LIKE ? LIMIT 400",
+                    "SELECT code FROM ibl_code_corpus WHERE edition=2 AND masked=0 AND success_count>0 "
+                    "AND code LIKE ? ORDER BY last_seen DESC LIMIT 400",
                     (f"%[{qualified}]%",)).fetchall()
             finally:
                 conn.close()
@@ -450,10 +452,10 @@ def _corpus_action_keys(node: str, action: str) -> Optional[Set[str]]:
                             found.update(call_parameters(call))
                 except Exception:
                     continue
-            keys = found
+            keys = found if rows else None
     except Exception:
         keys = None
-    _corpus_keys_cache[qualified] = (now, keys)
+    _attested_keys_cache[qualified] = (now, keys)
     return keys
 
 
@@ -473,54 +475,6 @@ def check_code_params(code: str) -> List[dict]:
             issues.append({'action': f'{node}:{action}', **issue})
     return issues
 
-
-# === 구문 관문 (해마 적재 전 정규화·거부, 2026-09-02) ===
-
-_FENCE_RE = re.compile(r"^\s*```[a-zA-Z]*\s*\n(.*?)\n?\s*```\s*$", re.S)
-
-
-def normalize_corpus_code(code: str) -> str:
-    """모델이 씨운 *명백한* 포장만 벗긴다 (해마 적재 전 정규화).
-
-    벗기는 것은 둘뿐 — 마크다운 코드펜스와 {"code": "..."} JSON 봉투.
-    둘 다 '이건 IBL 이 아니다'가 자명한 포장이라 추측이 없다. 산문 접두·번호매김처럼
-    어디까지가 코드인지 사람이 정해야 하는 것은 벗기지 않는다 — 그건 정규화가 아니라
-    창작이고, 창작된 용례는 해마가 영구히 재생산한다. 그런 입력은 code_syntax_error 가
-    거절하는 것이 정직하다.
-    """
-    s = (code or "").strip()
-    m = _FENCE_RE.match(s)
-    if m:
-        s = m.group(1).strip()
-    # {"intent": ..., "code": "[...]"} 가 통째로 code 칸에 들어온 부류(2026-09-02 실측 id 4374):
-    # 반성기가 JSON 을 이중으로 감싸면 바깥은 정상 파싱돼 안쪽 봉투가 코드로 저장된다.
-    if s.startswith("{") and '"code"' in s:
-        try:
-            obj = json.loads(s)
-            inner = obj.get("code") if isinstance(obj, dict) else None
-            if isinstance(inner, str) and inner.strip():
-                s = inner.strip()
-        except Exception:
-            pass
-    return s
-
-
-def code_syntax_error(code: str, function_body: bool = False) -> Optional[str]:
-    from ibl_v2_parser import parse
-    try:
-        if not isinstance(code, str) or not code.strip():
-            return '빈 코드'
-        parse(code)
-        return None
-    except Exception as exc:
-        return str(exc).splitlines()[0][:200]
-
-
-
-# 등록처는 여기가 아니다 — 원장 문(ibl_usage_db)의 구문 검증자 슬롯에 code_syntax_error 를
-# 꽂는 배선은 조립 뿌리 boot_paths.wire_ledger_syntax_gate 가 맡는다(2026-09-02).
-# 이 모듈이 자기등록하면 '누가 먼저 import 했는가'에 관문이 매달려 진입점마다 한 줄을
-# 손으로 심어야 했고, 그 스윕은 샜다. 모든 진입점이 지나는 한 곳에서만 배선한다.
 
 # === 마찰 로그 (결정화 감지기 신호 D) ===
 

@@ -71,12 +71,6 @@ def assert_preserved(base: Path, expect: dict, label: str):
         con.close()
         check(ver >= 1, f"world_pulse user_version={ver} (스키마 마이그레이션 적용)")
         check("cctv_search" not in acts and "storage" in acts, "옛 액션명 행만 정리, 나머지 보존")
-    if expect["have_usage"]:
-        con = sqlite3.connect(str(base / "data" / "ibl_usage.db"))
-        rows = [r[0] for r in con.execute("SELECT ibl_code FROM ibl_examples WHERE intent='픽스처 옛 이름'")]
-        con.close()
-        check(rows and all("storage_scan" not in c and '[self:storage]{op: "scan"' in c for c in rows),
-              "ibl_usage 옛 액션명 행이 새 이름으로 치환")
     check(not (base / "data" / ".upgrade_pending").exists(), ".upgrade_pending 표식 없음")
 
 

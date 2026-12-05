@@ -189,7 +189,6 @@ input,textarea,select{ font-family:inherit; }
 .warnbox{ background:rgba(217,119,6,.07); border:1px solid rgba(180,83,9,.4); border-radius:10px; padding:12px; margin-bottom:12px; font-size:13px; display:flex; align-items:flex-start; gap:9px; }
 .warnbox input{ margin-top:2px; width:17px; height:17px; accent-color:var(--warn); }
 .result{ background:#FAF7F0; border:1px solid var(--line); border-radius:10px; padding:13px; font-family:'SF Mono',Menlo,monospace; font-size:12px; line-height:1.5; white-space:pre-wrap; word-break:break-word; max-height:340px; overflow:auto; color:#3F3A33; }
-.refbox{ font-size:12px; color:var(--dim); background:var(--bg); border:1px dashed var(--line); border-radius:8px; padding:10px; margin-top:8px; white-space:pre-wrap; max-height:160px; overflow:auto; display:none; }
 .linkbtn{ background:none; border:none; color:var(--info); font-size:12px; padding:4px 0; text-decoration:underline; }
 .btnrow{ display:flex; gap:8px; flex-wrap:wrap; }
 .btn2{ padding:11px 16px; border:1px solid var(--line); background:var(--bg3); color:var(--txt); border-radius:12px; font-weight:600; font-size:14px; }
@@ -472,6 +471,11 @@ a{ color:var(--info); }
 .cockpit-info .cp-entry { padding:9px 0; border-bottom:1px solid var(--line); }
 .cockpit-info pre { white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; }
 .cockpit-info pre { font-size:12px; line-height:1.6; margin:8px 0; }
+#cpModelTiers fieldset { min-width:0; margin:14px 0 0; padding:12px; border:1px solid var(--line); border-radius:10px; }
+#cpModelTiers legend { padding:0 5px; font-weight:700; }
+#cpModelTiers label { display:grid; gap:4px; margin-bottom:10px; }
+#cpModelTiers .field { width:100%; min-width:0; }
+#cpModelTiers [role=status] { margin:4px 0; }
 .cockpit-info .cp-error { color:var(--danger,#c33); }
 @media(max-width:600px){ .cockpit-info summary,.cockpit-info button { min-height:44px; } }
 </style>

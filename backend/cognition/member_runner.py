@@ -27,12 +27,16 @@ class MemberRunner(AgentRunner):
                           "input_schema": {"type": "object", "properties": {"code": {"type": "string"}, "input": {}}, "required": ["code"]}})
         from member_local_tools import definitions
         tools.extend(definitions(member_runtime.current() or {}))
+        # 실행자 자기관리 도구(재규정·차트·할일)는 주인과 같은 정의를 쓴다 — 회원 몫만 위에서 거른다.
+        from executor_self_tools import schemas as self_tool_schemas
+        tools.extend(self_tool_schemas())
         return tools
 
     def _get_available_tools(self):
         import member_runtime
         from member_local_tools import definitions
-        return [t["name"] for t in definitions(member_runtime.current() or {})] + ["execute_ibl", "ask_user_question"] + (["run_command"] if (member_runtime.current() or {}).get("shell_available", False) else []) + (["run_javascript"] if (member_runtime.current() or {}).get("javascript_available", False) else [])
+        from executor_self_tools import EXECUTOR_SELF_TOOLS
+        return [t["name"] for t in definitions(member_runtime.current() or {})] + ["execute_ibl", "ask_user_question"] + (["run_command"] if (member_runtime.current() or {}).get("shell_available", False) else []) + (["run_javascript"] if (member_runtime.current() or {}).get("javascript_available", False) else []) + list(EXECUTOR_SELF_TOOLS)
 
     def _build_agent_prompt_split(self, role, consciousness_output=None, execution_memory=""):
         from ibl_access import build_environment
@@ -119,6 +123,11 @@ class MemberRunner(AgentRunner):
                 return {'content': text,
                         'images': [{'base64': i['b64'], 'media_type': i.get('media_type', 'image/png')} for i in images]}
             return json.dumps(result, ensure_ascii=False)
+        from executor_self_tools import EXECUTOR_SELF_TOOLS, execute as execute_self_tool
+        if tool_name in EXECUTOR_SELF_TOOLS:
+            # 이번 턴의 차트·의식 통로·할일에만 닿는다. 키는 공급자 agent_id(=회원 principal 키)와 같다.
+            import principal
+            return execute_self_tool(tool_name, tool_input, agent_id or principal.current().key())
         if tool_name == "ask_user_question":
             import member_runtime
             question = str(tool_input.get("question") or "").strip()
@@ -210,7 +219,7 @@ class MemberRunner(AgentRunner):
         from consciousness_agent import project_framing, validate_framing_focus
         validate_framing_focus(project_framing(value))
 
-    def _run_consciousness(self, user_message, history, execution_memory="", repair=False, revision=None):
+    def _run_consciousness(self, user_message, history, execution_memory="", revision=None):
         from consciousness_agent import ConsciousnessAgent
         agent = ConsciousnessAgent.__new__(ConsciousnessAgent)
         agent._prompt_mtime = None
@@ -227,7 +236,7 @@ class MemberRunner(AgentRunner):
         return agent.process(user_message=user_message, history=history,
             associative_memory=execution_memory, world_pulse="", agent_name="회원도우미",
             agent_role=self._load_role(), agent_notes="", available_tools=self._get_available_tools(),
-            repair=False, revision=revision, validate_framing=self._validate_member_framing)
+            revision=revision, validate_framing=self._validate_member_framing)
 
     def _associate(self, message, **kwargs):
         # 로컬 SQLite 회상은 세션 입구에서 받아 회원 문맥으로만 전달한다 — 주인 기억(1상)은 돌지 않고,

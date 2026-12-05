@@ -22,10 +22,10 @@ def digest(path):
 
 
 def owner_release_boundary():
-    # Explicit owner release may be noninteractive. Test/self-repair execution
-    # must never touch a real private key, even if it has a terminal.
-    if os.environ.get("INDIEBIZ_REPAIR_CHILD") == "1" or os.environ.get("PYTEST_CURRENT_TEST"):
-        raise PermissionError("AUTHORIZATION_REQUIRED: 시험·자동 수리는 개인키 배포를 실행하지 않습니다.")
+    # Explicit owner release may be noninteractive. Test execution must never
+    # touch a real private key, even if it has a terminal.
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        raise PermissionError("AUTHORIZATION_REQUIRED: 시험은 개인키 배포를 실행하지 않습니다.")
 
 
 def run(args, *, cwd=None, env=None, timeout=120):

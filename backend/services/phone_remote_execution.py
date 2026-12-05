@@ -33,11 +33,8 @@ def capabilities():
 def require_owner():
     import principal
     import member_runtime
-    import repair_context
     if not principal.is_owner() or member_runtime.is_member():
         raise PermissionError("phone_execution_owner_required")
-    if repair_context.active():
-        raise PermissionError("phone_execution_has_no_repair_sandbox")
 
 
 def execute(job_id, command, cancelled=None):

@@ -71,4 +71,4 @@ def test_installed_registry_does_not_resurrect_retired_media_names():
     nodes=load_nodes_installed()['nodes']
     for node, name in [('sense','cctv'),('sense','radio'),('sense','webcam'),('self','cctv'),('limbs','radio_favorite')]:
         assert name not in nodes[node]['actions']
-    assert 'cctv' in nodes['limbs']['actions'] and 'radio' in nodes['limbs']['actions']
+    assert 'cctv' in nodes['limbs']['actions']

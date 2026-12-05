@@ -50,16 +50,6 @@ def _foreign_actions(code: str) -> list:
         return []
 
 
-def _filter_foreign_refs(references: str) -> str:
-    """해마 참고 용례에서 남의 어휘가 낀 줄을 뺀다 — 물리 분리 후 맥 해마에 남은
-    phone_only 용례가 컴파일을 남의 몸 어휘로 끌고 가는 것 방지(실측: limbs:phone)."""
-    if not references:
-        return references
-    kept = [ln for ln in references.splitlines()
-            if "<ref " not in ln or not _foreign_actions(ln)]
-    return "\n".join(kept)
-
-
 _PAYLOAD_RE = None
 
 
@@ -86,44 +76,27 @@ def _substitute_payload(code: str, payload) -> str:
 
 
 def _compile(message: str, correction: str = "", payload=None) -> Dict[str, Any]:
-    """자연어 부탁 → 내 사전의 IBL. 몸의 능력에 따라 컴파일러를 고른다.
+    """자연어 부탁 → 내 사전의 IBL.
 
-    능력 축 = **해마**(용례 연상)다, 프로바이더 유무가 아니다 — 폰도 gemini_http
-    프로바이더는 있지만(폰 AI config) 해마가 없어 조종실 번역이 문법 교재만으로
-    폰-동사를 놓친다(실측: '지금 위치' CANNOT). 그래서:
-      - 해마 용례 있음 → 조종실(용례 기반 — 그 몸의 축적이 최선의 근거)
-      - 해마 용례 없음 → 사전-동봉 컴파일(_compile_gemini — 실물 사전이 근거라
-        환각 불가, 사전 작은 몸일수록 싸고 빠름). Gemini 불가(키·네트워크)면 조종실 최후 폴백.
+    먼저 사전-동봉 컴파일(_compile_gemini — 실물 사전이 근거라 환각 불가, 사전 작은 몸일수록
+    싸고 빠름). 그 수단이 없으면(키·네트워크) 조종실 번역기(문법 교재 + translate 기어)로 넘긴다.
 
     correction: 직전 실행 실패의 에러+힌트 — 1회 자가교정 재컴파일용.
     (컴파일은 내 사전·내 책임이므로 교정도 내 쪽 일 — 부탁한 상대는 힌트를 이해할 수 없다.)
     """
-    try:
-        from ibl_usage_rag import IBLUsageRAG
-        references = _filter_foreign_refs(IBLUsageRAG().get_references(message))
-    except Exception:
-        references = ""
-
-    if not references:
-        r = _compile_gemini(message, correction, payload=payload)
-        if r.get("ok") or r.get("compiler") == "gemini":
-            return r  # 성공/정직한 CANNOT 은 신뢰. compiler 없는 실패=수단 부재 → 조종실로.
-
-    return _compile_cockpit(message, correction, references, payload=payload)
+    r = _compile_gemini(message, correction, payload=payload)
+    if r.get("ok") or r.get("compiler") == "gemini":
+        return r  # 성공/정직한 CANNOT 은 신뢰. compiler 없는 실패=수단 부재 → 조종실로.
+    return _compile_cockpit(message, correction, payload=payload)
 
 
-def _compile_cockpit(message: str, correction: str, references: str,
-                     payload=None) -> Dict[str, Any]:
-    """조종실 번역기(해마 용례 + translate 기어) — 해마 있는 몸의 컴파일러."""
+def _compile_cockpit(message: str, correction: str, payload=None) -> Dict[str, Any]:
+    """조종실 번역기(문법 교재 + translate 기어) — 사전-동봉 컴파일 수단이 없을 때의 길."""
     from ibl_translate import IBL_TRANSLATE_TASK, load_ibl_spec, strip_code_fence
     from consciousness_agent import system_ai_call
     prompt = f'사용자 명령: "{message}"\n\n'
     prompt += _payload_note(payload)
-    if references:
-        prompt += ("참고 용례 (내 사전 액션 사용의 근거 — 용례가 무관하면 무시하고 "
-                   f"스펙의 액션으로 직접 번역하라):\n{references}\n\n")
-    else:
-        prompt += "(관련 과거 용례 없음 — 위 6개 노드 지식으로 직접 번역하라.)\n\n"
+    prompt += "(위 6개 노드 지식으로 직접 번역하라.)\n\n"
     if correction:
         prompt += f"직전 번역이 실행에 실패했다. 아래 에러/힌트에 맞춰 수정 번역하라:\n{correction}\n\n"
     prompt += ("위 명령을 IBL 코드로 번역하라. 내 어휘로 수행 불가능한 요청이면 "
@@ -142,7 +115,7 @@ def _compile_cockpit(message: str, correction: str, references: str,
         code = translated_source(raw)
     except Exception as exc:
         return {"ok": False, "error": f"컴파일 실패: {exc}", "compiler": "cockpit"}
-    return {"ok": True, "code": code, "edition": 2, "had_references": bool(references), "compiler": "cockpit"}
+    return {"ok": True, "code": code, "edition": 2, "compiler": "cockpit"}
 
 
 def _own_vocab_lines() -> str:
@@ -224,7 +197,7 @@ def _compile_gemini(message: str, correction: str = "", payload=None) -> Dict[st
         code = translated_source(raw)
     except Exception as exc:
         return {"ok": False, "error": f"컴파일 실패: {exc}", "compiler": "gemini"}
-    return {"ok": True, "code": code, "edition": 2, "had_references": False, "compiler": "gemini"}
+    return {"ok": True, "code": code, "edition": 2, "compiler": "gemini"}
 
 
 def _execute(code: str, payload=None) -> Any:
@@ -415,7 +388,7 @@ def handle_ask(message: str, dry_run: bool = False, from_body: str = "",
                     "error": f"신뢰 레벨({trust_level})이 부탁 수신 최소({ASK_MIN_LEVEL}) 미만입니다."}
 
     # 요청 주체 좁힘(2026-09-14): 신원 있는 부탁은 body:<이웃id> 로 좁혀 컴파일·실행한다 —
-    # 회상(해마·기억지도)이 주인 용례를 내지 않고, RED 그랜트가 열리지 않는다. 좁힘은 전송
+    # 회상(기억지도·선택 기억)이 주인 기억을 내지 않고, RED 그랜트가 열리지 않는다. 좁힘은 전송
     # 관문이 세운 주체(런처 세션=owner) 안에서만 가능하고 넓힐 수 없다. 신원 없는 호출은
     # 소유주 표면이라 그대로 둔다(전송층 인증 통과 = 주인).
     import principal as _principal
@@ -462,7 +435,6 @@ def _handle_ask_scoped(message: str, dry_run: bool, from_body: str, device_id: s
     code = comp["code"]
     if dry_run:
         out = {"success": True, "dry_run": True, "compiled_ibl": code,
-               "had_references": comp.get("had_references"),
                "compiler": comp.get("compiler", "cockpit"),
                "elapsed_ms": int((time.time() - t0) * 1000)}
         _log({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "from": from_body,
@@ -501,7 +473,6 @@ def _handle_ask_scoped(message: str, dry_run: bool, from_body: str, device_id: s
 
     ok = _ok(result)
     out = {"success": ok, "compiled_ibl": code,
-           "had_references": comp.get("had_references"),
            "compiler": comp.get("compiler", "cockpit"),
            "elapsed_ms": int((time.time() - t0) * 1000), "result": result}
     if self_corrected:

@@ -162,6 +162,35 @@ def test_bad_boot_rolls_back_to_previous_generation_and_marks_source(runtime):
     assert (Path(state()["generation_dir"]) / "backend/feature.py").read_text() == "VALUE = 3\n"
 
 
+def test_failed_swap_of_an_applied_turn_is_reverted_in_canonical(runtime):
+    """확정한 턴의 변경이 든 후보가 부팅에 실패하면 현역은 직전 세대로 남고, 복구된 워커가 정본을 턴 전 내용으로 되돌린다.
+
+    되돌림의 각인은 이 가짜 저장소에서 실패한다(도구 패키지가 없다) — 그래도 결말은 적히고 정본은 돌아와야 한다."""
+    import turn_changes as tc
+    from program_boundary import sealed
+    repo, port, launch, state = runtime
+    first = state()
+    flag = repo / "backend/boot_flag.py"
+    tc.open_turn(repo, "t1", agent="fixture", user_origin=True)
+    with tc.writing(repo, "t1", str(flag)):
+        flag.write_text("fail\n")
+    tc.mark_applied(repo, "t1", ["backend/boot_flag.py"],
+                    swap={"paths": {"backend/boot_flag.py": tc.content_sha256(repo, "backend/boot_flag.py")}, "commit": None})
+    tc.close_turn(repo, "t1", sealed=sealed)
+    assert flag.read_text() == "fail\n"            # 확정한 변경은 턴이 닫혀도 남는다
+    eventually(lambda: (state().get("last_result") or {}).get("outcome") == "rolled_back", timeout=90)
+    assert state()["generation_dir"] == first["generation_dir"]
+    swap = eventually(lambda: (lambda s: s if s.get("state") == "reverted" else None)((tc.read(repo, "t1") or {}).get("swap") or {}),
+                      timeout=60)
+    assert flag.read_text() == "ok\n" and swap["restored"] == ["backend/boot_flag.py"] and "boot_failed" in swap["failure"]
+    assert tc.kept(repo)[0]["key"] == "t1" and not tc.awaiting_swap(repo)
+    # 되돌린 정본은 현역 세대와 같다 — 새 후보도, 접수 중단도 없다.
+    time.sleep(5)
+    after = state()
+    assert after["phase"] == "ACTIVE" and after["generation_dir"] == first["generation_dir"]
+    assert http(port, "/health")["status"] == "healthy"
+
+
 def test_syntax_error_in_source_keeps_active_generation(runtime):
     repo, port, launch, state = runtime
     first = state()

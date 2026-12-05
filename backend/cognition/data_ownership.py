@@ -84,14 +84,6 @@ DECLARATIONS: List[tuple] = [
     ("data/phone_manifest.json",    "build_ibl_nodes 산출물",                    "derived"),
     ("data/bodies/**",              "build_body_bundle 산출물",                  "derived"),
 
-    # 해마·학습 (실행기억 = 코퍼스가 몸)
-    ("data/ibl_usage.db",           "해마 코퍼스(ibl_usage_db)",                 "state"),
-    ("data/ibl_hippo_index.json",   "해마 색인 export(파생)",                    "derived"),
-    ("data/ibl_hippo_vecs.f32",     "해마 벡터 export(파생)",                    "derived"),
-    ("data/ibl_history/**",         "명시 이관한 IBL 과거 원문 — 실행·학습 집합 밖", "state"),
-    ("data/training/**",            "학습 코퍼스(gitignore — 몸)",               "state"),
-    ("data/models/**",              "fine-tuned 모델(cloud_training 산출)",      "derived"),
-
     # 기억·인지 상태
     ("data/world_pulse.db",         "World Pulse(pulse_db)",                     "state"),
     ("data/system_ai_memory.db",    "시스템 AI 기억(system_ai_memory)",          "state"),
@@ -148,7 +140,7 @@ DECLARATIONS: List[tuple] = [
     ("data/restart_control/**", "단일 현역 재기동 제어자(상태·요청·결과·커널 잠금)", "state"),
     ("data/restart_control/generations/**", "봉인 실행 세대(generation_store — 코드 사본·의존 복제, 읽기 전용)", "derived"),
     ("data/restart_control/control_base/**", "제어 기반 고정 판본(control_base — 제어자·helper 사본)", "derived"),
-    ("data/system_ai_state/repair_roots/**", "수리 root 원장(repair_root — 단계·시도·소유자·다음 행동)", "state"),
+    ("data/system_ai_state/turn_changes/**", "턴 변경 기록(turn_changes — 앞·뒤 내용·확정·교체 대기·보관된 시도본)", "state"),
     ("data/coding/**", "코딩 앱 상태(과제·사건 DB·과제별 작업 공간·실행 런타임)", "state"),
     ("data/media/**", "미디어 세션 최소 이력(media_store — 토큰·SDP 없음)", "state"),
 

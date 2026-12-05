@@ -8,7 +8,7 @@ import { openPhoto, openPCManager, openLecture, openExternalLink } from '../lib/
  * 2026-07-05: 자율주행 데스크탑의 개인화(자유 배치·휴지통·폴더)를 앱모드에 이식.
  *   - 자유 배치: 아이콘을 끌어 원하는 곳에 둔다 (DraggableIcon 재사용)
  *   - 앱저장소: 전체 카탈로그에서 골라 홈에 추가 (removed 에서 뺌)
- *   - 휴지통: 홈에서 빼서 앱저장소로 되돌림 + 앱이 쌓은 데이터 초기화 (soft reset)
+ *   - 휴지통: 홈에서 빼서 앱저장소로 되돌림 + 활성 원장에 끄기 저장
  *   - 폴더: 아이콘을 폴더로 끌어 정리
  * 상태 = 백엔드 launcher_app_layout.json (data/lib api.getAppLayout/saveAppLayout).
  * 카탈로그(무엇이 존재하나)와 레이아웃(어떻게 배치했나)의 분리 — 새 app: 블록은
@@ -44,6 +44,7 @@ type App = Instrument;
 
 // escape hatch: 매니페스트보다 풍부한 데스크탑 전용 컴포넌트가 있으면 그걸 쓴다.
 const OVERRIDES: Record<string, ReactNode> = {
+  newspaper: <NewspaperInstrument />,
   phone_control: <PhoneControlInstrument />,
   ytmusic: <YtMusicInstrument />,       // 다운로드·큐 통합 UI(youtube=pc_only)
 };
@@ -63,13 +64,12 @@ const STATIC_DOMAINS: Domain[] = [
   {
     id: 'newspaper', icon: '📰', label: '신문',
     instruments: [
-      { id: 'newspaper', icon: '📰', label: '신문', el: <NewspaperInstrument /> },
+      { id: 'newspaper', icon: '📰', label: '신문' },
     ],
   },
   {
     id: 'device', icon: '🖥️', label: '내 기기',
     instruments: [
-      { id: 'photo', icon: '📷', label: '사진', onOpen: () => openPhoto() },
       { id: 'mac_control', icon: '🖥️', label: '맥 컨트롤', el: <PCControlInstrument key="darwin" platform="darwin" /> },
       { id: 'windows_control', icon: '💻', label: 'Windows 컨트롤', el: <PCControlInstrument key="windows" platform="windows" /> },
       { id: 'files', icon: '🖥️', label: '시스템', onOpen: () => openPCManager() },  // 2026-09-03 파일→시스템(탐색·분석·시스템·기억 판 한 창). id 는 저장된 배치 보존을 위해 유지
@@ -95,7 +95,7 @@ const STATIC_DOMAINS: Domain[] = [
 // 홈 그리드 기본 배치 순서 (평탄화된 앱 id 기준 — 사용자 레이아웃이 없는 첫 실행/신규 앱의 자동 자리).
 const HOME_ORDER = [
   'realty', 'commercial', 'book', 'obsidian', 'calendar', 'newspaper', 'photo', 'files', 'launch',
-  'lecture', 'document', 'spreadsheet', 'invest', 'restaurant', 'directions', 'weather', 'culture', 'radio', 'ytmusic', 'forage',
+  'lecture', 'document', 'spreadsheet', 'invest', 'restaurant', 'directions', 'weather', 'culture', 'ytmusic', 'forage',
 ];
 
 // STATIC 도메인을 평탄한 앱 목록으로 — instruments 있으면 각각을 앱으로, 없으면(onOpen 도메인)
@@ -105,18 +105,19 @@ function staticAppsFrom(manById: Map<string, AppInstrument>): App[] {
     d.instruments.length === 0
       ? [{ id: d.id, icon: d.icon, label: d.label, onOpen: d.onOpen }]
       : d.instruments
-          .filter((ins) => !ins.soon)
+          .filter((ins) => !ins.soon && (ins.onOpen || ins.el || manById.has(ins.id)))
           .map((ins) => {
             const inst = manById.get(ins.id);
             return {
               id: ins.id, icon: ins.icon, label: ins.label, onOpen: ins.onOpen,
-              el: ins.el ?? (inst ? <GenericInstrument instrument={inst} /> : undefined),
+              el: ins.el ?? OVERRIDES[ins.id] ?? (inst ? <GenericInstrument instrument={inst} /> : undefined),
             };
           })
   );
 }
 
 function manifestToApp(inst: AppInstrument): App {
+  if (inst.id === 'photo') return { id: inst.id, icon: inst.icon, label: inst.name, onOpen: () => openPhoto() };
   return { id: inst.id, icon: inst.icon, label: inst.name, el: OVERRIDES[inst.id] ?? <GenericInstrument instrument={inst} /> };
 }
 
@@ -208,7 +209,7 @@ export function ActionDesktop({ openAppId, openNonce }: { openAppId?: string | n
   const folderRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const loadManifest = useCallback(() => {
-    return fetch(`${BACKEND_ORIGIN}/launcher/instruments`)
+    return fetch(`${BACKEND_ORIGIN}/launcher/instruments?include_sleeping_apps=true`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       // ★window focus 마다 재조회하지만(새 앱 반영), 내용이 같으면 *같은 배열 참조를 유지*한다.
       //  새 배열로 갈아끼우면 APPS(useMemo dep) → 계기 el → GenericInstrument → ModePane 이
@@ -287,25 +288,25 @@ export function ActionDesktop({ openAppId, openNonce }: { openAppId?: string | n
     const key = `${openNonce ?? 0}:${openAppId}`;
     if (deepLinkRef.current === key) return;
     const a = APPS.find((x) => x.id === openAppId);
-    if (!a) return;  // 매니페스트 아직 로드 전 — 다음 렌더에서 재시도
+    if (!a || layout.removed.includes(a.id) || layout.uninstalled?.includes(a.id)) return;  // 매니페스트 아직 로드 전 — 다음 렌더에서 재시도
     deepLinkRef.current = key;
     if (a.onOpen) { a.onOpen(); setOpenId(null); }  // 네이티브 창 — 앱 홈은 그대로
     else if (a.el) setOpenId(a.id);                 // 인라인 → 바로 레벨2
     else setOpenId(null);
-  }, [openAppId, openNonce, APPS]);
+  }, [openAppId, openNonce, APPS, layout.removed, layout.uninstalled]);
 
   const folderTargets = useMemo(() => Object.keys(layout.folders), [layout.folders]);
 
-  // 완전 삭제(uninstalled)된 앱은 카탈로그에서 아예 뺀다 — 홈·앱저장소 어디에도 안 나옴.
-  const catalog = useMemo(
-    () => APPS.filter((a) => !(layout.uninstalled || []).includes(a.id)),
-    [APPS, layout.uninstalled]
+  const sleepingApps = useMemo(
+    () => [...new Set([...layout.removed, ...(layout.uninstalled || [])])],
+    [layout.removed, layout.uninstalled]
   );
+  const catalog = APPS;
 
   // 홈에 실제로 놓인 것: 카탈로그 중 removed 아니고 폴더에도 안 든 것 + 폴더 아이콘들
   const homeApps = useMemo(
-    () => catalog.filter((a) => !layout.removed.includes(a.id) && !layout.membership[a.id]),
-    [catalog, layout.removed, layout.membership]
+    () => catalog.filter((a) => !sleepingApps.includes(a.id) && !layout.membership[a.id]),
+    [catalog, sleepingApps, layout.membership]
   );
 
   // 앱의 *고정* 자리 인덱스 = 전체 카탈로그(APPS) 내 순서. 폴더 이동/제거로 홈 목록이 줄어도
@@ -375,9 +376,8 @@ export function ActionDesktop({ openAppId, openNonce }: { openAppId?: string | n
   const demoteApp = (id: string) =>
     mutate((l) => { l.promoted = (l.promoted || []).filter((x) => x !== id); return l; });
 
-  // 제거(우클릭 메뉴): 앱 → 앱저장소로 되돌림 + 데이터 초기화(soft reset). 폴더 → 해체(자식은 홈으로).
+  // 제거(우클릭 메뉴): 앱 → 앱저장소로 되돌림. 폴더 → 해체(자식은 홈으로).
   const removeApp = (id: string) => {
-    api.resetApp(id).catch((e) => console.error('앱 초기화 실패:', e)); // 앱이 쌓은 데이터 지우기
     mutate((l) => {
       if (!l.removed.includes(id)) l.removed.push(id);
       delete l.positions[id];
@@ -395,20 +395,11 @@ export function ActionDesktop({ openAppId, openNonce }: { openAppId?: string | n
     });
 
   const addFromStore = (id: string) =>
-    mutate((l) => { l.removed = l.removed.filter((x) => x !== id); return l; });
-
-  // 완전 삭제 — 카탈로그에서 영구 제거 + 데이터 초기화. 홈·앱저장소 어디에도 안 나옴.
-  const uninstallApp = (id: string) => {
-    api.resetApp(id).catch((e) => console.error('앱 초기화 실패:', e));
     mutate((l) => {
-      if (!(l.uninstalled || []).includes(id)) l.uninstalled = [...(l.uninstalled || []), id];
       l.removed = l.removed.filter((x) => x !== id);
-      l.promoted = (l.promoted || []).filter((x) => x !== id);  // 완전 삭제 → 바에서도 제거
-      delete l.positions[id];
-      delete l.membership[id];
+      l.uninstalled = (l.uninstalled || []).filter((x) => x !== id);
       return l;
     });
-  };
 
   // window.prompt 는 Electron 에서 미지원(항상 null) → 폴더를 바로 만들고 인라인 이름변경으로 진입.
   const createFolder = () => {
@@ -496,18 +487,18 @@ export function ActionDesktop({ openAppId, openNonce }: { openAppId?: string | n
     );
   }
 
-  // 앱저장소 — 카탈로그(완전삭제 제외)에서 골라 홈에 추가 / × 로 완전 삭제
+  // 앱저장소에서 활성 선택을 바꾼다.
   if (storeOpen) {
     return (
-      <AppStore domains={catalog} removed={layout.removed} onBack={() => setStoreOpen(false)}
-        onAdd={addFromStore} onUninstall={uninstallApp} />
+      <AppStore domains={catalog} removed={sleepingApps} onBack={() => setStoreOpen(false)}
+        onAdd={addFromStore} onSleep={removeApp} />
     );
   }
 
   // 폴더 열림 — 그 폴더에 든 앱들
   const openFolder = openFolderId ? layout.folders[openFolderId] : null;
   if (openFolderId && openFolder) {
-    const members = APPS.filter((a) => layout.membership[a.id] === openFolderId);
+    const members = APPS.filter((a) => !sleepingApps.includes(a.id) && layout.membership[a.id] === openFolderId);
     return (
       <div className="absolute inset-0 flex flex-col">
         <BackBar onBack={() => setOpenFolderId(null)} crumbs={[`${openFolder.icon} ${openFolder.label}`]} />
@@ -658,14 +649,12 @@ export function ActionDesktop({ openAppId, openNonce }: { openAppId?: string | n
 }
 
 // ===== 앱저장소 =====
-function AppStore({ domains, removed, onBack, onAdd, onUninstall }: {
-  domains: App[]; removed: string[]; onBack: () => void; onAdd: (id: string) => void; onUninstall: (id: string) => void;
+function AppStore({ domains, removed, onBack, onAdd, onSleep }: {
+  domains: App[]; removed: string[]; onBack: () => void; onAdd: (id: string) => void; onSleep: (id: string) => void;
 }) {
-  const [confirmId, setConfirmId] = useState<string | null>(null);
   // 우클릭 컨텍스트 메뉴 — 박스에 상시 버튼 대신(오클릭 완전삭제 방지). 데스크탑 홈과 같은 패턴.
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   const [codeView, setCodeView] = useState<{ label: string; path: string; code: string } | null>(null);
-  const confirmApp = domains.find((d) => d.id === confirmId) || null;
   const menuApp = menu ? (domains.find((d) => d.id === menu.id) || null) : null;
   const menuRemoved = menu ? removed.includes(menu.id) : false;
   const openCode = async (id: string, label: string) => {
@@ -704,7 +693,7 @@ function AppStore({ domains, removed, onBack, onAdd, onUninstall }: {
         </div>
       </div>
 
-      {/* 우클릭 컨텍스트 메뉴 — 추가(저장소에 있을 때) / 완전 삭제 */}
+      {/* 우클릭으로 켜기와 끄기 */}
       {menu && menuApp && (
         <div className="fixed z-50 bg-white rounded-lg shadow-lg border border-stone-200 py-1 text-sm text-stone-700 min-w-[150px]"
           style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()}>
@@ -715,8 +704,8 @@ function AppStore({ domains, removed, onBack, onAdd, onUninstall }: {
             <button className="block w-full text-left px-4 py-1.5 hover:bg-stone-100"
               onClick={() => { onAdd(menu.id); setMenu(null); }}>＋ 홈에 추가</button>
           )}
-          <button className="block w-full text-left px-4 py-1.5 hover:bg-stone-100 text-red-600"
-            onClick={() => { setConfirmId(menu.id); setMenu(null); }}>완전 삭제</button>
+          {!menuRemoved && <button className="block w-full text-left px-4 py-1.5 hover:bg-stone-100"
+            onClick={() => { onSleep(menu.id); setMenu(null); }}>앱 끄기</button>}
         </div>
       )}
 
@@ -735,26 +724,7 @@ function AppStore({ domains, removed, onBack, onAdd, onUninstall }: {
         </div>
       )}
 
-      {/* 완전 삭제 확인 */}
-      {confirmApp && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/30" onClick={() => setConfirmId(null)}>
-          <div className="bg-white rounded-2xl shadow-xl border border-stone-200 p-6 max-w-sm mx-4" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center gap-2 text-stone-800 font-medium mb-2">
-              <span className="text-2xl">{confirmApp.icon}</span> {staticAppLabel(confirmApp)}
-            </div>
-            <p className="text-sm text-stone-600 leading-relaxed">
-              <b className="text-red-600">{staticAppLabel(confirmApp)}</b> 앱을 완전 삭제하시겠습니까?<br />
-              쌓인 데이터가 초기화되고 앱저장소에서도 사라집니다.
-            </p>
-            <div className="mt-5 flex justify-end gap-2">
-              <button onClick={() => setConfirmId(null)}
-                className="px-4 py-1.5 rounded-lg text-sm text-stone-600 hover:bg-stone-100">취소</button>
-              <button onClick={() => { onUninstall(confirmApp.id); setConfirmId(null); }}
-                className="px-4 py-1.5 rounded-lg text-sm bg-red-600 text-white hover:bg-red-700">완전 삭제</button>
-            </div>
-          </div>
-        </div>
-      )}
+
     </div>
   );
 }

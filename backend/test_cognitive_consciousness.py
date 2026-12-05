@@ -1,4 +1,4 @@
-"""요청 분류와 해마 회상은 분리한다. 고점수도 분류·기억 주입을 우회하지 않는다."""
+"""요청 분류는 분류기 하나가 정한다 — 명시 태그와 의식 OFF 만 분류기를 건너뛴다."""
 import boot_paths  # noqa: F401
 from types import SimpleNamespace
 
@@ -8,32 +8,31 @@ from cognitive_consciousness import CognitiveConsciousnessMixin
 from agent_pipeline import CognitivePipelineMixin
 
 
-@pytest.mark.parametrize("score", [0.0, 0.85, 0.99, 1.0])
 @pytest.mark.parametrize("decision", ["EXECUTE", "THINK", "SESSION_RESET"])
-def test_high_recall_keeps_classifier_decision(monkeypatch, score, decision):
+def test_classifier_decision_is_returned_as_is(monkeypatch, decision):
     runner = CognitiveConsciousnessMixin()
     calls = []
     monkeypatch.setattr("model_resolver.consciousness_enabled", lambda: True)
     runner._classify_request = lambda message: calls.append(message) or decision
-    assert runner._decide_request_type("티비꺼줘", score, "return [self:time]{}") == (decision, None)
+    assert runner._decide_request_type("티비꺼줘") == (decision, None)
     assert len(calls) == 1 and "티비꺼줘" in calls[0]
 
 
 @pytest.mark.parametrize("message,decision", [
     ("#think 확인해", "THINK"), ("#execute 확인해", "EXECUTE"),
-    ("#repair 고쳐", "REPAIR"),
+    ("#repair 고쳐", "THINK"),   # 수리 분류는 없다 — 옛 태그는 의식을 거치는 평소 턴이다
 ])
 def test_explicit_route_remains_authoritative(monkeypatch, message, decision):
     runner = CognitiveConsciousnessMixin()
     runner._classify_request = lambda _: pytest.fail("명시 태그는 분류를 우회한다")
-    assert runner._decide_request_type(message, 1.0, "return [self:time]{}") == (decision, None)
+    assert runner._decide_request_type(message) == (decision, None)
 
 
 def test_consciousness_off_keeps_ordinary_execute(monkeypatch):
     runner = CognitiveConsciousnessMixin()
     monkeypatch.setattr("model_resolver.consciousness_enabled", lambda: False)
     runner._classify_request = lambda _: pytest.fail("의식 OFF는 분류를 우회한다")
-    assert runner._decide_request_type("티비꺼줘", 1.0, "return [self:time]{}") == ("EXECUTE", None)
+    assert runner._decide_request_type("티비꺼줘") == ("EXECUTE", None)
 
 
 @pytest.mark.parametrize("system", [False, True])
@@ -68,7 +67,7 @@ def test_off_passes_natural_language_without_reset_or_model(monkeypatch, message
     monkeypatch.setattr("model_resolver.consciousness_enabled", lambda: False)
     monkeypatch.setattr("providers.clear_cli_sessions_for_agent", lambda *a: pytest.fail("자동 초기화"))
     runner._classify_request = lambda _: pytest.fail("OFF에 분류 모델 추가")
-    assert runner._decide_request_type(message, 0.0, "") == ("EXECUTE", None)
+    assert runner._decide_request_type(message) == ("EXECUTE", None)
 
 
 if __name__ == "__main__":

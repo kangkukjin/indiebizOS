@@ -163,7 +163,7 @@
 - 2026-10-29 실측: 앱의 덱 영상 출력(media_producer·lecture_workspace 패키지)에는 음량 정규화가 없다. 실측한 내보낸 나레이션 영상 6개의 음량은 −26~−30 LUFS로 작았다.
 - 2026-09-05 실측: '글자 얹기'(overlay_text)는 백엔드가 아니라 프론트에서 막혀 있었다 — `frontend/src/components/lecture/chat.tsx:66-68` 의 `focusBaked = native|composite|image` 블록 안에만 버튼이 있어 `layout:"custom"`(HTML) 슬라이드에는 렌더 자체가 안 됐다.
 - 2026-09-05 실측: 한 덱 안에 native/image/composite/custom 이 섞여 있으면(해당 강의 s064·s066만 custom) 특정 순번 슬라이드에서만 옵션이 사라지는 형태로 증상이 나타난다 — 슬라이드 번호가 아니라 그 장의 layout 을 먼저 실측할 것.
-- 2026-09-05 실측: #repair 로 만든 수정이 격리 사본(proposal-20260905_162707 워크트리)에만 쌓여 있으면 시스템을 재기동해도 라이브 코드에는 없다 — '재기동했는데 그대로'는 코드 미적용을 먼저 의심해야 한다.
+- 패키지 코드를 고쳤는데 '재기동했는데 그대로'면 그 변경이 확정(`[self:patch]{op:"apply"}`)됐고 세대 교체 통지가 왔는지부터 본다 — 확정하지 않은 변경은 턴이 끝날 때 되돌려지고 운영에는 오르지 않는다(2026-09-05 실측의 지금 판).
 - 2026-08-29 실측: data/criteria/ 에는 visual_base.yaml·web.yaml·sheet.yaml 3개뿐 — 슬라이드 전용 기준 파일이 없다(§1 메시지 큐레이션은 산문 지침으로만 존재하고 데이터화된 기준이 아니다).
 - 2026-08-29 실측: 실측 규모: media_producer 핸들러 6,115줄 / lecture_workspace 4,677줄 / web-builder 2,278줄 — 슬라이드 어휘층 두께는 전용 도구와 견줄 수준이고, 품질 열세의 병목은 어휘가 아니다.
 

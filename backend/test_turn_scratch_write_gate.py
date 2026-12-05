@@ -1,7 +1,7 @@
 """평소 턴의 ~turn 쓰기가 몸의 쓰기 관문을 지난다 (에피소드 6756).
 
-기존 시험은 턴 작업 폴더를 몸 밖(tmp)에 두거나 수리 그랜트를 켜 두었다. 그래서 그랜트 없는 턴이
-몸 안의 data/script_runs/transient/<턴>/work 에 쓰는 운영 경로를 한 번도 돌지 않았고, 관문의
+기존 시험은 턴 작업 폴더를 몸 밖(tmp)에 두었다. 그래서 평소 턴이 몸 안의
+data/script_runs/transient/<턴>/work 에 쓰는 운영 경로를 한 번도 돌지 않았고, 관문의
 둘째 검사가 그 폴더를 '실행 영수증'으로 거절하는 결함이 2026-11-23~28 운영에서만 드러났다.
 """
 import json
@@ -9,12 +9,12 @@ from pathlib import Path
 
 import boot_paths  # noqa: F401
 import pytest
-from test_repair_staging import _load_handler, _make_repo
+from test_essentials_support import load_handler as _load_handler, make_repo as _make_repo
 
 
 @pytest.fixture
 def ordinary_turn(tmp_path, monkeypatch):
-    """수리 그랜트·수리 사본 없이, 주인의 평소 업무 턴이 몸 안의 작업 폴더를 쓴다."""
+    """주인의 평소 업무 턴이 몸 안의 작업 폴더를 쓴다."""
     import execution_turn
     from script_workspace import request_scope, workspace
     from thread_context import actor_context
@@ -23,7 +23,6 @@ def ordinary_turn(tmp_path, monkeypatch):
     (repo / 'frontend').mkdir()  # 관문은 backend+frontend 가 함께 있는 폴더를 몸의 뿌리로 본다
     handler = _load_handler()
     monkeypatch.setattr(handler, '_REPO_ROOT', repo)
-    monkeypatch.setattr(handler, '_red_grant_active', lambda: None)
     monkeypatch.setattr('model_resolver.get_base_path', lambda: repo)
     for name in ('get_base_path', 'get_source_root', 'get_code_root'):
         monkeypatch.setattr('runtime_utils.' + name, lambda: repo)
@@ -49,7 +48,7 @@ def test_turn_scratch_lives_inside_the_body_and_the_gate_sees_it(ordinary_turn):
     repo, handler, call, work = ordinary_turn
     assert work.is_relative_to(repo / 'data/script_runs/transient'), work
     # 관문이 이 저장소를 몸으로 알아본다 — 못 알아보면 아래 시험들이 관문을 지나지 않고 통과한다.
-    refused = handler._red_zone_violation(str(repo / 'data/script_runs/registry.json'))
+    refused = handler._write_refusal(str(repo / 'data/script_runs/registry.json'))
     assert refused and refused.startswith('Error'), refused
 
 
@@ -76,11 +75,11 @@ def test_ordinary_turn_writes_reads_and_edits_its_scratch(ordinary_turn):
 def test_gate_still_refuses_receipts_and_other_turns(ordinary_turn):
     """예외는 이 턴의 work 폴더뿐이다 — 옆의 실행 영수증과 다른 턴의 작업 폴더는 그대로 거절."""
     repo, handler, call, work = ordinary_turn
-    assert handler._red_zone_violation(str(work / 'a.json')) is None
+    assert handler._write_refusal(str(work / 'a.json')) is None
     receipt = work.parent / 'receipt.json'
     other = work.parent.parent / ('f' * 64) / 'work' / 'a.json'
     for path in (receipt, other, repo / 'data/script_runs/registry.json'):
-        refused = handler._red_zone_violation(str(path))
+        refused = handler._write_refusal(str(path))
         assert refused and refused.startswith('Error'), (path, refused)
     denied = call('write_file', {'path': str(receipt), 'content': 'x'})
     assert not denied['success'] and not receipt.exists(), denied

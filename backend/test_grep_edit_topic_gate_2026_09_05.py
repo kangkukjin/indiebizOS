@@ -1,17 +1,15 @@
-"""ep2835·2836 검토 수리 3건 회귀 (2026-09-05, 사용자 판정 "세 가지 다 고쳐줘").
+"""ep2835·2836 검토 수리 회귀 (2026-09-05, 사용자 판정 "세 가지 다 고쳐줘").
 
   G1  [self:grep] 은 로그(*.log·회전본 *.log.N)·_backups·.worktrees·spill 을 기본 제외하고 봉투 `excluded` 로 신고한다.
       include_logs:true 면 로그가 다시 모집단에 든다(rg 경로·파이썬 경로 둘 다 — 한글 패턴으로 파이썬 경로를 강제).
   E1  [self:edit] replace_all:true 는 old_string 이 여러 곳이어도 전부 바꾸고 교체 수를 말한다.
       기본(false)은 종전대로 거절하되 replace_all 을 안내한다.
-  T1  hippo_tree.settle_topic — 새 하위 가지 제안은 되풀이(TOPIC_BIRTH_MIN)가 증명될 때까지 조상 가지에 기록되고,
-      기존 가지·새 최상위 가지는 그대로 통과한다. 원장은 트리 폴더 안 `_topic_proposals.json`.
-임시 폴더·임시 트리만 만진다(실 트리·실 DB 무접촉). 실행: .venv/bin/python -m pytest backend/test_grep_edit_topic_gate_2026_09_05.py -q
+임시 폴더만 만진다. 실행: .venv/bin/python -m pytest backend/test_grep_edit_topic_gate_2026_09_05.py -q
 """
 import importlib.util
 import json
 import os
-import sqlite3
+import subprocess
 import sys
 
 import pytest
@@ -91,41 +89,16 @@ def test_e1_declared_in_vocabulary():
 # ---------------------------------------------------------------- E2 편집 결과가 반영 사실을 말한다
 def test_e2_edit_result_states_live_effect(tmp_path):
     out, _ = _edit(tmp_path, replace_all=True)
-    assert "라이브 파일에 즉시 반영됨" in out and "apply 불필요" in out          # 비-RED(임시 폴더) — 몸이 구역 사실을 말한다
-    H = _load("handler")
-    n = H.live_effect_note
-    assert "/packages/reload" in n("/x/data/packages/installed/tools/web/handler.py")
-    assert "재기동" in n("/x/data/packages/installed/tools/web/tool_http.py")
-    assert "빌드" in n("/x/data/packages/installed/tools/web/ibl_actions.yaml")
-    assert "즉시 반영" in n("/x/data/guides/blog.md")
-
-
-# ---------------------------------------------------------------- T1 가지 출생 관문
-def _mk_db(path):
-    conn = sqlite3.connect(path)
-    conn.execute("CREATE TABLE ibl_examples (id INTEGER PRIMARY KEY AUTOINCREMENT, intent TEXT, ibl_code TEXT, nodes TEXT, "
-                 "category TEXT DEFAULT 'single', difficulty INTEGER, source TEXT, success_count INTEGER DEFAULT 0, "
-                 "fail_count INTEGER DEFAULT 0, tags TEXT, created_at TEXT, updated_at TEXT, avg_ms REAL, avg_tokens REAL, "
-                 "topic TEXT DEFAULT '', alias TEXT DEFAULT '', returns TEXT DEFAULT '')")
-    conn.execute("INSERT INTO ibl_examples (intent, ibl_code, topic, created_at, updated_at) VALUES ('x', '[self:time]{}', '개발', '2026-09-05', '2026-09-05')")
-    conn.execute('CREATE VIEW ibl_current_examples AS SELECT * FROM ibl_examples')
-    conn.commit(); conn.close()
-
-
-def test_t1_new_subtopic_needs_repetition(tmp_path, monkeypatch):
-    import hippo_tree as HT
-    db = str(tmp_path / "usage.db"); _mk_db(db)
-    monkeypatch.setattr(HT, "DOC_DIR", str(tmp_path / "tree"))
-    assert HT.settle_topic("개발", db)[0] == "개발"                          # 기존 가지 통과
-    assert HT.settle_topic("여행", db)[0] == "여행"                          # 새 최상위 가지 통과
-    t, note = HT.settle_topic("개발/설정 값 올리기", db)
-    assert t == "개발" and "1회째" in note                                   # 첫 제안 → 조상
-    ledger = json.load(open(os.path.join(str(tmp_path / "tree"), HT.PROPOSALS_NAME), encoding="utf-8"))
-    assert ledger == {"개발/설정 값 올리기": 1}
-    t2, note2 = HT.settle_topic("개발/설정 값 올리기", db)
-    assert t2 == "개발/설정 값 올리기" and "출생" in note2                    # 되풀이 → 출생
-    assert "개발/설정 값 올리기" not in json.load(open(os.path.join(str(tmp_path / "tree"), HT.PROPOSALS_NAME), encoding="utf-8"))
-    assert HT.settle_topic("개발/설정 값 올리기/세부", db)[0] == "개발"       # 깊이 3 도 같은 규칙, 가장 가까운 기존 조상
+    assert "파일에 반영됨" in out                                              # 정본 밖(임시 폴더) — 그 사실만 말한다
+    import write_gate
+    home = tmp_path / "home"
+    (home / "backend").mkdir(parents=True)
+    (home / "frontend").mkdir()                                              # 몸의 모양(backend+frontend)
+    (home / "data/guides").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(home)], check=True)
+    n = lambda relative: write_gate.effect_note(str(home / relative), str(home))
+    assert "다음 세대 교체" in n("backend/x.py")                               # 봉인 세대의 원천(턴 밖)
+    assert "즉시 반영" in n("data/guides/blog.md")                             # 봉인 세대 밖 — 교체 없음
 
 
 if __name__ == "__main__":

@@ -1,13 +1,5 @@
-[2025-12-31 05:14:29] PROJECT_CREATED: 나의 프로젝트 (ID: 나의 프로젝트)
-[2025-12-31 05:38:05] PROJECT_CREATED: 테스트프로젝트 (ID: 테스트프로젝트)
-[2025-12-31 05:39:38] PROJECT_CREATED: 임시 (ID: 임시)
-[2026-01-02 11:34:39] PROJECT_CREATED: 하드웨어 (ID: 하드웨어)
 [2026-01-02 17:30:00] TOOL_ADDED: safe_shell (system_essentials) - 안전한 쉘 명령어 실행 도구
 [2026-01-02 17:30:00] TOOL_UPDATED: pc-manager - subprocess 타임아웃 추가, df/du 명령어 사용으로 성능 개선
-[2026-01-02 21:31:09] PROJECT_CREATED: 정보 (ID: 정보)
-[2026-01-03 19:41:59] PROJECT_RENAMED: 정보 사본 -> 나의 신문사
-[2026-01-04 11:44:40] PROJECT_RENAMED: 1 사본 -> Youtube
-[2026-01-04 22:33:01] PROJECT_CREATED: 나를 지키는 공간 (ID: 나를 지키는 공간)
 [2026-01-06 04:30:00] BUG_FIX: api_agents.py - FastAPI 라우트 순서 수정
   - /projects/{project_id}/agents/role-descriptions 라우트를 {agent_id} 라우트 앞으로 이동
   - 역할 설명 저장 시 [object Object] 오류 해결
@@ -19,27 +11,6 @@
   - technical.md: API 엔드포인트 전체 목록, 라우트 순서 주의사항 추가
   - packages.md: 도구/확장 패키지 분리, 현재 설치 목록 갱신
   - inventory.md: 프로젝트별 에이전트 현황 추가, 휴지통 목록 추가
-[2026-01-06 17:14:23] PROJECT_CREATED: 금융투자 (ID: 금융투자)
-[2026-01-06 17:14:23] PROJECT_CREATED: 금융투자 (ID: 금융투자)
-[2026-01-06 17:14:40] PROJECT_CREATED: 의료 (ID: 의료)
-[2026-01-06 17:14:40] PROJECT_CREATED: 의료 (ID: 의료)
-[2026-01-06 17:14:58] PROJECT_CREATED: 부동산 (ID: 부동산)
-[2026-01-06 17:14:58] PROJECT_CREATED: 부동산 (ID: 부동산)
-[2026-01-06 17:15:11] PROJECT_CREATED: 창업 (ID: 창업)
-[2026-01-06 17:15:11] PROJECT_CREATED: 창업 (ID: 창업)
-[2026-01-06 17:15:23] PROJECT_CREATED: 해외 (ID: 해외)
-[2026-01-06 17:15:23] PROJECT_CREATED: 해외 (ID: 해외)
-[2026-01-07 09:43:02] PROJECT_RENAMED: 금융투자 -> 자산관리
-[2026-01-07 15:34:07] PROJECT_CREATED: 컨설턴트미 (ID: 컨설턴트미)
-[2026-01-07 15:34:07] PROJECT_CREATED: 컨설턴트미 (ID: 컨설턴트미)
-[2026-01-07 20:09:11] PROJECT_CREATED: 미2 (ID: 미2)
-[2026-01-07 20:09:11] PROJECT_CREATED: 미2 (ID: 미2)
-[2026-01-08 10:50:34] PROJECT_CREATED: 1+1 (ID: 1+1)
-[2026-01-08 10:50:34] PROJECT_CREATED: 1+1 (ID: 1+1)
-[2026-01-08 10:58:24] PROJECT_CREATED: 테스트프로젝트 (ID: 테스트프로젝트)
-[2026-01-08 10:58:24] PROJECT_CREATED: 테스트프로젝트 (ID: 테스트프로젝트)
-[2026-01-08 11:25:16] PROJECT_CREATED: 1+1 (ID: 1+1)
-[2026-01-08 11:25:16] PROJECT_CREATED: 1+1 (ID: 1+1)
 [2026-01-08 16:30:00] FEATURE_ADDED: 비즈니스 관리 시스템 (kvisual-mcp 통합)
   - business_manager.py: 비즈니스/이웃/메시지 관리 매니저
   - api_business.py: 비즈니스 관련 API 엔드포인트
@@ -63,10 +34,6 @@
   - architecture.md: 비즈니스/채널/자동응답 컴포넌트 추가, 데이터 흐름 다이어그램
   - inventory.md: 확장 패키지 목록, 비즈니스 DB 테이블 추가
   - technical.md: 비즈니스/이웃/메시지/채널/자동응답 API 엔드포인트 추가
-[2026-01-08 16:51:52] PROJECT_CREATED: 오락실 (ID: 오락실)
-[2026-01-08 16:51:52] PROJECT_CREATED: 오락실 (ID: 오락실)
-[2026-01-08 17:45:42] PROJECT_CREATED: 요리사 (ID: 요리사)
-[2026-01-08 17:45:42] PROJECT_CREATED: 요리사 (ID: 요리사)
 [2026-01-08 21:00:00] FEATURE_ADDED: 위임 체인 시스템 (Delegation Chain System)
   - agent_runner.py: 위임 컨텍스트 복원 로직 추가
     - 보고 메시지 수신 시 delegation_context 자동 복원
@@ -86,12 +53,6 @@
   - prompt_generator.py: 위임 체인 및 병렬 위임 가이드 추가
 [2026-01-08 21:00:00] DOCS_UPDATED: system_docs 업데이트
   - architecture.md: 위임 체인 시스템 섹션 추가, 에이전트 간 협업 흐름 다이어그램
-[2026-01-09 13:05:27] PROJECT_CREATED: 다방 (ID: 다방)
-[2026-01-09 13:05:27] PROJECT_CREATED: 다방 (ID: 다방)
-[2026-01-09 16:59:52] PROJECT_CREATED: 리리 (ID: 리리)
-[2026-01-09 16:59:52] PROJECT_CREATED: 리리 (ID: 리리)
-[2026-01-10 01:20:38] PROJECT_CREATED: 12 (ID: 12)
-[2026-01-10 01:20:38] PROJECT_CREATED: 12 (ID: 12)
 [2026-01-10 09:00:00] FEATURE_ADDED: 다중채팅방 시스템 개선
   - 다중채팅방을 별도 창으로 열기 (프로젝트 창처럼)
   - 전체시작/전체중단 버튼 추가
@@ -105,10 +66,6 @@
   - 카카오 로컬 API 기반 맛집/음식점 검색 도구
   - 키워드, 위치, 반경, 정렬 기준 지원
   - 음식점명, 카테고리, 주소, 전화번호, 카카오맵 URL 반환
-[2026-01-11 08:32:58] PROJECT_RENAMED: 정보 -> 블로그
-[2026-01-11 08:33:10] PROJECT_CREATED: 정보통 (ID: 정보통)
-[2026-01-11 08:33:10] PROJECT_CREATED: 정보통 (ID: 정보통)
-[2026-01-11 08:33:22] PROJECT_RENAMED: 정보통 -> 정보센터
 [2026-01-12 00:00:00] PROMPT_ENGINEERING: 자동응답 프롬프트 개선 (CoT + Few-shot 적용)
   - ai_judgment.py: 4가지 판단 예시 추가, 단계별 사고과정 유도
     - 예시: 서비스 문의, 개인 대화, 구매 문의, 스팸
@@ -126,23 +83,10 @@
   - 중소벤처기업부 지원사업 조회
 [2026-01-12 00:00:00] TOOL_MOVED: pc-manager → not_installed
   - 설치된 패키지에서 미설치로 이동
-[2026-01-12 00:16:35] PROJECT_CREATED: study (ID: study)
-[2026-01-12 00:16:35] PROJECT_CREATED: study (ID: study)
-[2026-01-13 20:02:18] PROJECT_CREATED: 사진 (ID: 사진)
-[2026-01-13 20:02:18] PROJECT_CREATED: 사진 (ID: 사진)
-[2026-01-14 18:06:39] PROJECT_CREATED: indiebiz (ID: indiebiz)
-[2026-01-14 18:06:39] PROJECT_CREATED: indiebiz (ID: indiebiz)
-[2026-01-22 14:35:00] PROJECT_CREATED: my_space (ID: my_space)
 [2026-01-22 14:35:00] TOOL_RESTORED: pc-manager (다시 활성화됨)
 [2026-01-22 14:40:00] DOCS_UPDATED: system_docs 최신화
   - inventory.md: 프로젝트 목록(18개) 및 ID 수정
   - packages.md: 업데이트 날짜 갱신
-[2026-01-16 00:37:10] PROJECT_RENAMED: Youtube -> 컨텐츠
-[2026-01-16 23:35:11] PROJECT_CREATED: 재재 (ID: 재재)
-[2026-01-16 23:35:11] PROJECT_CREATED: 재재 (ID: 재재)
-[2026-01-18 09:15:25] PROJECT_CREATED: 추천 프로젝트 (ID: 추천 프로젝트)
-[2026-01-18 09:15:25] PROJECT_CREATED: 추천 프로젝트 (ID: 추천 프로젝트)
-[2026-01-19 11:24:34] PROJECT_RENAMED: 자산관리 -> 투자
 [2026-01-20 22:00:00] CLEANUP: rules.json 시스템 제거
   - api_helpers.py에서 rules.json 로딩 코드 삭제
   - 각 프로젝트의 agent_*_rules.json 파일 삭제
@@ -203,8 +147,6 @@
   - create_video: 이미지 자동 리사이즈 로직 추가 (잘림 현상 해결)
   - create_video: width/height 옵션 추가 (비디오 크기 지정)
   - tool.json: 테마 목록 및 테마별 추가 옵션 반영
-[2026-01-22 10:30:47] PROJECT_CREATED: 구매 (ID: 구매)
-[2026-01-22 10:30:47] PROJECT_CREATED: 구매 (ID: 구매)
 [2026-01-22 14:00:00] FEATURE_ADDED: 도구 상자 패키지 공유 시스템 (Nostr)
   - api_packages.py: AI 기반 설치 방법 자동 생성 기능
     - 패키지 전체 분석 (tool.json, handler.py, requirements.txt, package.json)
@@ -226,8 +168,6 @@
   - README.ko.md: 도구 상자 & 패키지 공유 섹션 추가
   - system_docs/packages.md: 패키지 공유 기능, API 엔드포인트 추가
   - system_docs/inventory.md: 도구 패키지 20개, 프로젝트 목록 갱신
-[2026-01-24 07:31:40] PROJECT_CREATED: 비판 (ID: 비판)
-[2026-01-24 07:31:40] PROJECT_CREATED: 비판 (ID: 비판)
 [2026-01-26 21:00:00] HOMEPAGE_UPDATED: indiebiz-homepage 개선
   - 에이전트 협업 (Collaboration) 섹션 신규 추가
     - 위임 체인 설명: 단일/순차/병렬 위임
@@ -247,8 +187,6 @@
 [2026-01-26 21:00:00] DOCS_UPDATED: system_docs 업데이트
   - overview.md: V3 반영, 위임 체인 링크 추가, 통계 갱신
   - inventory.md: 도구 패키지 21개로 수정
-[2026-01-31 09:18:41] PROJECT_CREATED: 페르소나 (ID: 페르소나)
-[2026-01-31 09:18:41] PROJECT_CREATED: 페르소나 (ID: 페르소나)
 [2026-01-31 23:00:00] DOCS_UPDATED: system_docs 전체 업데이트
   - overview.md: 시스템 통계 갱신 (프로젝트 16개, 도구 25개)
   - architecture.md: API 라우터 18개로 수정, 도구 25개/프로젝트 16개, 자동응답 V3 반영, 가이드 파일 시스템 링크 추가
@@ -256,12 +194,6 @@
   - technical.md: 자동응답 V3 반영, 도구 25개/프로젝트 16개 수정
   - inventory.md: 프로젝트 16개 (법률 추가), 도구 패키지 25개로 전면 갱신
   - communication.md: API 호출 비용 V3 반영
-[2026-01-31 23:30:36] PROJECT_CREATED: 음악 (ID: 음악)
-[2026-01-31 23:30:36] PROJECT_CREATED: 음악 (ID: 음악)
-[2026-02-04 23:10:40] PROJECT_CREATED: 에이전트 출판 (ID: 에이전트 출판)
-[2026-02-04 23:10:40] PROJECT_CREATED: 에이전트 출판 (ID: 에이전트 출판)
-[2026-02-05 15:33:03] PROJECT_CREATED: CCTV (ID: CCTV)
-[2026-02-05 15:33:03] PROJECT_CREATED: CCTV (ID: CCTV)
 [2026-02-09 18:30:00] PACKAGE_ADDED: radio - 인터넷 라디오 검색 및 재생 도구
   - Radio Browser API로 전세계 라디오 검색 (한국 88개 포함)
   - 한국 주요 방송사 직접 API 연동 (KBS/MBC/SBS/TBS/CBS/EBS 15개 채널)
@@ -273,13 +205,6 @@
   - packages.md: 도구 패키지 29개로 갱신
   - INSTALL_DEPENDENCIES.md: requirements-core.txt와 일치하도록 정리
   - CLAUDE.md: 라디오 패키지 추가, 패키지 수 업데이트
-[2026-02-12 09:19:30] PROJECT_CREATED: Hand on PC (ID: Hand on PC)
-[2026-02-12 09:19:30] PROJECT_CREATED: Hand on PC (ID: Hand on PC)
-[2026-02-13 07:51:35] PROJECT_RENAMED: 에이전트 출판 -> 웹앱
-[2026-02-14 11:27:40] PROJECT_CREATED: 지역정보 (ID: 지역정보)
-[2026-02-14 11:27:40] PROJECT_CREATED: 지역정보 (ID: 지역정보)
-[2026-02-15 04:15:08] PROJECT_CREATED: 건축 (ID: 건축)
-[2026-02-15 04:15:08] PROJECT_CREATED: 건축 (ID: 건축)
 [2026-02-17 00:00:00] PHASE_16: IBL 통합 - 프론트엔드 정리
   - Manager.tsx: 미사용 도구 관련 코드 제거 (ToolAIDialog, tools state 등)
   - SettingsDialog.tsx: 탭 이름 "도구" → "노드"로 변경
@@ -419,8 +344,6 @@
   - api_websocket.py: 스트리밍/비스트리밍 양 경로에 자동 승격 호출 연동
   - 실측 효과: 에이전트 라운드 수 13회 → 3회 (부동산 실거래가 조회)
   → 문서: system_docs/ibl_rag.md
-[2026-02-24 07:48:11] PROJECT_CREATED: 학교 (ID: 학교)
-[2026-02-24 07:48:11] PROJECT_CREATED: 학교 (ID: 학교)
 [2026-03-04 00:00:00] PHASE_23: team 노드 분리 — 위임 전용 노드
   - ibl_nodes.yaml: system 노드에서 위임 관련 7개 액션을 team 노드로 분리
     - delegate, ask, ask_sync, delegate_project, delegate_workflow, info, list_projects
@@ -648,8 +571,6 @@
   - architecture.md: 3단 인지 → 3단계 모델 티어 구조, 무의식→경량 명칭 변경, 중급 모델 전환 설명 추가
   - system_structure.md: 인지 아키텍처 섹션 갱신, 데이터 흐름 다이어그램 업데이트
   - CLAUDE.md: 인지 아키텍처 + 데이터 흐름 업데이트
-[2026-04-07 12:45:19] PROJECT_CREATED: 출판사 (ID: 출판사)
-[2026-04-07 12:45:19] PROJECT_CREATED: 출판사 (ID: 출판사)
 [2026-05-16 10:00:00] TRAINING_DATA_CLEANED: 해마 학습 데이터 대규모 정리
   - 원본 2,500건 (synthetic 2,354 + distilled 146) → 정리 후 2,019건 (96% 보존)
   - obsolete 액션 학습 항목 736건 제거 (안드로이드 제거 등 + 리네이밍)
@@ -756,8 +677,6 @@
     · backend/agent_cognitive.py — `_FRAMING_CACHE` + framing_cache_get/set + clear_framing_cache + `_run_consciousness_or_reuse()` + `_consciousness_fit_gate()`, handle_session_reset에 캐시 clear 합류
     · backend/agent_communication.py, api_websocket.py(2), system_ai_core.py(2) — THINK 분기의 `_run_consciousness` 호출을 `_run_consciousness_or_reuse`로 드롭인 교체 (총 5곳)
   - 문서: system_structure.md(프롬프트 주입), architecture.md 인지 파이프라인·의식 에이전트 섹션 갱신
-[2026-06-02 12:21:43] PROJECT_CREATED: 수동모드 (ID: 수동모드)
-[2026-06-02 12:21:43] PROJECT_CREATED: 앱모드 (ID: 앱모드)
 [2026-06-02] 런처 3표면(트릴레마: 자율주행/수동/앱) 정립 + 수동 모드 신설 + 앱 확장 + 액션 개선
   - 런처: 2탭(프로젝트/액션) → 3토글(자율주행/수동/앱). launcherTab 타입 'autopilot'|'manual'|'app'. 자율주행=구 프로젝트, 앱=구 액션(ActionDesktop). {속도·표현력·주권} 중 둘.
   - 수동 모드(신규, 컴파일러 프론트엔드): backend/api_ibl.py에 /ibl/translate(해마+경량모델 자연어→IBL)·/ibl/validate(dry-run: 파싱·노드/액션 유효성·효과설명·안전성 read/write·has_side_effect)·/ibl/distill(성공 실행 증류) 추가. frontend ManualMode.tsx — 번역→효과 검수→부작용 게이팅 실행→사용자 승인 시 학습. 둘러보기 팔레트(아이콘→씨앗). 자동완성은 시도 후 제거(사용자 피드백). 번역 system 프롬프트는 12_ibl_only.md 재사용(문법 일원화).
@@ -1509,14 +1428,6 @@
     / /ibl/translate "삼성전자 현재가"→[sense:stock]{op:"quote"} 생성·연상(score 0.776). 전수 스윕 잔재 0.
   - 교훈(churn): 흔한 금융 prior 단어(quote)를 비표준(price)으로 옮긴 게 모델 오발의 근원이었음.
     되돌릴 때 옛 price(=이력) 의미 잔재의 침묵 뒤집힘을 경계 — 이번엔 30건 전수 의도확인으로 회피.
-[2026-06-15 21:44:42] PROJECT_CREATED: ZZTEST_1781527476 (ID: ZZTEST_1781527476)
-[2026-06-15 21:44:42] PROJECT_CREATED: ZZTEST_1781527476 (ID: ZZTEST_1781527476)
-[2026-06-15 21:45:09] PROJECT_CREATED: ZZ한글테스트1781527509 (ID: ZZ한글테스트1781527509)
-[2026-06-15 21:45:09] PROJECT_CREATED: ZZ한글테스트1781527509 (ID: ZZ한글테스트1781527509)
-[2026-06-15 21:45:09] PROJECT_CREATED: ZZ자식1781527509 (ID: ZZ자식1781527509)
-[2026-06-15 21:45:09] PROJECT_CREATED: ZZ자식1781527509 (ID: ZZ자식1781527509)
-[2026-06-15 22:02:54] PROJECT_CREATED: ZZ자식1781528574 (ID: ZZ자식1781528574)
-[2026-06-15 22:02:54] PROJECT_CREATED: ZZ자식1781528574 (ID: ZZ자식1781528574)
 [2026-06-17 06:55:00] TOOL_ADDED: report-viewer (정기보고앱) - 정기 보고서 뷰어+작성 트리거 IBL 계기. [self:report]{op} 5종(list/read/latest/new/types), runs_on:mac_only(폰 앱모드 버튼→맥 라우팅: 읽기·작성 모두 맥 outputs/ 폴더·맥 시스템 AI). app 3모드(최신 thread뷰+작성버튼 / 목록 card_list 드릴읽기 / 작성 list_action 타입별). new=SystemAIRunner.send_message 비동기 큐잉. 타입↔폴더 REPORT_TYPES 매핑 추상화. 액션 136→137. 검증=build --check+/launcher/instruments 3모드+/ibl/execute 종단(빈상태·경로보안·blocks분할)+해마 14용례.
 [2026-06-17 08:30:00] PHONE_FEDERATION: 맥↔폰 양방향 연합 라이브·인증화. ①앱 UI 없이 폰 백엔드 상주 — AgentForegroundService(START_STICKY·부팅)가 App.ensureBackend() 호출하게 추가(기존엔 onActivityStarted 포그라운드 진입에서만 기동→앱 닫으면 :8765 안 떠 맥이 못 닿던 진짜 원인). ②#3 폰 인증 구현 — phone_api @app.middleware: 비localhost 요청에 X-Phone-Token==INDIEBIZ_PHONE_TOKEN 검증(hmac.compare_digest, localhost=WebView 통과), serve() 바인드=토큰 있으면 0.0.0.0(LAN)·없으면 127.0.0.1(노출과 인증 한 묶음). 맥 _forward_to_phone는 토큰 자동 동봉(기존 준비됨). ③토큰 프로비저닝 — provision_phone_keys.py MAC_DELEGATION_KEYS에 INDIEBIZ_PHONE_TOKEN 추가→keys.json 푸시. 종단검증=맥→폰 sense:here(GPS)·폰→맥 sense:host(시스템정보 _forwarded_to:mac)·WiFi 무토큰/오답 401·정답 200. 보안=양방향 게이트·인터넷 비노출·caveat는 맥→폰 LAN 평문 HTTP. (맥 백엔드는 INDIEBIZ_PHONE_TOKEN .env 추가 후 풀 재시작 필요 — uvicorn reload는 os.environ 미갱신.)
 [2026-06-17 08:31:00] ENGINES_JOIN_RECORDS: engines:join이 records 통화도 inner join(table 외, merge/union과 대칭). data-ops handler _op_join에 records 분기(우측 키 인덱싱·동명 필드 _2 접미사) + execute() 입구에 params 통화 수용(파이프 없을 때 records/table/(left,right) 직접) — 변환자 단독 호출·자가점검 통과. filter/select/groupby 별칭 수용(condition/fields/group_by). engines.yaml join 설명 갱신. "자가점검 빨강=의식 에이전트 회피"라 멀쩡한 액션도 헬스 녹색이어야 한다는 판단.
@@ -1624,12 +1535,6 @@
 [2026-07-21] 원격 파인더도 홈 화면 설치 — 이름 IBFind. 원격런처와 같은 3종 세트를 api_nas.py 가 서빙(/nas/manifest.webmanifest·/nas/sw.js·아이콘 4장). name="IBFind — Remote Finder"/short_name="IBFind"(아이콘 밑 표시), start_url=/nas/app, scope=/nas/, display=standalone, 배경·테마=#1a1a2e(파인더가 이미 쓰던 색). 아이콘=제품 로고(둥근 안경)의 렌즈 한 알+손잡이로 만든 **돋보기**(짙은 남색 배경+크림 마크) — 같은 가족이되 홈 화면에서 런처 아이콘과 형태가 안 겹치게(작게 줄이면 안경 두 알과 구별이 안 되는 A안 기각). backend/assets/finder/, maskable 은 안전지대 축소판. static/nas/index.html head 에 manifest·apple-touch-icon·apple-mobile-web-app-title(기존 apple-capable/status-bar/theme-color 는 이미 있었음)+문서 끝 SW 등록. 라우트에 @require_auth 미부착(설치 판단이 로그인보다 먼저, 정적 자산이라 노출 정보 없음) — /nas/* 는 is_public_remote_path 가 자체 세션 인증에 통째 위임 중이라 추가 등록 불요. 서비스워커는 **캐시 0**(세션 인증·실시간 목록이라 캐싱하면 낡은 목록·남의 세션 결과가 남음). 검증=6엔드포인트 200/MIME, 실브라우저(두 SW 가 /launcher/·/nas/ 로 스코프 분리 등록·매니페스트 파싱·reload 후 controlled=true 상태에서 /nas/auth/check 200·/nas/files 401 = 워커 통과 후에도 인증 정상·콘솔 무에러).
 [2026-07-24] 음악 라이브러리 앱 [self:music] 신설 (music-player 패키지, 액션 161→162): 소스 폴더 등록→백그라운드 스캔(mutagen 태그·앨범아트, 파일명 폴백)→라이브러리(sqlite WAL)·검색·앨범·아티스트·플레이리스트. op 14종(library/track/albums/artists/playlists/playlist/playlist_create·delete·add·remove/sources/add_source/remove_source/scan). 재생=보는 표면의 <audio>가 /music/stream(Range 206, backend/api_music.py — 소스 폴더 화이트리스트)을 문다, 앨범아트=/music/cover(내장 태그→폴더 아트→SVG 음표, 캐시 data/music/covers/). limbs:music(유튜브뮤직)과 노드 축 구분(sense:radio/limbs:radio 선례). 렌더러: media_player continuous:true(끝나면 다음 곡 자동 — 앨범·플레이리스트 연속 듣기, 두 렌더러 파리티) + audioUrl 백엔드 상대경로(/…) 분기. 계기 🎵 5탭(전곡/앨범/아티스트/플레이리스트/보관함, phone_render:false). 저장=data/music/(sources.json·library.db·playlists.json·scan_state.json). 의존성 mutagen(requirements-tools.txt). 검증=build --check 통과·라이브 종단(스캔→검색→206→커버 JPEG→화이트리스트 404→플레이리스트 왕복→table 파이프)·원격런처 실브라우저(5탭·실재생·연속재생)·tsc. 해마 18용례(manual_seed)+ibl_distilled 818→836+rebuild_index 2,893(⏳재학습 대기열). guide=music_player.md(guide_db 56).
 [2026-07-24] 음악 관련곡 그래프 + 폴더 재생 (music-player 확장, 액션 수 불변·op 14→18): ①관련곡 그래프=Obsidian 로컬 그래프의 음악판 — 곡마다 관련곡 top-10 간선(자기 제외, edges 테이블·스캔 후 자동 재빌드). 근거=같은 앨범(4)/아티스트(3)/폴더(2.5)/장르(1.5)/연대(1) 가중+다양성 캡(앨범3·아티스트5)+대형 버킷 표본. op related(관련곡)/walk(가중 랜덤 산책 재생목록 — 최근 20곡 재방문 금지·막히면 랜덤 점프)/graph(에고 그래프 중심+1·2홉)/folders(폴더 목록)+library folder 파라미터. ②계기 5→7탭: 이어듣기(walk 30곡 연속재생, 시작곡 검색/랜덤)·폴더(폴더 단위 연속재생)+전곡 드릴 관련곡 탭. ③🕸️ 음악 그래프 커스텀 계기(데스크탑 MusicGraphInstrument.tsx — SVG 방사 에고그래프, 노드 클릭=중심 이동+재생, 곡 끝나면 관련곡 랜덤 자동 이어듣기, ActionDesktop STATIC_DOMAINS). ④옛 한국 mp3 태그 모지바케(cp949→latin-1) 복원 _fix_mojibake(한글 나올 때만 채택)+전곡 태그 재추출 마이그레이션. 검증=실라이브러리 4,816곡/40,900간선(외장하드 MUSIC+클래식), walk 실산책(김광석→같은 연대→모차르트), 폴더 279개, 브라우저 7탭·워크 30곡 연속재생 자동 전환·그래프 실렌더. ★함정 재확인: 패키지 서브모듈(music_core)은 /packages/reload 밖(sys.modules 캐시)→backend 파일 touch 로 워커 리로드 필요.
-[2026-07-29 00:47:17] PROJECT_DELETED: 컨텐츠 사본
-[2026-07-29 00:47:17] PROJECT_DELETED: ID: 컨텐츠 사본
-[2026-07-29 00:47:28] PROJECT_DELETED: 컨텐츠 사본 3
-[2026-07-29 00:47:28] PROJECT_DELETED: ID: 컨텐츠 사본 3
-[2026-07-29 00:47:32] PROJECT_DELETED: 컨텐츠 사본 2
-[2026-07-29 00:47:32] PROJECT_DELETED: ID: 컨텐츠 사본 2
 [2026-08-01 17:33:50] DOCS_UPDATED: README(en/ko) + system_docs 12종 정합화 — 163 액션(self:webapp 신설)·backend 197 파일·op 분기 27 패키지/68 액션·해마 2,925·가이드 58. 알림 도달 경로 A+B(웹푸시 은퇴)·이음매 시민권 가드·창고 둘러보기/추천/neocities·비즈니스 카탈로그·통화/안전 축 분리·음악앱 축소 반영
 [2026-08-04] [sense:search_shopping] 중고 축(site=used/all) 은퇴 — 액션 163 불변(site 는 파라미터 enum). 진단: `search_used_items_async`(중고나라 web.joongna.com + 번개장터 m.bunjang.co.kr Playwright 스크래핑)가 두 사이트 개편으로 셀렉터(`ul.grid > li`·`div[class*='ProductItem']`)가 낡아 **라이브 0건**(실측 11.6초 빈 목록) + 두 블록 다 `except: pass` 라 실패가 침묵 → 호출자가 "중고 매물 없음"과 "긁기 깨짐"을 구별 못 함. **고치지 않고 은퇴시킨 이유**=같은 두 소스를 [sense:used](tool_used.py)가 이미 내부 API 로 더 잘 준다 — 실측 번개장터 0.1초·중고나라 0.3초(40배+), 소스도 넷(bunjang/danggeun/joongna/naver)에 동네 스코프까지 되고 Playwright 가 아니라 폰에서도 돈다. 고쳐 봐야 더 느리고 약한 둘째 창구가 될 뿐. `site="all"`(다나와+중고 합침)도 동반 은퇴 — 중고가 빠지면 다나와 하나라 별칭일 뿐이다. **구현**: ibl_actions.yaml enum [naver,danawa,used,all]→[danawa,naver]+desc/target_description/implementation 갱신(tool.json 파생 재생성)·handler.py 에서 `search_used_items_async`·`search_all_async` 삭제(−80줄, 자리에 "되살리지 말 것" 사유 주석)·execute() 분기 축소. ★enum-가드 실전 검증: 첫 구현이 `if site in ("used","all")` 로 은퇴 값을 코드에 남겼더니 **--check enum-가드가 어휘 드리프트로 잡아냄**("handler 분기 리터럴 ⊆ 파라미터 enum") → `if site not in ("danawa","naver")`(어휘 밖 값 일반 분기)로 교체 = 죽은 축은 코드에도 안 남음 + 옛 호출은 다나와 결과 + [sense:used] 안내 note 로 우아하게 착지. **Playwright 판단**: 다나와 폴백은 **유지**(실측 5건 3.4초 정상 동작 — 유일 축의 살아있는 안전망이라 중고와 함께 지우지 않음). 어휘 제거 대칭 절차 2단: ①**`site` 파라미터 참조 0건 실측**(ibl_usage.db search_shopping 19행·ibl_distilled 8건·training_balanced 12건 전부 `{query:…}` 뿐) → 죽은 어휘 삭제분 없음. ②**중고-오염 용례 2건 삭제**(사용자 판단) — `site` 는 안 쓰지만 검색어 문자열에 중고를 박아 "중고 시세는 search_shopping 으로"를 재학습에 가르치던 것: ibl_usage.db id 185("…모델별 최저가 및 중고 시세")·2011("…최저가 및 미개봉 중고 시세"), 둘 다 source=balanced_20260516 이라 **학습 코퍼스 원본도 동반 삭제**(ibl_training_balanced_20260516.json 2,084→2,082, 백업 .bak.shopping_used_retire) — DB 만 지우면 다음 rebuild_usage_db 가 되살린다. 삭제는 `_delete_examples`(행+벡터 동시) 사용 → 행 2,983→2,981·벡터 2,983→2,981 동기 확인, 전체 rebuild_index 불요. 회상 스팟체크: "중고로 아이패드 파는 거 있나"→sense:used 1·2위 ✓ / "맥북 최저가"·"에어팟 가격 비교"→search_shopping 유지 ✓ / ★"중고 맥북 얼마야"가 삭제 직후에도 search_shopping 0.618 > sense:used 0.575 로 남았다(코퍼스에서 지워도 **현 파인튜닝 모델 가중치엔 이미 학습된 흔적**이 남는다 — 삭제만으로는 안 지워지는 층). → ③**교정 용례 7건 시딩**(사용자 판단, add_examples_batch source=manual_seed): (A)중고+가격 표현 5건(중고 맥북 얼마야/아이패드 시세/에어팟 가격/카메라 얼마에 올라와/중고 시세 확인 → [sense:used]) + (B)**은퇴한 site="all" 의 살아있는 어휘 대체 2건**(신품+중고 동시 비교 = `[sense:search_shopping]{…} & [sense:used]{…}` 병렬, category=parallel) — 죽은 축을 지우는 데 그치지 않고 그 의도의 정본 표현을 가르친다. ibl_distilled 800→807 동반 append(다음 파인튜닝 학습, 백업 .bak.used_seed). ★시딩 함정 회피=`_load_model_sync()` 선행(백그라운드 로딩 중이면 벡터가 조용히 안 붙는다) → 행 2,981→2,988·벡터 2,981→2,988·신규 7건 벡터 부착 7/7 **누락 0** 실측. 회상 재검증 8/8 정상: "중고 맥북 얼마야" **0.618 shopping → 0.802 used**(역전)·중고 4종 전부 sense:used 1위·"에어팟 새 거랑 중고 같이 비교"→병렬 조합 0.847 1위·신품 4종(맥북 최저가 0.819·에어팟 가격비교 0.787·노트북 가격비교 0.863) search_shopping 유지(부수 손상 0). 메인 체크아웃 --check 의 **코퍼스 param 정합 가드 통과 ✓**(신규 용례 파라미터가 어휘와 정합). 검증=build --check 전 가드 통과(163 불변·enum-가드·tool.json 파생·바이트 일치)+in-process 종단 6케이스(기본/danawa/naver 툼스톤/used·all→다나와+note/죽은 함수 잔존 0)+라이브 /ibl/execute [sense:used] joongna 3건(대체 경로 실동작). 문서=shopping.md §1 재작성(은퇴 사유 2겹·되살리기 금지)+§4 실수 목록·guide_db description.
 [2026-08-04] 해마 임베딩 로컬 재학습 (맥미니 M4 Pro, 07-13 레시피 3회차) — 코퍼스 2,988(07-21 대비 +117: music·guestpc·webapp·freelance·중고 교정 시드 등), batch8·seq64·seed42, epoch 5 최적(검증 0.882 — 07-21 과 같은 지점에서 patience 3 조기종료, epoch 당 ~100초·전체 15분). **사과대사과 채택 판정**(compare_models.py, 동일 seed42 분할 1,003쌍): B 가 aggregate 6지표 전부 우세 — code T1/3/5 64.0/82.7/88.9→**66.3/86.6/92.2**, desc T1/3/5 68.0/87.5/92.2→**72.7/90.6/94.2**(회귀 0). 신어휘 프로브 26개(13개 신규 추가) A 22 / B 21(Δ−1: "퓨리서치 데이터 좀"=액션당 20건 상한에 걸리는 희소 어휘의 흔들림 / 양쪽 공통 실패=sense:travel 3·limbs:iframe 1 은 07-21 부터 이월). **대기열 흡수 확인**: sense:freelance 2/2(★CLAUDE.md 에 미흡수로 명시돼 있던 "프리랜서한테 번역"·"명함 업체" 바로 그 두 질의)·self:music·limbs:guestpc·self:webapp·중고 3종 + **경계 반대편 search_shopping 2종도 유지**(중고를 당기다 가격비교를 밀어내지 않음). 채택 절차=백업(ibl_embedding.bak.20260804_113548)→epoch_1~8 삭제(3.7GB→432MB)→rebuild_index 2,988(8.8초, 행=벡터 2,988 정합)→백엔드 재시작. 라이브 /ibl/translate 종단 3/3 적중("중고 맥북 얼마야"→[sense:used]{source:"bunjang"} = 이번 세션이 고친 오라우팅 / "맥북 최저가"→search_shopping 경계 유지 / "프리랜서한테 번역"→[sense:freelance]{type:"experts"} — 사람 찾는 의도라 type 까지 정확). ★**함정 2건 cloud_training/README.md 에 박음**: ①학습기 MODEL_OUTPUT_DIR 가 스테이징이 아니라 **라이브 모델 폴더**라 최고 epoch 마다 그 자리에 덮어쓴다 → 돌리기 전 백업 필수(백업이 곧 compare 의 A 면·롤백 경로. 없이 돌리면 비교 대상 자체가 소멸) ②**재색인 없이 재시작하면 조용히 망가진다** — 새 모델이 인코딩한 질의를 옛 모델이 만든 벡터와 비교하게 되는데 에러가 안 난다(이번에 재시작이 재색인보다 먼저 일어나 실제로 그 창이 열렸고, 즉시 재색인으로 봉합). 순서=백업→학습→A/B→epoch 정리→rebuild_index→재시작. 롤백=rm -rf ibl_embedding && mv bak.20260804_113548 → rebuild_index → 재시작.
@@ -2314,8 +2219,6 @@
 [2026-10-01] REVERT: 사용자 지시로 76f0377c 카탈로그 첫 문장 축소를 원복. 이전 설명 렌더링·범례와 관련 시험/교재 복구. 수리 문서의 우선순위 철회, 비교 프로세스 종료(축소 후 실행 없음).
 
 2026-10-01 | 긴문장 L15 후속 수리: 실패 호출의 해석 완료 인자를 기존 인증·마스킹 값 참조로 회수, 생략 완료/실패 참조 전체 조회. 재개 거절에 인자·코드·환경 차원 지문을 표시하며 재실행 금지 유지. 부정·인용·가정 수리 문장의 결정론 REPAIR 오분류 보완. 원장 11~14 요약/L12~14 갭 보충. 검증·한계=docs/experiments/long_sentence_imagination/round_15/report.md 후속 수리.
-[2026-10-01 16:09:55] PROJECT_CREATED: 긴문장16_재고_격리시험 (ID: 긴문장16_재고_격리시험)
-[2026-10-01 16:09:55] PROJECT_CREATED: 긴문장16_재고_격리시험 (ID: 긴문장16_재고_격리시험)
 
 2026-10-01 | 긴문장 16회차: L15 수리 6a4fd95a 뒤 합성 재고 4,096행의 정책 변경·문맥 단절 재사용 훈련. 준비/실행/검증 56.29분, 훈련자 2·AI 4 산출물 모두 9검증 축 통과. cold는 앞 결과 조회 가능하지만 원자료 재수집. warm은 훈련자의 pursuit 복원 누락으로 비교 무효. 평가 호출 중복·뒤쪽 검증 근거 소실 L16-1/2 최소 재현 보존(미수리), 언어 개정 0. 시험 실행 전부 종료·에이전트 중지·프로젝트 휴지통·시험 pursuit 종료·SQLite 백업. 보고서=docs/experiments/long_sentence_imagination/round_16/report.md
 
@@ -2520,8 +2423,6 @@
 2026-10-10 연구 프로젝트 설계: 런처 연구 유형·주제별 대화·공용 자료실, 획득 시점 원문/버전 보존, 노트북 검색 재사용, 대화/모델 세션 격리, 인용·실패 복구·삭제/복제 계약과 IBL/선언형 화면·구현 순서·인수 기준을 docs/RESEARCH_PROJECT_DESIGN_2026_10_10.md에 정리. anatomy에 설계 포인터 추가. 설계만 반영했으며 기능 구현·런타임 검증은 아직 하지 않음.
 
 2026-10-10 연구 프로젝트 구현: 런처 유형 선택과 선언형 주제 대화·자료실, 프로젝트별 불변 원문/판본·획득 기록, 노트북 검색 재사용, IBL 결과의 축약 전 자동 보존, API 인지 실행·중복 전송 방지·중단/재시작 복구, 읽은 근거에 묶인 인용, 프로젝트 수명 전환과 SQLite 복제 연결. 설계 §17 및 data/guides/research_project.md에 지원 범위와 복구 절차 기록.
-[2026-10-10 13:54:49] PROJECT_CREATED: 연구1 (ID: 연구1)
-[2026-10-10 13:54:49] PROJECT_CREATED: 연구1 (ID: 연구1)
 
 2026-10-10 외부 PC 헬퍼 관용구·교재 정렬: 상주 접수증 메타데이터, 실패·취소·불명 결과 회수, detach의 제거 오연결을 수리. 전송 요청ID 재접수 복구와 해시 검증·원자 collect를 적용. 기존 관용구 4개 개정 및 전송·수신·깨우기·중지·재생 5개를 실행기억/의미 검색에 등록하고 구형 용례 24개를 휴대 USB 전용으로 정리. 헬퍼 가이드·카탈로그·용례 재검토 원장 갱신. 선택 회귀 1303 통과/1 skip, 최종 헬퍼 84 및 네이티브 system 1 통과. 전수·실기기 WOL/소리 출력은 미실행.
 
@@ -2568,8 +2469,6 @@
 2026-10-12 UX: 조종실 손발에서 작업창 버튼과 전용 터미널·파일·로그 UI 제거. 사람의 원격 조작은 화면 공유로 통합.
 
 2026-10-13 FEATURE: 연구 대화의 지속 질문·잠정 답변·지지/반박·남은 확인·다음 조사를 불변 판본으로 저장. 기존 self:project thread_update/questions 및 thread_messages/questions_only를 사용하며 새 액션·op·질문 추출 모델 호출은 없음. 대화창 연구 질문 화면, 원문 페이지·이력 비교·충돌 시 초안 보존, 다음 턴의 예산 제한 질문 회수. 근거는 보존 추출 판본·위치·인용·AI 실제 읽기를 검사하고 과거 영수증을 새 읽기로 승격하지 않음. 종결은 answered/withdrawn/out_of_scope 판단이며 자동 verified 없음. 내용 변경 시 다시 열림, 대화 격리·낙관적 갱신·배치 원자성 유지. backend 비system 종합 회귀 10092 통과·1 건너뜀, 관련 어휘 system 23 통과, 타입·프론트 빌드·Chromium 화면 동작·IBL 파생·층 가드 통과. 실제 모델의 장기 연구 품질 개선 효과는 미측정. 정본 설계 docs/RESEARCH_QUESTION_EVIDENCE_CONTRACT_2026_10_13.md, 사용법 guides/research_questions.md.
-[2026-10-13 13:08:51] PROJECT_CREATED: 긴문장63 긴문맥 대 RAG (ID: 긴문장63 긴문맥 대 RAG)
-[2026-10-13 13:08:51] PROJECT_CREATED: 긴문장63 긴문맥 대 RAG (ID: 긴문장63 긴문맥 대 RAG)
 2026-10-13 FIX: 긴문장63 잔여 L63-4 판정·수리. 연구 notebook read에 선택적 max_chars(1~12000, 기본 12000)를 연결하고 커서·추출 판본·분량을 이어 읽기에 보존. 부분 문단도 실제 반환 구간만 인용 근거로 기록. 실자료 9편×3500자 성공·arXiv 제목 검색 20건 확인. 관련 선택 회귀 1486 통과·1 건너뜀, backend 전수·독립 AI 새 인자 선택 및 비용 개선 미검증. 보고서 round_63/report.md §8.
 
 2026-10-13 FIX: 사실 통보 분류와 도구 권한 분리. 의료기록·연구 관점 저장을 막던 실행 전 허용 목록과 Claude 도구 축소를 제거하고, 실제 권한·대화 격리·자료 모드·판본 검사는 각 자원 경계에서 유지. 실제 거절은 공통 실패 관측에 남김. 기억 전용 경험 선별은 판본별 파서와 experience_skip_ops로 분리. 관련216·종합10140통과/1건너뜀·관련시스템72통과, IBL/은퇴/층/Android 관문 통과. 실행 코드 지문 일치 확인, 누락된 관점 메모는 사용자 원문 인용·온라인 DB 백업 후 판본 갱신으로 복구. 실제 모델의 자발적 조사 억제 효과는 미측정.
@@ -2711,18 +2610,12 @@
 2026-10-19 | 연구 에피소드4988·4989 기억 회상 오류 수리: 첫 지도 조회가 테이블 없는 SQLite 파일만 만들고 오류를 무시하여 다음 턴 DeepMemoryStore가 no such table: memories로 실패. memory_tree.ensure_column에서 memory_db._ensure_schema를 재사용해 신규·기존 빈 DB를 초기화하고 실제 스키마 오류는 전파. 새 회귀3건 실패 재현→통과, 기억/연구 관련76통과, 증류/재기동69통과, 비-system10848통과/1스킵. 실제 연구 DB는 후속 저장으로 이미 초기화되어 읽기1건 확인(수동 데이터 변경 없음). 라이브 적용 재기동은 기존 runtime ownership unknown(process observation/proc_cmdline 오류)으로 보류되어 취소 요청; 수정 코드는 다음 정상 재기동부터 적용. 시간·토큰 절감 미측정. backend/test_memory_tree.py.
 
 2026-10-19 | 대화 세션 중복·예약 제목 수리: 새 세션 생성 API가 동일 소유자의 미사용 기본 제목 세션을 쓰기 트랜잭션 안에서 재사용해 연타·동시 창의 빈 세션 중복 방지. 메시지·실행 이력·작업 연결·지정 제목이 있는 세션은 보존. 화면 목록도 반환 ID로 중복 제거, 폰 API에 같은 계약 적용. 시스템 AI 예약 실행은 작업 최초 요청으로 기본 제목을 채우고 agent_report 출처 보존. 관련42통과(브라우저 포함), 비-system10858통과/1스킵, 재기동24통과. TypeScript 전체 검사는 기존 pc-control.ts:77의 erasableSyntaxOnly 오류2건으로 실패(HEAD에도 동일 구문). Android 매니페스트 재생성, 라이브 코드 지문·화면 모듈 반영 및 반복 생성3회 동일 ID 확인. 기존 예약 보고서 세션 제목 복구와 실제 미사용 중복1개 정리, 대화 원문 불변·SQLite 백업 data/_backups/2026-10-19_session_names/.
-[2026-10-20 01:25:46] PROJECT_CREATED: L81_training (ID: L81_training)
-[2026-10-20 01:25:46] PROJECT_CREATED: L81_training (ID: L81_training)
 
 2026-10-20 | 긴문장81회차: 구매 ep5017~5030 기반 조건변경·반증 실험. 규정 계승 관계판정/패치와 최종 평가에 발화자 있는 대화 발췌 전달, 철회 조건 재강제·핵심 요구 누락의 잘못된 승인 차단. 실제 패치 내장타이머→분리세척 복원, 평가 ACHIEVED→UNKNOWN(criteria), 장소 선택 전이 확인. 모순 답변 평가 규칙 보완 뒤 THINK는 조건부 답변으로 수정했으나 EXECUTE 재발은 잔존. 독립 AI14작업 회수, IBL 기본/반전/순서변형 확인, 고정 입력 불변. 관련82+64·system2통과, 비-system10863통과/1스킵(최종 프롬프트 보완 전), Android 번들·어휘/층 관문 통과. 실제 웹 탐색 충분성·EXECUTE 의미검증은 미완료. docs/experiments/long_sentence_imagination/round_81/report.md.
 
 2026-10-20 | 긴문장82회차: 읽기 전용 list/file_find/grep가 과거 탐색 결과를 재사용해 추가 파일을 누락하던 결함 수리. 기존 per_run 계약으로 새 실행마다 관측, 유도 계약 전달; 개별 read SHA-256 재사용과 같은 실행 resume 유지. 신규13실패→통과·관련86통과, 라이브 전체16실행(정상14/의도한 손상실패2) 입력·행·합계·SHA·저장 재독 대조. 교재 신선도 설명 갱신. 전수에서 기존 PC TypeScript 오류도 수리(tsc·관련78통과). 최종 전수11038통과/1실패/14스킵의 Electron 종료 확인 ECONNRESET은 검사만 제한 재확인으로 수리, 해당1통과·20회/160하위검사 통과(이후 전수 미반복). 어휘·층·은퇴 관문 통과. 비용 절감률·실기·대규모 탐색 미검증. docs/experiments/long_sentence_imagination/round_82/report.md.
-[2026-10-20 10:01:59] PROJECT_CREATED: L83_training (ID: L83_training)
-[2026-10-20 10:01:59] PROJECT_CREATED: L83_training (ID: L83_training)
 
 2026-10-20 | 긴문장83회차: 구매 조건 변경·자료 발견·실제 웹 기준선9대화, 수리 뒤 원 EXECUTE·새 반전2대화 종료. 다나와 옛 UI 인자가 빈 셸을 선택하는 결함을 query 경로로 수리·저장 응답 재생/관련5회귀/라이브15+3건 확인. 같은 소스의 동시 확장은 해당 작업 소유로 보존. 훈련자 IBL v3 우선순위 반영·읽기14+추출1 재사용, 입력/핵심34항목 확인. 미확인 기능 단정 L81-3 재현, 후기 부분표본 일반화 잔존. 후속 답변 조건부 개선이나 시간315.758→437.148초로 비용 절감 없음; 인과 비교·시장 정답 완전성 미검증. docs/experiments/long_sentence_imagination/round_83/report.md.
-[2026-10-20 10:40:19] PROJECT_CREATED: L84_training (ID: L84_training)
-[2026-10-20 10:40:19] PROJECT_CREATED: L84_training (ID: L84_training)
 
 2026-10-20 | 핵심 어휘 노후화 감사: search의 부분 실패 행에도 days 적용, gnews 기간 선별 후 limit, Guardian 인증 오류 비밀정보 제거·혼합 검색 실패 명시, DDGS 메타검색 계약 정정, Naver HUB 별도 자격증명 경로 추가. crawl은 소유자 내장 브라우저의 독립 임시 탭·고정 커서·프레임 수집과 정리/부분 실패를 보존하며 본문 전용 캐시를 HTML 구조로 재사용하지 않음. 관련 선택 회귀 1498 통과/1 건너뜀, 내장 브라우저 본문 실수집 성공, 검색212·크롤55개 용례 검토. Guardian 초기401/최종 기사2건 성공, Naver·gnews 최종 실호출 성공; HUB 실인증/전체 로그인 사이트 미검증. 수명 기록 감사: 어휘 경로감사·용례검토, 스크립트 등록/실행, 관용구 생성/갱신/개정 기록은 있으나 구현 버전별 검증일·수리일 통합 수명 모델은 없음.
 
@@ -2796,59 +2689,27 @@
 2026-10-22 | 세계의 지도 은퇴: 자동 검색·주입·수동 조회·색인/감사 도구·X-Ray 통계·폰 번들 연결 및 지도 기반 자작 관문 제거. 의식의 세상의 방식·탐색·전문가의 선택과 설치 승인 유지. 수집 카탈로그/가이드 원문은 docs/world_map/retired_2026_10_22에 SHA256SUMS와 함께 기록으로 보존. 현재 문서·매뉴얼은 7종 기억으로 정리하고 과거 설계에는 은퇴 표기. 기본 백엔드 회귀 11,410 통과·1 건너뜀, Python/어휘 배포 72개 통과, 프론트엔드 tsc·build 통과. 설치 용례 12개 재검토·원장 갱신 및 수집 원문 60개 HEAD 바이트 일치 확인.
 
 2026-10-22 | 자동 회상 관련성 수리: 대화 복구 관측·직전 응답·도구 결과를 실행 문맥에 보존하면서 검색어는 사용자 원문·추가 지시로 분리. 재사용 부품은 어절 경계·근접한 두 어절 근거·설명 길이 보정으로 우연한 단어 겹침을 거르고 실제 상시 노출 함수는 중복 추천에서 제외. 심층기억은 항목 유사도 0.55 이상만 가지 안 최대2·밖 최대1로 선택하며 부족한 자리를 채우지 않고, 인코더 미준비 때도 글자 근거를 요구. 직접 기억 읽기는 공통 스키마 준비를 거쳐 빈/구형 DB를 처리하고 손상은 오류로 보존. 메타데이터 전용 실 DB3개 초기화·기존 메타 보존, 36개 저장소 테이블 누락0 확인. 과거 채택 부품14건의 원래 요청 재검색에서 후보 유지, 실제 인코더 표본에서 무관3질의0건·관련2질의각1건. 최종 비-system 전수11427통과·1skip, Python/어휘 배포72통과, 정합/층/회상 조립 관문·Android 번들 갱신 완료. 추가 AI 호출 없음; 실제 완료 시간·전체 토큰 절감은 미측정.
-[2026-10-22 11:07:05] PROJECT_CREATED: L88_training (ID: L88_training)
-[2026-10-22 11:07:05] PROJECT_CREATED: L88_training (ID: L88_training)
 
 2026-10-22 | 긴문장 상상훈련88: 복잡한 프로젝트 장기 수행을 합성72작업·1800자료의8턴으로 실행. 예산·범위 변경, 완료 영수증, 인계 후 에이전트 재개, 같은 경로 정정·옛 제안·누락·복구를 검증. IBL8실행·독립 AI8턴 종료, 수치/상태/판본 독립107항목 통과. 확정 정책 재질문·구조 필드와 진행 설명 모순(L88-1), 내부 안내 출처 귀속 오류의 자동 보완(L88-2), 지정 폴더 밖 임시 쓰기/명부 조회(L88-3) 기록. 단일 장문 세션 압축 후 복구는 미검증. 코어 수리 없음. docs/experiments/long_sentence_imagination/round_88/report.md.
-[2026-10-22 12:09:04] PROJECT_CREATED: L88_repair (ID: L88_repair)
-[2026-10-22 12:09:04] PROJECT_CREATED: L88_repair (ID: L88_repair)
-[2026-10-22 12:17:17] PROJECT_CREATED: L88_repair2 (ID: L88_repair2)
-[2026-10-22 12:17:17] PROJECT_CREATED: L88_repair2 (ID: L88_repair2)
-[2026-10-22 12:55:27] PROJECT_CREATED: L88_repair3 (ID: L88_repair3)
-[2026-10-22 12:55:27] PROJECT_CREATED: L88_repair3 (ID: L88_repair3)
-[2026-10-22 13:11:05] PROJECT_CREATED: L88_repair4 (ID: L88_repair4)
-[2026-10-22 13:11:05] PROJECT_CREATED: L88_repair4 (ID: L88_repair4)
 
 2026-10-22 | 긴문장88 후속 수리: 확정 정책 재승인·내부 계획의 사용자 귀속·낡은 차단 사유/선택 증빙 필수화·근거 없는 제약 전파를 전달 규칙과 기존 평가에서 보완. 훈련 최근5메시지 밖 첫 요청이 사라지는 경로에 제한된 원문 발췌 추가(실사용 체크포인트 격리). 새 대화8턴과 관측 상태 재현으로 실패·자동 보완 보존, 최종 동일 변형에서 결정/출처 해결 확인. 접근 범위는 부모 목록 조회1재발로 부분 수리. 비-system11432통과·1시험진입점 실패 후 해당7통과, 마지막 정책 변경 관련60통과. docs/experiments/long_sentence_imagination/round_88/report.md.
-[2026-10-22 13:25:40] PROJECT_CREATED: L89_training (ID: L89_training)
-[2026-10-22 13:25:40] PROJECT_CREATED: L89_training (ID: L89_training)
 
 2026-10-22 | 긴문장89 병렬분해 훈련: 88회차1800자료·72작업 재사용, 순차/병렬·예산변경·누락/복구·읽기실패 실행. 훈련자862·독립AI259대조 통과, AI 전체대기/증분계산 자기보고는 부분달성. 반복검색→색인으로 병렬6.711→2.660초(각3회 중앙), 병렬자체 이득 없음. IBL 작성 보완만, 제품수리0. docs/experiments/long_sentence_imagination/round_89/report.md.
-[2026-10-22 14:09:57] PROJECT_CREATED: L89_repair (ID: L89_repair)
-[2026-10-22 14:09:57] PROJECT_CREATED: L89_repair (ID: L89_repair)
 
 2026-10-22 | 긴문장89 후속 지침 수리: 실제 의존 결과만 합류, 입력 스캔/판정/집계/검증과 재사용 설명을 공통 계획·실행·최종평가에 연결. 4턴 재실행 산출232통과·지연 이벤트 대기 해소·계산 과장 제거, 행 단위 증분/전체 비용 절감은 미달. 네이티브 출력 범위 위반 잔존. 선택 회귀3648통과/1건너뜀·평가 반례4건 기대판정. docs/experiments/long_sentence_imagination/round_89/report.md §8.
-[2026-10-22 14:44:40] PROJECT_CREATED: L90_trainer (ID: L90_trainer)
-[2026-10-22 14:44:40] PROJECT_CREATED: L90_trainer (ID: L90_trainer)
 
 2026-10-22 | 병렬 실행·과제별 협업 설계안: 기존 IBL 조합·위임·접수증을 유지하는 API 읽기 병렬, 중첩 슬롯 배분, 독립 실행 세션·후속·조향, 외부 프로젝트 사본 통합의 계약·이행·검증 기준 작성. 기존 조향·세션 재사용과 에이전트 지시 출처 구분 명시. 구현 전, 제품 코드·사전·설정 변경 없음. docs/IBL_PARALLEL_EXECUTION_DESIGN_2026_10_22.md.
 
 2026-10-22 | 병렬 설계 검토 반영: 장기 능력 목표 유지, P2 중첩 실행 독립 선행으로 의존성 정정. worker_ref 후속은 기존 세션으로 유지하고 별도 worker 수명 원장·공개 세대 제거. 10월7일 코딩 정책 변경 제안 명시, 재진입성 선언과 검증 구분. usage 기록 읽기 감사에서 DeepSeek 실행163라운드 중 다중도구 후보22(독립성·속도 미검증) 확인. 설계 보완만, 제품 코드 변경 없음. docs/IBL_PARALLEL_EXECUTION_DESIGN_2026_10_22.md.
 
 2026-10-22 | IBL 병렬·과제 협업 구현: 중첩 가용 슬롯, 검증한 API 읽기 묶음, 기존 tasks/대화 사건 기반 독립 실행·후속·조향·취소·재기동 복구, 트리 예산과 모델 입장, 외부 코드 사본의 단일 검사·조건부 통합·부분 복구. 새 노드/액션 없이 scope:task·task steer·workspace collaborate 계약 개정. 비-system11464통과/1건너뜀·관련system104통과, 이후 후속맥락 연결 관련73통과·최초 동시접수 경합 수리 관련54통과. 실제 모델 속도·토큰 절감은 미측정. 검증 기록: docs/IBL_PARALLEL_EXECUTION_DESIGN_2026_10_22.md §12.
-[2026-10-22 16:44:08] PROJECT_CREATED: L91_trainer (ID: L91_trainer)
-[2026-10-22 16:44:08] PROJECT_CREATED: L91_trainer (ID: L91_trainer)
-[2026-10-22 16:53:00] PROJECT_CREATED: L91_ai (ID: L91_ai)
-[2026-10-22 16:53:00] PROJECT_CREATED: L91_ai (ID: L91_ai)
-[2026-10-22 17:11:59] PROJECT_CREATED: L91_repair_ai (ID: L91_repair_ai)
-[2026-10-22 17:11:59] PROJECT_CREATED: L91_repair_ai (ID: L91_repair_ai)
 2026-10-22 | 긴문장91회차 위임 훈련·수리: HTTP 에이전트 명령에 대화 세션 소유권을 연결해 scope:task/worker_ref 후속을 복구하고, 부모 모델이 먼저 끝나도 소유 자식 종료까지 waiting_children으로 마감 대기. 훈련/일반 히스토리 분리 유지. 전체 IBL4단계159대조·실제 AI 위임/재위임/후속2턴80대조, 비system11472통과/1건너뜀·재기동24통과. 실제 시간·토큰은 증가해 최적화로 보고하지 않음. docs/experiments/long_sentence_imagination/round_91/report.md.
 2026-10-22 | 긴문장92회차 위임·병렬 불변식 훈련 및 수리: 후속 세션의 구조화 context 누락·최종 응답 없는 실패/취소 이유 누락·자식 대기 중 중복 종료의 최초 결과 덮어쓰기를 수리. 구판 맥락은 task/turn에서 읽기 복원, 새 실패 이유는 종료 사건에 원자 저장해 작업 행 정리 뒤에도 유지. 실제 IBL+모델대역, 기준선5실패→최종관련83통과·비system11493통과/1건너뜀·재기동24통과. 실제 모델 협업 비용 절감은 미측정. docs/experiments/long_sentence_imagination/round_92/report.md.
 
 2026-10-22 | 긴문장93회차 즉석 스크립트 훈련·수리: CSV 작성/실행/실패격리/부분수정/원본재현 확인. 보존 기록의 추가 모듈 혼입 및 검사 후 코드·stdin 변경 허용을 수리해 파일 집합·지문과 실제 복사 바이트를 일치시킴. 기준선6실패→관련31통과·비system11504통과/1건너뜀·Python라이브러리49통과. 독립AI·시간/토큰 절감은 미측정. docs/experiments/long_sentence_imagination/round_93/report.md.
-[2026-10-22 19:01:08] PROJECT_CREATED: L94_ai (ID: L94_ai)
-[2026-10-22 19:01:08] PROJECT_CREATED: L94_ai (ID: L94_ai)
-[2026-10-22 19:21:27] PROJECT_CREATED: L94_repair_ai (ID: L94_repair_ai)
-[2026-10-22 19:21:27] PROJECT_CREATED: L94_repair_ai (ID: L94_repair_ai)
 
 2026-10-22 | 긴문장94회차 할일 계획·수행 훈련과 수리: CLI에 없던 todo_write를 MCP→활성 실행 턴·대화→기존 처리기로 연결. 잘못된 목록·저장 실패는 이전 계획을 보존하고 원자 교체, 채팅·연구 재개에서 성공/비우기만 반영. 독립AI 수리전 ep5207/5208 도구미달→수리후5209/5210 실제 도구 갱신·4행 합계80·A/B와 계획 판본 보존. 관련179통과·비system11530통과/1건너뜀/진입점1실패 수정후 관련검사통과·system26+Python실행49통과. docs/experiments/long_sentence_imagination/round_94/report.md.
-[2026-10-22 20:27:49] PROJECT_CREATED: 게임 (ID: 게임)
-[2026-10-22 20:27:49] PROJECT_CREATED: 게임 (ID: 게임)
 2026-10-23 | GAIA ep5211–5387 감사·공통 결함 수리: 분류 대상의 역할/출력 지시를 JSON 자료로 구분해 분류기의 문제풀이 이탈 방지, 감독 원장을 대화 DB·소유자·세션별 격리해 독립 작업의 부모 참조 축출 방지, 긴 유튜브 자막의 transcript/segments/items 계약 유지로 필드 소실·빈 요약 입력 제거. 실제 분류 모델 동일3요청 유효1/3→3/3, backend 전수11703통과·14건너뜀. 기존 GAIA148/165는 재측정하지 않음. docs/GAIA_EPISODE_AUDIT_2026_10_23.md.
-[2026-10-23 12:03:48] PROJECT_CREATED: L95_harness_ai (ID: L95_harness_ai)
-[2026-10-23 12:03:48] PROJECT_CREATED: L95_harness_ai (ID: L95_harness_ai)
-[2026-10-23 14:28:57] PROJECT_CREATED: L96_starcraft_ai (ID: L96_starcraft_ai)
-[2026-10-23 14:28:57] PROJECT_CREATED: L96_starcraft_ai (ID: L96_starcraft_ai)
 2026-10-24 | 확정 IBL 위임 직접 실행: others:delegate mode=workflow는 기존 자식 task·상주 큐에서 원문·판본·inputs를 보존해 실행기로 전달하고 AI 재해석을 제거. 호출자/대상 권한·주체·취소·수리 작업공간 유지, 결과 선기록과 중복/불명확 실행의 자동 재실행 금지, 명시 비동기 자식의 보고는 원장 조회로 유지. 예약 자연어 pipeline·창 의존 교재 정렬. 일반 회귀11625통과·1건너뜀, 관련 system96통과, 용례55건 재검토·빌드 정합 통과. 범위/한계: docs/IBL_DISCOVERY_EXECUTION_REPAIR_DESIGN_2026_10_24.md §10.
 2026-10-24 | 잠재적 어휘 사용 일관성: 배포 함수는 기존 교재의 용도로 발견하고 저장 함수 후보 계약은 현재 의존성으로 재계산. PC·Android 제어는 원 오류·구조화 코드·복구 지시 보존, 보고서HTML은 등록 입력/반환 계약 검사, typed 스크립트 작업 판정은 동기·분리·task 조회·회원·감독 경계까지 전달. 기존 제어 정의와 해마 개정 원장 갱신, 형태·상시 노출 정책 유지. 모의 실패·실제 임시 HTML·자식 프로세스 경계 회귀 추가. 실기기·시간/토큰 개선은 미측정. docs/CALLABLE_COMPONENT_REPAIR_DESIGN_2026_10_18.md.
 2026-10-24 | 관용구 정본 통합: 저장 정의·기억·배포 병합을 불변 판본/단일 카탈로그와 공통 변경 관문으로 대체. 실행 판본·실적 귀속·개정 호출자 검사·참조 기억·설치/이관/수명 관리 연결. 81개 입력→70개 관용구, 기억66건 참조, 옛 운영 YAML 백업 후 제거. 명칭 관용구. 전수11834통과·16건너뜀·고정물1실패 수정 후 관련64통과. 설계·측정·한계: docs/IBL_FUNCTION_MEMORY_UNIFICATION_DESIGN_2026_10_24.md §13.
@@ -2962,8 +2823,6 @@
 [2026-10-28] IBL 단계 기본 예산 10만→100만: 5,000행 단순 계산의 불필요한 기본 예산 실패 해소. 기본 행 1만·깊이 64·요청 최대 1,000만 단계/10만 행 유지. capabilities와 도구 설명을 Budget에서 파생하고 교재·프롬프트 동기화. 원본 S7 5,000/10,000행 및 읽기 재사용을 기본 설정으로 검증. 증거 round_100/budget_audit.json 및 report.md §9.
 
 [2026-10-28] 긴문장 101회차(훈련만, 수리 0): 10-28 COST_TRANSFER 설계대로 회원 PC 도입 A1→A2·연구 자료 관리 B1→B2 를 시스템 AI(opus, 훈련 표식)에 보냄. 네 턴 전부 결과 전 고정한 정답표 필수 항목 충족·교정 0·최초 파일 보존·후속 턴 재독 0. 77회차와 조건 불일치로 새 기준선 확정. 발견 L101-1 훈련 표식 HTTP 턴은 리허설 legacy 세션 하나뿐이라 새 대화 분리 불가(후속 수리 후보). docs/experiments/long_sentence_imagination/round_101/.
-[2026-10-28 06:47:55] PROJECT_CREATED: 연구2 (ID: 연구2)
-[2026-10-28 06:47:55] PROJECT_CREATED: 연구2 (ID: 연구2)
 
 [2026-10-28] IBL 능력 축적 첫 의미 경계: 입력·하위 능력에 적용하는 ibl-semantic/1 관계식을 기존 불변 함수 판본에 인증 저장. 지원 함수의 상위 검사·재저장은 하위 본문 없이 수행하고, 실행 구현 준비와 분리. 어휘 읽기→실제 등록 Python→표/콜백→재저장·새 요구/부품 교체, 완료/실패/수명 및 발행 후 수정·재개의 효과 1회 보존 검증. 비시스템 10,999 통과·9 건너뜀, 관련 시스템 109 통과. 조건/try/병렬 each 등 전체 이행과 실제 모델 비용 개선은 미완료; 설계 감사 문서 §12 참조.
 
@@ -3421,9 +3280,6 @@
 [2026-11-23] 문제공간차트에 관측과 우선순위의 이유, 첫 행동과 전환 조건을 연결한다. 연구 실행은 현재 입력에 최신 판단 본문이 있으면 다음 시험을 수행하고, 빠진 대목은 같은 대화·질문의 고정 판본에서 회수한다. 닫힌 후보는 새 근거가 판단을 뒤집을 때 다시 연다. 모의 도구 재생에서 후임의 선택·실제 조회·우편함을 대조했다. 관련 회귀와 재생은 일반 업무의 시간·토큰 절감을 보장하지 않는다.
 
 [2026-11-23] 정보검색 수리. 정적 404·410은 보관본 안내와 함께 종료하고, 복구된 브라우저 수집에는 최초 상태를 남긴다. 검색묶음추리기에 선택 순서기준을 추가하고 arXiv 요청·재시도 간격과 대기 한도를 공유한다. 보관본·인용 추적·발췌 인용·정보 감시 가이드를 개정했다. 실측 및 검증 범위는 docs/INFO_RETRIEVAL_REPAIR_DESIGN_2026_11_23.md에 기록했다.
-[2026-11-24 11:48:54] PROJECT_CREATED: 재판매사업 (ID: 재판매사업)
-[2026-11-24 11:48:54] PROJECT_CREATED: 재판매사업 (ID: 재판매사업)
-[2026-11-24 11:51:31] PROJECT_RENAMED: 재판매사업 -> 유통사업
 
 [2026-11-26] 문제공간차트를 한 턴의 길 기록으로 고쳤다(목적: 어떻게 여기에 도달했는지를 기억해 일이 막혔을 때 대안을 찾기 쉽게). 걸음이 쌓이고 덮어쓰지 않는다. 실행자는 chart={branch, judgment, state, reopen, others}로 닫은 길과 다시 열 조건, 그 자리에서 가지 않은 길을 적는다. 심층실행의 작업 메모가 이 차트가 됐고 의식이 되돌아볼 때 다시 꼽은 길이 원문으로 쌓인다. 막힌 자리(감독 검토·재규정)의 입력에 차트를 싣고, 수리 인계에 실어 재기동을 넘긴다. 걸음·점검 거절이 사건으로 남고 주행기록 원문 목록에 '문제공간차트'가 오른다. 연구 턴 판정을 자료실 연결 하나로 모았다. 크기를 넘는 걸음은 거절하고 쓰기의 응답은 한 줄이다. 설계·검증 범위는 docs/PROBLEM_SPACE_CHART_REDESIGN_2026_11_26.md. 막힌 자리의 다음 행동이 실제로 달라지는지 가르는 실모델 시험은 돌리지 않았다.
 
@@ -3437,15 +3293,15 @@
 
 [2026-11-27] 에피소드 6736(공개 스킬 재조사)을 보고 두 곳을 고쳤다. ① 증류 입력 예산 — 사용자가 "이 연구는 내 의도와 다르다, 정리가 먼저다"라고 바로잡았는데 그 말이 기억 선별 대상에 오르지 못했다. 세 구획(실행 근거·사용자 원문·공간 관측)이 24,000바이트 한 예산을 실행 근거부터 나눠 써서, 실행이 긴 턴마다 뒤의 두 구획이 통째로 빠졌다(11월 사용자 원문 215/895건, 공간 관측 446건). 순서만 바꾸면 실행 근거가 160건 중 100건에서 통째로 빠져서, 구획마다 따로 예산을 재게 했다(`unified_distill.fit_input`). 넘치는 구획은 닫힌 단위를 골라 담는다(`fit_deep`·`fit_forage`). 11월 기록 재생: 사용자 원문 199/215, 공간 관측 428/446이 실리고 실행 근거는 그대로. 대가는 긴 턴의 입력 크기(중앙 34.8KB, 상한 57.2KB). 판단 지문은 그대로. ② 평가자 입력 — 평가자가 앞 턴에서 이미 답한 요청과 결과물에 드러나지 않는 심층실행을 빠진 요구로 셌다(지난 일주일 이력이 붙은 미달성 5건 전부). 판단 규칙을 더하지 않고 하네스가 아는 사실을 적는다: 앞선 발언 머리에 "발언마다 그 턴에서 응답이 나갔다", 심층실행으로 돈 턴에 "N단계로 진행됐고 되돌아보기 M번을 마쳤다". 실제 사건 입력 재생(216회): 6635 1→12/12, 6704 0→12/12, 6736 2→12/12 달성, 달성 사건 넷은 그대로, 앞선 발언의 조건을 어긴 대조 둘은 수리 후에도 8/8 미달성. 정본: `docs/UNIFIED_DISTILL_2026_09_21.md` 끝 절 · `docs/FINAL_GOAL_RESULT_COMPARISON_2026_11_07.md` 끝 절.
 
-[2026-11-28] 에피소드 6756(유통사업 eBay 시험판 보고서)을 점검하다 찾은 결함 네 곳을 고쳤다. ① 턴 임시 폴더 쓰기 — `[self:write]{path:"~turn/…"}`가 평소 턴에서 전부 거절됐다(운영 로그 11-23~28 여섯 건 중 여섯 건). 쓰기 관문의 두 검사 가운데 뒤 검사(`essentials_component_repair.protected`)에만 "이 턴의 작업 파일" 예외가 없었고, 시험은 그랜트를 켜 두거나 작업 폴더를 몸 밖에 두어 이 경로를 돌지 않았다. 앞 검사와 같은 판정을 넣고 몸 안·그랜트 없는 턴의 시험(`test_turn_scratch_write_gate.py`)을 더했다. ② 내장 브라우저 대기 — 화면에 없는 글자를 기다리다 시간이 지나면 "작업을 완료하지 못했습니다"와 결과 미상으로 돌아왔다. 어댑터(`browser_embedded.explain`)가 기다린 대상을 말하고 결과 미상 표시를 푼다. Electron 다리의 읽기 동작 목록에도 wait·google_results 를 넣었다(앱을 다시 띄운 뒤 적용). ③ PIPE_COLLISION 힌트 — 받는 자리가 없는 호출에도 "같은 명시 인자를 함께 주지 마세요"가 붙었다. 컴파일 진단이 경우에 맞는 힌트를 싣고 표의 문장은 두 경우를 다 말한다. ④ Claude Code 문맥 한도 — 공급자가 종류를 "openai"로 물려받아 선택자 opus 를 128K 로 잡고 호출마다 경고를 찍었다(로그 600회). CLI 가 결과에 밝히는 창(result.modelUsage.contextWindow)을 배워 쓰고, 재기동 뒤 첫 결과 전에는 200K 를 쓴다. 운영에서 확인한 값은 opus = 1,000,000. 정본: docs/SELF_REPAIR_BOUNDARIES_2026_10_31.md 맨 아래 절(①).
+[2026-11-28] 에피소드 6756(해당 업무 eBay 시험판 보고서)을 점검하다 찾은 결함 네 곳을 고쳤다. ① 턴 임시 폴더 쓰기 — `[self:write]{path:"~turn/…"}`가 평소 턴에서 전부 거절됐다(운영 로그 11-23~28 여섯 건 중 여섯 건). 쓰기 관문의 두 검사 가운데 뒤 검사(`essentials_component_repair.protected`)에만 "이 턴의 작업 파일" 예외가 없었고, 시험은 그랜트를 켜 두거나 작업 폴더를 몸 밖에 두어 이 경로를 돌지 않았다. 앞 검사와 같은 판정을 넣고 몸 안·그랜트 없는 턴의 시험(`test_turn_scratch_write_gate.py`)을 더했다. ② 내장 브라우저 대기 — 화면에 없는 글자를 기다리다 시간이 지나면 "작업을 완료하지 못했습니다"와 결과 미상으로 돌아왔다. 어댑터(`browser_embedded.explain`)가 기다린 대상을 말하고 결과 미상 표시를 푼다. Electron 다리의 읽기 동작 목록에도 wait·google_results 를 넣었다(앱을 다시 띄운 뒤 적용). ③ PIPE_COLLISION 힌트 — 받는 자리가 없는 호출에도 "같은 명시 인자를 함께 주지 마세요"가 붙었다. 컴파일 진단이 경우에 맞는 힌트를 싣고 표의 문장은 두 경우를 다 말한다. ④ Claude Code 문맥 한도 — 공급자가 종류를 "openai"로 물려받아 선택자 opus 를 128K 로 잡고 호출마다 경고를 찍었다(로그 600회). CLI 가 결과에 밝히는 창(result.modelUsage.contextWindow)을 배워 쓰고, 재기동 뒤 첫 결과 전에는 200K 를 쓴다. 운영에서 확인한 값은 opus = 1,000,000. 정본: docs/SELF_REPAIR_BOUNDARIES_2026_10_31.md 맨 아래 절(①).
 
 [2026-11-28] 긴 문장의 끝 단계가 실패하면 실행자가 앞의 조회를 처음부터 다시 돌리던 것을 고쳤다. 에피소드 6765 에서 브라우저 호출 358회 중 102회가 그렇게 버려졌다(flatten 실패 84회, 링크 상한 18회). 오후에 고친 `~turn` 쓰기 거절은 같은 낭비의 방아쇠 하나였다. 되읽는 수단(실패한 호출의 인자·부분 결과를 다음 호출의 inputs 로 넘기는 참조)은 전부터 있었는데 봉투의 끝에 있었고 그 안에 무엇이 들었는지 말하지 않았다. Claude Code 는 1만 자를 넘는 오류 결과의 가운데를 잘라 앞뒤 5천 자만 남긴다. `model_result_view.recovery_lead` 가 실패 봉투의 error 바로 뒤에 recover 를 싣는다 — 앞에서 끝난 호출의 건수·종류·걸린 시간, 다시 돌리면 그것을 전부 다시 한다는 사실, reuse 로 되살아나는 건수, 이어 쓸 inputs 와 필드 모양, 코드를 어디서 시작하는지. 실제 예행 턴으로 쟀다(Claude Code/opus, 조건마다 다섯 턴): 재조회 없이 마친 턴이 수리 전 0/5, 값이 남아 있다는 말만 실은 첫 안내 2/5, 다시 돌릴 때의 비용과 시작 자리를 더한 안내 5/5. 반복 도중 실패해 부분 결과가 남는 꼴도 5/5(대조군 없음). 브라우저 조회가 reuse 로 되살지 않는 것은 그대로다. 기준·자료 = outputs/diagnostics/2026-11-28-failure-recovery-lead/.
 
-[2026-11-29] 중고 검색 어휘 `[sense:used]`에 판매완료 조회를 넣었다(사용자 판정). 유통사업 조사가 엿새 동안 "국내에서 실제로 팔린 값 미확인"으로 남았는데, 사이트가 막아서가 아니라 이 어휘가 번개장터에 판매 상태를 지정해 묻지 않아서였다 — 집사는 그 값을 얻으려고 어휘 대신 셸 스크립트로 API 를 직접 불렀다. 실측한 원천 계약: 인자 없이 물으면 판매중만 오고, `status=SOLD_OUT` 은 판매중에 판매완료를 더해 준다(판매완료만이 아니다). 그래서 `sold:true` 는 그렇게 물은 뒤 판매완료 행만 남기고, 훑은 수(`scanned`)와 상한 절단을 신고하며, 판매중+판매완료 합인 `total_estimate` 는 싣지 않는다. 행에 `updated_at`(글이 마지막으로 바뀐 시각, 팔린 때의 근사)을 더했다 — 한 달에 몇 건 팔리는지를 세려면 필요하다. 당근 검색은 어떤 인자로도 판매중 글만 주므로(실측) danggeun·joongna·naver 의 `sold:true` 는 0건으로 답하지 않고 `unsupported_option` 으로 거절한다. 매물이 아주 많은 넓은 검색어는 최신 200건 안에 판매완료가 몇 건 안 들어 불완전 결과가 된다(가이드 used_market.md 2-2). 시험 11건 추가, 운영 백엔드에서 판매완료 10건·기본 조회·당근 거절을 실제 호출로 확인.
+[2026-11-29] 중고 검색 어휘 `[sense:used]`에 판매완료 조회를 넣었다(사용자 판정). 해당 업무 조사가 엿새 동안 "국내에서 실제로 팔린 값 미확인"으로 남았는데, 사이트가 막아서가 아니라 이 어휘가 번개장터에 판매 상태를 지정해 묻지 않아서였다 — 집사는 그 값을 얻으려고 어휘 대신 셸 스크립트로 API 를 직접 불렀다. 실측한 원천 계약: 인자 없이 물으면 판매중만 오고, `status=SOLD_OUT` 은 판매중에 판매완료를 더해 준다(판매완료만이 아니다). 그래서 `sold:true` 는 그렇게 물은 뒤 판매완료 행만 남기고, 훑은 수(`scanned`)와 상한 절단을 신고하며, 판매중+판매완료 합인 `total_estimate` 는 싣지 않는다. 행에 `updated_at`(글이 마지막으로 바뀐 시각, 팔린 때의 근사)을 더했다 — 한 달에 몇 건 팔리는지를 세려면 필요하다. 당근 검색은 어떤 인자로도 판매중 글만 주므로(실측) danggeun·joongna·naver 의 `sold:true` 는 0건으로 답하지 않고 `unsupported_option` 으로 거절한다. 매물이 아주 많은 넓은 검색어는 최신 200건 안에 판매완료가 몇 건 안 들어 불완전 결과가 된다(가이드 used_market.md 2-2). 시험 11건 추가, 운영 백엔드에서 판매완료 10건·기본 조회·당근 거절을 실제 호출로 확인.
 
 [2026-11-29] 돈되는 보고서를 시스템 AI 대신 창업 프로젝트의 에이전트가 쓰게 했다(사용자 결정). 트리거 `trg_732a5afd0a1e`와 정기보고앱의 작성 버튼이 `창업/창업`에 위임한다. 열여덟 호 동안 글쓴이는 직전 호 하나만 읽어 같은 공고의 참가 자격을 여러 날 "확인하지 못함"으로 남겼고, 공고 화면과 표본 파일을 셸의 curl·파이썬으로 매번 새로 읽었다. 지난 호의 사실을 업무 기억 `data/task_memory/일감찾기/` 낱장으로 옮기고(장터·일거리·공고·우리·정보원·방법, 순위는 `지금_볼_자리.md`), 되풀이되던 조회를 얼렸다 — 등록 스크립트 `일감공고상세`(위시켓 지원자 수·마감, 나라장터 계약 방법·업종 제한·참가 지역·첨부)·`일감표본조회`(저장된 날짜별 표본을 새 조회 없이 다시 읽기), 관용구 `일감수집`(두 원천 수집과 간추리기). 가이드 `money_report.md`는 하루 일과·보고서의 꼴·얼린 낱말의 통로만 남겼고, 보고서는 사용자가 볼 자리를 적은 한 장으로 바꿨다. 수집기 `일감공고수집`은 같은 날 다시 돌리면 그날 표본에서 앞서 본 행이 빠지던 것을 고쳤다. `<project_memory>` 안내 문장이 은퇴한 인자 `layer`를 쓰라고 하던 것도 고쳤다.
 
-[2026-11-29] 업무 기억의 자리를 한곳에 모았다(사용자 결정: 일과 기억은 같이 움직여야 한다). 가이드·드라이버를 읽으면 그 일의 낱말과 기억이 함께 따라오는 꼴이 드라이버·보고서 가이드·매물찾기에서 되풀이됐는데, 매물찾기의 기억 트리는 `projects/유통사업/지식/`에 있고 지도는 그 프로젝트의 포식 문서로만 실려서 다른 프로젝트에서 같은 일을 하면 기억이 오지 않았다. 자리를 `data/task_memory/<업무 이름>/`(저장소 밖, 어느 프로젝트에서든 `~workspace/data/task_memory/…`)로 정하고 뿌리의 `지도.md`를 입구로 삼았다. 매물찾기 트리 63개 파일을 옮기고(트리 밖을 가리키던 상대 링크 31개를 `~workspace/…`로, 파일 링크 179개 끊김 0, `한달장사` 검산 7개 값 일치), 가이드를 프로젝트 폴더에서 시스템 가이드 `resale_survey.md`로 올려 등록부 `memory` 칸과 본문 첫머리에서 자리를 밝히게 했다. 유통사업 포식 문서에는 가리키는 줄만 남기고 트리거 `trg_6f9653073b7a`의 지시문을 고쳤다. 등록 스크립트 `한달장사`·`야후옥션낙찰`이 `~workspace/…` 표기를 그대로 받는다. `build_ibl_nodes.py --check`에 업무 기억 자리 경고(비차단)를 더했다 — 가리키는 폴더·지도가 없는 가이드, 자리를 밝히지 않는 본문, 가리키는 가이드가 없는 폴더, 프로젝트 안의 `지식/` 트리. 구매 프로젝트의 에이전트로 두 번 확인했다: 업무 이름만 준 질문은 디스크 검색으로 유통사업 포식 문서를 거쳐 지도와 낱장에 닿아 답하고 지도에 한 줄을 적었고(일화 6829, 8왕복·60초), 업무 이름도 가이드 이름도 주지 않은 질문은 가이드 목차에서 `resale_survey.md`를 골라 읽고 그 자리의 낱장으로 답했다(일화 6830, 4왕복·37초). 옮기지 않은 것: 창업 프로젝트의 `지식/` 트리(다른 세션이 쓰고 있었다), 제어 관측 원장(기기·앱·사이트별 한 줄 관측은 이미 `control_observations.py`가 맡는다). 규약의 정본은 `guides/guide_registration.md` 1절 ‘기억이 딸린 가이드’와 `memory.md` ‘업무 기억’. 옮기기 전 사본 `data/_backups/2026-11-29_task_memory_move/`.
+[2026-11-29] 업무 기억의 자리를 한곳에 모았다(사용자 결정: 일과 기억은 같이 움직여야 한다). 가이드·드라이버를 읽으면 그 일의 낱말과 기억이 함께 따라오는 꼴이 드라이버·보고서 가이드·매물찾기에서 되풀이됐는데, 매물찾기의 기억 트리는 `projects/<프로젝트>/지식/`에 있고 지도는 그 프로젝트의 포식 문서로만 실려서 다른 프로젝트에서 같은 일을 하면 기억이 오지 않았다. 자리를 `data/task_memory/<업무 이름>/`(저장소 밖, 어느 프로젝트에서든 `~workspace/data/task_memory/…`)로 정하고 뿌리의 `지도.md`를 입구로 삼았다. 매물찾기 트리 63개 파일을 옮기고(트리 밖을 가리키던 상대 링크 31개를 `~workspace/…`로, 파일 링크 179개 끊김 0, `한달장사` 검산 7개 값 일치), 가이드를 프로젝트 폴더에서 시스템 가이드 `resale_survey.md`로 올려 등록부 `memory` 칸과 본문 첫머리에서 자리를 밝히게 했다. 해당 업무 포식 문서에는 가리키는 줄만 남기고 트리거 `trg_6f9653073b7a`의 지시문을 고쳤다. 등록 스크립트 `한달장사`·`야후옥션낙찰`이 `~workspace/…` 표기를 그대로 받는다. `build_ibl_nodes.py --check`에 업무 기억 자리 경고(비차단)를 더했다 — 가리키는 폴더·지도가 없는 가이드, 자리를 밝히지 않는 본문, 가리키는 가이드가 없는 폴더, 프로젝트 안의 `지식/` 트리. 구매 프로젝트의 에이전트로 두 번 확인했다: 업무 이름만 준 질문은 디스크 검색으로 해당 업무 포식 문서를 거쳐 지도와 낱장에 닿아 답하고 지도에 한 줄을 적었고(일화 6829, 8왕복·60초), 업무 이름도 가이드 이름도 주지 않은 질문은 가이드 목차에서 `resale_survey.md`를 골라 읽고 그 자리의 낱장으로 답했다(일화 6830, 4왕복·37초). 옮기지 않은 것: 창업 프로젝트의 `지식/` 트리(다른 세션이 쓰고 있었다), 제어 관측 원장(기기·앱·사이트별 한 줄 관측은 이미 `control_observations.py`가 맡는다). 규약의 정본은 `guides/guide_registration.md` 1절 ‘기억이 딸린 가이드’와 `memory.md` ‘업무 기억’. 옮기기 전 사본 `data/_backups/2026-11-29_task_memory_move/`.
 
 [2026-11-29] 조직 원리를 시스템 문서에 적었다(사용자 정식화와 지시). 몸 전체도 특정한 일 하나도 프롬프트(가이드)·어휘(행동 기억)·기억(사실 기억, 검색할 수 있는 트리)의 세 부품이고, 모든 것을 프롬프트 하나에 적을 수 없으므로 실행은 어휘에 담고 정보는 기억에 심고 프롬프트에서는 그 구조만 언급해 길이를 줄인다. 정본은 `architecture.md` ‘조직 원리 — 프롬프트·어휘·기억’이고, `anatomy.md` 4절과 `memory.md` 철학·‘업무 기억’ 절이 그 절을 가리킨다. 코드 변경 없음.
 
@@ -3459,7 +3315,7 @@
 
 [2026-11-29] 해마 용례의 자동 주입을 껐다(사용자 지시: "한동안 그렇게 쓰다가 문제없으면 해마기억 주입을 포기하지"). `associative_recall.HIPPOCAMPUS_AUTO = False` — 턴 시작의 해마 검색을 하지 않아 `<execution_memory>` 구획과 턴마다 2초쯤의 검색 시간이 없다. 사용자가 고른 액션의 용례, 어휘 입구(`[self:memory]` recall, store 실행), 경험 증류와 용례 창고, 상시 관용구는 그대로다. 가이드 목차 안내문이 없는 구획을 가리키던 문장을 고쳤다. 끄기 전에 최근 30일에 불린 함수를 훑어 해마 회상으로만 닿던 것이 없음을 확인했다. 예행 명령에 `recall_include` 를 더해 켠 판을 다시 견줄 수 있게 했다. 결정 원장 `hippocampus-injection-off-trial`(꺼진 것을 고장으로 보고 되살리지 않도록). 되돌리는 길은 그 값 하나다. 근거와 재지 않은 것은 `docs/HIPPOCAMPUS_ABLATION_2026_11_29.md`.
 
-[2026-11-29] 프로젝트 포식 기억을 실을 때 기계용 근거 절을 뺀다. `<project_memory>` 주입(2026-09-05)은 문서를 통째로 싣게 지어졌는데, 뒤에 생긴 `## 근거` 절(단언마다의 판본 지문 JSON, 2026-10-18)이 그대로 따라 들어와 프로젝트 문서 22개 전부에서 평균 30%(13~44%)가 해시와 작업 열쇠였다. 지문은 회상 때 기계가 원천의 변화를 대조하는 자료이고 모델이 읽어 쓸 것이 없다. 실을 때만 그 절을 빼고 자리에 한 줄을 남긴다(파일에는 그 절이 있고 고칠 때 그대로 두라는 것 — 통째로 다시 쓰다 지우면 단언의 ref 가 가리킬 근거가 없어 동기화가 거절된다). 24KB 상한도 뺀 글로 잰다. 문서 파일·색인·단언 줄의 표식은 그대로다. 유통사업 13,579자 → 7,143자, 22개 합계 193KB → 139KB.
+[2026-11-29] 프로젝트 포식 기억을 실을 때 기계용 근거 절을 뺀다. `<project_memory>` 주입(2026-09-05)은 문서를 통째로 싣게 지어졌는데, 뒤에 생긴 `## 근거` 절(단언마다의 판본 지문 JSON, 2026-10-18)이 그대로 따라 들어와 프로젝트 문서 22개 전부에서 평균 30%(13~44%)가 해시와 작업 열쇠였다. 지문은 회상 때 기계가 원천의 변화를 대조하는 자료이고 모델이 읽어 쓸 것이 없다. 실을 때만 그 절을 빼고 자리에 한 줄을 남긴다(파일에는 그 절이 있고 고칠 때 그대로 두라는 것 — 통째로 다시 쓰다 지우면 단언의 ref 가 가리킬 근거가 없어 동기화가 거절된다). 24KB 상한도 뺀 글로 잰다. 문서 파일·색인·단언 줄의 표식은 그대로다. 해당 업무 13,579자 → 7,143자, 22개 합계 193KB → 139KB.
 
 [2026-11-30] 매물찾기 정기 작업을 새 영역 탐색 중심으로 고쳤다(사용자: "본래 계속 새로운 영역을 서치해야 하는거 아냐?"). 그날 07시 호는 틀에 남은 한 가지만 보고 새 영역은 기사 한 건을 읽은 뒤 다음 호로 미뤘다. 사용자의 2026-11-28 말은 "엄청나게 많은 가능성 공간 안에서의 탐색"이었고 "제약을 가하고 그 안을 자세히 보는 건 합리적일 수도 있다"는 양보였는데, 지시문과 가이드가 그 양보를 뼈대로 삼고 있었다("한동안 틀을 정해 그 안을 자세히 보지만"). 트리거 `trg_6f9653073b7a`의 지시문과 `guides/resale_survey.md` ‘하루에 하는 일’을 고쳤다 — 하루의 일은 아직 보지 않은 영역에 들어가 실제로 사고팔리는 값까지 보는 것이고, 한 곳에 머무는 것은 결과가 나올 때다. 고친 조건의 예행은 처음 보는 사는 곳에 들어가 값을 봤다. 하루 실행이 늘 5~8분에 한 곳이던 까닭은 심층실행 기본 1단계였다(되돌아보기가 한 번이고 그 한 번이 마무리로 판정). 사용자 결정으로 지시문에 5단계 심층실행을 넣었다. 5단계 예행은 10.6분에 새 영역 셋(값까지 본 것 하나, 볼 수단이 없어 닫은 것 둘).
 
@@ -3469,9 +3325,9 @@
 
 [2026-11-30] 가이드·어휘·기억의 꼴을 하드웨어에 적용했다(사용자: "나는 이게 모범이 되었음해", "적용해. 한꺼번에 해"). 잰 것: 하드웨어의 기억이던 제어 관측 원장은 2026-10-20~21의 10건에서 늘지 않았고 등록 기기 아홉 대의 관측은 0건, 2026-11-10 이후 하드웨어 턴 167개 가운데 조회 4번. 실측은 드라이버 가이드의 문단과 `docs/`의 기록 문서로 흩어져 있었다. 하드웨어 호출 752건 중 실패 125건, 같은 실패가 2~5일씩 되풀이됐다. ① 기억: `data/task_memory/하드웨어/`에 지도와 기기 낱장 여덟·앱 낱장 둘(원장 10건과 문서·가이드의 기기별 사실을 옮김). 드라이버 가이드 아홉 장이 `memory: 하드웨어`로 가리키고, 손발 목록은 낱장이 있는 기기에 `memo`를 붙이며 안내문이 적을 자리를 말한다(구획 2,533자 → 2,722자). 화면 snapshot의 앱 안내는 앱 낱장을 가리킨다. ② 가이드: 남아 있던 기기별 실측 네 군데와 ‘원장에 적으라’는 안내를 낱장을 가리키는 줄로 바꿨다. 부르는 법의 계약은 그대로다. ③ 어휘: `[limbs:guestpc]`가 `command`를 `cmd`의 별칭으로 받는다(거절 13번). `외부PC작업실행`은 빠진 입력만 말한다(입력 거절 9건이 모두 작업폴더 누락). 하드웨어 턴의 셸 호출(원격 213·본체 192)은 원격 설치·갱신·수리 턴에 몰려 있어 얼릴 제어 절차는 나오지 않았다. 예행(구매 에이전트, 기기를 움직이지 않는 요청): 폰 업데이트 방법을 묻자 낱장을 숨긴 판은 원격 업데이트만 권했고, 낱장이 있는 판은 10월의 거절 세 번과 USB 길을 함께 답하고 등록 기록에서 본 11-29의 원격 설치 성공을 낱장에 스스로 적었다. 밝기 요청은 낱장을 먼저 읽고 21초에 안 되는 까닭을 답했다. 새 사실 적기는 지도의 규약대로 날짜를 붙여 적었다. 한 번씩이라 효과의 크기는 모른다. 그대로 둔 것: 원장의 코드와 옛 10건, 턴 뒤 가이드 검토가 원장에 적는 길(걷어낼지는 사용자 판정). 설계 기록 `docs/CONTROL_DRIVER_DESIGN_2026_10_20.md` §22.
 
-[2026-11-30] 남겨 두었던 일을 처리했다(사용자: "장기적으로 봐서 해야 할 일을 해. 일을 뒤로 미루지말고 필요없으면 하지 말고"). ① 옛 제어 관측 원장을 걷어냈다 — 모듈 `control_observations`, `[self:limb]`의 `list+target` 관측 조회·`register+observations` 기록·목록의 관측 개수, 화면·브라우저 snapshot 안내의 관측 개수, 등록 기록의 관측 칸, 턴 뒤 가이드 검토가 원장에 적던 길, 원장 시험 일곱, 폰 몸 번들의 모듈 항목. 옛 10건의 원본은 `data/_backups/2026-11-30_ledger_retire/`. `[self:limb]{op:"list", target}`은 이제 다른 op처럼 그 기기의 등록 행으로 좁힌다. ② 기억이 딸린 가이드의 실측을 턴 뒤 검토(`guide_feedback`)가 본문에 덧붙이지 않고 제안으로 남긴다. 2026-11-29에 얇은 뿌리로 고친 `money_report.md`에 이 통로로 실측 석 줄이 다시 붙어 있었고, 석 줄 모두 일감찾기 기억 트리의 낱장에 이미 있어 가이드에서 뗐다. ③ 공개 라우트 인증 대조(`check_public_routes`)의 훅 발동 조건이 죽어 있었다. `backend/api_*.py`는 라우트 파일이 층 폴더로 옮겨진 뒤 어떤 파일과도 맞지 않아, 검사는 자기 자신을 고칠 때만 돌았고 그 사이(2026-10-15) 선언 없는 공개 라우트 넷이 들어왔다. 넷을 읽어 보니 의도된 익명 경로였다 — 등록 코드 교환(일회용 코드와 설치 서명이 자격), 회원 데스크톱 설치물 목록·내려받기(등록 전에 받는다, 비밀 없음), 원격 도구창의 정적 셸. 사유와 함께 선언하고 발동 조건을 backend 의 모든 .py 로 넓혔다. 훅에 글자로 적힌 발동 정규식의 갈래마다 맞는 추적 파일이 있는지 보는 시험 `test_precommit_triggers.py`를 더했다(지금 죽은 갈래는 그 둘뿐이었다). ④ 문서 드리프트 감사가 2026-11-26부터 신고하던 `개인장부폼`: 일부러 `.git/info/exclude`로 이 컴퓨터에만 둔 개인 앱의 연결 스크립트였다. 등록부에 `origin: user`이고 git이 무시하거나 디스크에 없는 스크립트는 깃발로 보지 않게 했다(디스크에 있고 무시되지 않는 사용자 스크립트는 여전히 깃발 — 싣는 것을 잊은 것). ⑤ 재등록이 `origin: user`를 지우던 결함(오전에 고침)에 이어, `system_essentials` 실행 소스 변경에 따른 경로 감사 지문 네 곳을 갱신했다. ⑥ 결과 접수증(`result_ref.input_args`)의 입력 참조에 `path:["value"]`를 늘 적는다(`model_result_view`). 값이 손실 없는 wire 로 저장된 결과에서는 path 를 생략해 왔는데, 모델은 화면에 보이는 봉투(`{"success":true,"value":{…}}`)를 보고 `$입력.value.items`로 써서 실행 전 검사에 거절당했다 — 최근 1,017편에서 38번, 오늘 같은 요청의 예행에서 참조를 쓴 8번 중 8번. 같은 뜻의 문장(`.value를 다시 붙이지 않습니다`)이 2026-09부터 접수증에 있었고 오늘 도구의 inputs 설명에도 넣어 봤지만 듣지 않았다(넣은 뒤 3번 중 3번 거절) — 도구 설명의 문장은 되돌렸다. path 를 드러낸 뒤에는 참조를 쓴 8번 중 0번, 접수증의 그 괄호 문장까지 뺀 판에서도 5번 중 0번이어서 문장은 뺐다. 푸는 값은 생략과 같다(둘 다 wire 를 걷는다 — 시험이 같음을 본다). 재 본 것 가운데 가리지 못한 것: 참조 대신 같은 수집을 한 번 더 부른 턴이 앞 9번 중 1번, 뒤 18번 중 5번 — 이 수로는 우연과 구별되지 않는다. 앞의 ①~⑤까지의 전체 시험 13,475 통과·25 건너뜀·1 실패(문서 드리프트 — 새 스크립트 둘이 아직 git에 없어서이고 커밋하면 풀린다).
+[2026-11-30] 남겨 두었던 일을 처리했다(사용자: "장기적으로 봐서 해야 할 일을 해. 일을 뒤로 미루지말고 필요없으면 하지 말고"). ① 옛 제어 관측 원장을 걷어냈다 — 모듈 `control_observations`, `[self:limb]`의 `list+target` 관측 조회·`register+observations` 기록·목록의 관측 개수, 화면·브라우저 snapshot 안내의 관측 개수, 등록 기록의 관측 칸, 턴 뒤 가이드 검토가 원장에 적던 길, 원장 시험 일곱, 폰 몸 번들의 모듈 항목. 옛 10건의 원본은 `data/_backups/2026-11-30_ledger_retire/`. `[self:limb]{op:"list", target}`은 이제 다른 op처럼 그 기기의 등록 행으로 좁힌다. ② 기억이 딸린 가이드의 실측을 턴 뒤 검토(`guide_feedback`)가 본문에 덧붙이지 않고 제안으로 남긴다. 2026-11-29에 얇은 뿌리로 고친 `money_report.md`에 이 통로로 실측 석 줄이 다시 붙어 있었고, 석 줄 모두 일감찾기 기억 트리의 낱장에 이미 있어 가이드에서 뗐다. ③ 공개 라우트 인증 대조(`check_public_routes`)의 훅 발동 조건이 죽어 있었다. `backend/api_*.py`는 라우트 파일이 층 폴더로 옮겨진 뒤 어떤 파일과도 맞지 않아, 검사는 자기 자신을 고칠 때만 돌았고 그 사이(2026-10-15) 선언 없는 공개 라우트 넷이 들어왔다. 넷을 읽어 보니 의도된 익명 경로였다 — 등록 코드 교환(일회용 코드와 설치 서명이 자격), 회원 데스크톱 설치물 목록·내려받기(등록 전에 받는다, 비밀 없음), 원격 도구창의 정적 셸. 사유와 함께 선언하고 발동 조건을 backend 의 모든 .py 로 넓혔다. 훅에 글자로 적힌 발동 정규식의 갈래마다 맞는 추적 파일이 있는지 보는 시험 `test_precommit_triggers.py`를 더했다(지금 죽은 갈래는 그 둘뿐이었다). ④ 문서 드리프트 감사가 2026-11-26부터 신고하던 `개인 등록 스크립트`: 일부러 `.git/info/exclude`로 이 컴퓨터에만 둔 개인 앱의 연결 스크립트였다. 등록부에 `origin: user`이고 git이 무시하거나 디스크에 없는 스크립트는 깃발로 보지 않게 했다(디스크에 있고 무시되지 않는 사용자 스크립트는 여전히 깃발 — 싣는 것을 잊은 것). ⑤ 재등록이 `origin: user`를 지우던 결함(오전에 고침)에 이어, `system_essentials` 실행 소스 변경에 따른 경로 감사 지문 네 곳을 갱신했다. ⑥ 결과 접수증(`result_ref.input_args`)의 입력 참조에 `path:["value"]`를 늘 적는다(`model_result_view`). 값이 손실 없는 wire 로 저장된 결과에서는 path 를 생략해 왔는데, 모델은 화면에 보이는 봉투(`{"success":true,"value":{…}}`)를 보고 `$입력.value.items`로 써서 실행 전 검사에 거절당했다 — 최근 1,017편에서 38번, 오늘 같은 요청의 예행에서 참조를 쓴 8번 중 8번. 같은 뜻의 문장(`.value를 다시 붙이지 않습니다`)이 2026-09부터 접수증에 있었고 오늘 도구의 inputs 설명에도 넣어 봤지만 듣지 않았다(넣은 뒤 3번 중 3번 거절) — 도구 설명의 문장은 되돌렸다. path 를 드러낸 뒤에는 참조를 쓴 8번 중 0번, 접수증의 그 괄호 문장까지 뺀 판에서도 5번 중 0번이어서 문장은 뺐다. 푸는 값은 생략과 같다(둘 다 wire 를 걷는다 — 시험이 같음을 본다). 재 본 것 가운데 가리지 못한 것: 참조 대신 같은 수집을 한 번 더 부른 턴이 앞 9번 중 1번, 뒤 18번 중 5번 — 이 수로는 우연과 구별되지 않는다. 앞의 ①~⑤까지의 전체 시험 13,475 통과·25 건너뜀·1 실패(문서 드리프트 — 새 스크립트 둘이 아직 git에 없어서이고 커밋하면 풀린다).
 
-[2026-11-30] 예행 문답을 프로젝트 대화 DB 밖에 두었다(사용자: "그것부터 고쳐"). 본 것: 예행 문답은 `conversations.db`에 예행 표지를 달고 쌓였고 시스템의 대화 조회는 그 표지를 걸렀지만, 에이전트가 대화 DB를 셸 sqlite3나 `[sense:sqlite]`로 직접 읽으면 걸러지지 않았다. 11월 실제 턴 1,006개 가운데 56개가 그렇게 읽었고, 기억 수리 둘째 조각의 예행에서는 앞선 예행의 답이 근거로 섞였다(한 회는 답에 "오늘 같은 질문을 세 번 하셨는데"라고 썼다). 고친 것: 새 모듈 `backend/datastore/rehearsal_store.py` — 예행 턴이 끝나면 글이 든 행(예행 메시지, 예행 작업과 그 자식, 예행 세션의 턴 이벤트)을 `data/rehearsal_store/<프로젝트>.db`로 옮기고 세션 제목을 '예행 대화'로 바꾼다. 세션·턴·작업 연결의 뼈대는 본체에 둔다. 실행 중인 턴이나 끝나지 않은 작업이 있는 예행 세션은 건드리지 않는다. 부르는 자리는 예행 명령의 입구와 턴의 끝(`api_agents`)이고, 예행 이력(`conversation_db.get_history_for_ai`)·예행 목록(`api_conversations`)·작업 조회(`delegation_tasks.get_task_row`)는 보관소까지 읽는다. 실제 턴의 경로는 바꾸지 않았다. 기존 것 이주: 구매 메시지 354·작업 177·이벤트 1,937, 유통사업 28·14·478, 홍보 메시지 26. 이주 전후로 예행이 아닌 메시지 행은 같다. 원본 백업 `data/_backups/2026-11-30_rehearsal_relocation/`. 확인: 시험 `test_rehearsal_store.py` 6건과 예행·대화·작업 조회 시험 112건 통과, 실제 백엔드에서 예행 두 번 — 끝난 뒤 본체에 예행 글 0줄, 같은 예행 대화를 이으면 앞선 문답을 답했고, 이주된 옛 작업의 접수증이 결과를 돌려주었다. 남는 것: 예행 턴이 도는 동안에는 그 턴의 문답이 본체에 있다. 시스템 AI 쪽 대화(`system_ai_memory.db`)에는 지금 예행 행이 없어 손대지 않았다.
+[2026-11-30] 예행 문답을 프로젝트 대화 DB 밖에 두었다(사용자: "그것부터 고쳐"). 본 것: 예행 문답은 `conversations.db`에 예행 표지를 달고 쌓였고 시스템의 대화 조회는 그 표지를 걸렀지만, 에이전트가 대화 DB를 셸 sqlite3나 `[sense:sqlite]`로 직접 읽으면 걸러지지 않았다. 11월 실제 턴 1,006개 가운데 56개가 그렇게 읽었고, 기억 수리 둘째 조각의 예행에서는 앞선 예행의 답이 근거로 섞였다(한 회는 답에 "오늘 같은 질문을 세 번 하셨는데"라고 썼다). 고친 것: 새 모듈 `backend/datastore/rehearsal_store.py` — 예행 턴이 끝나면 글이 든 행(예행 메시지, 예행 작업과 그 자식, 예행 세션의 턴 이벤트)을 `data/rehearsal_store/<프로젝트>.db`로 옮기고 세션 제목을 '예행 대화'로 바꾼다. 세션·턴·작업 연결의 뼈대는 본체에 둔다. 실행 중인 턴이나 끝나지 않은 작업이 있는 예행 세션은 건드리지 않는다. 부르는 자리는 예행 명령의 입구와 턴의 끝(`api_agents`)이고, 예행 이력(`conversation_db.get_history_for_ai`)·예행 목록(`api_conversations`)·작업 조회(`delegation_tasks.get_task_row`)는 보관소까지 읽는다. 실제 턴의 경로는 바꾸지 않았다. 기존 것 이주: 구매 메시지 354·작업 177·이벤트 1,937, 해당 업무 28·14·478, 홍보 메시지 26. 이주 전후로 예행이 아닌 메시지 행은 같다. 원본 백업 `data/_backups/2026-11-30_rehearsal_relocation/`. 확인: 시험 `test_rehearsal_store.py` 6건과 예행·대화·작업 조회 시험 112건 통과, 실제 백엔드에서 예행 두 번 — 끝난 뒤 본체에 예행 글 0줄, 같은 예행 대화를 이으면 앞선 문답을 답했고, 이주된 옛 작업의 접수증이 결과를 돌려주었다. 남는 것: 예행 턴이 도는 동안에는 그 턴의 문답이 본체에 있다. 시스템 AI 쪽 대화(`system_ai_memory.db`)에는 지금 예행 행이 없어 손대지 않았다.
 
 [2026-11-30] 매물찾기 가이드(`resale_survey.md`)에서 새 원천 발굴과 기존 후보 재검토를 갈랐다. 발굴하는 호마다 `정보원/찾아본_곳.md`와 대조해 아직 보지 않은 공급처·거래 경로를 고르고, 품목명을 정하기 전에 처분 당사자의 공고·목록·첨부에서 후보를 뽑는다(같은 보도자료를 옮긴 기사 여러 건은 출처 하나). 범위를 투자처까지 넓힌 호는 공시·발행조건·매수 제안처럼 가격이나 권리가 달라진 사건에서 후보를 뽑고, 공시 원문의 가격·대상·기한과 실제 거래 가능 가격을 읽어 같은 돈을 기존 자산에 둔 경우와 비용·세후 차이를 견준다. 보고서 첫머리 추천 아래에 이번 호에서 달라진 점(처음 뒤진 곳과 원문 링크, 새 후보, 살 곳·팔 곳 대조)을 적고, 재검토는 어떤 근거가 바뀌어 판단을 유지하거나 뒤집었는지 따로 적는다. 재검토만 한 호에는 '이번 호 신규 발굴 없음'이라고 쓴다. 가이드 등록부의 설명·키워드(투자처 발굴·신규 공급처)도 맞췄다.
 

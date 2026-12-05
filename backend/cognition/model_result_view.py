@@ -1151,8 +1151,8 @@ def project_result(result, verbose=False):
 def observed_returns_of_alias(alias):
     """관용구의 관측 반환 필드(returns_observed JSON) — describe 응답에만 전체를 싣는다."""
     try:
-        from ibl_usage_db import IBLUsageDB
-        row = IBLUsageDB().find_phrase_by_alias(alias)
+        from function_memory import lookup
+        row = lookup(alias)
         raw = (row or {}).get("returns_observed") or ""
         obs = json.loads(raw) if raw else {}
         return obs if isinstance(obs, dict) and obs.get("keys") else {}

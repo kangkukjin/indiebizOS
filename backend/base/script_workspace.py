@@ -40,8 +40,7 @@ def request_scope(project, agent=None, resume=None, stored_scope=None):
 
 def storage_root():
     from runtime_utils import get_base_path
-    from thread_context import get_repair_workspace
-    root = Path(get_repair_workspace() or get_base_path()).resolve()
+    root = Path(get_base_path()).resolve()
     return root / 'data' / 'script_runs' / 'transient'
 
 

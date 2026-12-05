@@ -13,7 +13,6 @@ args (stdin JSON):
 """
 import json
 import os
-import shlex
 import subprocess
 import sys
 import time
@@ -27,7 +26,7 @@ from logging_utils import mask_secrets
 
 PY = sys.executable
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from development_checks import independent_test, save_output, mode
+from development_checks import independent_test, save_output
 
 
 def _args():
@@ -54,13 +53,6 @@ def _whole_suite(requested):
 def main():
     a = _args()
     requested = a.get("files") or []
-    command_files = requested or ["backend/"]
-    commands = [shlex.join([PY, "-m", "pytest", "-p", "no:warnings", "-rf", f]
-                          + (["-k", a["k"]] if a.get("k") else [])) for f in command_files]
-    managed = mode(a, commands)
-    if managed is not None:
-        print(json.dumps(managed, ensure_ascii=False))
-        return 0
     if _whole_suite(requested) and os.environ.get("INDIEBIZ_SCRIPT_MODE") == "foreground":
         print(json.dumps({"success": False, "items": [], "error": (
             "전수 시험(5천여 건·약 8분)은 전경으로 받지 않습니다. 수리·개발의 검증이면 files 에 바뀐 곳의 시험 파일만 주세요"
@@ -92,7 +84,7 @@ def main():
     ok = bool(items) and all(i["ok"] for i in items)
     p_sum = sum(i["passed"] for i in items); f_sum = sum(i["failed"] + i["errors"] for i in items)
     print(json.dumps({"items": items, "ok": ok, "planned": files,
-                      "official_receipt": False, "evidence_kind": "independent_execution",
+                      "evidence_kind": "independent_execution",
                       "operation_outcome": {"status": "passed" if ok else "failed",
                                             "message": f"{len(items)}파일 · 통과 {p_sum} · 실패 {f_sum}"},
                       "seconds": round(time.time() - t0, 1),

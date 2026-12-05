@@ -11,13 +11,13 @@ def current_scope():
 
 
 @contextmanager
-def bind(root, *, writable=False, generation='', execution=None):
+def bind(root, *, writable=False, generation=''):
     target = Path(root).resolve(strict=True)
     outer = _scope.get()
     if outer and not target.is_relative_to(outer['root']):
         raise PermissionError('작업 사본의 경계를 넓힐 수 없습니다')
     token = _scope.set({'root': str(target), 'writable': writable and (not outer or outer['writable']),
-                        'generation': generation, 'execution': execution or (outer or {}).get('execution')})
+                        'generation': generation})
     try:
         yield
     finally:

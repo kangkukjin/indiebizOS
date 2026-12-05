@@ -62,7 +62,7 @@ def test_success_resets_previous_failure_and_keeps_final_response(monkeypatch):
     ("REPAIR failed", "EXECUTE"), ("TH", "EXECUTE"),
     ("THINK or EXECUTE", "EXECUTE"), (42, "EXECUTE"),
     ("EXECUTE", "EXECUTE"), (" think\n", "THINK"),
-    ("REPAIR", "REPAIR"), ("CONTEXT_UPDATE", "CONTEXT_UPDATE"),
+    ("REPAIR", "EXECUTE"), ("CONTEXT_UPDATE", "CONTEXT_UPDATE"),   # 수리 분류는 없다 — 옛 답은 모르는 낱말이다
     ("SESSION_RESET", "SESSION_RESET"), ("RESET", "SESSION_RESET"),
 ])
 def test_only_valid_classification_tokens_are_decisions(answer, expected, monkeypatch):
@@ -74,7 +74,7 @@ def test_only_valid_classification_tokens_are_decisions(answer, expected, monkey
     runner._log = messages.append
     assert runner._classify_request("AI 동향 보고서 써줘.") == expected
     valid = isinstance(answer, str) and answer.strip().upper() in {
-        "EXECUTE", "THINK", "REPAIR", "CONTEXT_UPDATE", "SESSION_RESET", "RESET"}
+        "EXECUTE", "THINK", "CONTEXT_UPDATE", "SESSION_RESET", "RESET"}
     assert bool(messages) is not valid
     if messages:
         assert "분류 실패" in messages[0]

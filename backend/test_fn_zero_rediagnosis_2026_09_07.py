@@ -117,26 +117,10 @@ VARIANT = ('$원장 = [self:ledger]{path: "x.json", op: "select", target: "cover
            '$신선 >> [table:take]{n: 40}')
 
 
-
-
 # ── 증류 관문: 슬롯 값 접지 ─────────────────────────────────────────────────────
 
 
-
-
 # ── 회상 표면 ────────────────────────────────────────────────────────────────
-def test_expand_카드는_호출이_먼저이고_실행_0을_말한다():
-    import hippo_tree
-    row = {"id": 1, "alias": "유튜브모으기", "ibl_code": '#!ibl edition=2\n[def:유튜브모으기]($원장경로,$주제,$기준일){return $주제}', "intent": "유튜브를 모은다", "category": "phrase",
-           "success_count": 0, "fail_count": 0, "signature": "원장경로 주제 기준일", "returns": "items"}
-    out = hippo_tree.render_names_first("보고서/X", [], [row], "", expand="유튜브모으기")
-    assert out.startswith("호출: [fn:유튜브모으기]{"), out[:80]
-    assert out.index("호출:") < out.index("[def:유튜브모으기]")
-    assert "실행 0" in out
-    listing = hippo_tree.render_names_first("보고서/X", [], [row], "")
-    assert "실행 0" in listing
-
-
 
 
 if __name__ == "__main__":

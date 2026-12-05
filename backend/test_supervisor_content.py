@@ -94,3 +94,42 @@ def test_output_receipts_remain_available_to_visual_consumer(supervisor, tmp_pat
     result, error = CodexProvider._tool_result({'type': 'file_change', 'status': 'completed',
                                              'changes': [{'path': str(path), 'kind': 'add'}]})
     assert result_paths(supervisor, {'name': 'apply_patch', 'result': result, 'is_error': error}) == [str(path)]
+
+
+@pytest.mark.parametrize("restored", [False, True])
+def test_large_linked_viewer_keeps_frozen_bytes_and_sends_static_text(supervisor, tmp_path, monkeypatch, restored):
+    from final_evaluator import SUBMISSION_CHARS
+    from test_evaluation_input import provider
+    viewer = tmp_path / "viewer.html"
+    body = "<h1>구조 물량</h1><script>" + "좌표," * 500000 + "</script><p>미확정 구간</p>"
+    viewer.write_text(body)
+    table = tmp_path / "small.csv"
+    table.write_bytes(b"floor,value\r\n11,120\r\n")
+    supervisor.store.put_response(f"[입체보기]({viewer}) [검산표]({table})")
+    packet = prepare(supervisor)
+    if restored:
+        packet["format_version"] = 4
+        packet["files"] = "\n\n".join(f"### {a['subject']}\n{a['text']}" for a in packet["attachments"])
+        packet["context"].pop("partial_submissions")
+    def model(prompt, **kwargs):
+        shown = prompt.prepare_request(provider(request_limits={"chars": SUBMISSION_CHARS + 20000}))
+        assert "좌표," not in shown and "구조 물량" in shown and "미확정 구간" in shown
+        assert "실행 화면은 검토 범위 밖" in shown and "floor,value\r\n11,120" in shown
+        return "ACHIEVED"
+    monkeypatch.setattr("consciousness_agent.system_ai_call", model)
+    assert json.loads(invoke(supervisor))["status"] == "APPROVED"
+    assert packet["context"]["partial_submissions"] and len(packet["files"]) <= SUBMISSION_CHARS
+    ref = next(a["source_ref"] for a in packet["attachments"] if a["subject"] == str(viewer))
+    assert supervisor.store.read_evidence(ref, 0, None)["text"] == body
+    viewer.write_text(body.replace("좌표", "형상"))
+    assert snapshot_error(supervisor)
+
+
+def test_several_large_submissions_share_budget_and_keep_short_files():
+    from final_evaluator import SUBMISSION_CHARS, submission_preview
+    files = [{"subject": f"{i}.csv", "text": f"열{i}\n" + "123,456\n" * 10000 + f"합계{i}"} for i in range(8)]
+    files.append({"subject": "small.txt", "text": "작은 결론"})
+    shown, partial = submission_preview(files, [{"title": "전달", "body": "알림"}], [])
+    assert partial and len(shown) <= SUBMISSION_CHARS
+    assert "작은 결론" in shown and "전달\n알림" in shown and shown.count("발췌 밖") == 8
+    assert all(f"열{i}\n" in shown and f"합계{i}" in shown for i in range(8))

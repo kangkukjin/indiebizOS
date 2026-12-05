@@ -78,11 +78,9 @@ export interface PlanModeState {
   plan_content?: string;
 }
 
-// 자율주행 작업전 공개 — 실행 직전 "지금 얼마나 확신하나/무슨 판단/무슨 IBL을 연상했나"
+// 자율주행 작업전 공개 — 실행 직전 "무슨 판단을 했나/무엇을 달성 기준으로 삼나"
 export interface CognitionInfo {
-  decision: 'reflex' | 'think' | 'execute';
-  score: number;        // 해마 최고 점수 0..1
-  action?: string;      // 연상한 IBL 코드 (있으면)
+  decision: 'think' | 'execute';
   criteria?: string;    // 달성 기준 (숙고 경로일 때)
 }
 

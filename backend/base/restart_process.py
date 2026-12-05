@@ -157,51 +157,6 @@ class ProcessAdapter:
     def stopped(self, state):
         return not any(self.alive(p) for p in state.get("stop_tree", []))
 
-    def helper(self, action, state):
-        """기록된 한 RED 수행자를 재채택한다. 응답 유실/사망 후 재적용하지 않는다."""
-        rid = state["request"]["request_id"]
-        suffix = "-rollback" if state.get("rollback_attempted") else ""
-        path = self.home / "helpers" / (rid + "-" + action + suffix + ".json")
-        child = self.children.get(str(path))
-        if child is not None:
-            child.poll()
-        receipt = read_json(path.with_suffix(".process"))
-        done = read_json(path.with_suffix(".done"))
-        if receipt and self.alive(receipt):
-            return None, self.tree(receipt)
-        # 수행자가 먼저 죽어도 마지막으로 관측한 자식을 놓치지 않는다. 복원과
-        # 새 세대 활성화 전에 이들이 실제로 끝나야 한다.
-        remaining = [p for p in state.get("helper_tree", []) if self.alive(p)]
-        if remaining:
-            for member in remaining:
-                signal_owned(member, force=True)
-            return None, remaining
-        if done:
-            return done, []
-        if receipt:
-            return {"ok": False, "error": "RED 수행자 사망; 자동 재실행하지 않음"}, []
-        if not path.exists():
-            atomic_json(path, {"base": str(self.base), "action": action, "state": state})
-        last = self.children.get(str(path))
-        if last and last.poll() is None:
-            return None, [identity(last.pid)]
-        if last:
-            return {"ok": False, "error": "RED 수행자 bootstrap 실패"}, []
-        # 파일별 커널 잠금/receipt로 spawn-저장 사이 제어자 사망도 멱등이다.
-        # 수행자는 제어자 자신의 기반(이 파일이 사는 트리)에서 뜨고, 나머지 코드는 현역 세대에서 읽는다.
-        script = Path(__file__).resolve().parents[1] / "services/restart_helper.py"
-        env = dict(os.environ, INDIEBIZ_BASE_PATH=str(self.base), INDIEBIZ_SOURCE_ROOT=str(self.code_root))
-        gen_dir = state.get("generation_dir")
-        if gen_dir and Path(gen_dir).is_dir():
-            env["INDIEBIZ_CODE_ROOT"] = str(gen_dir)
-        else:
-            env.pop("INDIEBIZ_CODE_ROOT", None)
-        with (self.base / "data/backend_runtime.log").open("ab") as log:
-            child = subprocess.Popen([sys.executable, str(script), str(path)], env=env,
-                                     stdout=log, stderr=log, start_new_session=not IS_WINDOWS)
-        self.children[str(path)] = child
-        return None, [identity(child.pid)]
-
 
 _presence_cache = {}
 

@@ -202,11 +202,6 @@
       "weight": "light",
       "locale": "universal"
     },
-    "nodejs": {
-      "needs_key": [],
-      "weight": "light",
-      "locale": "universal"
-    },
     "notebook": {
       "needs_key": [],
       "weight": "light",
@@ -223,16 +218,6 @@
       "locale": "universal"
     },
     "public-files": {
-      "needs_key": [],
-      "weight": "light",
-      "locale": "universal"
-    },
-    "publishing": {
-      "needs_key": [],
-      "weight": "light",
-      "locale": "universal"
-    },
-    "python-exec": {
       "needs_key": [],
       "weight": "light",
       "locale": "universal"
@@ -254,11 +239,6 @@
     "record-ops": {
       "needs_key": [],
       "weight": "light",
-      "locale": "universal"
-    },
-    "remotion-video": {
-      "needs_key": [],
-      "weight": "heavy",
       "locale": "universal"
     },
     "shopping-assistant": {
@@ -339,7 +319,6 @@
     "engines:image_gemini": "media_producer",
     "engines:image_read": "media_producer",
     "engines:newspaper": "web",
-    "engines:remotion": "remotion-video",
     "engines:render": "media_producer",
     "engines:tts": "media_producer",
     "engines:web": "web-builder",

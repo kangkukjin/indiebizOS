@@ -3,7 +3,7 @@ memory_db.py - 에이전트별 메모리 SQLite 저장소
 에이전트가 스스로 저장하고 필요할 때 검색해서 읽는 심층 메모리
 
 검색 방식: LIKE 키워드 + 시맨틱(임베딩, vec0) 하이브리드
-임베딩 모델: backend/ibl_usage_db.py의 fine-tuned 모델 공유 사용
+임베딩 모델: 공통 회상(backend tree_recall)과 같은 기본 인코더
 """
 import os
 import json
@@ -27,7 +27,7 @@ EMBEDDING_DIM = 768
 SEMANTIC_THRESHOLD = 0.55  # 시맨틱 유사도 컷오프 (이하 무시) — 2026-09-17 인코더 통일 때 재측정: 기본 모델은 유사도가
                            #   전반적으로 높다(top-1 중앙 0.63 대 해마 0.47). 옛 0.4 와 같은 통과율(72%)이 0.565.
 VEC_STAMP = "vec_encoder"  # _meta 키 — memories_vec 를 만든 인코더·텍스트 규칙. 어긋나면 그 DB 를 통째로 재임베딩한다.
-# 검색 전략: 해마(ibl_usage_db)와 동일하게 시맨틱 100% 우선, LIKE는 폴백
+# 검색 전략: 시맨틱 100% 우선, LIKE는 폴백
 # - 시맨틱 결과가 임계값을 통과하면 그것만 사용 (정규화된 점수 0~1)
 # - 시맨틱이 비었거나 모델 미준비 시 LIKE 폴백 (raw 매칭 순서)
 
@@ -77,7 +77,7 @@ def normalize_category(category: str) -> str:
 
 
 # =============================================================================
-# 모델/벡터 공유 (backend의 IBLUsageDB 재사용)
+# 모델 (backend tree_recall 의 기본 인코더)
 # =============================================================================
 
 def _backend_path() -> str:

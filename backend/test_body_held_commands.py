@@ -166,14 +166,13 @@ def test_ordinary_executor_reaches_a_real_process_through_the_workbench(supervis
     monkeypatch.setattr(process_sessions, 'store', lambda: db)
     monkeypatch.setattr(process_sessions, '_USER_SHELL', {'value': ('sh', {'PATH': '/usr/bin:/bin'})})
     monkeypatch.setattr(ClaudeCodeProvider, 'shell_door', classmethod(lambda cls: 'body'))
-    monkeypatch.setattr('repair_context.active', lambda: False)
     monkeypatch.setattr('research_context.library_only', lambda: False)
     done = api_supervision.dispatch('worker', supervisor.task, {'command': 'echo through', 'timeout': 10},
-                                    repair_command=True)
+                                    command=True)
     assert done == {'shape': 'command', 'success': True, 'executed': True, 'state': 'succeeded',
                     'exit_code': 0, 'output': 'through'}, done
     failed = api_supervision.dispatch('worker', supervisor.task, {'command': 'exit 9', 'timeout': 10},
-                                      repair_command=True)
+                                      command=True)
     assert failed['success'] is False and failed['exit_code'] == 9
     cost = supervisor.store.cost
     assert cost['execution_calls'] == 2 and cost['execution_failures'] == 1
@@ -189,13 +188,12 @@ def test_command_left_running_ends_with_its_turn(supervisor, tmp_path, monkeypat
     monkeypatch.setattr(process_sessions, 'store', lambda: db)
     monkeypatch.setattr(process_sessions, '_USER_SHELL', {'value': ('sh', {'PATH': '/usr/bin:/bin'})})
     monkeypatch.setattr(ClaudeCodeProvider, 'shell_door', classmethod(lambda cls: 'body'))
-    monkeypatch.setattr('repair_context.active', lambda: False)
     monkeypatch.setattr('research_context.library_only', lambda: False)
     left = api_supervision.dispatch('worker', supervisor.task, {
-        'command': f'{shlex.quote(sys.executable)} -c "import time; time.sleep(120)"', 'timeout': 1}, repair_command=True)
+        'command': f'{shlex.quote(sys.executable)} -c "import time; time.sleep(120)"', 'timeout': 1}, command=True)
     kept = api_supervision.dispatch('worker', supervisor.task, {
         'command': f'{shlex.quote(sys.executable)} -c "import time; time.sleep(120)"', 'timeout': 1,
-        'lifetime': 'session'}, repair_command=True)
+        'lifetime': 'session'}, command=True)
     assert left['state'] == kept['state'] == 'running' and left['timed_out'] is True
     try:
         supervisor.close()

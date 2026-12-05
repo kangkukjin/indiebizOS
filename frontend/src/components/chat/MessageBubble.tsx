@@ -1,6 +1,6 @@
 /** 일반 프로젝트·시스템 AI·연구 대화가 공유하는 메시지 표시와 동작. */
 import { memo, useState, type ReactNode } from 'react';
-import { Bot, User, Zap, Brain, Gauge, Target, Copy, Check } from 'lucide-react';
+import { Bot, User, Brain, Gauge, Target, Copy, Check } from 'lucide-react';
 import type { ChatMessage } from './types';
 import { MessageContent } from './MessageContent';
 
@@ -9,12 +9,10 @@ import { MessageContent } from './MessageContent';
 function CognitionChip({ info }: { info: NonNullable<ChatMessage['cognition']> }) {
   // 판단별 색·라벨·아이콘 — 표시 분량 자체가 "얼마나 숙고했나" 신호가 된다.
   const meta = {
-    reflex:  { label: '반사', Icon: Zap,   color: 'text-emerald-700', bg: 'bg-emerald-50 border-emerald-200' },
     execute: { label: '실행', Icon: Gauge, color: 'text-amber-700',   bg: 'bg-amber-50 border-amber-200' },
     think:   { label: '숙고', Icon: Brain, color: 'text-sky-700',     bg: 'bg-sky-50 border-sky-200' },
   }[info.decision] || { label: '판단', Icon: Gauge, color: 'text-stone-700', bg: 'bg-stone-50 border-stone-200' };
   const { Icon } = meta;
-  const pct = Math.round((info.score || 0) * 100);
 
   return (
     <div className="flex justify-start">
@@ -22,13 +20,6 @@ function CognitionChip({ info }: { info: NonNullable<ChatMessage['cognition']> }
         <div className={`flex items-center gap-1.5 font-medium ${meta.color}`}>
           <Icon size={13} />
           <span>{meta.label}</span>
-          <span className="text-stone-400">·</span>
-          <span title="해마 연상 확신도">확신 {pct}%</span>
-          {info.action && (
-            <code className="ml-1 px-1.5 py-0.5 rounded bg-white/70 text-stone-600 font-mono text-[11px]">
-              {info.action}
-            </code>
-          )}
         </div>
         {info.criteria && (
           <div className="mt-1.5 flex items-start gap-1.5 text-stone-600">

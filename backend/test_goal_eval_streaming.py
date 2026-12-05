@@ -97,36 +97,6 @@ def test_verdict_parser_distinguishes_unknown(reply, achieved, severity):
     assert parse_eval_verdict(reply) == (achieved, severity)
 
 
-@pytest.mark.parametrize("reply", [None, "", "판정하지 못했습니다", RuntimeError("network failure")])
-def test_model_failure_is_unknown_and_never_causes_retry_or_success_learning(tmp_path, monkeypatch, reply):
-    from thread_context import get_goal_eval_outcome, clear_goal_eval_outcome
-    from supervision_store import TurnStore
-    import model_result_view
-    import consciousness_agent
-    store = TurnStore(tmp_path)
-    monkeypatch.setattr(model_result_view, "evidence_store", lambda: store)
-    def model(*args, **kwargs):
-        if isinstance(reply, Exception):
-            raise reply
-        return reply
-    monkeypatch.setattr(consciousness_agent, "system_ai_call", model)
-    runner = _Runner([])
-    # 실제 평가 입력·파서·루프를 지나고 네트워크 호출만 대체한다.
-    runner._evaluate_achievement = CognitiveEvalMixin._evaluate_achievement.__get__(runner)
-    events, result = _run(runner)
-    assert runner.ai.stream_calls == 0
-    assert result == "초안"
-    outcome = get_goal_eval_outcome()
-    assert outcome["status"] == "UNKNOWN" and not outcome["achieved"]
-    review = json.loads((tmp_path / "review_status.json").read_text())
-    assert review["status"] == "UNKNOWN" and review["learning"] == "deferred"
-    assert store.read_evidence(review["response"]["id"])["text"] == "초안"
-    # 기존 성공 경험 게이트가 UNKNOWN을 소비해 모델 증류 호출 전에 거절한다.
-    from ibl_usage_rag import distill_experience
-    assert distill_experience("unknown", [{"name": "execute_ibl", "result": "{}"}], 0) is False
-    clear_goal_eval_outcome()
-
-
 def test_evidence_collection_failure_is_unreviewed(tmp_path, monkeypatch):
     import model_result_view
     from supervision_store import TurnStore
@@ -142,18 +112,6 @@ def test_evidence_collection_failure_is_unreviewed(tmp_path, monkeypatch):
     assert get_goal_eval_outcome()["status"] == "UNKNOWN"
     assert runner.ai.stream_calls == 0
     clear_goal_eval_outcome()
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def test_중단이_평가루프에도_닿는다():

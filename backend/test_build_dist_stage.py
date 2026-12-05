@@ -5,8 +5,6 @@ from pathlib import Path
 
 import pytest
 
-from test_repair_tool_scope import repair  # noqa: F401
-from test_conscious_supervisor import supervisor  # noqa: F401
 
 
 def stage_builder(repo, monkeypatch):
@@ -52,25 +50,33 @@ def test_staging_preserves_independent_bytes_and_permissions(tmp_path, monkeypat
     assert not source.samefile(target)
 
 
-def test_rebuilt_stage_allows_document_repair_without_changing_packaged_copy(repair, monkeypatch):
-    repo, wt, st, controller, call = repair
+def test_document_write_never_changes_a_packaged_copy_sharing_its_inode(tmp_path, monkeypatch):
+    """옛 스테이지가 하드 링크로 남아 있어도 파일 도구의 쓰기는 새 파일로 갈아 끼운다 — 패키징 사본은 그대로다."""
+    from test_essentials_support import load_handler, make_repo
+    from tool_context import ToolContext
+    repo = make_repo(tmp_path / 'repo')
+    (repo / 'frontend').mkdir()
     relative = 'data/guides/report.md'
     source = repo / relative
+    source.parent.mkdir(parents=True)
+    source.write_text('OLD GUIDE')
     builder = stage_builder(repo, monkeypatch)
     target = builder.STAGE_ROOT / relative
     target.parent.mkdir(parents=True)
     os.link(source, target)
-    status = call('patch_op', {'op': 'status', 'path': relative})['items'][0]
-    assert status['mutable'] and status['route'] == 'file'
-    blocked = call('write_file', {'path': relative, 'content': 'NEW GUIDE'})
-    assert not blocked['success'] and '하드 링크' in blocked['error']
-    assert source.read_text() == target.read_text() == 'OLD GUIDE'
-    assert builder.build_stage() == 0
-    result = call('write_file', {'path': relative, 'content': 'NEW GUIDE'})
-    assert result['success'] and not result.get('staged'), result
-    assert call('read_file', {'path': relative}) == 'NEW GUIDE'
-    assert target.read_text() == (wt / relative).read_text() == 'OLD GUIDE'
-    result = call('edit_file', {'path': relative, 'old_string': 'NEW', 'new_string': 'FINAL'})
-    assert 'Successfully edited' in result, result
-    assert source.read_text() == 'FINAL GUIDE'
-    assert target.read_text() == 'OLD GUIDE'
+    handler = load_handler()
+    monkeypatch.setattr(handler, '_REPO_ROOT', repo)
+    for name in ('get_base_path', 'get_source_root', 'get_code_root'):
+        monkeypatch.setattr('runtime_utils.' + name, lambda: repo)
+
+    def call(tool, **args):
+        return str(handler.execute(args, ToolContext(str(repo), tool, agent_id='owner')))
+
+    made = call('write_file', path=str(source), content='NEW GUIDE')
+    assert 'Error' not in made[:40], made
+    assert source.read_text() == 'NEW GUIDE' and target.read_text() == 'OLD GUIDE'
+    os.unlink(target)
+    os.link(source, target)
+    edited = call('edit_file', path=str(source), old_string='NEW', new_string='FINAL')
+    assert 'Error' not in edited[:40], edited
+    assert source.read_text() == 'FINAL GUIDE' and target.read_text() == 'NEW GUIDE'

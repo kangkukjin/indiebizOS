@@ -93,7 +93,6 @@ def _init_pulse_db():
             started_at TEXT NOT NULL,
             agent TEXT,
             user_message TEXT,
-            hippocampus_score REAL,
             unconscious_decision TEXT,
             consciousness_ms INTEGER,
             execution_rounds INTEGER,

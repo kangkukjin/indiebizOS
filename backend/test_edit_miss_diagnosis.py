@@ -138,12 +138,17 @@ def test_m3_picks_the_farthest_matching_occurrence():
     assert "4행에 있으나 7행에서 갈립니다" in msg, msg
 
 
-def test_m5_propose_uses_the_same_diagnosis():
-    src = (_MOD.parent / "repair_staging.py").read_text(encoding="utf-8")
-    assert "miss_diagnosis(" in src, "propose 가 fs_edit 진단을 안 부른다"
-    assert 'raise ValueError("old_string 이 대상 파일에 없습니다.")' not in src, \
-        "propose 에 옛 한 마디 문구가 남아 있다(진단을 우회한다)"
-    spec = importlib.util.spec_from_file_location("repair_staging_m5_probe", _MOD.parent / "repair_staging.py")
+def test_m5_propose_uses_the_same_diagnosis(tmp_path):
+    """제안(propose)도, 제안을 들일 때(apply)도 old_string 이 안 맞으면 [self:edit] 와 같은 진단을 말한다."""
+    spec = importlib.util.spec_from_file_location("turn_patch_m5_probe", _MOD.parent / "turn_patch.py")
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
-    assert m.miss_diagnosis(FN, FN.replace("끊는", "끓는"), "x").count("갈립니다") == 1
+    (tmp_path / "backend").mkdir()
+    (tmp_path / "backend/x.py").write_text(FN, encoding="utf-8")
+    proposal = {"path": "backend/x.py", "content": None, "old_string": FN.replace("끊는", "끓는"), "new_string": "x"}
+    try:
+        m._proposed_content(tmp_path, proposal)
+    except ValueError as exc:
+        assert str(exc).count("갈립니다") == 1, str(exc)
+    else:
+        raise AssertionError("없는 old_string 을 받았다")

@@ -167,10 +167,6 @@ def test_structured_recovery_validates_revision_range_and_masking(supervisor):
         recover(supervisor, [request])
 
 
-
-
-
-
 def test_dedup_keeps_subjects_and_every_explicit_criterion_relation():
     rows = [record('same', subject='first', source_ref='r', criterion_ids=['C1']),
             record('same', subject='second', source_ref='r', criterion_ids=['C2'])]
@@ -226,10 +222,6 @@ def test_invalid_items_do_not_silently_recover_the_valid_subset(supervisor, chan
     assert len(result['requests']) == 1  # retained for diagnosis, not automatic dispatch
 
 
-
-
-
-
 def test_recovered_segment_is_never_silently_retruncated():
     prompt = EvaluationPrompt('기준', [record('원문' * 12000, subject='r', role='recovered')])
     with pytest.raises(InputTooLarge, match='회수 요청 구간'):
@@ -279,41 +271,6 @@ def test_new_evidence_ranges_exclude_overlap_and_preserve_revision():
     assert new_evidence_requests([changed], rows) == [changed]
     other = {**request, 'evidence_id': 'y'}
     assert new_evidence_requests([other], rows) == [other]
-
-
-
-
-
-
-
-
-def test_review_restore_preserves_evaluation_budget(supervisor, monkeypatch, tmp_path):
-    from final_evaluator import prepare, invoke
-    from repair_continuation import review_checkpoint
-    from repair_resume import restore_review
-    root = tmp_path / 'body'
-    directory = root / 'data/spill/supervision/review'
-    directory.mkdir(parents=True)
-    supervisor.store.directory = directory
-    supervisor.store.put_response('동일 응답')
-    prepare(supervisor)
-    from model_call_context import record_captured_usage
-
-    def evaluate(*args, **kw):
-        record_captured_usage({'input': 1000, 'output': 20}, 1)
-        return 'UNKNOWN\nUNKNOWN_REASON: evidence'
-
-    monkeypatch.setattr('consciousness_agent.system_ai_call', evaluate)
-    invoke(supervisor)
-    supervisor._final_repair_counts = [0, 2]
-    review_checkpoint(supervisor, supervisor._evaluation_packet, supervisor._evaluation_snapshot)
-    supervisor.usage = supervisor.final_usage = {'input': 0, 'output': 0}
-    supervisor.phase_usage = {}
-    monkeypatch.setattr('runtime_utils.get_base_path', lambda: root)
-    restore_review(supervisor, {'review_path': str(directory / 'repair_review.json')})
-    assert supervisor.usage == supervisor.final_usage == {'input': 1000, 'output': 20}
-    assert supervisor.phase_usage['final']['last_input'] == 1000
-    assert supervisor._final_repair_counts == [0, 2]
 
 
 def test_first_review_supplies_stored_result_body_and_linked_revision(supervisor):

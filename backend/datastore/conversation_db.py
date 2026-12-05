@@ -717,14 +717,6 @@ class ConversationDB:
         from task_worker_store import defer_completion
         if defer_completion(self.db_path, task_id, result):
             return True
-        from repair_continuation import task_state
-        pending = task_state(task_id)
-        if pending and pending != "completed":
-            with self.get_connection() as conn:
-                cursor = conn.execute("UPDATE tasks SET status=?, result=?, completed_at=NULL WHERE task_id=?",
-                                      (pending, result if result else None, task_id))
-                conn.commit()
-                return cursor.rowcount > 0
         # 현재 스레드의 도구 호출 이력 수집
         tool_history_json = None
         try:

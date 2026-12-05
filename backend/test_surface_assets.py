@@ -121,19 +121,6 @@ def test_expected_version_blocks_concurrent_activation(surface_store):
     assert json.loads((store / 'active.json').read_text())['version'] == old
 
 
-def test_ui_repair_classification_does_not_restart_backend(monkeypatch):
-    import sys
-    monkeypatch.syspath_prepend(str(ROOT / 'data/packages/installed/tools/system_essentials'))
-    from repair_surfaces import touched
-    assert touched(['frontend/surfaces/member/display.js'])
-    assert touched(['frontend/src/components/chat/ChatDisplayView.tsx'])
-    assert touched(['backend/static/app_render_core.js'])
-    assert touched(['frontend/i18n/remote.json'])
-    assert touched(['frontend/i18n/runtime.mjs'])
-    assert touched(['frontend/package-lock.json'])
-    assert not touched(['frontend/notes.md', 'data/notes.md'])
-
-
 def test_owner_shared_behavior_changes_display_not_execution_host(tmp_path):
     import shutil
     import subprocess

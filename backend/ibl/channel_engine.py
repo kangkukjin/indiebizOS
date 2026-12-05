@@ -26,7 +26,7 @@ from common.value_semantics import text_match, values_equal
 #   Gmail 이라는 이름은 email 채널을 구현하는 드라이버(extensions/gmail)에만 남는다 —
 #   어떤 이메일 주소든(hanmail·naver 포함) 현재 발신 구현은 Gmail 계정 하나다.
 SUPPORTED_CHANNELS = ["email", "nostr"]
-# 옛 채널 이름 별칭 — 해마 코퍼스·저장된 스케줄·구 호출자의 "gmail"을 email로 접는다.
+# 옛 채널 이름 별칭 — 저장된 스케줄·구 호출자의 "gmail"을 email로 접는다.
 CHANNEL_ALIASES = {"gmail": "email"}
 
 # 채널 기본 우선순위 — channel_type 을 명시하지 않은 발송에서 상대가 nostr 를 가지고

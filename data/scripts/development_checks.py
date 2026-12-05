@@ -1,7 +1,7 @@
-"""Development script adapters. Evidence production/reuse belongs to repair owners.
+"""등록 스크립트(시험·빌드검증)가 함께 쓰는 검사 실행 부품.
 
-plan returns commands to the parent; observe projects supplied owner receipts.
-No session files, grant objects or acceptance records are read or written here.
+검사는 정본에서 직접 돈다. 여기서 만드는 것은 그 실행의 관측(보고서·출력·대상 지문)이고, 통과 여부를 따로
+저장하거나 다른 연산의 자격으로 쓰지 않는다 — 각인의 관문은 커밋 훅이다.
 """
 import hashlib
 import json
@@ -10,7 +10,6 @@ import shlex
 import subprocess
 import sys
 import uuid
-from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -18,7 +17,7 @@ sys.path.insert(0, str(ROOT / 'backend'))
 import boot_paths  # noqa: E402,F401
 from logging_utils import mask_secrets
 from python_environment_lock import fingerprint as environment_fingerprint
-from repair_test_results import invocation, summary
+from check_results import invocation, summary
 
 
 def save_output(root, text):
@@ -41,7 +40,7 @@ def identity(root, files):
             hashes[name] = None
     return {'workspace': str(Path(root).resolve()), 'selected_source_hashes': hashes,
             'environment_hash': environment_fingerprint(Path(root)),
-            'scope': 'selected sources and environment; not an official repair candidate'}
+            'scope': 'selected sources and environment'}
 
 
 def independent_test(root, files, k, timeout):
@@ -72,51 +71,7 @@ def independent_test(root, files, k, timeout):
     counts.update(errors=int(bool(report.get('error'))), collected=len(scope.get('collected', [])),
                   executed=len(scope.get('passed', [])) + len(scope.get('failed', [])),
                   test_report=report, command=command, evidence_kind='independent_execution',
-                  official_receipt=False, before_identity=before, identity=after,
+                  before_identity=before, identity=after,
                   failure_kind=failure_kind, scope_observed=scope.get('observed', False))
     # Keep _run's established tuple interface for its consumers.
     return counts, scope.get('failed', []), code, output
-
-
-def plan(commands):
-    return {'items': [{'command': command, 'state': 'not_run'} for command in commands],
-            'commands': commands, 'ok': False, 'state': 'planned',
-            'official_receipt': False, 'executor': 'parent run_command',
-            'message': '명령을 부모 run_command로 실행한 뒤 verification 영수증을 op:observe에 전달하세요. 빌드는 기능 시험 영수증이 아닙니다.'}
-
-
-def observe(args, commands):
-    receipts = args.get('receipts', [])
-    current = args.get('current') or {}
-    rows = []
-    for command in commands:
-        matches = [r for r in receipts if r.get('command') == command]
-        receipt = matches[-1] if matches else None
-        if receipt is None:
-            rows.append({'command': command, 'state': 'not_run', 'ok': False})
-            continue
-        # This is a display comparison, never the owner's reuse/acceptance decision.
-        known = bool(current.get('candidate_hash') and current.get('environment_hash'))
-        same = (receipt.get('candidate_hash') == receipt.get('before_hash') == current.get('candidate_hash')
-                and receipt.get('environment_hash') == current.get('environment_hash')) if known else None
-        rows.append({'command': command, 'state': receipt.get('status', 'unknown'),
-                     'ok': same is True and receipt.get('status') == 'passed',
-                     'matches_supplied_current': same, 'receipt': receipt,
-                     'evidence_kind': 'supplied_owner_receipt', 'observed_now': False,
-                     'reuse_authority': 'repair_check_runner.check'})
-    ok = bool(rows) and all(row['ok'] for row in rows)
-    return {'items': rows, 'ok': ok, 'commands': commands,
-            'remaining': [row['command'] for row in rows if not row['ok']],
-            'history': receipts, 'current_basis': current,
-            'message': '전달받은 영수증 관측입니다. 현재 후보·환경 조회와 재사용 판정은 기존 검사 소유자가 합니다. 이 결과는 공식 검사 영수증을 새로 발급하지 않습니다.'}
-
-
-def mode(args, commands):
-    op = args.get('op', 'run')
-    if op == 'plan':
-        return plan(commands)
-    if op == 'observe':
-        return observe(args, commands)
-    if op != 'run':
-        raise ValueError('op는 run, plan, observe 중 하나입니다')
-    return None

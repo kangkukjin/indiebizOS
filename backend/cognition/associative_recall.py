@@ -4,8 +4,8 @@
 「네 기억을 최소한의 공통 기반 위에 놓고, 차이는 의미상 필요하거나 성능으로 입증된 것만 유지한다.」
 
 무엇이 공통인가(이 모듈): 주체 관문, 어느 채널에서 어느 기억이 자동으로 도는가(정책 표 `SOURCES`), 조회 순서와
-문맥 조립, 회상 점수·코드의 이름 붙은 출력, 제시 기록(`recall.presented` 사건). 무엇이 기억별인가(공급원 함수가
-부르는 각 저장소): 검색기(해마는 전용 인코더, 트리 기억은 `tree_recall`), 후보의 뜻, 성공의 정의와 학습.
+문맥 조립, 제시 기록(`recall.presented` 사건). 무엇이 기억별인가(공급원 함수가 부르는 각 저장소):
+검색기(트리 기억은 `tree_recall`), 후보의 뜻, 성공의 정의와 학습.
 
 두 상(相): 1상은 분류 전 회상, 2상은 분류 결과를 붙여 제시 기록을 확정하는 경계다.
 그래서 `begin()` 은 1상만 돌고, 호출자는 반드시 `route(request_type)` 로 2상을 닫는다 — `text()` 는 그 전엔 거부한다
@@ -31,13 +31,6 @@ class RecallRequest:
     channel: str = "pipeline"        # pipeline | agent_message | preview | sample
     action_hint: Optional[str] = None
     deep: bool = True                # 심층기억(지도·선택) 자동 주입 — 포식 표면은 끈다(필터버블 드리프트 방지)
-
-
-@dataclass
-class ReflexSignal:
-    """해마 낱말 채널의 최고 점수·코드. ReflexSignal/reflex 이름은 기록·프리뷰 호환용이며 경로를 선택하지 않는다."""
-    score: float = 0.0
-    code: str = ""
 
 
 @dataclass
@@ -69,7 +62,6 @@ class Recall:
 
     def __init__(self, request: RecallRequest):
         self.request = request
-        self.reflex = ReflexSignal()
         self.blocks: List[Block] = []
         self.routed = False
         self.request_type: Optional[str] = None
@@ -80,13 +72,12 @@ class Recall:
         if text:
             self.blocks.append(Block(source, tag or source, text))
 
-    def route(self, request_type: Optional[str], *, reflex_hint=None, force_role=None, context_update=False) -> "Recall":
+    def route(self, request_type: Optional[str], *, force_role=None, context_update=False) -> "Recall":
         """분류 뒤 제시 기록을 확정한다. request_type=None 은 분류 없는 채널."""
         if self.routed:
             return self
         self.request_type = request_type
-        _run_phase(self, 2, request_type=request_type, reflex_hint=reflex_hint, force_role=force_role,
-                   context_update=context_update)
+        _run_phase(self, 2, request_type=request_type, force_role=force_role, context_update=context_update)
         self.routed = True
         _record_presented(self)
         _print_summary(self)
@@ -115,7 +106,7 @@ class Recall:
 
 def begin(runner, message: str, *, history: Optional[list] = None, channel: str = "pipeline",
           action_hint: Optional[str] = None, deep: bool = True) -> Recall:
-    """1상 — 분류 전에 도는 공급원 전부. 회상 통계는 호환 필드 `recall.reflex` 로 나온다. 호출자는 `route()` 로 닫는다."""
+    """1상 — 분류 전에 도는 공급원 전부. 호출자는 `route()` 로 닫는다."""
     if channel == "pipeline":
         from dialogue_continuation import recall_query
         message = recall_query(message)
@@ -125,13 +116,12 @@ def begin(runner, message: str, *, history: Optional[list] = None, channel: str 
     return recall
 
 
-def stub(text: str = "", score: float = 0.0, code: str = "") -> Callable:
-    """시험·회원 러너용 `_associate` 대역 — 1상을 주어진 값으로 대신하고 2상은 실제로 돈다."""
+def stub(text: str = "") -> Callable:
+    """시험·회원 러너용 `_associate` 대역 — 1상을 주어진 글로 대신하고 2상은 실제로 돈다."""
     def _associate(runner, message, *, history=None, channel="pipeline", action_hint=None, deep=True):
         r = Recall(RecallRequest(runner, message or "", history or [], channel, action_hint, deep))
         if text:
             r.blocks.append(Block("stub", "stub", text))
-        r.reflex = ReflexSignal(float(score or 0.0), code or "")
         return r
     return _associate
 
@@ -203,7 +193,6 @@ def _record_presented(recall: Recall) -> None:
         record_trajectory_event("recall.presented", {
             "recall_id": recall.recall_id,
             "channel": recall.request.channel, "request_type": recall.request_type,
-            "reflex": {"score": round(float(recall.reflex.score or 0.0), 4), "code": (recall.reflex.code or "")[:120]},
             "blocks": recall.presented(),
             **({"excluded": recall.excluded} if getattr(recall, "excluded", None) else {}),
         })
@@ -211,8 +200,8 @@ def _record_presented(recall: Recall) -> None:
         pass
 
 
-_LABELS = [("execution_memory", "실행기억"), ("memory_map", "기억지도"), ("recalled_memory", "선택기억"),
-           ("episodic_memory", "일화기억"), ("guide_map", "가이드목차"), ("forage_memory", "포식기억"), ("connected_limbs", "손발"), ("repair_outcome", "수리결말"),
+_LABELS = [("selected_action", "고른액션"), ("memory_map", "기억지도"), ("recalled_memory", "선택기억"),
+           ("episodic_memory", "일화기억"), ("guide_map", "가이드목차"), ("forage_memory", "포식기억"), ("connected_limbs", "손발"),
            ("decision_ledger", "결정원장")]
 
 
@@ -255,48 +244,44 @@ def deep_memory_db(runner) -> str:
 
 # ─────────────────────────── 공급원 (1상) ───────────────────────────
 
-# 해마 용례의 자동 주입. 2026-11-29 사용자 지시로 껐다 — "한동안 그렇게 쓰다가 문제없으면 해마기억 주입을 포기".
-# 근거(docs/HIPPOCAMPUS_ABLATION_2026_11_29.md): 조회형 요청 12개를 켠 판·끈 판으로 두 번씩 돌렸을 때 왕복·실패·답에
-# 차이가 없었고 켠 판이 요청당 2초 더 걸렸다. 실사용에서는 실린 턴의 70%가 기준 미달의 저신뢰 회상이었다.
-# 끈 동안에도 남는 것: 사용자가 고른 액션(action_hint)의 용례, 어휘 입구 [self:memory]{op:"recall", store:"실행"},
-# 턴 끝의 경험 증류와 용례 창고. 되돌리려면 이 값을 True 로 — 그 밖에 고칠 곳은 없다.
-HIPPOCAMPUS_AUTO = False
+def _xml_attr(value: str) -> str:
+    return (str(value).replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;").replace(">", "&gt;"))
 
 
-def _hippocampus_wanted(req: RecallRequest) -> bool:
-    """이 턴에 해마 검색을 하는가. 꺼 둔 동안에는 사용자가 액션을 고른 턴과, 켠 판을 견주려는 리허설 턴만."""
-    if HIPPOCAMPUS_AUTO or req.action_hint:
-        return True
-    try:
-        from thread_context import get_recall_include, in_rehearsal
-        return in_rehearsal() and "hippocampus" in get_recall_include()
-    except Exception:
-        return False
+def _selected_action(req: RecallRequest, recall: Recall) -> Optional[Block]:
+    """사용자가 마법책에서 고른 액션 — 그 턴에만, describe 와 같은 현재 작성 계약을 싣는다.
 
-
-def _hippocampus(req: RecallRequest, recall: Recall) -> Optional[Block]:
-    """실행기억 — 해마. 검색기·검증(별칭·관용구·구현 조회·액션 검증)은 ibl_usage_rag 의 몫이고 여기선 부르기만 한다.
-    action_hint(마법책에서 고른 액션)는 검색을 건너뛰어 그 액션을 Top-1 로 합성한다. 무효하면 검색으로 폴백."""
-    if not _hippocampus_wanted(req):
-        return None      # 검색 자체를 하지 않는다 — 구획도, 2초쯤의 검색 시간도 없다
-    from ibl_usage_rag import build_execution_memory_detail, build_execution_memory_from_hint
-    xml, score, code, presented = ("", 0.0, "", [])
-    if req.action_hint:
-        xml, score, code = build_execution_memory_from_hint(req.action_hint, _allowed_set(req.runner))
-        if xml:
-            presented = [{"id": "hint", "code": code, "kind": "hint", "alias": ""}]
-        else:
-            print(f"[연상] action_hint='{req.action_hint}' 유효하지 않음 — 해마 검색으로 폴백")
-    if not xml:
-        allowed = _allowed_set(req.runner)
-        d = _step("execution_memory", lambda: build_execution_memory_detail(req.message, allowed, **BUDGET["hippocampus"]))
-        xml, score, code, presented = d["xml"], d["top_score"], d["top_code"], d["presented"]
-    recall.reflex = ReflexSignal(float(score or 0.0), code or "")
-    if not xml:
-        return Block("hippocampus", "execution_memory", "", status="empty", meta={"top_code": code or ""})
-    return Block("hippocampus", "execution_memory", xml, ids=[p["id"] for p in presented],
-                 meta={"refs": xml.count("<ref "), "top_code": (code or "")[:120]},
-                 join={"items": presented})
+    기억의 회상이 아니라 어휘의 설명이다: 활성·허용 범위를 그대로 따르고, 고른 것이 없으면 구획도 없다."""
+    hint = (req.action_hint or "").strip()
+    if not hint:
+        return None
+    node, _, action = hint.partition(":")
+    node, action = node.strip(), action.strip()
+    config = None
+    if node and action:
+        try:
+            import json
+            from model_result_view import describe_actions
+            described = describe_actions([f"{node}:{action}"], _allowed_set(req.runner), edition=2)
+            config = described["actions"][0].get("definition")
+        except Exception:
+            config = None
+    if not config:
+        print(f"[연상] action_hint='{hint}' 유효하지 않음 — 싣지 않음")
+        return Block("selected_action", "selected_action", "", status="empty", meta={"action": hint[:60]})
+    action_id = f"[{node}:{action}]"
+    teaching = {key: config[key] for key in
+                ("description", "target_description", "callable_contract", "operations", "guides",
+                 "authoring_examples", "observed_returns", "observed_note") if key in config}
+    if described.get("control_briefs"):
+        teaching["control_briefs"] = described["control_briefs"]
+    xml = ('<selected_action note="사용자가 마법책에서 명시적으로 고른 액션. 이 요청은 이 액션으로 한다. '
+           '제공된 계약·호출 요약으로 충분한 범위는 바로 사용하고, 빠진 인수·조건만 추가 조회한다.">\n'
+           f'  <user_selected_action action="{_xml_attr(action_id)}" edition="2" '
+           f'contract="{_xml_attr(json.dumps(teaching, ensure_ascii=False))}"/>\n'
+           '</selected_action>')
+    print(f"[연상:고른액션] 사용자 선택 액션 주입: {action_id}")
+    return Block("selected_action", "selected_action", xml, ids=["hint"], meta={"action": action_id})
 
 
 def _memory_map(req: RecallRequest, recall: Recall) -> Optional[Block]:
@@ -413,25 +398,19 @@ def _episodes(req: RecallRequest, recall: Recall) -> Block:
 
 
 def _guide_map(req: RecallRequest, recall: Recall) -> Optional[Block]:
-    """가이드 목차 — 가이드가 달린 실행기억 가지와 파일명만(실행기억 지도의 자동 주입은 2026-09-17 폐지)."""
+    """가이드 목차 — 가이드 등록부의 주제 가지와 파일명만."""
     def run():
-        import hippo_tree
-        hippo_tree.sync_all()
-        text = hippo_tree.guide_map_text()
+        from guide_registry import catalog_revision, topic_map_text
+        text = topic_map_text()
         if not text:
             return Block("guide_map", "guide_map", "", status="empty")
-        from guide_registry import catalog_revision
         revision = catalog_revision()
         xml = (
             f'<guide_map catalog_revision="{revision}" note="가이드 목차 — 주제 가지: 가이드 파일명. '
             '이어지는 대화에서도 현재 목차를 기준으로 한다. 과거 가이드 전문은 같은 catalog_revision이 '
             '표시된 경우에만 재사용하고, 지문이 없거나 다르면 작업에 필요한 가이드를 read_guide로 다시 읽는다. '
             '가이드의 유일한 목차이니 일이 속한 가지의 파일명을 '
-            'read_guide 에 그대로 넣어 연다(의식은 guide_files 로 지목). 성공한 IBL 문장의 주제별 모음은 여기 실리지 않는다 — '
-            + ('위 <execution_memory> 의 닮은 용례로 부족한 큰 일이면 ' if _hippocampus_wanted(req)
-               else '전에 통한 문장이나 저장된 함수를 보고 싶으면 ')
-            + '[self:memory]{op:\"recall\", node:\"<가지>\", store:\"실행\"} 로 '
-            '가지를 열고, node 를 생략하면 실행기억 지도 전체가 나온다.">\n'
+            'read_guide 에 그대로 넣어 연다(의식은 guide_files 로 지목).">\n'
             + text + "\n</guide_map>"
         )
         print(f"[연상:가이드목차] {text.count(chr(10)) + 1}가지")
@@ -586,16 +565,6 @@ def _connected_limbs(req: RecallRequest, recall: Recall) -> Optional[Block]:
     return _step("limb_presence", run)
 
 
-def _pending_repair(req: RecallRequest, recall: Recall) -> Optional[Block]:
-    """직전 자기수리의 미보고 판정 — 질의 무관 강제 주입. 주인 것만 줍는다(2026-08-25 — 물음은 신원이 아니라 소유)."""
-    def run():
-        from runtime_utils import get_base_path
-        import red_report
-        text = red_report.pending_scent(str(get_base_path()), owner=red_report.current_owner())
-        return Block("pending_repair", "repair_outcome", text) if text else None
-    return _step("pending_repair", run)
-
-
 def _decision_ledger(req: RecallRequest, recall: Recall) -> Optional[Block]:
     """사용자 판정 원장 — 상시 다이제스트 + 질의 일치 상세. 원장이 비면 0토큰."""
     def run():
@@ -613,8 +582,8 @@ def _decision_ledger(req: RecallRequest, recall: Recall) -> Optional[Block]:
 
 # ─────────────────────────── 제시 → 사용 결합 (2026-09-18, 2단계 ①) ───────────────────────────
 # 형식은 공통(사건 `recall.used`: 공급원별 제시 id·사용 id·증거 종류), 해석은 기억별(아래 USAGE 표의 함수).
-# 갱신 규칙은 각 기억의 것 그대로다 — 해마 success_rate 는 record_recall_outcome, 심층 used_at 은 증류 SAME/UPDATE·
-# 명시 조회(touch). 여기서는 무엇이 제시됐고 무엇이 쓰였는지를 한 경로로 남길 뿐, 점수·성공률을 고치지 않는다.
+# 갱신 규칙은 각 기억의 것 그대로다 — 심층 used_at 은 증류 SAME/UPDATE·명시 조회(touch).
+# 여기서는 무엇이 제시됐고 무엇이 쓰였는지를 한 경로로 남길 뿐, 점수·성공률을 고치지 않는다.
 
 _DEEP_RECALL_RE = re.compile(r"\[self:memory\]\s*\{([^}]*)\}")
 _QUOTED_RE = re.compile(r'(\w+)\s*:\s*"([^"]*)"')
@@ -636,65 +605,22 @@ def _ibl_codes(tool_calls) -> List[str]:
     return out
 
 
-def _used_hippocampus(ids, join, ev) -> Dict[str, Any]:
-    """동작 선택 인자와 호출 순서를 대조한다. 이름 호출도 같은 구문 관문을 쓴다."""
-    from ibl_distill_gates import recall_used
-    codes = ev.get("ibl_codes") or []
-    used, attempted, successful, receipts = [], [], [], []
-    actual = []
-    import json
-    for call in ev.get('tool_calls') or []:
-        if '_t0' in call or (call.get('input') or {}).get('check'):
-            continue
-        try:
-            raw = call.get('result')
-            raw = json.loads(raw) if isinstance(raw, str) else raw
-            if isinstance(raw, dict):
-                actual.extend(raw.get('capability_usage') or [])
-        except (ValueError, TypeError):
-            continue
-    for it in join.get("items") or []:
-        alias = it.get("alias") or ""
-        if it.get('function_ref'):
-            matches = [r for r in actual if isinstance(r, dict) and isinstance(r.get('function_ref'), dict)
-                       and all(r['function_ref'].get(k) == it['function_ref'].get(k)
-                               for k in ('scope_id', 'function_id', 'revision'))]
-            if matches:
-                used.append(it['id'])
-                attempted.append(it['id'])
-                if any(r.get('success') is True and r.get('source_complete') is not False for r in matches):
-                    successful.append(it['id'])
-                receipts.extend({'id': it['id'], **{k: r[k] for k in
-                    ('function_ref', 'run_id', 'call_id', 'success', 'source_complete') if k in r}} for r in matches)
-            continue  # A name or a copied body cannot prove use of this revision.
-        if (recall_used(it.get("code"), codes)
-                or (alias and recall_used(f'[fn:{alias}]{{}}', codes))):
-            used.append(it["id"])
-    return {"used": used, "evidence": "executed", "ibl_calls": len(codes),
-            'attempted': attempted, 'successful': successful, 'function_receipts': receipts,
-            'quality_contribution': 'not_inferred'}
-
-
-
-
 def _used_deep(ids, join, ev) -> Dict[str, Any]:
-    """사용자 사실 — ① 명시 조회: 이 턴의 `[self:memory]{op:"recall", node|expand}` 가 제시 항목의 가지·id 를 열었다(expanded).
+    """사용자 사실 — ① 명시 조회: 이 턴의 `[self:memory]{op:"recall", node}` 가 제시 항목의 가지를 열었다(expanded).
     ② 확인: 턴 끝 증류가 그 항목을 SAME/UPDATE 로 다시 만나 used_at 을 올렸다(confirmed — 호출자가 전후 대조로 준다)."""
     paths = join.get("paths") or {}
-    opened, expanded_ids = [], set()
+    opened = []
     for c in ev.get("ibl_codes") or []:
         for m in _DEEP_RECALL_RE.finditer(c):
             args = dict(_QUOTED_RE.findall(m.group(1)))
-            if args.get("op") != "recall" or args.get("store") == "실행":
+            if args.get("op") != "recall":
                 continue
             if args.get("node"):
                 opened.append(args["node"].strip("/"))
-            for x in re.findall(r"#(\d+)", args.get("expand") or ""):
-                expanded_ids.add(x)
     used, evidence = [], []
     for i in ids:
         p = paths.get(i, "")
-        if i in expanded_ids or any(p == o or p.startswith(o + "/") for o in opened if o):
+        if any(p == o or p.startswith(o + "/") for o in opened if o):
             used.append(i); evidence.append("expanded")
         elif i in set(ev.get("deep_touched") or []):
             used.append(i); evidence.append("confirmed")
@@ -728,7 +654,6 @@ def _used_capabilities(ids, join, ev):
 
 USAGE: Dict[str, Callable] = {
     "reusable_capabilities": _used_capabilities,
-    "hippocampus": _used_hippocampus,
     "recalled_memory": _used_deep,
     "episodes": _used_episodes,
 }
@@ -785,14 +710,13 @@ def record_usage(presented, *, tool_calls=None, response: str = "", deep_touched
 # personal: 주인 것(주체 관문). needs: 요청의 불 필드(deep=심층기억 자동 주입 — 포식 표면은 False).
 
 SOURCES = (
-    Source("hippocampus", "execution_memory", 1, True, _hippocampus),
+    Source("selected_action", "selected_action", 1, True, _selected_action),
     Source("memory_map", "memory_map", 1, True, _memory_map, needs="deep"),
     Source("recalled_memory", "recalled_memory", 1, True, _recalled_memory, needs="deep"),
     Source("episodes", "episodic_memory", 1, True, _episodes),
     Source("guide_map", "guide_map", 1, True, _guide_map, once=True),
     Source("forage_memory", "forage_memory", 1, True, None, auto=False),   # 어휘가 입구: [self:forage]{op:"recall"} 로만
     Source("connected_limbs", "connected_limbs", 1, True, _connected_limbs, once=True),
-    Source("pending_repair", "repair_outcome", 1, True, _pending_repair),
     Source("decision_ledger", "decision_ledger", 1, True, _decision_ledger, once=True),
 )
 
@@ -808,7 +732,6 @@ CHANNELS: Dict[str, Optional[Dict[str, set]]] = {
 # 후보 수 — 기억별 자동 주입 분량의 정책 값(2026-09-18 ③: 코드 상수에서 표로). 값은 종전 그대로.
 BUDGET: Dict[str, Dict[str, int]] = {
     "episodes": {"limit": 3, "chars": 600},
-    "hippocampus": {"top_k": 5, "phrase_k": 2},                  # 낱말 Top-5 · 관용구 Top-2
     "recalled_memory": {"n_branches": 2, "k_in": 2, "k_out": 1},  # 가지 2 → 안 2건 + 밖 1건
 }
 

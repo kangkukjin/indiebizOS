@@ -1,0 +1,13 @@
+# 여러 묶음이나 기본 서버·스크립트가 쓰는 도구 의존성
+pillow
+jinja2
+markdown
+python-pptx
+lxml
+numpy>=1.20.0
+openpyxl
+curl_cffi
+# 도구 개발 및 기본 회귀에도 필요
+pytest
+pytest-xdist==3.8.0
+execnet==2.1.2

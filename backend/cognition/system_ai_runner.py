@@ -610,7 +610,7 @@ class SystemAIRunner:
         기준으로 넓힌다 → test_episode_entry_pipeline).
 
         모델 핀 보존: 위임 경로는 `system_ai_delegation` 핀(기본 고급, 2026-08-09 사용자
-        판정)을 쓴다. 파이프라인 바깥에서 걸고 finally 에서 되돌린다 — 안쪽의 THINK/REPAIR
+        판정)을 쓴다. 파이프라인 바깥에서 걸고 finally 에서 되돌린다 — 안쪽의 THINK
         스왑은 '진입 시점 provider' 로 복원하므로 겹쳐도 서로를 지우지 않는다.
         """
         from system_ai_core import (

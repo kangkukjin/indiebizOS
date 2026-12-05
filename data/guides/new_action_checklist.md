@@ -171,14 +171,13 @@ _OP_DEFAULTS    = { "my_action": "list" }   # op 미지정 시 폴백
         implementation: 내부 동작 요약 (UI 전용)
         target_key: query         # tool_input 의 주 파라미터 키
         # target_type: string     # (선택) 주 param 의 타입. 빌드가 properties 에 주입(기본 string)
-        # params:                 # (선택이 아니다 — 코퍼스가 쓰는 자리면 **필수**)
+        # params:                 # (선택이 아니다 — 호출이 쓰는 자리면 **필수**)
         #   path: string          #   op 하위 param 의 타입 단일 소스. target_key 는 주 param
         #   limit: integer        #   하나뿐이라 나머지 자리를 못 덮는다. 빌드가 이 블록을
         #   tables: boolean       #   input_schema.properties 로 옮긴다(검증 아닌 구조로 정합).
         #   where: [string, object, array]   # 유니온은 목록. 컨테이너 자리는 array/object 로
         #                         #   선언해야 통과한다(미선언 자리의 목록·사전은 관문이 거절).
-        #   ★`--check` 'param 선언 완전성'이 코퍼스가 쓰는 자리의 미선언을 빌드 실패로
-        #     만든다 — 타입은 짐작 말고 핸들러·코퍼스 값을 보고 적을 것.
+        #   ★타입은 짐작 말고 핸들러가 읽는 값을 보고 적을 것.
         #   ★★산문과 타입은 한 벌(09-07): 설명이 "배열도 받는다"면 타입도 넓혀라 —
         #     산문은 모델이, 타입은 관문이 읽어 어긋나면 문서대로 쓸수록 죽음.
         #     `--check` 의 '선언 내부 모순'·'구현-읽기'(패키지·액션별)가 잡는다.
@@ -263,8 +262,8 @@ python scripts/build_ibl_nodes.py --check    # 실패 시 비0 종료
 - **effect(부작용)·transform(변환자)은 필드 없음** — effect 는 실행 불가(구조검사만), transform 은 골든 파이프(`ibl_health_check.py` §1C)로 흐름 검증.
 - **파생**: `data/ibl_fixtures.json` 은 build 산출물이다(**직접 편집 금지** — 소스는 액션 필드). fixture 가 액션과 한 몸이라 **설치/제거를 자동으로 따라가고 고아 fixture 가 생기지 않는다**(2026-07-02 자기완결화). 패키지 능력이면 그 패키지 `ibl_actions.yaml`, 코어 노드면 `ibl_nodes_src` 에 필드를 둔다.
 - **어휘 중복으로 셸을 차단·자동 번역하지 않는다.** `shell_shadow`는 과거 호환용(신규 필수 아님). 호출·반환·실패 계약은 조합하기 쉽게 제공한다.
-- **인자 이름은 선언하지 않는다 — 쓰인 뒤 관측된다**(2026-08-23). 카탈로그의 `⟨인자: a·b·(c)⟩` 는 교재(코퍼스)·실행(episode_log)에서 실제 쓰인 키의 빈도 실측(`scripts/ibl_param_sweep.py` → `data/ibl_param_shapes.json`, 주간 순찰이 재관측)이라 시드·첫 실행 전엔 비어 있다. 그러니 **시드는 그 액션의 인자 모양을 가르치는 교재**다 — 별칭(`ticker`/`symbol`)을 섞어 시드하면 카탈로그가 둘을 같이 광고한다. 시드 뒤 `python3 scripts/ibl_param_sweep.py` 한 번.
-- **이웃도 선언하지 않는다 — 이어진 뒤 관측된다**(2026-08-30). 카탈로그의 `⟨동반: >>a · &b⟩` 는 교재·실행에서 실제로 이어진 낱말의 실측(`scripts/ibl_partner_sweep.py` → `data/ibl_partners.json`)이라 첫 조합 관측 전엔 비어 있다. 그러니 **시드는 인자뿐 아니라 이웃도 가르치는 교재**다 — 단일 호출만 시드하면 그 낱말은 카탈로그에서 계속 섬으로 보인다. 시드 뒤 `python3 scripts/ibl_partner_sweep.py` 한 번.
+- **인자 이름은 선언하지 않는다 — 쓰인 뒤 관측된다**(2026-08-23). 카탈로그의 `⟨인자: a·b·(c)⟩` 는 실행(episode_log)에서 실제 쓰인 키의 빈도 실측(`scripts/ibl_param_sweep.py` → `data/ibl_param_shapes.json`, 주간 순찰이 재관측)이라 첫 실행 전엔 비어 있다. 별칭(`ticker`/`symbol`)을 섞어 쓰면 카탈로그가 둘을 같이 광고한다.
+- **이웃도 선언하지 않는다 — 이어진 뒤 관측된다**(2026-08-30). 카탈로그의 `⟨동반: >>a · &b⟩` 는 실행에서 실제로 이어진 낱말의 실측(`scripts/ibl_partner_sweep.py` → `data/ibl_partners.json`)이라 첫 조합 관측 전엔 비어 있다.
 - ★**별칭을 핸들러 코드 안에서 풀지 말 것 — `aliases:` 블록으로 선언한다**(2026-08-23). 핸들러가 `_arg(ti, "ticker", "symbol")` 처럼 사적으로 풀면 **카탈로그는 그 사실을 볼 수 없어 두 이름을 다 광고**하고, 언어가 한 자리에 두 이름을 가르친다. 선언하면 호출은 둘 다 통과하고(`ibl_routing._normalize_param_aliases`) 카탈로그만 정규 키를 말한다. 분열 후보(상호배타 빈출 키 쌍)는 `ibl_param_sweep` 이 주간 신고만 한다 — 어느 쪽이 정규인지는 추측이 아니라 코드·문서가 아는 사실이라 자동으로 접지 않는다. ★**한 op 의 정규 키를 다른 op 의 별칭으로 접지 말 것**(`image_read` 의 `intent` 는 op:critic 의 정규 키라 `question` 별칭에서 제외).
 - ★**반환 열이 파라미터로 갈리면 `shape_variants:` 를 단다**(2026-08-22 F20-1 판정). 카탈로그의 `⟨열: …⟩` 은 fixture 실측이고 색인 키가 `node:action[#op]` 다 — 그래서 반환 열이 **op 이 아니라 param 으로** 갈리는 액션은 *한 변이의 열을 전부인 양* 말하고, 모델이 뒷문장(`>> [table:compute]`)에서 없는 필드를 골라 죽는다. 그럴 땐 열 이름을 하나로 **정규화하지 말고**(열 이름은 세계의 명사=관측 데이터 — 몸이 이름을 붙이면 외부 API 가 바뀔 때 몸이 조용히 거짓말한다) 변이를 선언해 각각 관측한다:
 
@@ -279,54 +278,14 @@ python scripts/build_ibl_nodes.py --check    # 실패 시 비0 종료
 
 ---
 
-## 3단계: 해마 합성 데이터 생성
-
-에이전트가 이 액션을 **연상**하려면 해마(실행기억)에 용례가 있어야 한다. 첫 등록 시엔 경험 증류 데이터가 없으므로 합성 용례를 수동 생성한다.
-
-### 원칙
-- **다양한 자연어 표현** 10~30개 (한글 + 영문)
-- **파라미터/op 변형** 다양하게
-- 다른 액션과 **조합(파이프라인)**하는 예시도 포함
-
-### 형식
-```json
-{"intent": "사용자가 입력할 자연어", "ibl_code": "[node:action]{params}"}
-```
-
-### 등록
-
-시딩은 저장소 `.venv` Python에서 `add_examples_batch`를 사용한다. 이 경로가 구문·어휘 소유권을
-검사하고 DB 등록·배치 임베딩·주제 트리 갱신을 수행한다. 학습 JSON에 별도로 손으로 append하지 않는다.
-독립 스크립트는 저장소 규약대로 `import boot_paths`로 모듈 경로를 준비한다.
-
-```python
-import boot_paths
-from ibl_usage_db import IBLUsageDB
-
-db = IBLUsageDB()
-added = db.add_examples_batch([
-    {"intent": "...", "ibl_code": "...", "nodes": "sense", "source": "synthetic", "tags": "패키지ID"},
-])
-print(added)  # 거절된 용례는 제외되므로 요청 건수와 대조한다.
-```
-
-## 4단계: 검색 반영 확인
-
-DB 등록 건수와 벡터 색인·실제 연상을 함께 확인한다. 등록만으로 검색 성공을 단정하지 않는다.
-인코더를 사용할 수 없어 색인이 빠졌거나 모델을 교체한 경우 같은 `.venv` 환경에서
-`IBLUsageDB().rebuild_index()`를 실행하고 결과를 확인한다. 정상 배치 등록 뒤 매번 전체 색인을 재구축하지 않는다.
-
----
-
 ## 자동 경로: 패키지를 통째로 설치할 때
 
-위 1~5단계는 **한 패키지 안에 액션을 손으로 저술**하는 절차다. 이미 완성된 패키지를 **설치**하는 경우엔 `[self:package]{op:"install", package_id:"…"}`(= `package_manager.install_package`)가 다음을 자동으로 한다:
+위 1~3단계는 **한 패키지 안에 액션을 손으로 저술**하는 절차다. 이미 완성된 패키지를 **설치**하는 경우엔 `[self:package]{op:"install", package_id:"…"}`(= `package_manager.install_package`)가 다음을 자동으로 한다:
 
 - not_installed → installed 이동 + 패키지 검증(`validate_tool_package`)
 - 어휘 재빌드(그 패키지 `ibl_actions.yaml` 병합) + 런타임 캐시 리로드 (`_rebuild_ibl_vocab`)
-- **해마 용례 자동 생성(3단계)** — `generate_for_package`가 그 패키지의 각 액션에 기본 용례를 심고 인라인 색인(4단계 포함)
 
-즉 **설치는 3·4단계를 대신 해준다.** fixture(2.5)도 이제 패키지 `ibl_actions.yaml` 의 액션 필드라, 재빌드가 중앙 `data/ibl_fixtures.json` 으로 **파생** — 설치/제거를 자동으로 따라간다(손수 유지 불필요). **제거의 대칭 절차는 `action_removal.md` 참조.**
+fixture(2.5)도 패키지 `ibl_actions.yaml` 의 액션 필드라, 재빌드가 중앙 `data/ibl_fixtures.json` 으로 **파생** — 설치/제거를 자동으로 따라간다(손수 유지 불필요). **제거의 대칭 절차는 `action_removal.md` 참조.**
 
 ---
 
@@ -356,15 +315,15 @@ DB 등록 건수와 벡터 색인·실제 연상을 함께 확인한다. 등록�
 - ★위 두 어휘 줄은 빌드의 **뷰-어휘 문서-동기 가드**가 `APP_VIEW_TYPES`/`APP_FORM_FIELD_TYPES` 선언과 자동 대조한다 — 뷰 어휘를 바꾸면 이 줄(과 `ibl.md` 앱 절의 같은 줄)도 함께 고쳐야 빌드가 통과한다.
 - **표면 바인딩(2026-10-05 ①)**: `edition: 2`(필수) 템플릿은 판본 2 원문(치환 없음, `inputs` 타입 보존). `$key`=입력, `$item.필드`=행, 문자열 안 `f"…${k}…"`, 빈 입력=인자 생략. 구형 `{필드}`·`"$key"` 금지. 규칙 정본: `ibl.md` '표면 바인딩'.
 - 정합성은 `--check`가 검증한다(`validate_app_blocks`: 참조 액션 실존·$key↔inputs·view 어휘·계기 그룹·판본 + 판본 2 템플릿 컴파일 가드).
-- 해마(3·4단계)와 무관 — app:은 에이전트가 호출하는 어휘가 아니라 표면이 읽는 선언.
+- app:은 에이전트가 호출하는 어휘가 아니라 표면이 읽는 선언이다.
 - 어휘 전체 명세: `docs/REMOTE_APP_GENERIC_RENDERER_PLAN.md`, 요약: `system_docs/ibl.md` "앱 표면 노출" 절. 뷰 어휘의 헌법적 지위(승격 4기준·정지규칙)는 `ibl.md` "표현 언어의 층위" 조항.
 
 ---
 
-## 5단계: 확인
+## 3단계: 확인
 
 1. **등록**: `[node:my_action]{...}` 를 execute_ibl(또는 `POST /ibl/execute`)로 실행 — 단, sense 외 부작용 액션은 주의.
-2. **연상**: `IBLUsageDB().search_hybrid("자연어", top_k=5)` 에 내 액션이 상위로 나오는지.
+2. **계약**: `execute_ibl(code="", describe=["node:my_action"])` 이 설명·인자·반환을 내는지.
 3. **실행**: 서버 재시작 후 에이전트에게 자연어로 요청.
 
 ---
@@ -377,14 +336,12 @@ DB 등록 건수와 벡터 색인·실제 연상을 함께 확인한다. 등록�
 | 1. 패키지 도구 | handler.py(`execute(tool_input, context)`) + 선언에서 파생한 tool.json | 도구 자체가 없음 |
 | 2. src 정의 + 빌드 | 패키지 `ibl_actions.yaml` 또는 코어 `ibl_nodes_src/{node}.yaml` → 빌드 → `--check` | IBL 실행 불가 / 검증 실패 |
 | 2.5. fixture | 액션에 `fixture:`/`exempt:` 필드(items/scalar) → build 가 `ibl_fixtures.json` 파생 | `--check` 실패 = 커밋 거부 / 건강검사 누락 |
-| 3. 해마 데이터 | `add_examples_batch`로 합성 용례 등록 | 에이전트가 연상 못 함 |
-| 4. 임베딩 | 배치 색인·검색 확인, 누락/모델 교체 시 재색인 | 시맨틱 검색 불가 |
-| 5. 확인 | 등록 + 연상 + 실행 | 배포 후 장애 |
-| 5.5. 계약 프로브 | 통화 승격, 절단(total/truncated), 실패(exit·에러), 잘못된 인자의 거부를 실측한다. 파괴적 쓰기는 반드시 사본에서 검사한다. | 성공으로 보이는 오류를 놓친다 |
+| 3. 확인 | 등록 + 계약 조회 + 실행 | 배포 후 장애 |
+| 3.5. 계약 프로브 | 통화 승격, 절단(total/truncated), 실패(exit·에러), 잘못된 인자의 거부를 실측한다. 파괴적 쓰기는 반드시 사본에서 검사한다. | 성공으로 보이는 오류를 놓친다 |
 | (선택) 앱 표면 | src에 `app:` 블록 | 앱 계기에 표시되지 않음 |
 
-**1~4(+items/scalar이면 2.5)를 모두 완료해야 에이전트가 액션을 인식하고 사용할 수 있다.**
-계약 프로브(5.5)에서 잡은 결함은 소유 모듈명의 `backend/test_*.py`에 재현하고 [회귀 규약](../../docs/REGRESSION_TESTING.md)에 따라 검사한다.
+**1~2(+items/scalar이면 2.5)를 모두 완료해야 에이전트가 액션을 인식하고 사용할 수 있다.**
+계약 프로브(3.5)에서 잡은 결함은 소유 모듈명의 `backend/test_*.py`에 재현하고 [회귀 규약](../../docs/REGRESSION_TESTING.md)에 따라 검사한다.
 
 ## 관련 계약
 

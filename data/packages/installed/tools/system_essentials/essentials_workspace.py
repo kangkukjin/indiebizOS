@@ -63,7 +63,7 @@ def _guard_target(p, app, resource, filename=None):
             raise ValueError("새 파일명만 지정하세요")
         target = target.parent / filename
     if callable(p.get("_code_path")) and p["_code_path"](str(target)):
-        raise PermissionError("실행 코드·사전 변경은 작업 공간 저장이 아니라 수리 격리 경로를 사용하세요")
+        raise PermissionError("실행 코드·사전은 작업 공간 저장이 아니라 파일 도구([self:write]·[self:edit])로 고칩니다")
     guard = p.get("_path_guard")
     if not callable(guard):
         raise PermissionError("파일 쓰기 범위 검증기가 필요합니다")

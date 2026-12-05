@@ -85,7 +85,6 @@ def test_only_primary_guide_is_loaded_and_recorded(tmp_path, monkeypatch, names)
     monkeypatch.setattr(pb, "get_base_path", lambda: tmp_path)
     builder = pb.PromptBuilder(tmp_path)
     monkeypatch.setattr(pb, "get_prompt_builder", lambda: builder)
-    monkeypatch.setattr(pb, "_repair_turn_block", lambda _: "")
     monkeypatch.setattr(guide_registry, "freshness_note", lambda _: "")
     monkeypatch.setattr(guide_registry, "catalog_revision", lambda: "fixture")
     injected, recorded, loaded = [], [], []
@@ -131,7 +130,6 @@ def test_driver_primary_delivers_only_entry_and_full_describe_remains_available(
     monkeypatch.setattr(pb, 'get_base_path', lambda: root)
     builder = pb.PromptBuilder(root)
     monkeypatch.setattr(pb, 'get_prompt_builder', lambda: builder)
-    monkeypatch.setattr(pb, '_repair_turn_block', lambda _: '')
     for name in ('guest_helper.md', 'remote_pc_execution.md', 'remote_pc_installation.md',
                  'pc_control.md', 'android_control.md', 'tv_control.md', 'remote_phone.md'):
         block = builder._guide_block(name)

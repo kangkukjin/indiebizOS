@@ -114,7 +114,7 @@ def test_delegation_report_is_context_update():
     assert cognitive_consciousness.is_delegation_report("[task:task_1] 완료")
     assert not cognitive_consciousness.is_delegation_report("[task:task_8de006c2] 주간 재조사: 지난 조사 뒤 바뀐 파일")
     assert not cognitive_consciousness.is_delegation_report("완료. 다음은?")
-    assert r._decide_request_type("[task:task_sysai_df5005c0] 완료.\n결과입니다", 0.0, "") == ("CONTEXT_UPDATE", None)
+    assert r._decide_request_type("[task:task_sysai_df5005c0] 완료.\n결과입니다") == ("CONTEXT_UPDATE", None)
 
 
 if __name__ == "__main__":

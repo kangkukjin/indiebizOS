@@ -175,8 +175,7 @@ def test_local_function_saved_and_recomposed_tracks_transitive_revision(memory, 
     monkeypatch.setattr(ibl_run_journal, "journal_root", lambda _: tmp_path / "runs")
     monkeypatch.setattr(ibl_v2_adapters, "load_registry", lambda *a: {})
     source = '#!ibl edition=2\n[def:scale]($rows,$factor=2){return $rows >> [table:each]{return $it * $factor}}'
-    assert memory.add_examples_batch([{"intent": "입력 목록 배수", "ibl_code": source,
-                                       "alias": "scale", "category": "phrase", "nodes": "table"}]) == 1
+    assert memory.add(source, "scale", "입력 목록 배수") == 1
     outer = '#!ibl edition=2\n[def:compose]($values){return [fn:scale]{rows:$values}}'
     saved = action("save", {"code": outer}, str(tmp_path))
     assert saved["success"], saved
@@ -198,81 +197,9 @@ def test_local_function_saved_and_recomposed_tracks_transitive_revision(memory, 
     assert compile_program("return [fn:compose]{}", definitions=definitions()).issues
 
 
-def test_phrase_surfaces_share_call_and_preserve_applicability():
-    from ibl_usage_db import UsageExample
-    from ibl_usage_rag import IBLUsageRAG
-    from hippo_tree import phrase_call_line, phrase_expand_card
-    import xml.etree.ElementTree as ET
-    source = '#!ibl edition=2\n[def:component]($rows){return $rows}'
-    observed = json.dumps({"kind": "list", "keys": ["id"]})
-    provenance = json.dumps({"applicability": '전체 범위가 제공된 목록 <부분>에는 미완료를 명시',
-                             "private_source": "never-show"})
-    row = {"id": 1, "alias": "component", "ibl_code": source, "returns": "List<Record>",
-           "signature": "rows", "returns_observed": observed, "provenance": provenance}
-    example = UsageExample(1, "목록 전달", source, "table", "phrase", 1, .9, "test", -1,
-                           alias="component", signature="rows", returns="List<Record>",
-                           returns_observed=observed, provenance=provenance)
-    xml = ET.fromstring(IBLUsageRAG._format_references(None, [], phrases=[example]))
-    ref = xml.find("ref")
-    line = phrase_call_line("component", source, row["returns"], "rows", observed=observed, call_only=True)
-    assert line in ref.text and line in phrase_expand_card(row)
-    assert ref.attrib["applicability"] == json.loads(provenance)["applicability"]
-    assert "적용 조건:" in phrase_expand_card(row)
-    assert "never-show" not in ET.tostring(xml, encoding="unicode") + phrase_expand_card(row)
-
-
-@pytest.mark.parametrize("source", ['#!ibl edition=2\n[def:f](){return 1}'])
-@pytest.mark.parametrize("review,excluded", [({"decision": "hold"}, True),
-                                           ({"decision": "quarantine"}, True),
-                                           ({"static_status": "invalid"}, True),
-                                           ({"decision": "compatibility"}, True), ({}, False)])
-def test_callable_exposure_requires_current_edition_and_eligible_review(source, review, excluded):
-    from corpus_policy import callable_exclusion_reason
-    assert bool(callable_exclusion_reason({"ibl_code": source,
-                                          "provenance": {"corpus_review": review}})) is excluded
-
-
-def test_current_idiom_list_does_not_fall_back_to_old_held_definition(tmp_path):
-    import sqlite3
-    from ibl_access import _current_idiom_rows
-    with sqlite3.connect(tmp_path / "list.db") as conn:
-        conn.execute('CREATE TABLE ibl_examples(intent,ibl_code,success_count,fail_count,topic,alias,returns,signature,provenance,updated_at)')
-        conn.executemany('INSERT INTO ibl_examples VALUES(?,?,?,?,?,?,?,?,?,?)', [
-            ('old', '[self:time]', 5, 0, '', 'f', 'Record', '', '{}', '2026-01-01'),
-            ('new', '#!ibl edition=2\n[def:f](){return 1}', 0, 0, '', 'f', 'Number', '',
-             json.dumps({'corpus_review': {'decision': 'hold'}}), '2026-09-27')])
-        conn.execute('CREATE VIEW ibl_current_examples AS SELECT rowid AS id,* FROM ibl_examples WHERE intent="new"')
-        rows = conn.execute('SELECT intent,ibl_code,success_count,fail_count,topic,alias,returns,signature FROM ibl_examples').fetchall()
-        assert _current_idiom_rows(conn, rows, 'returns', 'signature') == []
-
-
-def test_description_consumes_runtime_contract_including_schema_resolved_parameters(monkeypatch):
-    import ibl_access
-    import ibl_registry
-    import ibl_v2_adapters
-    from model_result_view import describe_actions
-    calls = []
-    resolved = {"version": 1, "params": {"schema_only": "Text"}, "required": [],
-                "result": "Record", "effects": ["unknown"], "implementation_fingerprint": "private"}
-    monkeypatch.setattr(ibl_access, "load_nodes_raw", lambda: {"nodes": {"self": {"actions": {
-        "one": {"description": "first", "params": {"stale": "bad"}},
-        "two": {"description": "second"}}}}})
-    monkeypatch.setattr(ibl_registry, "self_can_run", lambda *a: True)
-    def registry(*_):
-        calls.append(1)
-        return {"self:one": Adapter(resolved, None), "self:two": Adapter(resolved, None)}
-    monkeypatch.setattr(ibl_v2_adapters, "load_registry", registry)
-    result = describe_actions(["self:one", "self:two"], {"self"}, edition=2)
-    assert calls == [1]
-    for row in result["actions"]:
-        contract = row["definition"]["callable_contract"]
-        assert contract["params"] == {"schema_only": "Text"}
-        assert "implementation_fingerprint" not in contract and "params" not in row["definition"]
-
-
-def test_idiom_map_cache_expires_on_review_change_in_wal(tmp_path, monkeypatch):
-    import sqlite3
+def test_idiom_map_cache_expires_when_definition_is_retired(tmp_path, monkeypatch):
     import runtime_utils
+    import function_exposure
     import ibl_access
     import ibl_registry
     import vocabulary_state
@@ -285,24 +212,15 @@ def test_idiom_map_cache_expires_on_review_change_in_wal(tmp_path, monkeypatch):
     monkeypatch.setattr(ibl_registry, "code_is_own", lambda _: True)
     monkeypatch.setattr(vocabulary_state, "revision", lambda: 1)
     monkeypatch.setattr(ibl_access, "_idioms_cache", {"text": None, "t": 0, "key": None})
-    from function_library import register
+    from function_library import register, retire
     monkeypatch.setattr('ibl_v2_adapters.load_registry', lambda *a: {})
     register('f', source, 'pure')
-    conn = sqlite3.connect(data / "ibl_usage.db")
-    try:
-        conn.execute('PRAGMA journal_mode=WAL')
-        conn.execute('CREATE TABLE ibl_examples(intent,ibl_code,success_count,fail_count,topic,alias,returns,signature,provenance,updated_at,created_at,always_on)')
-        conn.execute('INSERT INTO ibl_examples VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
-                     ('pure', source, 1, 0, '', 'f', 'Number', '', '{}', 'now', 'now', 1))
-        conn.execute('CREATE VIEW ibl_current_examples AS SELECT rowid AS id,* FROM ibl_examples')
-        conn.commit()
-        assert '[fn:f]' in ibl_access.idioms_map(None)
-        conn.execute('UPDATE ibl_examples SET provenance=?', (json.dumps({"corpus_review": {"decision": "hold"}}),))
-        conn.commit()
-        assert '[fn:f]' not in ibl_access.idioms_map(None)
-        assert 'f' not in ibl_access.exposed_idiom_names(None)
-    finally:
-        conn.close()
+    function_exposure.introduce('f')
+    assert '[fn:f]' in ibl_access.idioms_map(None)
+    assert retire('f')          # 캐시를 손으로 비우지 않는다 — 원장 세대가 열쇠다
+    assert '[fn:f]' not in ibl_access.idioms_map(None)
+    assert 'f' not in ibl_access.exposed_idiom_names(None)
+    assert 'f' in function_exposure.names()     # 선정은 이름에 남고, 가리킬 활성 정의가 없어 서지 않을 뿐이다
 
 
 if __name__ == "__main__":

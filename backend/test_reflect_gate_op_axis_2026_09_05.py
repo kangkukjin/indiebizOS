@@ -67,10 +67,6 @@ def test_o4_recall_only_trajectory_skips_reflection():
 
 
 # ---------------------------------------------------------------- P1 반성기 규칙
-def test_p1_distill_prompt_keeps_parallel_sentences_whole():
-    import ibl_usage_rag as rag
-    p = rag._build_distill_prompt("u", "  1. [self:time]{}", "", "")
-    assert "병렬 실행된 문장은" in p and "통째로" in p
 
 
 if __name__ == "__main__":

@@ -105,7 +105,7 @@ def test_generation_runner_keeps_live_checks_but_audits_complete_source(monkeypa
     (generation / "scripts").mkdir(parents=True)
     (generation / "scripts/ibl_health_check.py").touch()
     (source / "scripts").mkdir(parents=True)
-    (source / "scripts/red_safety_selftest.py").touch()
+    (source / "scripts/write_safety_selftest.py").touch()
     monkeypatch.setattr(health, "__file__", str(generation / "backend/cognition/world_pulse_health.py"))
     monkeypatch.setenv("INDIEBIZ_SOURCE_ROOT", str(source))
     monkeypatch.setenv("INDIEBIZ_CODE_ROOT", str(generation))
@@ -124,7 +124,7 @@ def test_generation_runner_keeps_live_checks_but_audits_complete_source(monkeypa
     monkeypatch.setattr(health, "_run_playwright_browsers", lambda root: {"action": "browser"})
     events = health.run_ibl_health_check()
     assert seen[str(generation / "scripts/ibl_health_check.py")]["cwd"] == str(generation)
-    red = seen[str(source / "scripts/red_safety_selftest.py")]
+    red = seen[str(source / "scripts/write_safety_selftest.py")]
     assert red["cwd"] == str(source) and red["env"]["INDIEBIZ_CODE_ROOT"] == str(source)
     assert all(seen[name] == source for name in
                ("_run_silent_failure_regression", "_run_import_coverage", "_run_red_drift"))

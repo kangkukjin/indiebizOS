@@ -20,7 +20,7 @@
       "symbol": "??",
       "name": "Fallback",
       "meaning": "잡을 수 있는 실패만 대체. 0건·빈 문자열·null은 그대로 반환",
-      "example": "[sense:search]{query:\"AI\"} ?? [sense:search]{query:\"인공지능\"}",
+      "example": "[self:read]{path:\"plan.md\"} ?? [self:read]{path:\"README.md\"}",
       "brief": "실패만 대체(0건은 유지)",
       "prompt_name": "Fallback (0건은 유지)"
     },

@@ -184,13 +184,6 @@ def test_unreviewed_delivery_failure_remains_visible(supervisor, monkeypatch):
     assert tc.get_goal_eval_outcome()['response_hash'] == digest(result)
 
 
-def test_pending_independent_review_keeps_its_checkpoint(supervisor):
-    supervisor.configure({'task_framing': '기존 검토 재개', 'achievement_criteria': '기존 기준'})
-    assert not supervisor.evaluation_enabled
-    supervisor._resume_evaluation = True
-    assert supervisor.evaluation_enabled
-
-
 def manager_tool(controller, payload):
     with tc.actor_context(agent_id=controller.supervisor_id):
         controller.call_deadline = time.monotonic() + 60
@@ -232,8 +225,7 @@ def test_reframe_corrects_intent_without_changing_execution_authority(supervisor
     def revise(*args, **kwargs):
         revisions.append(kwargs["revision"])
         return {"task_framing": "제공된 자료를 읽고 요청한 기록만 저장한다",
-                "request_intent": "task", "request_intent_reason": "사용자가 기록을 명시적으로 요청했다",
-                "needs_repair": True}
+                "request_intent": "task", "request_intent_reason": "사용자가 기록을 명시적으로 요청했다"}
 
     supervisor.runner._run_consciousness = revise
     result = json.loads(supervisor.reframe({"broken_assumption": "기록 요청을 통보로 분류",
@@ -241,7 +233,6 @@ def test_reframe_corrects_intent_without_changing_execution_authority(supervisor
     assert result["revised"] and "실행 의도를 작업 요청으로 정정" in result["content"]
     assert revisions[0]["previous_request_intent"] == "context_update"
     assert supervisor.request_intent == "task" and provider.marker == "original"
-    assert not supervisor.repair_granted and not supervisor.framing["needs_repair"]
     assert supervisor.run_tool("execute_ibl", payload, lambda: denial) == denial
     assert supervisor.failures == 2  # 재규정이 실제 자원의 거절을 해제하지 않는다.
     supervisor.close()
@@ -316,8 +307,6 @@ def test_long_response_is_evaluated_without_page_read_tools(supervisor, monkeypa
     monkeypatch.setattr("consciousness_agent.system_ai_call", evaluate)
     text = "원문" * 21000 + "끝"
     assert finish(supervisor, text)[-1]["content"] == text
-
-
 
 
 def test_patch_is_atomic_and_rejects_stale_hash_and_version(tmp_path):
@@ -426,10 +415,6 @@ def test_mcp_bridge_restores_scope_and_supervisor_cannot_bypass_workbench(superv
     assert blocked["not_executed"]
 
 
-
-
-
-
 def test_stale_response_approval_is_unknown(supervisor, monkeypatch):
     def invoke(c, *args, **kwargs):
         old = verdict(c)
@@ -496,7 +481,6 @@ def test_real_pipeline_suppresses_draft_and_fast_lane_has_no_supervisor_call(sup
         _decide_request_type = lambda *a: ("EXECUTE" if lane == "HIGH_RECALL" else "THINK" if lane in {"NO_FRAMING", "NO_CRITERIA"} else lane,
                                           "[self:time]" if lane == "HIGH_RECALL" else None)
         _run_consciousness_or_reuse = lambda *a: None if lane == "NO_FRAMING" else {"task_framing": "문제", "independent_review": independent_review, "achievement_criteria": "" if lane == "NO_CRITERIA" else "기준"}
-        _consciousness_needs_repair = lambda *a: False
         _consciousness_clarification = lambda *a: None
         _extract_achievement_criteria = lambda *a: "" if lane == "NO_CRITERIA" else "기준"
         _run_goal_evaluation_stream = lambda self, **kw: calls.append(1) or iter(())
@@ -997,7 +981,7 @@ def test_reframe_call_skip_survives_consciousness_pipeline(supervisor, monkeypat
     result = json.loads(supervisor.reframe({"broken_assumption": "파일이 존재한다", "evidence": "파일 없음"}))
 
     assert result["revised"] is False
-    assert supervisor.framing == framing and not supervisor.repair_granted
+    assert supervisor.framing == framing
     assert tc.snapshot() == context and supervisor.phase == "execute"
     from episode_logger import _current_role
     assert _current_role.get("") == ""

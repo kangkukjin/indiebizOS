@@ -79,7 +79,7 @@ def _run_sync_with_timeout(fn, args: tuple, timeout: float, tool_name: str):
 
 
 # === 파라미터 alias 정규화 ===
-# AI(특히 실행기억/해마 RAG)가 자연스러운 이름으로 호출했을 때 핸들러의 정규 키로 자동 매핑.
+# AI가 자연스러운 이름으로 호출했을 때 핸들러의 정규 키로 자동 매핑.
 # 별칭은 어휘 데이터가 소유한다: 각 액션 정의(src yaml / 패키지 ibl_actions.yaml)의
 # `aliases: {<정규 키>: [<alias1>, ...]}` 블록 → 빌드가 ibl_nodes.yaml 로 병합 →
 # 여기서는 레지스트리의 action_config 를 읽기만 한다 (tool.json 파생화와 같은 수).
@@ -914,7 +914,7 @@ def _package_op(params: dict) -> dict:
 
         def row(p, active):
             pid = p.get("id") or p.get("name")
-            return {"package_id": pid, "name": p.get("name"), "active": active,
+            return {"package_id": pid, "name": p.get("name"), "active": p.get("active", active), "location": p.get("location"),
                     "action_count": counts[pid]}
 
         inst = [row(p, True) for p in installed]
@@ -967,11 +967,15 @@ def _package_op(params: dict) -> dict:
         info = package_manager.get_package_info(package_id)
         if not info:
             return {"success": False, "error": f"패키지를 찾을 수 없습니다: {package_id}"}
-        return {"success": True, "package": info}
+        from part_references import removal_plan
+        impact = removal_plan(package_id) if info.get("location") == "part" else {}
+        return {"success": True, "package": info, **impact}
 
     if op in ("install", "remove"):
-        from vocabulary_lifecycle import set_package_active
-        return set_package_active(package_id, op == "install")
+        from part_lifecycle import change_part
+        from vocabulary_lifecycle import HUMAN_AUTHORITY
+        return change_part(package_id, op == "install", authority=HUMAN_AUTHORITY,
+                           cascade=params.get("cascade") is True)
 
     return {"success": False, "error": "op 파라미터가 필요합니다. (list|info|install|remove|reload)"}
 
@@ -1055,14 +1059,14 @@ def _search_guide(query: str, params: dict) -> Any:
     params.read=true (기본) → 첫 번째 매칭 가이드 내용까지 반환
     params.read=false → 목록만 반환
     """
-    import json as _json
     from pathlib import Path as _Path
 
     data_dir = _Path(__file__).parent.parent.parent / "data"
     guide_db_path = data_dir / "guide_db.json"
 
     try:
-        db = _json.loads(guide_db_path.read_text(encoding="utf-8"))
+        from guide_registry import read_guide_catalog
+        db = read_guide_catalog(guide_db_path)
         guides = db["guides"]
         if not isinstance(guides, list) or any(
             not isinstance(g, dict) or any(not isinstance(g.get(k), str) for k in ("file", "id", "name"))

@@ -348,9 +348,9 @@ def registered_process(path, entry, args, *, timeout):
     """Return None only BEFORE invocation to retain the existing process boundary."""
     import os
     import principal
-    from thread_context import get_repair_workspace, get_allowed_nodes
+    from thread_context import get_allowed_nodes
     if (os.environ.get('INDIEBIZ_TV_PERSISTENT', '1') != '1' or
-            get_repair_workspace() or not principal.is_owner() or get_allowed_nodes() is not None or
+            not principal.is_owner() or get_allowed_nodes() is not None or
             Path(path).resolve() != DRIVER or entry.get('interpreter') != 'python' or
             not isinstance(args, dict) or str(args.get('op', '')).startswith('epg_')):
         return None

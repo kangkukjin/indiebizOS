@@ -256,7 +256,7 @@ def run_check(project, name, timeout, fingerprint):
         tail = source.read().decode("utf-8", errors="replace")
     report = None
     if report_path is not None:
-        from repair_test_results import summary
+        from check_results import summary
         if (report_path.is_symlink() or not report_path.resolve().is_relative_to(project.resolve())
                 or report_identity() is None or report_identity() == previous_report):
             report = {'passed': False, 'error': '현재 실행의 검사 보고서가 없습니다'}

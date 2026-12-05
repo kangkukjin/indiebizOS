@@ -10,6 +10,48 @@ _LOCK = threading.RLock()
 FIELDS = ('file', 'interpreter', 'description', 'timeout', 'callable_contract')
 
 
+def registry_entries(path):
+    from yaml_content import load_yaml
+    if not path.exists():
+        return {}
+    entries = load_yaml(path.read_text(encoding='utf-8'))
+    if not isinstance(entries, dict) or any(not isinstance(v, dict) for v in entries.values()):
+        raise ValueError('스크립트 등록부가 손상되었습니다.')
+    return entries
+
+
+def registry_view(path):
+    shared = registry_entries(path)
+    local = registry_entries(path.with_suffix('.local.yaml'))
+    if shared.keys() & local.keys():
+        raise ValueError('공용·개인 스크립트에 같은 등록 이름이 있습니다.')
+    return {**shared, **local}
+
+
+def registry_owner(path, sid, entry):
+    local = path.with_suffix('.local.yaml')
+    if sid in registry_entries(local):
+        return local
+    if sid not in registry_entries(path) and entry:
+        directory = path.parent
+        for parent in (directory / entry['file']).parents:
+            if parent == directory or directory not in parent.parents:
+                break
+            marker = parent / '.origin'
+            if marker.is_file() and marker.read_text().strip() == 'user':
+                return local
+        # A top-level private file can also be excluded by this checkout alone.
+        import subprocess
+        if (directory.parent.parent / '.git').exists():
+            ignored = subprocess.run(
+                ['git', 'check-ignore', '-q', '--', entry['file']], cwd=directory)
+            if ignored.returncode == 0:
+                return local
+            if ignored.returncode != 1:
+                raise ValueError('스크립트의 Git 제외 여부를 확인할 수 없습니다.')
+    return path
+
+
 def revision(entry, directory):
     if entry is None:
         return ''

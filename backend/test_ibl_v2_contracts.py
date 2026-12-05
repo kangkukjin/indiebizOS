@@ -150,7 +150,7 @@ def test_full_scheduling_program_and_new_policy_preserve_all_results(tmp_path, m
     import runpy
     seeds = json.loads((ROOT / 'data/idioms/ibl_v2_seeds.json').read_text())
     seed = next(item for item in seeds if item.get('alias') == '정렬해추리기')
-    assert memory.add_examples_batch([seed]) == 1
+    assert memory.add(seed['ibl_code'], seed['alias'], seed['intent']) == 1
     fixture = ROOT / 'docs/experiments/long_sentence_imagination/round_17'
     generated = tmp_path / 'generated.json'
     monkeypatch.setenv('INDIEBIZ_SCRIPT_RESULT', str(generated))

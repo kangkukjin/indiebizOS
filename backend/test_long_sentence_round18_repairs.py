@@ -262,26 +262,24 @@ def test_record_site_resolves_code_references_like_the_executor():
     assert 0 <= block.find("authoring_request(_input)") < resolve < append
 
 
-def test_resolved_record_lets_recall_usage_see_the_program(monkeypatch):
-    import episode_logger
+def test_resolved_record_lets_turn_end_readers_see_the_program(monkeypatch):
+    """검사 영수증으로 실행한 호출은 기록에 원문이 풀려 있어야 턴 끝 소비자가 프로그램을 본다."""
     import model_result_view
     import system_tools_ibl as tools
     import associative_recall as AR
     store = _Store()
     monkeypatch.setattr(model_result_view, "evidence_store", lambda: store)
-    monkeypatch.setattr(episode_logger, "record_trajectory_event", lambda *a, **k: None)
     program = 'return [fn:AI동향준비읽기]{폴더:"~workspace/outputs"}'
     passed = {"edition": 2, "mode": "check", "executed": False, "ok": True, "status": "valid"}
     tools._offer_checked_code(passed, program)
     raw = {"code": passed["execute_args"]["code"], "edition": 2}
-    phrase = {"id": "4878", "kind": "phrase", "alias": "AI동향준비읽기",
-              "code": '#!ibl edition=2\n[def:AI동향준비읽기]($폴더) {\n  return [self:list]{path:$폴더}\n}'}
-    presented = [{"source": "hippocampus", "ids": ["4878"], "join": {"items": [phrase]}}]
-    blind = AR.record_usage(presented, tool_calls=[{"tool_name": "execute_ibl", "input": raw, "success": True}])
-    assert blind[0]["used"] == []
+
+    def codes(tool_input):
+        return AR._ibl_codes([{"tool_name": "execute_ibl", "input": tool_input, "success": True}])
+
+    assert not any("[fn:AI동향준비읽기]" in code for code in codes(raw))
     resolved, error = tools._resolve_checked_code(raw)
-    seen = AR.record_usage(presented, tool_calls=[{"tool_name": "execute_ibl", "input": resolved, "success": True}])
-    assert error is None and seen[0]["used"] == ["4878"]
+    assert error is None and any("[fn:AI동향준비읽기]" in code for code in codes(resolved))
 
 
 if __name__ == "__main__":

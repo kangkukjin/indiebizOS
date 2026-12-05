@@ -14,7 +14,6 @@ import type { APIClientCore } from './api-types';
 export interface IblTranslateResult {
   intent: string;
   ibl_code: string;
-  references: string;  // 번역의 근거가 된 과거 용례 (XML) — 리터러시 학습용
   raw: string;
 }
 
@@ -104,7 +103,7 @@ export interface DescriptionAuditStatus {
   error: string | null;
 }
 
-// 조종실 '기억 회상 검증' — 0단계 연상 묶음(해마+심층+포식+디스크골격) 미리보기
+// 조종실 '기억 회상 검증' — 0단계 연상 묶음(심층+포식+가이드 목차+디스크골격) 미리보기
 export interface RecallSection {
   key: string;
   label: string;
@@ -113,8 +112,6 @@ export interface RecallSection {
 }
 
 export interface RecallPreviewResult {
-  top_score: number;    // 해마 최고 점수 (회상 지표, 실행 경로 선택과 독립)
-  top_code: string;
   total_chars: number;  // 실제 주입될 전체 문자 수
   sections: RecallSection[];
 }
@@ -122,7 +119,7 @@ export interface RecallPreviewResult {
 export function applyIblMethods<T extends APIClientCore>(client: T) {
   return Object.assign(client, {
 
-    /** 자연어 의도 → IBL 코드 번역 (실행 안 함). 경량 모델 + 해마 용례. */
+    /** 자연어 의도 → IBL 코드 번역 (실행 안 함). 경량 모델이 어휘 계약만 보고 옮긴다. */
     async translateToIBL(intent: string, allowedNodes?: string[]) {
       return client.request<IblTranslateResult>('/ibl/translate', {
         method: 'POST',
@@ -161,14 +158,6 @@ export function applyIblMethods<T extends APIClientCore>(client: T) {
     /** 전체 노드/액션 카탈로그 (자동완성·문법·둘러보기용). */
     async getIblCatalog() {
       return client.request<IblCatalog>('/ibl/actions/catalog');
-    },
-
-    /** 성공한 실행을 해마에 증류(학습). top_score는 번역 시 해마 최고 참조 점수. */
-    async distillIBL(intent: string, code: string, taskRef: Record<string, unknown>, topScore = 0) {
-      return client.request<{ distilled: boolean; reason?: string }>('/ibl/distill', {
-        method: 'POST',
-        body: JSON.stringify({ intent, code, task_ref: taskRef, top_score: topScore }),
-      });
     },
 
     /** IBL 건강 점검 동기 실행 — 정적+fixture 통화+골든 파이프 (AI 0). 수 분 걸린다. */

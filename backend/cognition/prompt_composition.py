@@ -7,7 +7,7 @@
 
 원칙:
 - **LLM 호출 0.** 조각을 만드는 데 쓰는 함수는 실제 조립 함수(prompt_builder·ibl_access·
-  해마 회상 등)를 그대로 부른다 — 표면이 거짓말하면 안 되므로 요약본을 따로 짓지 않는다.
+  연상 회상 등)를 그대로 부른다 — 표면이 거짓말하면 안 되므로 요약본을 따로 짓지 않는다.
 - 파일로 고정된 조각(kind=file)은 본문을 그대로, 실행기억처럼 턴마다 달라지는 조각(kind=
   memory/dynamic)은 *샘플 메시지 한 건*으로 실제 조립해 분량을 보인다. 실제 턴에서만 생기는
   조각(kind=turn — 도구 원장·응답 본문 등)은 자리와 상한만 적고 본문은 비운다.
@@ -145,8 +145,8 @@ def _recall_bundle(sample: str) -> str:
 
 def _recall_section(sample: str, layer: str = "turn") -> Dict[str, Any]:
     from guide_registry import execution_guide_map
-    return _section("execution_memory", "실행기억 (해마 회상 + 심층 지도·선택 기억 + 가이드 목차)", layer, "memory",
-                    "associative_recall.begin → route — 공급원 정책 표 SOURCES(해마·심층·가이드·손발·수리·판정·세계)",
+    return _section("execution_memory", "연상기억 (심층 지도·선택 기억 + 일화 + 가이드 목차 + 손발 + 결정 원장)", layer, "memory",
+                    "associative_recall.begin → route — 공급원 정책 표 SOURCES(심층·일화·가이드·손발·판정)",
                     execution_guide_map(_recall_bundle(sample)),
                     note="샘플 메시지로 실제 회상한 결과. 메시지마다 내용·분량이 달라진다(LLM 0, 임베딩 검색).")
 
@@ -171,11 +171,10 @@ def _guides_section() -> Dict[str, Any]:
                     note="첫 가이드만 본문 전체 + 신선도 주석. 추가 후보는 이름만 제공하고 필요한 절을 요청 시 읽는다. 주 가이드가 없으면 본문 미제공으로 표시한다.")
 
 
-def _repair_section(layer: str = "turn") -> Dict[str, Any]:
-    s = _file_section("repair_doctrine", "수리 턴 교리", layer, "data/common_prompts/fragments/13_repair.md",
-                      condition="이 턴에 RED 그랜트(자기수리 허가)가 살아 있을 때", included=False)
-    s["note"] = "실행자에게 직접 — 의식의 task_framing 을 거치지 않는다."
-    return s
+def _program_section() -> Dict[str, Any]:
+    return _file_section("program_changes", "몸의 프로그램을 고칠 때", "system",
+                         "data/common_prompts/fragments/13_program_changes.md",
+                         note="모든 실행자와 의식이 같은 조각을 읽는다 — 따로 여는 수리 모드가 없다.")
 
 
 def _user_command_section(sample: str, include_think_note: bool = True) -> Dict[str, Any]:
@@ -235,6 +234,7 @@ def _assemble_system_ai(sample: str, variant: str = "") -> Dict[str, Any]:
         _structure_section(),
         _file_section("git", "Git 규약", "system", "data/common_prompts/fragments/06_git.md",
                       condition="indiebizOS 루트에 .git 이 있을 때", included=git_enabled),
+        _program_section(),
         _ibl_env_section(allowed_set=allowed_set, compact=True),
         _file_section("system_ai_delegation", "위임 규약 (시스템 AI → 프로젝트 에이전트)", "system",
                       "data/common_prompts/fragments/10_system_ai_delegation.md"),
@@ -262,7 +262,6 @@ def _assemble_system_ai(sample: str, variant: str = "") -> Dict[str, Any]:
         _recall_section(sample),
         _model_name_section(model_name),
         _guides_section(),
-        _repair_section(),
     ]
     # 사용자 메시지
     sections += [
@@ -379,6 +378,7 @@ def _assemble_project_agent(sample: str, project_id: Optional[str]) -> Dict[str,
         _file_section("delegation", "위임 규약 (동료 에이전트)", "system", "data/common_prompts/fragments/09_delegation.md",
                       condition="프로젝트 활성 에이전트가 2명 이상이거나 시스템 AI 가 위임한 턴",
                       included=agent_count > 1),
+        _program_section(),
         _ibl_env_section(allowed_nodes=allowed_nodes, project_path=str(project_path), agent_id=agent_id, compact=True),
         _section("project_memory", "프로젝트 포식 기억 (<project_memory>)", "system", "memory",
                  f"{_rel(Path(str(pm_doc)))} + forage_map 상속 단언 (prompt_builder._project_memory_block)",
@@ -393,7 +393,6 @@ def _assemble_project_agent(sample: str, project_id: Optional[str]) -> Dict[str,
         _recall_section(sample),
         _model_name_section(model_name),
         _guides_section(),
-        _repair_section(),
         _history_section("프로젝트 스레드의 이전 턴. THINK 경로에선 의식의 history_summary 로 치환."),
         _user_command_section(sample),
     ]
@@ -432,6 +431,7 @@ def _assemble_consciousness(sample: str) -> Dict[str, Any]:
 
     sections: List[Dict[str, Any]] = [
         _file_section("consciousness_prompt", "의식 프롬프트", "system", "data/common_prompts/consciousness_prompt.md"),
+        _program_section(),
         _structure_section(),
         _ibl_env_section(compact=False),
         _section("agent_block", "<agent> 역할 + 메모", "user", "memory",
@@ -444,15 +444,12 @@ def _assemble_consciousness(sample: str) -> Dict[str, Any]:
         _section("history", "<history> 대화 이력", "user", "history",
                  "conversation_db/system_ai_memory → history_excerpt → consciousness_agent._build_input", "",
                  note="이 샘플엔 이력이 없다. 실제 턴은 <turn index role>에 본문 또는 생략을 표시한 앞·뒤 발췌로 실린다. DB 발췌와 체크포인트를 의식 입구에서 다시 앞부분으로 자르지 않는다."),
-        _section("execution_memory", "연상기억 (해마 + 지도)", "user", "memory",
+        _section("execution_memory", "연상기억 (기억 지도·선택 기억 + 가이드 목차)", "user", "memory",
                  "associative_recall — 실행자와 *같은* 묶음", recall,
-                 note="실행자에게 가는 실행기억과 동일한 묶음이 의식 입력에도 실린다."),
+                 note="실행자에게 가는 연상기억과 동일한 묶음이 의식 입력에도 실린다."),
         _section("available_tools", "<available_tools> 가용 도구", "user", "dynamic",
                  "system_ai_tools.get_all_system_ai_tools / agent_cognitive._get_available_tools",
                  _tools_block(tools) if tools else "", included=bool(tools)),
-        _file_section("repair_doctrine", "<repair_doctrine> 수리 규정 규칙", "user",
-                      "data/common_prompts/fragments/14_consciousness_repair.md",
-                      condition="수리 턴(REPAIR 분류·RED 그랜트)에만", included=False),
         _section("framing_revision", "<framing_revision> 턴 안 재규정", "user", "turn",
                  "reframe.py — 실행자가 깨진 전제를 들고 되물은 경우", "",
                  condition="실행자가 reframe 도구를 부른 턴", included=False),
@@ -477,7 +474,7 @@ def _assemble_consciousness(sample: str) -> Dict[str, Any]:
             "entry": "cognitive_consciousness._run_consciousness → consciousness_agent.ConsciousnessAgent.process "
                      "(_load_prompt + _build_input); 감독이 살아 있으면 supervisor.plan 으로 위임",
             "output_keys": ["task_framing", "criteria", "capability_focus",
-                            "guide_files", "assumptions", "needs_clarification", "needs_repair",
+                            "guide_files", "assumptions", "needs_clarification",
                             "history_summary", "deep_research", "revise_research_plan", "independent_review",
                             "goal_documents"]}
 
@@ -545,11 +542,11 @@ def _assemble_unconscious(sample: str) -> Dict[str, Any]:
                  get_unconscious_prompt()),
         _section("user_message", "분류 대상 자료", "user", "input", "turn_scope.classification_message",
                  classification_message(sample),
-                 note="분류기는 현재 요청·짧은 직전 대화·첨부 유무를 본다. 해마 기억은 실행 문맥에 주입하며 분류를 우회하지 않는다."),
+                 note="분류기는 현재 요청·짧은 직전 대화·첨부 유무를 본다. 회상한 기억은 실행 문맥에 주입하며 분류에 쓰지 않는다."),
     ]
     return {"model": model, "sections": sections, "assembled": {},
             "entry": "cognitive_consciousness._classify_request → consciousness_agent.oneshot_ai_call(role='classify')",
-            "output_keys": ["EXECUTE", "THINK", "REPAIR", "SESSION_RESET", "CONTEXT_UPDATE"]}
+            "output_keys": ["EXECUTE", "THINK", "SESSION_RESET", "CONTEXT_UPDATE"]}
 
 
 def _assemble_evaluator(sample: str) -> Dict[str, Any]:
@@ -574,7 +571,7 @@ def _assemble_evaluator(sample: str) -> Dict[str, Any]:
         _section("response", "## 최종 응답", "user", "turn", "실행자의 최종 응답 전문", ""),
         _section("created_files", "## 최종 제출물 본문", "user", "turn",
                  "final_evaluator.prepare — 최종 응답의 파일과 전달 대기 초안·알림", "",
-                 note="생성 도구와 무관하게 전문 전달. 문서의 링크·실행 이력은 다시 수집하지 않는다.",
+                 note="작은 파일은 전문, 큰 파일은 발췌, 큰 HTML은 정적 텍스트를 전달한다. 문서의 링크·실행 이력은 다시 수집하지 않는다.",
                  condition="파일·알림이 최종 결과에 포함될 때", included=False),
         _section("visual_artifacts", "최종 이미지 첨부", "user", "turn",
                  "cognitive_eval._collect_visual_artifacts", "", condition="최종 응답에 이미지가 있을 때", included=False),
@@ -650,17 +647,10 @@ def _assemble_translator(sample: str) -> Dict[str, Any]:
     import ibl_translate as IT
     model = _model_info("translate")
     spec = IT.load_ibl_spec()
-    try:
-        from ibl_usage_rag import IBLUsageRAG
-        refs = IBLUsageRAG().get_references(sample) or ""
-    except Exception as e:  # noqa: BLE001
-        refs = f"(용례 검색 실패: {e})"
     sections = [
         _section("task", "번역 역할", "system", "constant", "ibl_translate.IBL_TRANSLATE_TASK", IT.IBL_TRANSLATE_TASK),
         _section("ibl_spec", "<ibl_spec> IBL 정식 교재", "system", "file",
                  "data/common_prompts/fragments/12_ibl_only.md (ibl_translate.load_ibl_spec)", spec),
-        _section("references", "참고 용례 (해마)", "user", "memory", "ibl_usage_rag.IBLUsageRAG.get_references",
-                 refs if isinstance(refs, str) else json.dumps(refs, ensure_ascii=False)),
         _section("intent", "번역할 의도", "user", "input", "사용자 원문", sample),
     ]
     return {"model": model, "sections": sections, "assembled": {},
@@ -711,7 +701,7 @@ AGENTS: List[Dict[str, Any]] = [
      "summary": "계획·재규정·중간관리(검토)·인용 영수증. 감독 버스가 살아 있으면 의식 호출을 대신 받는다.",
      "build": lambda s, p: _assemble_supervisor(s)},
     {"id": "unconscious", "label": "무의식 (분류)", "group": "인지", "role": "classify",
-     "summary": "매 턴 첫 관문 — EXECUTE / THINK / REPAIR 분류. 현재 요청과 짧은 직전 대화를 본다.",
+     "summary": "매 턴 첫 관문 — EXECUTE / THINK 분류. 현재 요청과 짧은 직전 대화를 본다.",
      "build": lambda s, p: _assemble_unconscious(s)},
     {"id": "evaluator", "label": "최종 평가자", "group": "인지", "role": "evaluate",
      "summary": "사용자 목표와 최종 결과를 한 번 비교. 근거 재조사·작업 재실행 없음.",
@@ -737,8 +727,7 @@ AGENTS: List[Dict[str, Any]] = [
 ]
 
 # 프롬프트 없는(LLM 0) 배경 순찰 — 표면에서 '프롬프트 없음'으로 구분해 보여준다.
-NO_PROMPT_JOBS = ["doc_drift (문서 부패 감사)", "world_pulse_health (IBL 건강 점검)", "vocab_overlap_audit",
-                  "corpus_vocab_audit", "weekly_audits", "fixture_sweeps"]
+NO_PROMPT_JOBS = ["doc_drift (문서 부패 감사)", "world_pulse_health (IBL 건강 점검)", "weekly_audits", "fixture_sweeps"]
 
 
 def list_agents() -> Dict[str, Any]:

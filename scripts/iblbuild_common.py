@@ -36,8 +36,6 @@ NODE_ORDER = ["sense", "self", "limbs", "others", "engines", "table"]
 PACKAGE_DIRS = [
     "data/packages/installed/tools",
     "data/packages/installed/extensions",
-    "data/packages/not_installed/tools",
-    "data/packages/not_installed/extensions",
 ]
 
 # not_installed 미러 — 부재-패키지 관용(Phase 4)에서 "철거됐을 뿐 실존하는 패키지"와
@@ -61,7 +59,6 @@ PHONE_VERIFIED_PACKAGES = {
     "location-services",
     "investment",
     "culture",
-    "radio",
     "youtube",       # 폰: yt-dlp/EJS(WebView) + MediaPlayer. 실기 재생은 APK 배포 후 확인.
     "music-player",  # Python 태그·파일 라이브러리 + 같은 몸 /music/stream.
     "web",
@@ -102,18 +99,8 @@ PHONE_VERIFIED_PACKAGES = {
 }
 
 
-# === 코퍼스 param 정합 검사 (2026-06-04) ===
-# UNIVERSAL_PARAM_KEYS / CORPUS_PARAM_ALLOW 는 backend/ibl_param_vocab.py 로 이주
-# (2026-07-03, 런타임 인자 경고와 단일 소스). 상단 import 로 여기서도 같은 수를 쓴다.
-# 정리됨(2026-06-04): pew_research:topic / blog:sort / web_site:reference / web:font
-#   (migrate_allowlist_cleanup.py — 군더더기 제거) + self:trigger:cron
-#   (trigger_engine._cron_to_config 로 내부 해소 — 핸들러가 cron 직접 읽음).
-
-# 학습 코퍼스 (param 키 추출 대상).
-CORPUS_FILES = [
-    "data/training/ibl_training_balanced_20260516.json",
-    "data/training/ibl_distilled.json",
-]
+# UNIVERSAL_PARAM_KEYS / CORPUS_PARAM_ALLOW 는 backend/ibl_param_vocab.py 가 단일 소스
+# (2026-07-03, 런타임 인자 경고와 같은 수). 상단 import 로 여기서도 같은 수를 쓴다.
 
 
 # ── 가드 입력 선언 (--check 트리거의 단일 진실 소스) ───────────────────────────
@@ -133,22 +120,22 @@ CORPUS_FILES = [
 # 형식: git ls-files 스타일 상대경로에 대한 POSIX ERE (전체 매칭, ^…$ 는 훅이 씌움).
 GUARD_INPUT_PATTERNS = [
     r"data/vocabulary_policy\.yaml",
+    r"backend/requirements-(core|tools|tools-shared)\.txt",
+    r"data/packages/installed/.*/requirements\.txt",
     # ── 어휘 정의 (기존 트리거) ──
     r"data/ibl_nodes_src/.*\.yaml",
     r"data/packages/(installed|not_installed)/.*/ibl_actions\.yaml",
     r"data/packages/(installed|not_installed)/.*/tool\.json",
-    # 패키지 실행 코드 전체 — op 분기는 handler.py 지만 코퍼스 param 키 추출과
+    # 패키지 실행 코드 전체 — op 분기는 handler.py 지만 구현-읽기 감사와
     # OS-가드는 tool_*.py 등 형제 모듈도 읽는다(예: radio/tool_radio.py).
     r"data/packages/(installed|not_installed)/.*\.py",
-    r"data/training/.*\.json",
     r"scripts/(build_ibl_nodes|iblbuild_[a-z_]+)\.py",
-    r"data/ibl_example_review\.json",
 
     # ── 빌드 산출물 (바이트 일치 대조 대상 — 손으로 고치면 즉시 어긋난다) ──
     r"data/(ibl_nodes\.yaml|ibl_fixtures\.json|package_meta\.json|phone_manifest\.json|member_manifest\.json|core_manifest\.json)",
 
     # ── backend (2026-07-25 신규) ──
-    # validate_corpus_params 가 (root/"backend").glob("*.py") 를 통째로 읽고,
+    # 구현-읽기 감사가 backend/*.py 를 읽고,
     # 표준-코어 가드=ibl_v2_parser.py, 뷰-렌더러 가드=launcher_web_render.py,
     # launcher-가드=ibl_routing.py, OS-가드=backend 파일 12종,
     # iblbuild_common=ibl_param_vocab.py, derive=common/auth_manager.py 를 읽는다.

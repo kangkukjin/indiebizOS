@@ -1,6 +1,7 @@
-"""개발 저장·수리 반영을 봉인 세대 후보로 바꾸는 준비 서비스. 현역 프로세스는 건드리지 않는다.
+"""정본의 변경(바깥 개발 저장·에이전트 턴의 확정)을 봉인 세대 후보로 바꾸는 준비 서비스. 현역 프로세스는 건드리지 않는다.
 
-설계 정본: docs/SELF_REPAIR_SYSTEM_REDESIGN_2026_10_27.md §5.2 (일반 개발 자동 반영) · §5.3 (자기수리).
+설계 정본: docs/SELF_REPAIR_SYSTEM_REDESIGN_2026_10_27.md §5.2 (자동 반영) · docs/SELF_REPAIR_ONE_PATH_DESIGN_2026_12_03.md §4.4
+(에이전트 턴의 변경은 거래다 — 확정하지 않은 변경을 쥔 턴이 열려 있는 동안 후보를 준비하지 않는다).
 
 흐름: 파일 저장 → 변경 회수(정착 대기) → 스냅샷 봉인 → 사전검사(바이트·구문) → 교체 요청.
 실패는 종류별로 다르게 남는다:
@@ -52,6 +53,29 @@ def prepare(base, source_root, *, reason, inventory=None, extra=None):
             "environment": (manifest.get("environment") or {}).get("isolation")}
 
 
+def sweep_dead_turns(ctl):
+    """주인(워커)이 죽은 턴의 확정하지 않은 봉인 세대 변경을 되돌린다 — 턴은 끝날 때 스스로 닫지만 워커가 죽으면 못 닫는다.
+
+    반환: 아직 살아 있는 턴이 쥔 목록([] = 쥔 턴 없음). 방금 되돌렸거나 워커를 관측하지 못했으면 None.
+    모든 후보 준비(감시·재기동·복구 기동)가 봉인 직전에 이것을 지난다.
+    """
+    import turn_changes
+    from program_boundary import sealed
+    rows = turn_changes.holding(ctl.code_root, sealed)
+    if not rows:
+        return []
+    worker = ctl.state.get("worker")
+    observed = ctl.adapter.alive(worker)
+    if observed is None:
+        return None   # 관측 실패는 죽음이 아니다
+    pids = {worker["pid"], *(m.get("pid") for m in ctl.adapter.tree(worker))} if observed else set()
+    swept = turn_changes.sweep_dead(ctl.code_root, sealed, lambda pid: pid in pids)
+    for row in swept:
+        ctl.log_line(f"주인이 죽은 턴의 확정하지 않은 변경을 되돌림 turn={row['turn']} "
+                     f"되돌림={row['restored']} 건드리지 않음={sorted(row['skipped'])}")
+    return None if swept else rows
+
+
 def verify_candidate(candidate, *, files=None):
     """교체 직전·spawn 직전 사본 바이트가 봉인 때와 같은지 확인한다."""
     return gens.verify(candidate["generation_dir"], files=files)
@@ -65,6 +89,23 @@ class Watcher:
         self.last_scan = 0.0
         self.last_digest = None
         self.held_logged = None
+        self.turns_logged = None
+
+    def open_turns_hold(self):
+        """확정(apply)하지 않은 봉인 세대 변경을 쥔 에이전트 턴이 살아 있으면 True — 후보에 반쪽 턴을 넣지 않는다."""
+        ctl = self.controller
+        rows = sweep_dead_turns(ctl)
+        if rows is None:
+            return True    # 방금 되돌렸거나 관측 실패 — 다음 tick 이 새 지문으로 다시 본다
+        if not rows:
+            self.turns_logged = None
+            return False
+        key = tuple(sorted(row["turn"] for row in rows))
+        if self.turns_logged != key:
+            self.turns_logged = key
+            ctl.log_line("후보 보류 — 확정하지 않은 변경을 쥔 턴이 열려 있다: "
+                         + ", ".join(f"{row['turn']}({len(row['paths'])}건)" for row in rows))
+        return True
 
     def tick(self):
         """변경이 정착했으면 후보를 준비해 교체 요청을 발급한다. 반환: 발급한 요청 또는 None."""
@@ -82,18 +123,11 @@ class Watcher:
                 ctl.save(watch={})
             return None
         active = gens.read_manifest(state.get("generation_dir")) if state.get("generation_dir") else None
-        if active:
-            from component_registry import covers_changes
-            changed = {rel for rel in active['files'].keys() | inventory['files'].keys()
-                       if active['files'].get(rel) != inventory['files'].get(rel)}
-            from program_versions import covers_changes as program_changes
-            changed -= program_changes(ctl.code_root, state['generation_dir'], changed, inventory['files'])
-            from program_publication import covers_changes as module_changes
-            changed -= module_changes(ctl.code_root, state['generation_dir'], changed, inventory['files'])
-            if not changed or covers_changes(ctl.code_root, state['generation_dir'], changed, inventory['files']):
-                if watch:
-                    ctl.save(watch={})
-                return None
+        if active and not any(active['files'].get(rel) != inventory['files'].get(rel)
+                              for rel in active['files'].keys() | inventory['files'].keys()):
+            if watch:
+                ctl.save(watch={})
+            return None
         if ctl.control_base_id:
             import control_base
             accepted = control_base.manifest_of(control_base.base_dir(ctl.base, ctl.control_base_id))
@@ -114,6 +148,8 @@ class Watcher:
         candidate = state.get("candidate") or {}
         if failed or candidate.get("source_digest") == digest:
             return None  # 같은 입력의 실패를 반복하지 않는다 / 이미 준비한 후보다
+        if self.open_turns_hold():
+            return None
         last = state.get("last_result") or {}
         if held(last) and worker_holds_work(ctl):
             # 배출 마감으로 미뤄진 뒤다. 붙든 일이 남은 채 다시 배출하면 접수만 닫았다 열기를 되풀이한다 — 현역이

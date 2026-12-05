@@ -88,11 +88,6 @@ def _cleanup_old_data() -> Dict[str, int]:
                 "AND COALESCE(updated_at, created_at) < ?", (cutoff,)).rowcount
         conn.commit()
         conn.close()
-        from distill_ledger import compact_finished
-        from ibl_distill_value import full_comparisons
-        compacted = compact_finished(full_comparisons)
-        if compacted['compacted']:
-            logger.info(f"[WorldPulse] 증류 원장 중복 사본 정리: {compacted}")
         if any(deleted.values()):
             logger.info(f"[WorldPulse] 보존기간({retention}일) 밖 정리: {deleted}")
     except Exception as e:
@@ -270,7 +265,14 @@ def execute_world_pulse(action: str, params: dict) -> Any:
                 "count": len(items),
                 "summary": get_pulse_summary(int(days)),
             }
-        return {"message": "축적된 데이터가 없습니다."}
+        return {
+            "days_requested": days,
+            "days_available": 0,
+            "trend": [],
+            "items": [],
+            "count": 0,
+            "message": "축적된 데이터가 없습니다.",
+        }
 
     elif action == "world_refresh":
         snapshot = collect_snapshot()

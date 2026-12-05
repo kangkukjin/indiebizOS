@@ -10,9 +10,7 @@ import pytest
 
 from test_structured_file_read import reader  # noqa: F401
 from test_ibl_general_capabilities import boundary  # noqa: F401
-from test_repair_capability_parity import repair_handler, setup  # noqa: F401
 from test_member_files_2026_09_14 import member  # noqa: F401
-from thread_context import repair_workspace_scope
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -84,17 +82,11 @@ def test_document_explicit_selection_still_selects_text(reader, tmp_path, option
 
 
 @pytest.mark.parametrize('fmt', ['docx', 'xlsx'])
-def test_member_and_repair_office_reads_keep_tail(repair_handler, setup, tmp_path, fmt):
-    root, candidate, _, _ = setup
+def test_member_office_reads_keep_tail(tmp_path, fmt):
     name = 'source.' + fmt
-    make_file(candidate / name)
-    with repair_workspace_scope(str(candidate)):
-        raw = repair_handler.execute({'path': str(root / name), 'blocks': True},
-            SimpleNamespace(tool_name='read_op', project_path=str(root), agent_id='owner'))
-    assert '마지막' in json.loads(raw)['text']
-    assert not (root / name).exists()
+    make_file(tmp_path / name)
     member = module('system_essentials', 'member_documents')
-    body = (candidate / name).read_bytes()
+    body = (tmp_path / name).read_bytes()
     out = member.read_document({'path': name}, {},
         lambda _: {'success': True, 'content': base64.b64encode(body).decode()}, tmp_path)
     assert '마지막' in out['text']

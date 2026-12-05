@@ -30,7 +30,6 @@ def serve(repo):
     from ibl_v2_adapters import load_registry, decode_envelope, Adapted
     from ibl_v2_compile import compile_program
     from ibl_v2_runtime import Runtime
-    from thread_context import repair_workspace_scope
     from workflow_engine import execute_workflow_action
 
     (repo / 'data').mkdir(exist_ok=True)
@@ -63,7 +62,7 @@ def serve(repo):
     def execute_ibl(code: str = '', describe: list[str] | None = None,
                     inputs: dict | None = None, check: bool = False) -> dict:
         """IBL 실행. describe로 액션 계약을 조회하고 code/inputs로 실행한다."""
-        with redirect_stdout(sys.stderr), repair_workspace_scope(str(repo / 'candidate')):
+        with redirect_stdout(sys.stderr):
             if describe:
                 return {'actions': {k: registry[k].contract for k in describe if k in registry}}
             plan = compile_program(code, registry, inputs or {}, definitions=definitions())

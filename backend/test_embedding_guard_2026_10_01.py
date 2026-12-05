@@ -74,7 +74,7 @@ def test_every_embedding_model_is_loaded_through_the_guard():
     for base in (ROOT / "backend", ROOT / "data" / "packages" / "installed", ROOT / "data" / "scripts"):
         for path in base.rglob("*.py"):
             rel = path.relative_to(ROOT).as_posix()
-            if "/test_" in "/" + rel or path.name == "ibl_embedding_trainer.py":   # 학습기는 따로 도는 단일 스레드 스크립트
+            if "/test_" in "/" + rel:
                 continue
             text = path.read_text(errors="ignore")
             for line in text.splitlines():

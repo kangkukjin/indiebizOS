@@ -9,7 +9,7 @@
   3. 문형 분포                 — 조회/발신/축적/시간/조건/적용 (핵심 지표)
   4. 낱말당 조합 파트너 다양성 — "차원을 더했는가"의 대리 측정 (파트너 1개면 낱말이 아니라 고정구)
 
-읽는 것: data/ibl_usage.db(해마 코퍼스) + data/ibl_nodes.yaml(레지스트리).
+읽는 것: data/world_pulse.db 의 실행 원문 원장(ibl_code_corpus) + data/ibl_nodes.yaml(레지스트리).
 쓰는 것: 없음(순수 읽기). --json 으로 기계 판독 출력.
 
 사용:
@@ -30,37 +30,15 @@ import sys
 from collections import Counter, defaultdict
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DB = os.path.join(ROOT, "data", "ibl_usage.db")
+DB = os.path.join(ROOT, "data", "world_pulse.db")
 REG = os.path.join(ROOT, "data", "ibl_nodes.yaml")
 
 ACT_RE = re.compile(r"\[([a-z_]+):([a-z_0-9]+)\]")
 
-# ★행동 vs 교재 (2026-08-15 수리) — 이 둘을 한 숫자에 섞으면 둘 다 못 본다.
-#
-# 실측 사례: 전체 코퍼스는 파이프 7%·길이 중앙값 2 인데, 실사용 증류만 보면 22%·중앙값 3
-# 이었다. 차이의 정체는 balanced_20260516(옛 합성 대량 1,781행, 파이프 2%)이다 —
-# 그건 *가르친 것*이지 *한 것*이 아닌데 전체 평균을 끌어내려 "이 언어는 2단에서 멈춘다"는
-# 잘못된 진단을 만들었다.
-#
-# 판정의 근거는 **행동**이다. 교재는 맥락으로만 본다(시딩으로 올릴 수 있는 숫자는 지표가
-# 아니라는 원칙의 연장 — 시드는 교재에만 들어가고 행동은 못 건드린다).
-#
-# ★★편향 고지 (2026-08-15 3차 — 이 지표를 인용하기 전에 읽을 것):
-#   distilled 는 *전 실행*이 아니라 **새로운 실행**만이다. ibl_usage_rag.distill_experience
-#   가 `해마 점수 < DISTILL_THRESHOLD(0.7)` 일 때만 증류하기 때문 — 해마가 이미 아는
-#   문장은 실행돼도 여기 안 남는다. 단발 조회는 대개 고점수라 빠지고, 새 조합은 저점수라
-#   남는다. 즉 **조합률이 구조적으로 과대추정된다**(상한이지 추정치가 아니다).
-#   → "실사용 22% > 교재 8% 이므로 AI 가 배운 것보다 더 조합한다" 같은 추론은 이 편향
-#     때문에 성립하지 않는다. 말할 수 있는 것은 "새로 하는 것 중에는 조합이 많다" 뿐이다.
-#   편향 없는 모집단은 *전 실행 로그*다. 그 자리는 2026-08-31 부터
-#   **trajectory_event(world_pulse.db) 의 ibl.started** 다 — 전 IBL 표면의 유일한
-#   초크포인트(system_tools_ibl)가 매 실행마다 actions·action_count·pipes·nested 를
-#   남긴다. 옛 예정석(ibl_usage.db.ibl_execution_logs)은 3주 넘게 0행이던 죽은
-#   배관이라 같은 날 제거했다. 코드 원문 전량은 2026-09-06 부터 같은 DB 의
-#   ibl_code_corpus(원문 해시 키·성공/실패 누계, episode_logger.record_ibl_code)에 있다.
-#   ★아직 이 스크립트는 그 자리를 읽지 않는다(코퍼스만 읽는다). 읽게 되면 조합률의
-#     상한이 아니라 추정치를 말할 수 있다 — 그때까지 아래 숫자는 여전히 상한이다.
-BEHAVIOR_SOURCES = {"distilled"}   # 실행 경험 증류 = AI 가 실제로 쓴 문장 중 **새로운 것만**
+# ★모집단 = 실행 원문 원장(world_pulse.db 의 ibl_code_corpus, episode_logger.record_ibl_code).
+# 전 IBL 표면의 초크포인트가 실행한 코드 원문을 해시 키로 한 줄씩 남긴다 — AI 가 **실제로 쓴 문장**이다.
+# 같은 원문은 한 번만 센다(문형·파트너는 종류를 재는 지표라 되풀이 횟수로 부풀리지 않는다).
+# 개인 명사를 가린 행(masked)은 원문이 아니므로 뺀다.
 
 # ★조합은 파이프만이 아니다 (2026-08-15 2차 수리) — `do:` 안에 문장을 싣는 것이
 # 고차 조합이다. 이걸 못 보면 [table:each]{items:…, do:"[sense:weather]…"} 가 "단발"로
@@ -165,17 +143,12 @@ def sentence_forms(names, code):
 
 
 def measure():
-    con = sqlite3.connect(DB)
-    rows = [(r[0] or "", r[1] or "") for r in
-            con.execute("select source, ibl_code from ibl_examples") if r[1]]
-    con.close()
-    allacts = load_registry_actions()
-    hidden = load_unreachable_actions()
-    return {
-        "행동": _measure_codes([c for s, c in rows if s in BEHAVIOR_SOURCES], allacts, hidden),
-        "교재": _measure_codes([c for _, c in rows], allacts, hidden),
-        "출처별": {s: n for s, n in Counter(s for s, _ in rows).most_common(8)},
-    }
+    con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+    try:
+        codes = [r[0] for r in con.execute("select code from ibl_code_corpus where masked=0") if r[0]]
+    finally:
+        con.close()
+    return {"행동": _measure_codes(codes, load_registry_actions(), load_unreachable_actions())}
 
 
 def _measure_codes(codes, allacts, hidden=None):
@@ -266,22 +239,12 @@ def render(full, before=None):
     print("=" * 62)
     print(" 언어 조합성 4지표")
     print("=" * 62)
-    print(" ★판정 근거는 [행동] 이다 — [교재] 는 맥락. 시드는 교재만 올리고")
-    print("   행동은 못 건드린다(그래서 시딩으로 못 속이는 지표다).")
-    print(" ★단 [행동]=증류는 해마 점수<0.7 인 **새 실행만** 담는다 — 단발 조회는 대개")
-    print("   고점수라 빠지고 새 조합은 남는다. 조합률은 상한이지 추정치가 아니다.")
-    print("   (편향 없는 모집단=trajectory_event.ibl.started — 2026-08-31 부터 pipes/nested")
-    print("    까지 적힌다. 이 스크립트는 아직 그 자리를 안 읽는다 → 아래는 여전히 상한.)")
-    src = full.get("출처별") or {}
-    if src:
-        print("   출처: " + " · ".join(f"{k} {v:,}" for k, v in list(src.items())[:5]))
-    for label, key in (("행동 — 새 실행만 (증류)  ※조합률 과대추정", "행동"),
-                       ("교재 — 전 코퍼스", "교재")):
-        print()
-        print("─" * 62)
-        print(f" [{label}]")
-        print("─" * 62)
-        _render_one(full[key], (before or {}).get(key))
+    print(" 모집단 = 실행 원문 원장(ibl_code_corpus) — 실제로 실행한 문장, 같은 원문은 한 번.")
+    print()
+    print("─" * 62)
+    print(" [행동 — 실행한 문장]")
+    print("─" * 62)
+    _render_one(full["행동"], (before or {}).get("행동"))
     print("=" * 62)
 
 
@@ -345,8 +308,7 @@ def main():
     if args.list_never:
         print("\n미조합 액션 전체 (행동 기준 — 실사용 파이프에 한 번도 안 나온 것):")
         for a in m["행동"]["미조합_목록_도달가능"]:
-            mark = "" if a in m["교재"]["미조합_목록"] else "   (교재에는 조합 있음 = 가르쳤으나 안 씀)"
-            print("  ", a + mark)
+            print("  ", a)
         # 훈련 메뉴에서 뺀 것을 밝힌다 — 조용히 거르면 지표가 줄어든 것처럼 보인다(F18-3).
         _why = m["행동"].get("미조합_도달불가_사유") or {}
         if _why:

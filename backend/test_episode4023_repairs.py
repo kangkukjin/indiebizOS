@@ -80,15 +80,13 @@ def test_old_ref_failure_returns_snapshot_recovery(monkeypatch):
 def test_followup_guide_map_and_reader_share_changed_revision(tmp_path, monkeypatch):
     import guide_registry as registry
     import associative_recall as recall
-    import hippo_tree
     import ibl_routing
     import prompt_builder
     monkeypatch.setattr(registry, 'GUIDES_DIR', tmp_path)
     guide = tmp_path / 'fixture.md'
     guide.write_text('old procedure')
     stamp = guide.stat()
-    monkeypatch.setattr(hippo_tree, 'sync_all', lambda: None)
-    monkeypatch.setattr(hippo_tree, 'guide_map_text', lambda: '- 테스트: fixture.md')
+    monkeypatch.setattr(registry, 'topic_map_text', lambda: '- 테스트: fixture.md')
     monkeypatch.setattr(ibl_routing, '_search_guide',
                         lambda *a: {'file': 'fixture.md', 'content': guide.read_text()})
     first = ibl_routing.search_guide('fixture.md', {})

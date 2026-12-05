@@ -4,17 +4,17 @@ build_dist_stage.py — 설치 파일에 담을 `data/` 를 **git 추적 집합*
 
 문제(2026-09-06 실측): frontend/package.json 의 extraResources `data` 는 개발 몸의 `../data` 를
 통째로 담고 손목록으로 빼는 denylist 였다. 173개 최상위 항목 중 git 추적은 28개 — 나머지
-(백업 8.9G·쇼케이스 5.1G·음악·해마 원장·기억 트리·로그)가 그대로 실려 로컬 빌드가 18GB 가
+(백업 8.9G·쇼케이스 5.1G·음악·기억 트리·로그)가 그대로 실려 로컬 빌드가 18GB 가
 됐고 DMG 는 복사 중 죽었다. 손으로 고른 제외 목록은 반드시 샌다(관문을 먼저 써라).
 
 해결: 경계를 하나로 — 배포에 딸려오는 것 = git 이 추적하는 것(core_manifest 와 같은 정의,
-CI 의 fresh clone 빌드와 같은 결과). 이 스크립트가 `git ls-files data` 를
+CI 의 fresh clone 빌드와 같은 결과). 개인 등록 파일과 추적된 `.origin=user` 폴더는 복사에서 제외한다. 이 스크립트가 `git ls-files data` 를
 `frontend/.dist_stage/data/` 에 독립된 파일로 복사하고, package.json 의 data 항목은
 `from: ".dist_stage/data"` 를 본다. 기존 필터(secret·크러프트 제외)는 그 위에 그대로 걸린다.
 정본과 스테이지는 inode를 공유하지 않는다. 하드링크는 문서 수리의 쓰기 검사를 막고,
 한쪽의 직접 쓰기·권한 변경이 다른 쪽까지 바꾸므로 배포 사본에 사용하지 않는다.
-미추적 코어 자산(임베딩 모델 data/models)은 애초에 미번들·첫 실행 다운로드(hippocampus_provision)라
-빠지는 게 맞다 — 프로덕션 번들의 resources/data/models 는 비어 있어야 한다(ibl_usage_db 주석).
+미추적 자산(임베딩 모델 캐시 data/models)은 애초에 미번들이라 빠지는 게 맞다 — 프로덕션 번들의
+resources/data/models 는 비어 있어야 한다(모델은 첫 사용 때 sentence-transformers 가 내려받는다).
 
 사용:
     python3 scripts/build_dist_stage.py           # 스테이지 재생성 (빌드 프리스텝, npm run dist:stage)
@@ -25,6 +25,12 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+# importlib로 개별 빌더를 불러 쓰는 검사에서도 형제 모듈을 찾는다.
+_scripts_dir = str(Path(__file__).resolve().parent)
+if _scripts_dir not in sys.path:
+    sys.path.insert(0, _scripts_dir)
+from script_distribution import user_script_dirs, user_script_files
 
 for _stream in (sys.stdout, sys.stderr):
     try:
@@ -59,7 +65,13 @@ def build_stage() -> int:
     STAGE_DATA.mkdir(parents=True)
     copied = missing = 0
     total_bytes = 0
-    for rel in tracked_data_files():
+    tracked = tracked_data_files()
+    script_paths = (Path(rel).relative_to("scripts") for rel in tracked if rel.startswith("scripts/"))
+    private = {Path("scripts") / folder for folder in user_script_dirs(DATA_DIR / "scripts", script_paths)}
+    private_files = {"scripts/" + name for name in user_script_files(DATA_DIR / "scripts/registry.yaml")}
+    for rel in tracked:
+        if rel in private_files or not private.isdisjoint(Path(rel).parents):
+            continue
         src = DATA_DIR / rel
         dst = STAGE_DATA / rel
         if not src.is_file():

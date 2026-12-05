@@ -18,19 +18,9 @@ class Binding:
     context: dict = field(default_factory=lambda: __import__("thread_context").snapshot())
     conversation: object = field(default_factory=lambda: __import__("conversation_sessions").current())
     followup_reason: str = ""
-    component_repair_allowed: bool = False
-    component_session: str = ""
-    component_resume_key: str = ""
-    component_attempt: int = 0
-    component_paths: set = field(default_factory=set)
+    owner_turn: bool = False   # 주인이 직접 시킨 턴인가 — 봉인 세대의 원천을 고칠 수 있는 턴(write_gate)
     cancel_check: object = None
     request: str = ''
-    component_restore_checked: bool = False
-    continuation_key: str = ''
-    history: list = field(default_factory=list)
-    images: list = field(default_factory=list)
-    allowed_set: object = None
-    repair_limits: dict = field(default_factory=dict)
     on_change: object = None
     chart: object = None
     chart_lock: object = field(default_factory=threading.RLock)
@@ -59,14 +49,14 @@ def claim_followup(reason):
         return True
 
 
-def enter(runner, enabled=True, component_repair=False, cancel_check=None, request=''):
+def enter(runner, enabled=True, owner_turn=False, cancel_check=None, request=''):
     from thread_context import get_current_agent_id, get_current_task_id
     config = getattr(runner, "config", {}) or {}
     agent = get_current_agent_id() or config.get("id") or getattr(runner, "agent_id", None)
     task = get_current_task_id()
     b = Binding(runner, str(agent), str(task)) if enabled and agent and task else None
     if b:
-        b.component_repair_allowed = bool(component_repair)
+        b.owner_turn = bool(owner_turn)
         b.cancel_check = cancel_check
         b.request = request
         provider = getattr(getattr(runner, "ai", None), "_provider", None)

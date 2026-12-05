@@ -58,10 +58,8 @@ class AgentCommand(BaseModel):
     command: str
     images: list[AgentImage] | None = None
     origin: str | None = None
-    # 리허설 전용: 이 턴에서 끌 연상 회상 공급원(예: ["hippocampus"]). 같은 요청을 넣은 판과 뺀 판으로 견줄 때 쓴다.
+    # 리허설 전용: 이 턴에서 끌 연상 회상 공급원(예: ["episodes"]). 같은 요청을 넣은 판과 뺀 판으로 견줄 때 쓴다.
     recall_exclude: list[str] | None = None
-    # 리허설 전용: 평소 꺼 둔 공급원을 이 턴에서 켠다(예: ["hippocampus"] — 해마 자동 주입은 2026-11-29부터 꺼져 있다).
-    recall_include: list[str] | None = None
     # 리허설 전용: 어느 예행 대화에서 도는가(/system-ai/chat 의 session 과 같은 계약). 생략 = 기존 예행 대화,
     # "new" = 새 예행 대화(앞선 예행 문답도 CLI 세션도 물려받지 않는다), 그 밖 = 응답의 session_id 로 받은 대화를 잇는다.
     session: str | None = None
@@ -205,9 +203,6 @@ async def cancel_all_agents(project_id: str):
     """프로젝트의 모든 에이전트 작업 중단 (에이전트는 유지, 현재 작업만 취소)"""
     try:
         cancelled = []
-        from repair_continuation import cancel_pending
-        cancel_pending(project_id)
-
         if project_id in agent_runners:
             for agent_id, runner_info in list(agent_runners[project_id].items()):
                 runner = runner_info.get("runner")
@@ -294,8 +289,8 @@ def _settle_rehearsal(db_path, everywhere=False):
         print(f"[예행 보관소] 옮기지 못함: {exc}")
 
 
-def _run_agent_command(project_id: str, agent_id: str, runner, command: str, origin=None, *, continuation=None, images=None,
-                       task_id=None, opened=None, recall_exclude=None, recall_include=None):
+def _run_agent_command(project_id: str, agent_id: str, runner, command: str, origin=None, *, images=None,
+                       task_id=None, opened=None, recall_exclude=None):
     """에이전트 명령 처리 코어 — 동기/백그라운드 양쪽이 공유.
 
     응답 텍스트를 반환하고, 사용자/AI 메시지를 conversations.db에 저장한다.
@@ -312,7 +307,7 @@ def _run_agent_command(project_id: str, agent_id: str, runner, command: str, ori
     task_origin = _command_origin(origin)
     rehearsal = task_origin == "training"
     contact_type = "rehearsal" if rehearsal else "gui"
-    task_id = continuation["resume_task_id"] if continuation else (task_id or f"task_{uuid4().hex}")
+    task_id = task_id or f"task_{uuid4().hex}"
     db = None
     user_id = target_agent_id = None
     response_saved = False
@@ -328,9 +323,8 @@ def _run_agent_command(project_id: str, agent_id: str, runner, command: str, ori
             set_task_origin(task_origin)
         else:
             set_task_origin("user")
-        from thread_context import set_recall_exclude, set_recall_include
+        from thread_context import set_recall_exclude
         set_recall_exclude(recall_exclude if rehearsal else ())
-        set_recall_include(recall_include if rehearsal else ())
         set_user_input(command)  # 쓰기 관문 원장·episode 조인이 읽는 행위자 칸 (WS 경로와 대칭)
         set_current_task_id(task_id)
         clear_called_agent()
@@ -349,20 +343,16 @@ def _run_agent_command(project_id: str, agent_id: str, runner, command: str, ori
         # 대화 DB
         db = ConversationDB(str(project_path / "conversations.db"))
         if not db.get_task(task_id):
-            db.create_task(task_id, "user@gui", contact_type, command, agent_name,
-                           parent_task_id=continuation["task_id"] if continuation else None)
+            db.create_task(task_id, "user@gui", contact_type, command, agent_name)
 
         # 사용자 및 에이전트 ID
         user_id = db.get_or_create_agent("user", "human")
         target_agent_id = db.get_or_create_agent(agent_name, "ai_agent")
 
-        # 대화 턴 확보 — 사용자 메시지 저장·모델 호출보다 먼저다(2026-11-11). 과제 실행자·수리 재개는 부모 턴을 잇는다.
+        # 대화 턴 확보 — 사용자 메시지 저장·모델 호출보다 먼저다(2026-11-11).
         import conversation_sessions as sessions
-        from component_continuation import is_task
-        from task_repair import scope
-        own_turn = not ((is_task(continuation) or scope(continuation)) and sessions.current())
         owner = _command_owner(db, runner, agent_id, origin)
-        if own_turn and opened is None:
+        if opened is None:
             opened = sessions.open_turn(db.db_path, "messages", owner)
 
         # 히스토리 로드
@@ -371,35 +361,24 @@ def _run_agent_command(project_id: str, agent_id: str, runner, command: str, ori
         history = db.get_history_for_ai(target_agent_id, user_id, rehearsal=rehearsal, rehearsal_session=fresh)
 
         # 사용자 메시지 저장
-        if not continuation:
-            db.save_message(user_id, target_agent_id, command, images=images, contact_type=contact_type,
-                            rehearsal_session=fresh)
+        db.save_message(user_id, target_agent_id, command, images=images, contact_type=contact_type,
+                        rehearsal_session=fresh)
 
         # AI 응답 생성 — 인지 파이프라인 제너레이터를 drain 하는 블로킹 어댑터.
         #
         # ★2026-08-25 합류: 여기는 폰 원격런처 자율주행 탭이 프로젝트 에이전트에게 말을 거는
         # **사람의 채팅 표면**인데, 사람 표면 중 혼자만 cognitive_stream 을 우회해
         # process_message_with_history 를 직접 불렀다. 그래서 이 표면의 턴은 태그가 읽히는
-        # 자리(cognitive_consciousness._tag_override)를 아예 지나지 않아 REPAIR 분류·의식
-        # 각성·모델 승격·RED 그랜트가 통째로 없었다 — 실측 ep1915: '…고쳐줘. #repair' 인데
-        # 런타임 로그에 [무의식] 분류 0줄, 그랜트 미발급으로 [self:edit] 이 RED 에 거절됐다.
-        # 사용자는 태그를 붙였는데 그 표면에는 태그를 읽는 코드가 없었던 것.
+        # 자리(cognitive_consciousness._tag_override)를 아예 지나지 않아 분류·의식 각성이 통째로
+        # 없었다(실측 ep1915) — 사용자는 태그를 붙였는데 그 표면에는 태그를 읽는 코드가 없었던 것.
         #
         # 헌법(2026-08-05, 커밋 6caa2ea)이 origin='user' 진입점 넷 중 하나로 이미 지목한
         # 표면이다("에이전트 명령 HTTP"). WS×2·/system-ai/chat 과 같은 드라이버로 합류시킨다.
         # 기어 동기화도 파이프라인 0단계라 여기서 따로 부르지 않는다.
         from agent_pipeline import drain_stream
-        from repair_continuation import resume_context, cancelled as repair_cancelled
-        # HTTP도 같은 대화의 후속 턴과 과제 실행자 소유권을 연결한다.
-        from contextlib import nullcontext
-        turn_scope = (sessions.owned_turn(db.db_path, "messages", owner, task_id, opened) if own_turn
-                      else nullcontext(sessions.current()))
-        with turn_scope:
+        with sessions.owned_turn(db.db_path, "messages", owner, task_id, opened):
             result = drain_stream(runner.cognitive_stream(
-                command, history, images=images, agent_name=agent_name,
-                extra_role=resume_context(continuation) if continuation and not is_task(continuation) else "",
-                cancel_check=(lambda: repair_cancelled(continuation)) if continuation else None,
-                utterance_author="owner"))
+                command, history, images=images, agent_name=agent_name, utterance_author="owner"))
         response = result.get("final") or result.get("error") or ""
 
         # AI 응답 저장
@@ -418,10 +397,6 @@ def _run_agent_command(project_id: str, agent_id: str, runner, command: str, ori
             # 마감할 수 있도록 응답을 봉인한다(상주 위임만 있으면 기존 경로).
             from task_worker_store import defer_completion
             defer_completion(db.db_path, task_id, response)
-        if continuation:
-            from thread_context import get_goal_eval_outcome
-            return {"response": response, "evaluation": get_goal_eval_outcome(),
-                    "cancelled": result.get("cancelled"), "error": result.get("error")}
         return response
     except Exception as exc:
         if opened is not None:
@@ -471,11 +446,10 @@ def send_agent_command(project_id: str, agent_id: str, cmd: AgentCommand):
     평소처럼 conversations.db에 저장되므로 호출 측이 메시지를 폴링해서 받아간다.
     """
     _command_origin(cmd.origin)  # 백그라운드 접수 전에 거절한다.
-    if (cmd.recall_exclude or cmd.recall_include) and cmd.origin != "training":
+    if cmd.recall_exclude and cmd.origin != "training":
         raise HTTPException(status_code=400,
-                            detail="recall_exclude·recall_include는 리허설(origin:'training') 명령에서만 지정합니다.")
-    probe_args = {**({"recall_exclude": list(cmd.recall_exclude)} if cmd.recall_exclude else {}),
-                  **({"recall_include": list(cmd.recall_include)} if cmd.recall_include else {})}
+                            detail="recall_exclude는 리허설(origin:'training') 명령에서만 지정합니다.")
+    probe_args = {"recall_exclude": list(cmd.recall_exclude)} if cmd.recall_exclude else {}
     # 에이전트 실행 중인지 확인 — 두 경로 모두 즉시 검증해서 빠른 피드백을 준다
     if project_id not in agent_runners or agent_id not in agent_runners[project_id]:
         raise HTTPException(status_code=400, detail="에이전트가 실행 중이 아닙니다.")

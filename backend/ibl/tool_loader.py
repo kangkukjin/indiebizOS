@@ -6,6 +6,7 @@ IndieBiz OS Core
 """
 
 import json
+import threading
 import time
 import importlib.util
 from pathlib import Path
@@ -22,8 +23,7 @@ _package_handlers_cache: Dict[str, Any] = {}
 # ★왜 (2026-09-01): mtime 무효화가 tool.json 에만 걸려 있어, handler.py 만 고치면
 # /packages/reload 나 재기동 전까지 메모리에 옛 모듈이 그대로 남았다(조용한 부정합).
 # tool.json 의 기존 패턴(_scan_tool_json_mtimes)을 handler.py 로 확장한 것.
-# 이 mtime 무효화는 handler.py만 본다. 검증된 프로그램 게시에서는 program_runtime이
-# 형제 모듈까지 판본 단위로 교체한다. 직접 편집의 세대 활성화와 구분한다.
+# 이 mtime 무효화는 handler.py만 본다. 운영 워커는 봉인 세대에서 돌므로 패키지 코드는 세대 교체로만 바뀐다.
 _package_handler_mtimes: Dict[str, float] = {}
 # 도구 이름 -> 패키지 ID 매핑
 _tool_to_package_map: Dict[str, str] = {}
@@ -256,6 +256,20 @@ def _invalidate_stale_handler(package_id: str) -> bool:
     return True
 
 
+_handler_locks: Dict[str, Any] = {}
+_handler_locks_guard = threading.Lock()
+
+
+def _handler_lock(package_id: str):
+    """패키지별 찬 로드 잠금. 같은 패키지를 두 스레드가 동시에 처음 부르면 모듈이 둘 생겨 상태가 갈린다.
+    재진입 잠금이다 — handler 를 싣는 도중 같은 패키지의 다른 도구를 다시 물어도 멈추지 않는다."""
+    with _handler_locks_guard:
+        lock = _handler_locks.get(package_id)
+        if lock is None:
+            lock = _handler_locks[package_id] = threading.RLock()
+        return lock
+
+
 @inventory_scope()
 def load_tool_handler(tool_name: str) -> Optional[Any]:
     """
@@ -279,6 +293,11 @@ def load_tool_handler(tool_name: str) -> Optional[Any]:
     if not package_id:
         return None
 
+    with _handler_lock(package_id):
+        return _load_package_handler(tool_name, package_id)
+
+
+def _load_package_handler(tool_name: str, package_id: str) -> Optional[Any]:
     # 같은 패키지의 다른 도구가 이미 로드했으면 그 모듈 인스턴스를 재사용
     module = _package_handlers_cache.get(package_id)
     if module is not None and not _invalidate_stale_handler(package_id):
@@ -287,6 +306,12 @@ def load_tool_handler(tool_name: str) -> Optional[Any]:
 
     # handler.py 경로
     handler_path = package_path(package_id) / "handler.py"
+
+    libraries = handler_path.parent / ".libraries"
+    if libraries.is_dir():
+        import sys
+        if str(libraries) not in sys.path:
+            sys.path.append(str(libraries))
 
     if not handler_path.exists():
         print(f"[도구 핸들러 없음] {tool_name} -> {handler_path}")
@@ -301,12 +326,6 @@ def load_tool_handler(tool_name: str) -> Optional[Any]:
         spec = importlib.util.spec_from_file_location(f"tool_handler_{package_id}", handler_path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-
-        # Every package has the same call/lifetime boundary, including packages
-        # that have never appeared in a component registration file.
-        from program_runtime import wrap
-        from runtime_utils import get_source_root
-        module = wrap(package_id, handler_path.parent, get_source_root(), module)
 
         # 패키지별 참조 하나만 보관한다.
         _package_handlers_cache[package_id] = module
@@ -485,6 +504,3 @@ def clear_cache():
         _all_tools_cache_time = 0
         _all_tools_cache_mtimes.clear()
         _agents_yaml_cache.clear()
-    # Program의 수명 잠금을 어휘 잠금 안에서 새로 취득하지 않는다.
-    from program_runtime import clear_idle
-    clear_idle()

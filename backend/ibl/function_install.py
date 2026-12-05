@@ -9,8 +9,7 @@ import function_store as store
 def installed_descriptions(definitions, root=None):
     """배포 정의와 일치하는 기존 시딩 교재의 용도만 읽는다. 별도 설명 사본은 없다."""
     from runtime_utils import get_base_path
-    from thread_context import get_repair_workspace
-    root = Path(root) if root is not None else Path(get_repair_workspace() or get_base_path()) / 'data/idioms'
+    root = Path(root) if root is not None else Path(get_base_path()) / 'data/idioms'
     descriptions = {}
     for path in sorted(root.glob('*_seeds.json')):
         try:

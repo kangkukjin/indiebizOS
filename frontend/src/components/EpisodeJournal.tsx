@@ -2,7 +2,7 @@ import { openSystemAI } from '../lib/surface-navigation';
 /**
  * EpisodeJournal — 주행기록계 (계기판)
  *
- * 지난 자율주행/시스템AI 에피소드를 한 줄씩 보여준다(요청·판단·해마점수·평가·소요).
+ * 지난 자율주행/시스템AI 에피소드를 한 줄씩 보여준다(요청·판단·평가·소요).
  * 각 행의 "분석" 스위치 → 시스템 AI 창이 그 주행의 전체 로그를 받아 분석하고,
  * 거기서 곧바로 고칠 것을 명령할 수 있다(수동적 상태판 → 능동적 수리대).
  */
@@ -21,7 +21,6 @@ interface EpisodeRow {
   agent: string | null;
   user_message: string | null;
   total_ms: number | null;
-  hippocampus_score: number | null;
   unconscious_decision: string | null;
   execution_rounds: number | null;
   ibl_calls: number | null;
@@ -78,7 +77,7 @@ export function EpisodeJournal() {
   const [open, setOpen] = useState(false);   // 기본 접힘 — 버튼 누르면 펼침
   const [rows, setRows] = useState<EpisodeRow[] | null>(null);
   const [loading, setLoading] = useState(false);
-  // 사용자 명령을 누르면 그 주행의 실행기억(전체 로그)을 인라인으로 펼친다. 한 번에 하나.
+  // 사용자 명령을 누르면 그 주행의 실행 기록(전체 로그)을 인라인으로 펼친다. 한 번에 하나.
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const toggleLog = useCallback((id: number) => {
     setExpandedId(current => current === id ? null : id);
@@ -167,9 +166,6 @@ export function EpisodeJournal() {
                   <span>{relTime(ep.started_at)}</span>
                   {ep.is_running && <span className="text-amber-700">· 진행 중</span>}
                   {ep.agent && <span>· {ep.agent}</span>}
-                  {ep.hippocampus_score != null && (
-                    <span title="해마 연상 확신도">· 확신 {Math.round(ep.hippocampus_score * 100)}%</span>
-                  )}
                   <span>· {ep.execution_rounds != null ? `${ep.execution_rounds}라운드` : ep.is_running ? '라운드 집계 대기' : '라운드 미측정'}</span>
                   <span title="IBL 코드를 실행한 호출 수(어휘 설명 조회·결과 읽기는 제외, 실행 전 거절된 시도는 포함) · 그 코드에 쓰인 액션(어휘) 수">
                     · {ep.ibl_calls != null ? `IBL ${ep.ibl_calls}회${ep.ibl_actions != null ? ` · 액션 ${ep.ibl_actions}` : ''}` : 'IBL 미측정'}

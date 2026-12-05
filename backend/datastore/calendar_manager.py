@@ -187,7 +187,8 @@ class CalendarManagerBase:
 
     def list_agent_schedules(self, owner_project_id: str, owner_agent_id: str = None) -> List[dict]:
         """특정 에이전트의 스케줄만 조회"""
-        events = self.config.get("events", [])
+        from part_references import schedule_view
+        events = map(schedule_view, self.config.get("events", []))
         result = []
         for evt in events:
             if evt.get("owner_project_id") != owner_project_id:
@@ -199,7 +200,8 @@ class CalendarManagerBase:
 
     def list_events(self, year: int = None, month: int = None) -> List[dict]:
         """이벤트 목록 조회"""
-        events = self.config.get("events", [])
+        from part_references import schedule_view
+        events = [schedule_view(e) for e in self.config.get("events", [])]
         if year is None and month is None:
             return events
 
@@ -416,7 +418,8 @@ class CalendarManagerBase:
     def get_tasks(self) -> List[dict]:
         """실행 가능한 이벤트만 반환 (action이 있는 것)"""
         events = self.config.get("events", [])
-        return [e for e in events if e.get("action")]
+        from part_references import schedule_view
+        return [schedule_view(e) for e in events if e.get("action")]
 
     def add_task(self, name: str, description: str = "", time_str: str = "09:00",
                  action: str = "test", enabled: bool = True,
@@ -555,7 +558,8 @@ class CalendarManagerBase:
 
     def _should_run_task(self, task: dict, now: datetime) -> bool:
         """작업 실행 여부 판단"""
-        if not task.get("enabled", True):
+        from part_references import schedule_view
+        if not task.get("enabled", True) or schedule_view(task).get("paused"):
             return False
         try:
             task = normalized_event(task)
@@ -693,6 +697,9 @@ class CalendarManagerBase:
             current = next((e for e in self.config.get("events", []) if e["id"] == task["id"]), None)
             if current is None or (due_only and not self._should_run_task(current, datetime.now())):
                 return None
+            from part_references import schedule_view
+            if schedule_view(current).get("paused"):
+                return None
             task = current
             action_func = self.actions.get(task.get("action"))
             if action_func is None:
@@ -742,6 +749,10 @@ class CalendarManagerBase:
         for evt in self.config.get("events", []):
             if evt["id"] != task_id:
                 continue
+            from part_references import schedule_view
+            missing = schedule_view(evt).get("missing_actions")
+            if missing:
+                return "사용할 수 없는 예약 어휘: " + ", ".join(missing)
             action = evt.get("action")
             if not action:
                 return "실행 이벤트가 아닙니다(action 없음 — 캘린더 일정). do 에 IBL 문장을 주어 등록하세요."

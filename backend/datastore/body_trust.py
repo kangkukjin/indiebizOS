@@ -25,7 +25,6 @@ PRIVILEGE_LEVELS = {
     # (명함·[others:ask]·신뢰레벨·창고)로 통일된다. 각 항목은 이웃-문법 재표현 후 제거.
     "core_delegation": 4,   # → [others:ask] (관문 자동위임 매장, 핸드오프 #2)
     "data_sync": 4,         # → 교환 문법(ask/창고/릴레이 계약, 핸드오프 #4)
-    "hippo_rent": 4,        # → 폰 자기 키·자기 축적(핸드오프 #3)
 }
 
 _CONTACT_TYPE = "body"

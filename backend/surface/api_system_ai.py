@@ -472,14 +472,12 @@ class RecallPreviewRequest(BaseModel):
 
 # 연상 묶음의 채널 태그 → 조종실 표시 라벨. associative_recall.SOURCES 의 순서(주입 순서)와 같다.
 _RECALL_CHANNELS = [
-    ("execution_memory", "실행기억 — 해마 (과거 IBL 용례 연상)"),
     ("memory_map", "심층 기억 지도 — 주제 가지 목차 (크면 최상위만)"),
     ("recalled_memory", "선택된 심층 기억 — 가지 먼저 고른 3건 (공통 회상)"),
     ("episodic_memory", "일화 기억 — 과거 요청과 실행 번호"),
-    ("guide_map", "가이드 목차 — 실행기억 가지별 가이드 파일명 (지도 전체는 recall store:실행)"),
+    ("guide_map", "가이드 목차 — 주제 가지별 가이드 파일명"),
     ("forage_memory", "포식 기억 — 자동 주입 없음(어휘가 입구: [self:forage]{op:\"recall\"})"),
     ("connected_limbs", "장치 소개 — 식별·환경·배치·용도·드라이버 참조"),
-    ("repair_outcome", "자기수리 결말 — 미보고 판정 (있을 때만)"),
     ("decision_ledger", "결정 원장 — 활성 판정 다이제스트 + 질의 일치 상세"),
 ]
 
@@ -491,7 +489,7 @@ def recall_preview(req: RecallPreviewRequest):
     시스템 AI 러너의 공통 회상 흐름(associative_recall, LLM 0·부작용 없음)을 파이프라인과 같은 두 상으로
     돌려 *실제 주입물과 동일한* XML 을 채널별로 갈라 돌려준다 — 가공하면 검증창이 거짓말을 하게 되므로
     원문 그대로. 실제 분류 호출 없이 THINK로 제시 기록을 확정한다. sync def라 FastAPI
-    스레드풀에서 돈다(임베딩 검색 블로킹).
+    스레드풀에서 돈다(심층 기억 검색 블로킹).
     """
     import re as _re
     message = (req.message or "").strip()
@@ -502,7 +500,7 @@ def recall_preview(req: RecallPreviewRequest):
     if runner is None:
         raise HTTPException(status_code=503, detail="시스템 AI 러너가 아직 준비되지 않았습니다")
     recall = runner._associate(message, channel="preview").route("THINK")
-    xml, top_score, top_code = recall.text(), recall.reflex.score, recall.reflex.code
+    xml = recall.text()
 
     sections = []
     for tag, label in _RECALL_CHANNELS:
@@ -510,8 +508,6 @@ def recall_preview(req: RecallPreviewRequest):
         content = m.group(0) if m else ""
         sections.append({"key": tag, "label": label, "present": bool(content), "content": content})
     return {
-        "top_score": round(float(top_score or 0.0), 4),
-        "top_code": top_code or "",
         "total_chars": len(xml or ""),
         "sections": sections,
         "presented": recall.presented(),

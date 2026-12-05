@@ -10,10 +10,10 @@ import thread_context
 
 
 class ResearchRunner(AgentRunner):
-    def _decide_request_type(self, message, hippocampus_score, top_code, history=None, images=None):
-        # 연구 표면은 지속 계획의 의미 판단을 소유한다. 명시 태그·자기수리 경로는 유지한다.
-        if self._tag_override(message) or self._is_repair_cue(message):
-            return super()._decide_request_type(message, hippocampus_score, top_code, history, images)
+    def _decide_request_type(self, message, history=None, images=None):
+        # 연구 표면은 지속 계획의 의미 판단을 소유한다. 명시 태그는 유지한다.
+        if self._tag_override(message):
+            return super()._decide_request_type(message, history, images)
         print('[무의식] 분류: THINK (연구 대화의 요청·맥락 정리)')
         return 'THINK', None
 
@@ -28,9 +28,7 @@ class ResearchRunner(AgentRunner):
         except Exception as exc:
             raise FramingContractError('현재 연구계획을 회수하지 못해 실행을 중단했습니다: ' + str(exc)) from exc
 
-    def _run_consciousness_or_reuse(self, user_message, history, execution_memory='', repair=False):
-        if repair:
-            return super()._run_consciousness_or_reuse(user_message, history, execution_memory, repair=True)
+    def _run_consciousness_or_reuse(self, user_message, history, execution_memory=''):
         from consciousness_agent import FramingContractError
         result = self._run_consciousness(user_message, history, execution_memory)
         if result:
@@ -127,11 +125,8 @@ def stream(store, tid, run, message, cancel):
                 yield {'type': 'error', 'content': '시작 전에 취소 요청을 받아 실행하지 않았습니다'}
                 return
             from research_context import capture_stream
-            from repair_continuation import current, resume_context
-            continuation = current()
             yield from capture_stream(runner.cognitive_stream(
                 message, history, images=images or None, cancel_check=cancel.is_set,
-                extra_role=resume_context(continuation) if continuation else '',
                 agent_name=name, utterance_author='owner'))
         finally:
             EpisodeLogger.end_episode()

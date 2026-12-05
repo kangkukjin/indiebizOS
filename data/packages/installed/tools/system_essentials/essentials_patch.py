@@ -1,10 +1,10 @@
-"""Multi-file edit entry, retaining path guards and repair staging."""
+"""Multi-file edit entry, retaining path guards."""
 from pathlib import Path
 from file_workspace import FileWorkspace
 from text_patch import parse
 
 
-def edit(params, project, guard, stage):
+def edit(params, project, guard):
     if ('patch' in params) == ('patch_ref' in params):
         raise ValueError('patch와 patch_ref 중 하나만 지정하세요')
     if any(k in params for k in ('old_string', 'new_string', 'start_line', 'end_line')):
@@ -28,21 +28,10 @@ def edit(params, project, guard, stage):
         patch = source.read_text(encoding='utf-8')
     entries = parse(patch, params.get('format', 'indiebiz-patch/1'))
     from coding_git import safe_path
-    staged_root = None
     for entry in entries:
         for rel in [entry['path']] + ([entry['move']] if 'move' in entry else []):
-            target = safe_path(row['path'], rel)
-            error = guard(str(target), project)
+            error = guard(str(safe_path(row['path'], rel)), project)
             if error: raise PermissionError(str(error))
-            staged = Path(stage(str(target), for_write=True))
-            if staged != target:
-                root = staged
-                for _ in Path(rel).parts: root = root.parent
-                if staged_root and staged_root != root:
-                    raise ValueError('여러 수리 후보에 걸친 패치는 거절합니다')
-                staged_root = root
-    if staged_root:
-        row = service.open(staged_root, mode='repair')
     result = service.patch(row, patch, expected=params.get('expected'),
                            request_id=params.get('request_id'), format=params.get('format', 'indiebiz-patch/1'))
     if not params.get('preview'):

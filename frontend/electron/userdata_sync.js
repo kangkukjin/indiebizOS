@@ -10,9 +10,9 @@
  *       - 시작 전 data/.upgrade_pending 표식(저널 경로) → 끝나면 지운다
  *       - 다음 기동에 표식이 남아 있으면 = 지난 동기화가 도중에 죽음 → 저널로 원상복구 뒤 다시 동기화
  *       - 내용이 같은 파일은 건드리지 않는다(같은 버전 재기동 = 저널 0줄, 백업 폴더 안 생김)
- *     왜 스테이징 폴더 스왑이 아닌가: userData 에는 사용자 DB(해마·포식 수백 MB)가 산다 — 통째 복사는
+ *     왜 스테이징 폴더 스왑이 아닌가: userData 에는 사용자 DB(심층기억·포식 수백 MB)가 산다 — 통째 복사는
  *     무겁고, 동기화가 건드리는 건 코어 소유 파일뿐이라 저널이 정확히 그 범위를 덮는다
- *     (red_watchdog 의 {path→backup|null} 형식과 같은 꼴 — 자기수리와 같은 규율).
+ *     ({path→backup|null} 형식 — 되돌릴 수 있는 것만 덮는다).
  *  3. 매니페스트의 은퇴 목록(retired)을 **격리 이동**한다(실삭제 아님 — 사용자 판정 2026-09-02).
  *
  * 사용자 소유물(DB·설정 json·미추적 패키지·자작 앱)은 여기서 순회조차 하지 않는다 — 종전 규칙 그대로.
@@ -235,7 +235,15 @@ function syncScriptRegistry(tx, resourcesPath, userDataPath, manifest, log) {
 }
 
 /** 패키지 — 설치 상태(installed/not_installed 배치 = 사용자 선택) 보존 동기화 (종전 의미 그대로). */
-function syncPackages(tx, resourcesPath, userDataPath, forceOverwrite, log) {
+function syncPackages(tx, resourcesPath, userDataPath, forceOverwrite, manifest) {
+  if (manifest?.edition_locations === 1) {
+    for (const state of ['installed', 'not_installed']) {
+      const rel = path.join('data', 'packages', state);
+      const source = path.join(resourcesPath, rel);
+      if (fs.existsSync(source)) syncDir(tx, source, path.join(userDataPath, rel), forceOverwrite, null);
+    }
+    return;
+  }
   for (const kind of ['tools', 'extensions']) {
     for (const bundleState of ['installed', 'not_installed']) {
       const bundleDir = path.join(resourcesPath, 'data', 'packages', bundleState, kind);
@@ -256,13 +264,17 @@ function syncPackages(tx, resourcesPath, userDataPath, forceOverwrite, log) {
 }
 
 /** 은퇴 목록 격리 — 매니페스트가 "코어였다"고 기억하는 이름만. 사용자 것은 애초에 core 에 없었다. */
-function quarantineRetired(tx, manifest, userDataPath, log) {
+function quarantineRetired(tx, manifest, userDataPath, log, resourcesPath) {
   const retired = (manifest && manifest.retired) || {};
   const moved = [];
   const tryMove = (p) => { if (tx.quarantine(p)) moved.push(p); };
   for (const kind of ['tools', 'extensions']) {
     for (const name of retired[`packages.${kind}`] || []) {
-      for (const state of ['installed', 'not_installed']) tryMove(path.join(userDataPath, 'data', 'packages', state, kind, name));
+      for (const state of ['installed', 'not_installed']) {
+        const rel = path.join('data', 'packages', state, kind, name);
+        if (manifest.edition_locations === 1 && fs.existsSync(path.join(resourcesPath, rel))) continue;
+        tryMove(path.join(userDataPath, rel));
+      }
     }
   }
   for (const name of retired.instruments || []) tryMove(path.join(userDataPath, 'data', 'instruments', `${name}.yaml`));
@@ -303,7 +315,7 @@ export function syncUserData({ resourcesPath, userDataPath, version = '', log = 
   }
   // 2. 패키지 (설치 상태 보존)
   syncScriptRegistry(tx, resourcesPath, userDataPath, manifest, log);
-  syncPackages(tx, resourcesPath, userDataPath, forceOverwrite, log);
+  syncPackages(tx, resourcesPath, userDataPath, forceOverwrite, manifest);
   // 3. common_prompts — 종전 rm+cp 대신 파일 단위 덮어쓰기(저널에 남는다) + 번들에 없는 파일 격리
   const promptsSrc = path.join(resourcesPath, 'data', 'common_prompts');
   const promptsDest = path.join(userDataPath, 'data', 'common_prompts');
@@ -320,7 +332,7 @@ export function syncUserData({ resourcesPath, userDataPath, version = '', log = 
   const envDest = path.join(userDataPath, '.env');
   if (!fs.existsSync(envDest) && fs.existsSync(envSrc)) fs.copyFileSync(envSrc, envDest);
   // 5. 은퇴 코어 격리
-  const retired = quarantineRetired(tx, manifest, userDataPath, log);
+  const retired = quarantineRetired(tx, manifest, userDataPath, log, resourcesPath);
 
   const done = tx.finish({ version, resourcesPath, rolled_back: rolledBack ? rolledBack.length : 0 });
   if (done.changed) log(`[Init] 동기화 ${done.changed}건 (백업·저널: ${done.backupDir})`);

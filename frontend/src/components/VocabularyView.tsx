@@ -220,7 +220,17 @@ export function VocabularyView({ folderId = ROOT }: { folderId?: string }) {
         {!pkg.required && (menu.parent === TRASH ? menuButton('복원', () => void edit({ op: 'restore', item: pkg.id })) : <>
           {menu.parent !== ROOT && menu.parent !== STORE && menuButton('바탕으로 꺼내기', () => move(pkg.id, ROOT))}
           {menuButton(menu.parent === STORE ? '바탕으로 꺼내기' : '저장고에 넣기', () => move(pkg.id, menu.parent === STORE ? ROOT : STORE))}
-          {menuButton('쓰레기통으로 보내기', () => move(pkg.id, TRASH))}
+          {pkg.location === 'part' ? menuButton('부품 제거', () => void run(async () => {
+            const plan = await api.partImpact(pkg.id);
+            if (plan.base_dependents.length) throw new Error('이 부품이 필요한 기본 묶음: ' + plan.base_dependents.join(', '));
+            const lines = Object.entries(plan.impact).flatMap(([id, groups]) =>
+              Object.entries(groups).map(([kind, names]) => id + ' · ' + kind + ': ' + names.join(', ')));
+            const ids = [pkg.id, ...plan.dependents];
+            if (!window.confirm([...lines, ids.join(', ') + ' 부품을 제거할까요?'].join('\n'))) return;
+            const result = await api.uninstallPackage(pkg.id, plan.dependents.length > 0);
+            if (!result.success) throw new Error(result.message || '의존 관계가 바뀌었습니다. 영향을 다시 확인하세요.');
+            await reload(); window.dispatchEvent(new Event('vocabulary-changed'));
+          })) : pkg.location !== 'shelf' && menuButton('쓰레기통으로 보내기', () => move(pkg.id, TRASH))}
         </>)}
       </>}
       {folder && <>
@@ -251,7 +261,7 @@ export function VocabularyView({ folderId = ROOT }: { folderId?: string }) {
       {detail.kind === 'description' ? <div className="space-y-4 text-sm">
         <p className="whitespace-pre-wrap break-words">{detail.pkg.description}</p>
         {!!detail.pkg.member_words?.length && <div className="rounded-xl border border-stone-200 p-3">
-          <label className="flex items-center gap-2"><input type="checkbox" checked={!!detail.pkg.member_active} disabled={busy || !detail.pkg.installed}
+          <label className="flex items-center gap-2"><input type="checkbox" checked={!!detail.pkg.member_active} disabled={busy || !detail.pkg.active}
             onChange={e => { const active = e.target.checked; const pkg = detail.pkg; void run(async () => {
               await api.setVocabularyActive(pkg.id, active, 'member');
               setDetail(current => current ? { ...current, pkg: { ...current.pkg, member_active: active } } : null);
@@ -259,7 +269,7 @@ export function VocabularyView({ folderId = ROOT }: { folderId?: string }) {
             }); }} />외부사용자에게 제공 (기본 켜짐)</label>
           <p className="mt-2 text-xs text-stone-500">회원 기기에서 사용할 수 있는 단어: {detail.pkg.member_words.join(', ')}</p>
         </div>}
-        <p>{detail.pkg.required ? '필수 단어묶음 · 항상 사용' : detail.pkg.installed ? '사용 중' : '잠든 상태'}{detail.pkg.version ? ` · ${detail.pkg.version}` : ''}</p>
+        <p>{detail.pkg.required ? '필수 단어묶음 · 항상 사용' : detail.pkg.active ? '사용 중' : detail.pkg.installed ? '잠든 상태' : '선반'}{detail.pkg.version ? ` · ${detail.pkg.version}` : ''}</p>
         {!!detail.pkg.preparation?.length && <p className="text-amber-800">{detail.pkg.preparation.join(' · ')}</p>}
         <button className="rounded border border-stone-300 px-3 py-2" onClick={() => describe(detail.pkg, 'words')}>단어소개</button>
       </div> : detail.words ? <div className="space-y-4">

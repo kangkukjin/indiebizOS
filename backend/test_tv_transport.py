@@ -229,13 +229,10 @@ def test_pinned_adapter_falls_back_before_invocation(monkeypatch, tmp_path):
     import thread_context
     monkeypatch.setattr(principal, 'is_owner', lambda: True)
     monkeypatch.setattr(thread_context, 'get_allowed_nodes', lambda: None)
-    monkeypatch.setattr(thread_context, 'get_repair_workspace', lambda: None)
     entry = {'interpreter': 'python'}
     assert hashlib.sha256(transport.DRIVER.read_bytes()).hexdigest() == transport.DRIVER_SHA256
     assert transport.registered_process(tmp_path / 'tv_control.py', entry, {}, timeout=1) is None
     monkeypatch.setattr(transport, 'DRIVER_SHA256', 'mismatch')
-    assert transport.registered_process(transport.DRIVER, entry, {}, timeout=1) is None
-    monkeypatch.setattr(thread_context, 'get_repair_workspace', lambda: '/repair')
     assert transport.registered_process(transport.DRIVER, entry, {}, timeout=1) is None
 
 
@@ -247,7 +244,6 @@ def test_registered_adapter_keeps_json_contract_and_host_cancellation(rig, monke
     monkeypatch.setattr(transport, '_manager', manager)
     monkeypatch.setattr(principal, 'is_owner', lambda: True)
     monkeypatch.setattr(thread_context, 'get_allowed_nodes', lambda: None)
-    monkeypatch.setattr(thread_context, 'get_repair_workspace', lambda: None)
     args = {'op': 'key', 'target': 'tv-a', 'keys': ['KEY_HOME:0']}
     def cancel():
         raise RuntimeError('cancelled')
@@ -305,13 +301,12 @@ def test_single_reader_handles_ping_fragment_and_eof(rig):
         remote.close(); right.close()
 
 
-@pytest.mark.parametrize('restricted', ['member', 'allowed_nodes', 'repair', 'disabled'])
+@pytest.mark.parametrize('restricted', ['member', 'allowed_nodes', 'disabled'])
 def test_trusted_boundary_rejects_in_process_execution_for_restricted_callers(monkeypatch, restricted):
     import principal
     import thread_context
     monkeypatch.setattr(principal, 'is_owner', lambda: restricted != 'member')
     monkeypatch.setattr(thread_context, 'get_allowed_nodes', lambda: [] if restricted == 'allowed_nodes' else None)
-    monkeypatch.setattr(thread_context, 'get_repair_workspace', lambda: '/repair' if restricted == 'repair' else None)
     monkeypatch.setenv('INDIEBIZ_TV_PERSISTENT', '0' if restricted == 'disabled' else '1')
     assert transport.registered_process(transport.DRIVER, {'interpreter': 'python'},
                                         {'target': 'tv-a', 'op': 'status'}, timeout=1) is None

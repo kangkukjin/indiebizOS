@@ -1,0 +1,4 @@
+pyautogui
+pyobjc-framework-Quartz; sys_platform == "darwin"
+pyobjc-framework-ApplicationServices; sys_platform == "darwin"
+pyobjc-framework-Vision; sys_platform == "darwin"

@@ -58,12 +58,12 @@ IDENT = {"registry_key": "p1:a1", "project_id": "p1", "agent_id": "a1", "agent_n
 def test_enqueue_runs_and_deletes_row(dq):
     r = _Runner()
     q = dq.DistillQueue.get()
-    row_id = q.enqueue(r, {"user_message": "u", "response": "a", "hippo_score": 0.3,
+    row_id = q.enqueue(r, {"user_message": "u", "response": "a",
                            "tool_calls": [{"tool_name": "execute_ibl"}], "turn_tokens": 7},
                        ident=IDENT)
     assert row_id >= 1 and q.drain(timeout=5)["drained"]
     assert len(r.calls) == 1
-    assert r.calls[0][2]["hippo_score"] == 0.3 and r.calls[0][2]["turn_tokens"] == 7
+    assert r.calls[0][2]["turn_tokens"] == 7
     assert _rows(dq) == []                         # 성공 = 행 삭제
 
 

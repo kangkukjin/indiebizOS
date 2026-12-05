@@ -18,7 +18,7 @@ from iblbuild_validators import validate
 from iblbuild_params_check import validate_impl_reads
 
 
-def compile_candidate(root: Path, incoming: Path, output: Path):
+def compile_candidate(root: Path, incoming: Path, output: Path, dependencies=()):
     with tempfile.TemporaryDirectory(prefix='ibl-catalog-') as work:
         candidate = Path(work)
         (candidate / 'data').mkdir()
@@ -27,7 +27,7 @@ def compile_candidate(root: Path, incoming: Path, output: Path):
             if src.exists():
                 (candidate / 'data' / name).symlink_to(src, target_is_directory=src.is_dir())
         (candidate / 'backend').symlink_to(Path(__file__).resolve().parents[1] / 'backend', target_is_directory=True)
-        for location in ('installed', 'not_installed'):
+        for location in ('installed',):
             for kind in ('tools', 'extensions'):
                 target = candidate / 'data/packages' / location / kind
                 target.mkdir(parents=True)
@@ -36,8 +36,17 @@ def compile_candidate(root: Path, incoming: Path, output: Path):
                     for p in source.iterdir():
                         if p.is_dir() and not p.name.startswith('.'):
                             (target / p.name).symlink_to(p, target_is_directory=True)
-        pid = json.loads((incoming / 'manifest.json').read_text())['id']
-        dest = candidate / 'data/packages/not_installed/tools' / pid
+        manifest = json.loads((incoming / 'manifest.json').read_text())
+        pid = manifest['id']
+        from edition_parts import part_directories, source_parts
+        packages = candidate / 'data/packages/installed/tools'
+        from edition_parts import shelf
+        available = shelf(root) if dependencies else {}
+        with source_parts():
+            installed = list(part_directories(root))
+        for part in [*installed, *(available[dep] for dep in dependencies)]:
+            (packages / part.name).symlink_to(part, target_is_directory=True)
+        dest = packages / pid
         if dest.exists():
             raise ValueError('묶음 ID 충돌')
         shutil.copytree(incoming, dest)
@@ -69,6 +78,13 @@ def compile_candidate(root: Path, incoming: Path, output: Path):
         issues += validate_impl_reads(data, candidate)
         # 용례의 낱말 존재 확인은 후보 사전집을 기준으로 한다(아직 활성화하지 않는다).
         import re
+        if manifest.get('kind') == 'app':
+            from iblbuild_appview import validate_standalone_instruments
+            issues += validate_standalone_instruments(data, incoming)
+            if issues:
+                raise ValueError('; '.join(issues))
+            output.mkdir(parents=True, exist_ok=True)
+            return
         for example in json.loads((dest / 'examples.json').read_text()):
             for node, action in re.findall(r'\[([a-z_]+):([a-z_0-9]+)\]', example['ibl_code']):
                 if action not in data.get('nodes', {}).get(node, {}).get('actions', {}):
@@ -94,9 +110,10 @@ if __name__ == '__main__':
     ap.add_argument('--root', type=Path, required=True)
     ap.add_argument('--incoming', type=Path, required=True)
     ap.add_argument('--output', type=Path, required=True)
+    ap.add_argument('--dependency', action='append', default=[])
     args = ap.parse_args()
     try:
-        compile_candidate(args.root.resolve(), args.incoming.resolve(), args.output.resolve())
+        compile_candidate(args.root.resolve(), args.incoming.resolve(), args.output.resolve(), args.dependency)
     except Exception as exc:
         print(str(exc), file=sys.stderr)
         raise SystemExit(1)

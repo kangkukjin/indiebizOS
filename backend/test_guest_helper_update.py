@@ -126,14 +126,10 @@ def test_non_owner_cannot_use_ai_or_central_update(update_pc, who):
     assert not update_pc.history()
 
 
-def test_member_runtime_and_repair_copy_do_not_submit(update_pc, monkeypatch):
+def test_member_runtime_does_not_submit(update_pc, monkeypatch):
     import member_runtime
-    import repair_context
     monkeypatch.setattr(member_runtime, 'is_member', lambda: True)
     assert call_update(update_pc)['error'] == 'helper_update_owner_required'
-    monkeypatch.setattr(member_runtime, 'is_member', lambda: False)
-    monkeypatch.setattr(repair_context, 'active', lambda: True)
-    assert call_update(update_pc)['error'] == 'helper_update_has_no_repair_sandbox'
     assert not update_pc.history()
 
 

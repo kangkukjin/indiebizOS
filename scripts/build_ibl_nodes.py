@@ -22,11 +22,6 @@ tool_selector / system_tools).
   src.ops.default ↔ handler.py 의 _OP_DEFAULTS[tool_name] (AST, _OP_DISPATCHERS 있을 때만)
 실패하면 `--check`는 비0 종료, 일반 빌드는 경고만 출력.
 
-코퍼스 param 정합 (2026-06-04 추가, --check/--validate 전용):
-  학습 코퍼스의 액션별 param 키 ↔ (핸들러 읽기키 ∪ 액션 aliases 선언 ∪ 보편키 ∪ target_key).
-  코퍼스가 자연어로 쓰는 키를 핸들러가 조용히 무시하는 신규 불일치를 검출 (silent-ignore 회귀 방지).
-  의도된 노이즈는 CORPUS_PARAM_ALLOW 에 등록. 파서/코퍼스 미가용 시 건너뜀.
-
 파라미터 별칭 (2026-07-03 데이터화):
   각 액션 정의처(src yaml / 패키지 ibl_actions.yaml)의 `aliases: {정규키: [별칭...]}` 블록이
   단일 소스 — 빌드가 ibl_nodes.yaml 로 병합하고, 런타임(ibl_routing._normalize_param_aliases)은
@@ -66,7 +61,6 @@ from iblbuild_common import (  # noqa: E402,F401
     VALID_RUNS_ON,
     DEFAULT_RUNS_ON,
     PHONE_VERIFIED_PACKAGES,
-    CORPUS_FILES,
     GUARD_INPUT_PATTERNS,
     guard_inputs_regex,
     repo_root,
@@ -135,15 +129,11 @@ from iblbuild_appview import (  # noqa: E402,F401
     validate_app_template_params,
     check_app_templates_edition2,
 )
-from iblbuild_params_check import (validate_declared_params, validate_impl_reads,
-                                   validate_param_type_vs_prose)
+from iblbuild_params_check import validate_impl_reads, validate_param_type_vs_prose
 from iblbuild_validators import (  # noqa: E402,F401
     _extract_op_dispatchers,
     _extract_op_defaults,
     _check_action,
-    _load_corpus_param_keys,
-    validate_corpus_params,
-    validate_corpus_vocab,
     validate_runs_on,
     validate_transform_contract,
     validate_phone_reachability,
@@ -170,6 +160,22 @@ def build(check: bool = False, validate_only: bool = False) -> int:
     if not src_dir.is_dir():
         print(f"[build_ibl_nodes] 소스 디렉토리 없음: {src_dir}", file=sys.stderr)
         return 2
+
+    shared = root / "backend/requirements-tools-shared.txt"
+    if shared.is_file():
+        from iblbuild_derive import tool_requirements
+        requirements = root / "backend/requirements-tools.txt"
+        try:
+            expected = tool_requirements(root)
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            return 1
+        if check or validate_only:
+            if not requirements.is_file() or requirements.read_text(encoding="utf-8") != expected:
+                print("requirements-tools.txt 재생성 필요", file=sys.stderr)
+                return 1
+        elif not requirements.exists() or requirements.read_text(encoding="utf-8") != expected:
+            requirements.write_text(expected, encoding="utf-8")
 
     from iblbuild_common import CATALOG_HEADER
     header = CATALOG_HEADER
@@ -244,51 +250,17 @@ def build(check: bool = False, validate_only: bool = False) -> int:
         else:
             print("[build_ibl_nodes] 검증 통과 ✓ (등록·op enum·default·handler 분기)")
 
-    # --- 코퍼스 param 정합 검사 (--check/--validate 전용) ---
-    # 코퍼스 드리프트가 평소 yaml 빌드를 막지 않도록, 게이트(check/validate)에서만 평가.
-    corpus_failed = False
+    # --- param 관문 (--check/--validate 전용) ---
+    # 평소 yaml 빌드를 막지 않도록, 게이트(check/validate)에서만 평가.
+    param_failed = False
     if data is not None and (check or validate_only):
-        cissues = validate_corpus_params(data, root)
-        if cissues is None:
-            print(
-                "[build_ibl_nodes] 코퍼스/파서 미가용 — param 정합 검사 건너뜀",
-                file=sys.stderr,
-            )
-        elif cissues:
-            corpus_failed = True
-            print(
-                f"[build_ibl_nodes] 코퍼스 param 정합 실패: {len(cissues)}건",
-                file=sys.stderr,
-            )
-            for issue in cissues:
-                print(f"  ✗ {issue}", file=sys.stderr)
-        else:
-            print("[build_ibl_nodes] 코퍼스 param 정합 통과 ✓")
-
-        # --- B35-3 2조각: param 타입 선언 완전성 (2026-08-24 #repair) ---
-        # 위 정합 검사는 "핸들러가 이 키를 읽나" 만 묻는다. 타입 관문(ibl_routing)이 보는
-        # 진실 소스는 tool.json input_schema 인데 거기 없는 자리는 관문이 원리적으로 눈감고,
-        # 그 자리에서 파이썬 예외가 그대로 샜다. 세지 말고 닫는다 — 빌드 실패로.
-        dissues = validate_declared_params(data, root)
-        if dissues is None:
-            print("[build_ibl_nodes] 코퍼스/파서 미가용 — param 선언 완전성 검사 건너뜀",
-                  file=sys.stderr)
-        elif dissues:
-            corpus_failed = True
-            print(f"[build_ibl_nodes] param 선언 완전성 실패: {len(dissues)}건", file=sys.stderr)
-            for issue in dissues:
-                print(f"  ✗ {issue}", file=sys.stderr)
-        else:
-            print("[build_ibl_nodes] param 선언 완전성 통과 ✓ (미선언 0)")
-
         # --- 구현-읽기 감사 (2026-08-29 #repair) ---
-        # 위 두 검사는 코퍼스 앵커라 코퍼스가 안 쓰는 param 자리를 원리적으로 못 본다.
-        # 그 틈으로 web-builder checks(구현 O·가이드 O·선언 X)가 런타임 컨테이너
-        # 관문에 거절돼 죽어 있었다. 앵커를 구현 자신에 둔다 — 컨테이너 기대 미선언은
+        # web-builder checks(구현 O·가이드 O·선언 X)가 런타임 컨테이너 관문에 거절돼
+        # 죽어 있던 부류를 막는다. 앵커는 구현 자신이다 — 컨테이너 기대 미선언은
         # 즉시, 스칼라 미선언은 동결 대장(IMPL_READ_BASELINE) 밖 신규만 빌드 실패.
         rissues = validate_impl_reads(data, root)
         if rissues:
-            corpus_failed = True
+            param_failed = True
             print(f"[build_ibl_nodes] 구현-읽기 감사 실패: {len(rissues)}건", file=sys.stderr)
             for issue in rissues:
                 print(f"  ✗ {issue}", file=sys.stderr)
@@ -304,7 +276,7 @@ def build(check: bool = False, validate_only: bool = False) -> int:
         from iblbuild_params_check import IMPL_READ_ALLOW
         aissues = validate_action_reads(data, root, IMPL_READ_ALLOW)
         if aissues:
-            corpus_failed = True
+            param_failed = True
             print(f"[build_ibl_nodes] 액션별 구현-읽기 관문 실패: {len(aissues)}건", file=sys.stderr)
             for issue in aissues:
                 print(f"  ✗ {issue}", file=sys.stderr)
@@ -317,7 +289,7 @@ def build(check: bool = False, validate_only: bool = False) -> int:
         from iblbuild_declared_reads import validate_declared_reads
         dissues, dstats = validate_declared_reads(data, root)
         if dissues:
-            corpus_failed = True
+            param_failed = True
             print(f"[build_ibl_nodes] 선언-읽기 관문 실패: {len(dissues)}건", file=sys.stderr)
             for issue in dissues:
                 print(f"  ✗ {issue}", file=sys.stderr)
@@ -332,7 +304,7 @@ def build(check: bool = False, validate_only: bool = False) -> int:
         from iblbuild_user_path_effects import validate_user_path_effects
         uissues, uunresolved = validate_user_path_effects(data, root)
         if uissues:
-            corpus_failed = True
+            param_failed = True
             print(f"[build_ibl_nodes] 사용자 경로 효과 관문 실패: {len(uissues)}건", file=sys.stderr)
             for issue in uissues:
                 print(f"  ✗ {issue}", file=sys.stderr)
@@ -347,7 +319,7 @@ def build(check: bool = False, validate_only: bool = False) -> int:
         from iblbuild_schedule_rules import validate_schedule_rules
         sissues = validate_schedule_rules(data, root)
         if sissues:
-            corpus_failed = True
+            param_failed = True
             print(f"[build_ibl_nodes] 예약 규칙 관문 실패: {len(sissues)}건", file=sys.stderr)
             for issue in sissues:
                 print(f"  ✗ {issue}", file=sys.stderr)
@@ -360,7 +332,7 @@ def build(check: bool = False, validate_only: bool = False) -> int:
         from iblbuild_meta_fields import validate_meta_fields
         missues, _ = validate_meta_fields(root)
         if missues:
-            corpus_failed = True
+            param_failed = True
             print(f"[build_ibl_nodes] 표시 칸 접기 관문 실패: {len(missues)}건", file=sys.stderr)
             for issue in missues:
                 print(f"  ✗ {issue}", file=sys.stderr)
@@ -372,7 +344,7 @@ def build(check: bool = False, validate_only: bool = False) -> int:
         from iblbuild_source_honesty import validate_source_miss, validate_source_axes
         hissues = validate_source_miss(root) + validate_source_axes(data, root)
         if hissues:
-            corpus_failed = True
+            param_failed = True
             print(f"[build_ibl_nodes] 원천 정직 관문 실패: {len(hissues)}건", file=sys.stderr)
             for issue in hissues:
                 print(f"  ✗ {issue}", file=sys.stderr)
@@ -383,7 +355,7 @@ def build(check: bool = False, validate_only: bool = False) -> int:
         from iblbuild_rate_limits import validate_rate_limits
         rissues = validate_rate_limits(root)
         if rissues:
-            corpus_failed = True
+            param_failed = True
             print(f"[build_ibl_nodes] 원천 요청 한도 관문 실패: {len(rissues)}건", file=sys.stderr)
             for issue in rissues:
                 print(f"  ✗ {issue}", file=sys.stderr)
@@ -396,7 +368,7 @@ def build(check: bool = False, validate_only: bool = False) -> int:
         from iblbuild_open_params import validate_open_params
         oissues, oreasoned = validate_open_params(data, root)
         if oissues:
-            corpus_failed = True
+            param_failed = True
             print(f"[build_ibl_nodes] 열린 인자 계약 관문 실패: {len(oissues)}건", file=sys.stderr)
             for issue in oissues:
                 print(f"  ✗ {issue}", file=sys.stderr)
@@ -410,31 +382,12 @@ def build(check: bool = False, validate_only: bool = False) -> int:
         # 실행 관문이 배열을 거절했다 — 문서대로 쓸수록 죽는 자리.
         pissues = validate_param_type_vs_prose(root)
         if pissues:
-            corpus_failed = True
+            param_failed = True
             print(f"[build_ibl_nodes] 선언 내부 모순: {len(pissues)}건", file=sys.stderr)
             for issue in pissues:
                 print(f"  ✗ {issue}", file=sys.stderr)
         else:
             print("[build_ibl_nodes] 선언 내부 모순 없음 ✓ (산문의 컨테이너 허용 = 타입 선언)")
-
-        # 코퍼스 어휘 생존 검사 (2026-08-22) — param 정합은 "핸들러가 이 키를 읽나" 만 묻고
-        # "이 액션이 아직 있나" 는 묻지 않았다. 그 틈으로 은퇴 어휘 20여 종 208항목이
-        # 학습 파일에 3개월간 남아 있었다(트레이너는 DB 와 data/training/*.json 을 둘 다 읽는다).
-        vissues = validate_corpus_vocab(data, root)
-        if vissues is None:
-            print("[build_ibl_nodes] 코퍼스/파서 미가용 — 어휘 생존 검사 건너뜀", file=sys.stderr)
-        elif vissues:
-            corpus_failed = True
-            print(f"[build_ibl_nodes] 코퍼스 어휘 생존 실패: {len(vissues)}건", file=sys.stderr)
-            for issue in vissues[:15]:
-                print(f"  ✗ {issue}", file=sys.stderr)
-            if len(vissues) > 15:
-                print(f"  … 외 {len(vissues) - 15}건 (원인 어휘는 소수 — 위 목록으로 충분)",
-                      file=sys.stderr)
-            print("  → 은퇴 어휘는 라이브 코퍼스(ibl_usage.db)의 이관본을 권위로 고친다: "
-                  "scripts/repair_training_dead_vocab.py", file=sys.stderr)
-        else:
-            print("[build_ibl_nodes] 코퍼스 어휘 생존 통과 ✓ (죽은 어휘·파싱 불가 0)")
 
     # --- 행동 건강 fixture 완전성 (--check/--validate 전용) ---
     # 실행 가능한(items/scalar) 액션은 ibl_fixtures.json 에 fixture 또는 exempt 가 있어야 한다.
@@ -469,20 +422,7 @@ def build(check: bool = False, validate_only: bool = False) -> int:
         else:
             print("[build_ibl_nodes] flow 선언 완전성 통과 ✓ (모든 transform 액션이 flow 보유)")
 
-    # --- 용례 재검토 (--check/--validate 전용, 2026-09-18): 액션의 행동 계약이 바뀌면 그 액션의 용례를 다시 보게 한다.
-    #     구문·인자·타입이 다 초록인 채 거짓이 되는 용례(09-17 H 부류: memory save 무동작·sense:phone 축소)의 관문.
-    review_failed = False
-    if data is not None and (check or validate_only):
-        from iblbuild_example_review import validate_example_review
-        rissues = validate_example_review(data, root)
-        if rissues:
-            review_failed = True
-            print(f"[build_ibl_nodes] 용례 재검토 대기: {len(rissues)}건 "
-                  f"(계약이 바뀐 액션의 용례를 읽고 `python3 scripts/iblbuild_example_review.py --ack …`)", file=sys.stderr)
-            for issue in rissues:
-                print(f"  ✗ {issue}", file=sys.stderr)
-        else:
-            print("[build_ibl_nodes] 용례 재검토 원장 일치 ✓ (계약이 바뀐 액션 0)")
+
 
     # --- 부작용 정직성 (--check/--validate 전용, 2026-09-06 55회차 B55-1) ---
     # handler 액션의 구현이 쓰기 원시(open 'w'·write_text·makedirs·INSERT…)에 닿는데
@@ -693,8 +633,8 @@ def build(check: bool = False, validate_only: bool = False) -> int:
             print(f"  ⚠ {w}")
 
     # --- 가이드 배선 가드 (--check/--validate 전용) ---
-    # 가이드는 절차 기억이라 낡는다. 어휘 은퇴 절차엔 코퍼스 이관 의무는 있어도
-    # 가이드 정리 의무가 없어서 2026-08-17 에 81KB 를 손으로 걷어냈다 — 그 의무를 여기 둔다.
+    # 가이드는 절차 기억이라 낡는다. 어휘 은퇴 절차에 가이드 정리 의무가 없어서
+    # 2026-08-17 에 81KB 를 손으로 걷어냈다 — 그 의무를 여기 둔다.
     # 사실 관계(유령 등재·끊긴 코드 경로)만 하드 실패, 판단이 필요한 건 아래 경고로.
     guidewire_failed = False
     if check or validate_only:
@@ -740,7 +680,7 @@ def build(check: bool = False, validate_only: bool = False) -> int:
                 print(f"  \u26a0 {w}")
 
     if validate_only:
-        return 1 if (validation_failed or corpus_failed or fixture_failed or flow_failed or review_failed or side_effect_failed
+        return 1 if (validation_failed or param_failed or fixture_failed or flow_failed or side_effect_failed
                      or enum_failed
                      or profile_failed or os_failed or launcher_failed
                      or textbook_failed or appvocab_failed or selfimg_failed
@@ -1030,7 +970,7 @@ def build(check: bool = False, validate_only: bool = False) -> int:
                      and tool_json_ok and core_manifest_ok and dist_filter_ok
                      and docs_ok
                      and not validation_failed
-                     and not corpus_failed and not fixture_failed and not flow_failed and not review_failed and not side_effect_failed
+                     and not param_failed and not fixture_failed and not flow_failed and not side_effect_failed
                      and not enum_failed
                      and not profile_failed and not os_failed
                      and not launcher_failed and not textbook_failed
@@ -1098,6 +1038,7 @@ def build(check: bool = False, validate_only: bool = False) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument('--parts-report', action='store_true', help='몸별 부품 참조와 런처 결합 표 출력')
     ap.add_argument('--outputs-json', action='store_true', help='소유 파생물·문서 마커 계약 출력 (빌드 안 함)')
     ap.add_argument(
         "--check",
@@ -1120,10 +1061,14 @@ def main(argv: list[str] | None = None) -> int:
         help="가드가 읽는 파일 패턴을 한 줄에 하나씩 출력 (사람 확인용 — 빌드 안 함)",
     )
     args = ap.parse_args(argv)
+    if args.parts_report:
+        from check_base_edition import references
+        print(json.dumps(references(repo_root()), ensure_ascii=False, indent=2))
+        return 0
     if args.outputs_json:
         from iblbuild_docs import DOC_TARGETS
         print(json.dumps({
-            'files': ['data/' + p for p in ('ibl_nodes.yaml', 'phone_manifest.json',
+            'files': ['backend/requirements-tools.txt'] + ['data/' + p for p in ('ibl_nodes.yaml', 'phone_manifest.json',
                       'member_manifest.json', 'package_meta.json', 'ibl_fixtures.json',
                       'shell_shadow.json', 'core_manifest.json')],
             'documents': [list(row[:3]) for row in DOC_TARGETS],

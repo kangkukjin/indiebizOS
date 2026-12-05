@@ -321,21 +321,12 @@ def get_recall_exclude() -> tuple:
     return getattr(_thread_local, 'recall_exclude', None) or ()
 
 
-def set_recall_include(sources):
-    """예행 턴이 켤 공급원 — 평소 꺼 둔 것(해마 자동 주입)을 켠 판으로 견줄 때. 읽는 쪽은 리허설일 때만 따른다."""
-    _thread_local.recall_include = tuple(sources or ())
-
-
-def get_recall_include() -> tuple:
-    return getattr(_thread_local, 'recall_include', None) or ()
-
-
 def set_task_origin_for_author(utterance_author: str):
     """발화자에서 태스크 출처를 **파생**한다 — 주인의 말(owner)만 'user', 그 밖은 미세팅(fail-closed).
 
     2026-09-18: WS 채팅 핸들러 세 자리가 발화자와 무관하게 'user' 를 찍어, 예약 주입문
-    (calendar_actions 가 같은 핸들러로 밀어 넣는 `utterance_author: "schedule"`)이 REPAIR 로 분류되면
-    RED 수리 그랜트 자격을 얻을 수 있었다 — 헌법("스케줄러 = 미세팅 = fail-closed") 위반. 채팅창을
+    (calendar_actions 가 같은 핸들러로 밀어 넣는 `utterance_author: "schedule"`)이 주인의 턴 자격
+    (몸의 프로그램 변경)을 얻을 수 있었다 — 헌법("스케줄러 = 미세팅 = fail-closed") 위반. 채팅창을
     탔다는 사실이 아니라 **누가 말했는가**가 자격이다. 풀 스레드에 남은 옛 값도 지운다."""
     _thread_local.task_origin = "user" if utterance_author == "owner" else None
 
@@ -535,7 +526,7 @@ def is_health_check_mode() -> bool:
     return getattr(_thread_local, 'health_check_mode', False)
 
 
-# ============ User Input 추적 (IBL 용례 학습용) ============
+# ============ User Input 추적 (실행 원장·에피소드의 행위자 칸) ============
 
 def set_user_input(text: str):
     """현재 스레드의 사용자 원본 입력 저장 (IBL 실행 로그에 사용)"""
@@ -622,23 +613,6 @@ def clear_goal_eval_outcome():
     _thread_local.goal_eval_outcome = None
 
 
-# ============ 관용구 회상 (해마 phrase 채널, 2026-09-04) ============
-# build_execution_memory 가 이 턴에 올린 관용구 코드들을 두고, 턴 끝의 증류(이미 아는 관용구면
-# 다시 뽑지 않음)·귀속(실행 궤적에 순서대로 절반 이상 등장했으면 성공/실패 기록)이 읽는다.
-# 반환 튜플(xml, top_score, top_code)을 바꾸지 않으려고 스레드-로컬로 나른다 — goal_eval_outcome 과 같은 결.
-
-def set_phrase_recall(codes):
-    _thread_local.phrase_recall = [c for c in (codes or []) if isinstance(c, str) and c.strip()]
-
-
-def get_phrase_recall():
-    return list(getattr(_thread_local, 'phrase_recall', None) or [])
-
-
-def clear_phrase_recall():
-    _thread_local.phrase_recall = []
-
-
 # ============ Allowed Nodes (IBL Node Access Control) ============
 
 def set_allowed_nodes(allowed):
@@ -698,8 +672,8 @@ def restore(snap: dict):
         pass
     # 복원은 *상태 전체*의 복원이다 — 스냅샷 이후 새로 생긴 키(예: 시험이 세운
     # agent_id·task_id, 풀 스레드에 남은 잔류)를 지우지 않으면 "restore 했는데 새 키가
-    # 그대로"가 되어 다음 사용자에게 샌다(test_repair_root_doctrine D5 → 뒤 시험의
-    # registry_key 오염 실측). snap 에 없는 키는 걷어낸다.
+    # 그대로"가 되어 다음 사용자에게 샌다(실측: 앞 시험의 키가 뒤 시험의
+    # registry_key 를 오염). snap 에 없는 키는 걷어낸다.
     for k in list(_thread_local.__dict__.keys()):
         if k not in snap:
             delattr(_thread_local, k)
@@ -718,7 +692,6 @@ def clear_all_context():
     _thread_local.surface = None
     _thread_local.task_origin = None
     _thread_local.recall_exclude = ()
-    _thread_local.recall_include = ()
     _thread_local.task_id = None
     _thread_local.called_agent = False
     _thread_local.allowed_nodes = None
@@ -743,23 +716,3 @@ def get_context_summary() -> dict:
         "allowed_nodes": get_allowed_nodes(),
         "user_input": get_user_input()
     }
-
-
-def get_repair_workspace(*, resolve=True, create=True):
-    """현재 호출의 수리 사본. snapshot/restore가 병렬 도구에도 함께 전달한다."""
-    workspace = getattr(_thread_local, 'repair_workspace', None)
-    if resolve and callable(workspace):
-        workspace = workspace(create=create)
-        if workspace is not None:
-            _thread_local.repair_workspace = workspace
-    return workspace
-
-
-@contextmanager
-def repair_workspace_scope(path):
-    previous = get_repair_workspace(resolve=False)
-    _thread_local.repair_workspace = path
-    try:
-        yield
-    finally:
-        _thread_local.repair_workspace = previous

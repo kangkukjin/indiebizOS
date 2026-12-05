@@ -8,6 +8,8 @@ import threading
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
+from functools import lru_cache
+from filelock import FileLock
 from pathlib import Path
 
 import yaml
@@ -68,18 +70,26 @@ def _location_root(root: Path, location: str) -> Path:
 def inventory(root: Path = None) -> dict:
     """두 보관 폴더가 보유 정본. 내용은 import하지 않고 정의만 읽는다."""
     root = Path(root or get_base_path())
+    from edition_parts import part_directories, parts_directory
     held = _scope.get()
+    scope_key = (str(root), str(parts_directory(root))) if held is not None else None
     if held is not None:
-        seen = held.get(str(root))
+        seen = held.get(scope_key)
         if seen and (held.get(_PINNED) or time.monotonic() - seen[0] < _SCOPE_WINDOW_S):
             return seen[1]
     with LOCK:
         paths = []
-        for location in ("installed", "not_installed"):
-            base = _location_root(root, location) / "tools"
-            if base.exists():
-                paths.extend((p, location) for p in sorted(base.iterdir())
-                             if p.is_dir() and not p.name.startswith("."))
+        base = _location_root(root, "installed")
+        for kind in ("tools", "extensions"):
+            directory = base / kind
+            if directory.is_dir():
+                # 단위는 어휘 묶음이다 — 낱말·도구를 선언하지 않는 폴더(커널이 경로로 쓰는 확장)는 스위치가 없다.
+                paths.extend((p, "installed") for p in sorted(directory.iterdir())
+                             if p.is_dir() and not p.name.startswith((".", "_"))
+                             and ((p / "tool.json").is_file()
+                                  or (p / "ibl_actions.yaml").is_file() or (p / "handler.py").is_file()
+                                  or (p / "manifest.json").is_file()))
+        paths.extend((p, "part") for p in part_directories(root))
         stamps = tuple((str(p), tuple((name, (p / name).stat().st_mtime_ns,
                                       (p / name).stat().st_size)
                                      for name in ("tool.json", "ibl_actions.yaml", "manifest.json")
@@ -87,7 +97,7 @@ def inventory(root: Path = None) -> dict:
         cached = _inventory_cache.get(str(root))
         if cached and cached[0] == stamps:
             if held is not None:
-                held[str(root)] = (time.monotonic(), cached[1])
+                held[scope_key] = (time.monotonic(), cached[1])
             return cached[1]
         packages, tools, actions = {}, {}, {}
         for path, location in paths:
@@ -95,7 +105,7 @@ def inventory(root: Path = None) -> dict:
             if pid in packages:
                 raise ValueError(f"묶음 ID 충돌: {pid} (두 보관 폴더)")
             meta = json.loads((path / "manifest.json").read_text(encoding="utf-8")) if (path / "manifest.json").exists() else {}
-            packages[pid] = {"path": path, "initial_active": location == "installed", "manifest": meta}
+            packages[pid] = {"path": path, "initial_active": location == "installed", "location": location, "manifest": meta}
             td = json.loads((path / "tool.json").read_text(encoding="utf-8")) if (path / "tool.json").exists() else {}
             definitions = td if isinstance(td, list) else td.get("tools", [td] if td.get("input_schema") else [])
             for tool in definitions:
@@ -117,13 +127,24 @@ def inventory(root: Path = None) -> dict:
         result = {"packages": packages, "tools": tools, "actions": actions}
         _inventory_cache[str(root)] = (stamps, result)
         if held is not None:
-            held[str(root)] = (time.monotonic(), result)
+            held[scope_key] = (time.monotonic(), result)
         return result
 
 
 def state_path(root: Path = None) -> Path:
     # 데이터 경로가 몸마다 독립이다. 동기화 대상에 넣지 않는다.
     return Path(root or get_base_path()) / "data" / "vocabulary" / "activation.json"
+
+
+@lru_cache(maxsize=32)
+def _writer_lock(path):
+    return FileLock(str(path), timeout=120)
+
+
+def selection_lock(root=None):
+    directory = state_path(root).parent
+    directory.mkdir(parents=True, exist_ok=True)
+    return _writer_lock(directory / ".selection.lock")
 
 
 def write_state(state: dict, root: Path = None) -> None:
@@ -166,6 +187,13 @@ def read_state(root: Path = None) -> dict:
                 assert all(type(v) is bool for v in state["active"].values())
             except (ValueError, KeyError, AssertionError, TypeError) as exc:
                 raise ValueError("활성 원장이 손상되었습니다. 이전 원장을 복구해 주세요") from exc
+        layout = path.parent.parent / "launcher_app_layout.json"
+        if "apps" not in state and layout.is_file():
+            legacy = json.loads(layout.read_text(encoding="utf-8")) if layout.is_file() else {}
+            state = {**state, "apps": {app: mode for mode in ("removed", "uninstalled")
+                                      for app in legacy.get(mode, [])}}
+            write_state(state, root)
+            stamp = (path.stat().st_mtime_ns, path.stat().st_size)
         inherited = _inherit_split_selections(state, root)
         if inherited is not state:
             state = inherited
@@ -254,7 +282,7 @@ def profile_active_map(profile: str, root: Path = None) -> dict:
 def is_active(package_id: str, root: Path = None, profile: str = None) -> bool:
     """주인 활성 ∩ 프로파일 선택. 회원 선택의 기본은 True, 나머지는 False."""
     if profile and profile != "owner":
-        return profile_active_map(profile, root).get(package_id, False)
+        return profile_active_map(profile, root).get(package_id, False) and package_id in inventory(root)["packages"]
     return _is_active_owner(package_id, root)
 
 
@@ -262,7 +290,7 @@ def _is_active_owner(package_id: str, root: Path = None) -> bool:
     with LOCK:
         if package_id in required_packages(root):
             return True
-        return read_state(root)["active"].get(package_id, False)
+        return read_state(root)["active"].get(package_id, False) and package_id in inventory(root)["packages"]
 
 
 def package_path(package_id: str, root: Path = None) -> Path:

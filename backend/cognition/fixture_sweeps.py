@@ -30,7 +30,7 @@ def run_returns_drift_sweep() -> Dict:
     """returns 선언 ↔ 실측 출력 대조 (주간 카덴스, §8.5) — scripts/returns_drift_sweep.py.
 
     fixture 를 라이브 실행(수 분·외부 API)하므로 주간만. subprocess = 라이브 프로세스
-    무접촉(red_safety·ibl_health_check 선례). 결과는 @@RETURNS_DRIFT@@ 마커로 회수해
+    무접촉(write_safety·ibl_health_check 선례). 결과는 @@RETURNS_DRIFT@@ 마커로 회수해
     self_checks 에 기록 — 드리프트는 실행을 안 죽이는 대신(이음매 derive_items 가 살림)
     건강 단언 사각을 만들므로, 깃발이 서면 선언 동기화가 대장장이 입력이 된다.
     """

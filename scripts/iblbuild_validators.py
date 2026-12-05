@@ -1,7 +1,7 @@
 """build_ibl_nodes 검증 계층 (2026-07-18 모듈화 — 1500줄 규칙).
 
 build_ibl_nodes.py 에서 verbatim 이동: 액션 삼각검증(_check_action — src↔tool.json↔
-handler _OP_DISPATCHERS AST)·코퍼스 param 정합·runs_on/변환자/폰도달성/fixture/가이드/
+handler _OP_DISPATCHERS AST)·runs_on/변환자/폰도달성/fixture/가이드/
 표준-코어/always_on 검증 + 총괄 validate().
 """
 from __future__ import annotations
@@ -12,7 +12,6 @@ import sys
 from pathlib import Path
 
 from iblbuild_common import (
-    CORPUS_FILES,
     DEFAULT_RUNS_ON,
     PHONE_VERIFIED_PACKAGES,
     VALID_RUNS_ON,
@@ -24,7 +23,6 @@ from iblbuild_common import (
 )
 from iblbuild_derive import build_tool_index
 from iblbuild_appview import validate_app_blocks, validate_standalone_instruments
-from iblbuild_v2 import check_v2_corpus, corpus_entries as _corpus_entries
 
 def _handler_syntax_issue(pkg_name: str, handler_text: str) -> str | None:
     """handler.py 구문 오류를 **정직 빨강**으로. 멀쩡하면 None.
@@ -510,145 +508,6 @@ def _check_action(
 # _file_read_keys / _dir_read_keys 는 backend/ibl_param_vocab.py 에서 import (iblbuild_common 경유).
 
 
-def _load_corpus_param_keys(root: Path) -> dict[str, set[str]] | None:
-    """Current executable teaching only; archived source does not define API keys."""
-    backend = root / 'backend'
-    if str(backend) not in sys.path:
-        sys.path.insert(0, str(backend))
-    import boot_paths  # noqa: F401
-    from ibl_v2_parser import parse
-    from ibl_v2_ir import Node, Fault
-    out, found = {}, False
-    def walk(obj):
-        if isinstance(obj, Node):
-            if obj.kind == 'call':
-                data = obj.data
-                params = data['params'].data.get('fields', {})
-                out.setdefault(data['node']+':'+data['action'], set()).update(params)
-            walk(obj.data)
-        elif isinstance(obj, dict):
-            for value in obj.values(): walk(value)
-        elif isinstance(obj, (list,tuple)):
-            for value in obj: walk(value)
-    for _, entry in _corpus_entries(root):
-        found = True
-        try:
-            walk(parse(entry.get('ibl_code', '')))
-        except Fault:
-            continue  # The adjacent corpus syntax gate reports the invalid source.
-    return out if found else None
-
-
-
-def validate_corpus_vocab(data: dict, root: Path) -> list[str] | None:
-    """Use the runtime compiler for every active training source."""
-    issues, session = [], {}
-    for origin, entry in _corpus_entries(root, include_db=True):
-        check_v2_corpus(entry.get('ibl_code', ''), entry, issues, origin, session)
-    return issues
-
-
-def _forwarded_param_keys(pkg_dir: Path, backend: Path) -> set[str]:
-    """handler가 tool_input을 그대로 넘긴 백엔드 함수에서 해당 인자의 읽기만 센다."""
-    handler = pkg_dir / "handler.py"
-    if not handler.is_file():
-        return set()
-    try:
-        tree = ast.parse(handler.read_text(encoding="utf-8"))
-    except SyntaxError:
-        return set()  # handler 구문 오류는 별도 관문이 보고한다.
-    imports = {alias.asname or alias.name: alias.name for node in ast.walk(tree)
-               if isinstance(node, ast.Import) for alias in node.names}
-    keys = set()
-    for call in ast.walk(tree):
-        if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute):
-            continue
-        owner = call.func.value
-        if not isinstance(owner, ast.Name) or owner.id not in imports:
-            continue
-        positions = [i for i, arg in enumerate(call.args)
-                     if isinstance(arg, ast.Name) and arg.id == "tool_input"]
-        if not positions:
-            continue
-        sources = list(backend.glob(f"*/{imports[owner.id]}.py"))
-        if len(sources) != 1:
-            continue
-        module = ast.parse(sources[0].read_text(encoding="utf-8"))
-        for fn in module.body:
-            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) or fn.name != call.func.attr:
-                continue
-            args = fn.args.posonlyargs + fn.args.args
-            names = {args[i].arg for i in positions if i < len(args)}
-            for node in ast.walk(fn):
-                if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load):
-                    obj, key = node.value, node.slice
-                elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                      and node.func.attr in {"get", "pop"} and node.args):
-                    obj, key = node.func.value, node.args[0]
-                else:
-                    continue
-                if (isinstance(obj, ast.Name) and obj.id in names
-                        and isinstance(key, ast.Constant) and isinstance(key.value, str)):
-                    keys.add(key.value)
-    return keys
-
-
-def validate_corpus_params(data: dict, root: Path) -> list[str] | None:
-    """코퍼스 param 키 ↔ (핸들러 읽기키 ∪ 액션 aliases 선언 ∪ 보편키 ∪ target_key) 대조.
-
-    코퍼스가 자연어로 쓰는 키를 핸들러가 조용히 무시하는 신규 불일치를 검출한다.
-    router:handler 액션은 패키지 .py 전체를, 그 외(system/engine/driver/trigger)는
-    backend/*.py 전역 어휘를 핸들러 키 출처로 본다 (후자는 보수적 = 오탐 회피 우선).
-    파서/코퍼스 미가용 시 None (검사 건너뜀)."""
-    corpus = _load_corpus_param_keys(root)
-    if corpus is None:
-        return None
-    aliases = _extract_action_param_aliases(data)
-    tool_index = build_tool_index(root)
-    backend_keys = _dir_read_keys((root / "backend").rglob("*.py"))
-    pkg_cache: dict[Path, set[str]] = {}
-
-    issues: list[str] = []
-    nodes = data.get("nodes", {}) if isinstance(data, dict) else {}
-    for node_name, node in nodes.items():
-        if not isinstance(node, dict):
-            continue
-        for action_name, action in (node.get("actions", {}) or {}).items():
-            if not isinstance(action, dict):
-                continue
-            qualified = f"{node_name}:{action_name}"
-            used = corpus.get(qualified)
-            if not used:
-                continue
-            # 런타임 메타 키(project_id·scope)는 핸들러 인자가 아니라 라우팅이 읽는다.
-            # 런타임 허용집합(ibl_param_vocab._allowed_keys)은 이미 이걸 더하는데 이 가드만
-            # 빼놓아, 두 층이 같은 질문에 다르게 답하고 있었다 — 단일 소스로 정렬(2026-08-22).
-            known = set(UNIVERSAL_PARAM_KEYS) | set(RUNTIME_META_KEYS)
-            if action.get("target_key"):
-                known.add(action["target_key"])
-            known |= aliases.get(qualified, set())
-            known |= CORPUS_PARAM_ALLOW.get(qualified, set())
-            tool_name = action.get("tool")
-            if action.get("router") == "handler" and tool_name and tool_name in tool_index:
-                pkg_dir = tool_index[tool_name][0]
-                if pkg_dir not in pkg_cache:
-                    pkg_cache[pkg_dir] = _dir_read_keys(pkg_dir.rglob("*.py"))
-                known |= pkg_cache[pkg_dir]
-                declared = action.get("params") or {}
-                if (used - known).intersection(declared):
-                    known |= _forwarded_param_keys(pkg_dir, root / "backend").intersection(declared)
-            else:
-                known |= backend_keys
-            unknown = sorted(used - known)
-            if unknown:
-                issues.append(
-                    f"{qualified}: 코퍼스 param 키가 핸들러/별칭에 없음 — {unknown} "
-                    f"(액션 정의처의 aliases: 블록에 별칭 추가 · 핸들러 폴백 · 코퍼스 정정 중 택1; "
-                    f"의도된 노이즈면 build_ibl_nodes.CORPUS_PARAM_ALLOW 에 등록)"
-                )
-    return issues
-
-
 def _enum_param_branch_literals(
     handler_text: str, params: set[str]
 ) -> dict[str, set[str]] | None:
@@ -869,7 +728,8 @@ def validate_phone_reachability(data: dict, root: Path) -> list[str]:
             if not tool or tool not in tool_index:
                 continue  # 비-패키지 액션(system/engine 등) — 번들 모듈로 폰 실행
             pkg = tool_index[tool][0].name
-            if pkg not in PHONE_VERIFIED_PACKAGES:
+            from iblbuild_derive import verified_phone_packages
+            if pkg not in verified_phone_packages(root):
                 issues.append(
                     f"{node_name}:{action_name} — runs_on=anywhere 인데 패키지 '{pkg}' 폰 미검증 "
                     f"→ 폰서 조용히 허브 포워드(태그 거짓). 패키지를 PHONE_VERIFIED_PACKAGES 에 넣거나 "

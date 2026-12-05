@@ -2,7 +2,7 @@
 
 항목 = memories 행(가지 경로 = node), 가지 = 주제 트리의 노드 + 가지 문서의 사전 항목(memory_tree.entry_of).
 첫 읽기 전에 공통 스키마 초기화·이전을 거친다. 회상 색인은 tree_recall 이 data/recall_index/ 에 따로 두며, 이 패키지의 memories_vec
-(중복 판정·모순 스캔이 쓰는 해마 공간 벡터)는 건드리지 않는다.
+(중복 판정·모순 스캔이 쓰는 벡터)는 건드리지 않는다.
 """
 import hashlib
 import sqlite3

@@ -165,6 +165,16 @@ def wire_local_subsystems(profile: str = None, *, defer_catalog_updates=False) -
     except Exception as e:
         print(f"{tag} 시스템 라우터 능력 등록 실패: {e}")
         results["system_capabilities"] = False
+    if not other_body:
+        try:
+            from part_lifecycle import recover_previous_parts, yield_to_base
+            recover_previous_parts()
+            yielded = yield_to_base()
+            if yielded:
+                print(f"{tag} 기본으로 올라온 부품 정리: {', '.join(yielded)}")
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(f"{tag} 이전 부품 복구 확인 필요: {exc}")
+            results["previous_parts"] = False
     # ⑩ 몸의 명사 생애주기(2026-10-05) — 서비스층 명사(채팅방·창고·채널 설정·미디어)는 인지층이 import 할 수 없어
     # 조립 루트가 직접 주입한다(라우터는 이름만 안다 — 위와 같은 의존 역전).
     try:

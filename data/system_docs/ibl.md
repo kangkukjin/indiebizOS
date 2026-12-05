@@ -277,7 +277,7 @@ each는 바깥 값을 읽을 수 있지만 재바인딩하지 못한다. `$it`, 
 
 ## 도구 경계
 
-사전에 `callable_contract`가 있으면 그 값 계약을 사용한다. 나머지 설치·활성 어휘는 JSON 도구 어댑터와 잎 라우터를 통해 호출한다. `edition:2, describe:["sense:search"]`로 실제 계약을 읽는다.
+사전에 `callable_contract`가 있으면 그 값 계약을 사용한다. 나머지 설치·활성 어휘는 JSON 도구 어댑터와 잎 라우터를 통해 호출한다. `edition:2, describe:["self:read"]`로 실제 계약을 읽는다.
 `read_resources`·`write_resources`는 자원 종류→인자 이름의 완전한 접근 범위 선언이다(예: `{file:path}`).
 reuse는 두 실행에서 이 범위의 충돌을 함께 검사한다. 선언·실제 경로 해소가 불명확하면 전체 충돌로 다룬다.
 파일의 정규 경로·상하위 경로·하드 링크를 비교하며, 회원 기기의 원격 경로를 허브의 로컬 파일로 추측하지 않는다.
@@ -453,7 +453,7 @@ API를 직접 사용하는 새 프로그램은 `#!ibl edition=2` 헤더를 넣�
 
 ## 언어의 경계 — 표준과 사전 (헌법 조항)
 
-브라우저 / HTML / 사용자의 HTML 파일이 서로 다른 것이듯, **하네스 / IBL 표준 / 개인 사전**은 서로 다른 층이며 섞이지 않는다. 이 구분이 두 이동성을 만든다: 다른 사용자는 같은 IBL 위에 자기 어휘를 가질 수 있고(어휘와 그에 키잉된 축적물 — 해마 코퍼스·임베딩·증류 — 은 사람을 따라감), 하네스(모델·에이전트 러너)는 갈아끼워도 언어와 축적물은 무사하다. (선행 대조군: **SQL** — 방언(사전 차이)이 심한 채로도 명세가 퍼져 이겼다. 표준 코어가 가치의 대부분을 나르면 사전 간극은 치명상이 아니다. 단, 이 명제는 측정 가능해야 한다 — "문법+기능어 코어만으로 가치의 몇 할이 나가는가"를 코퍼스에서 셀 수 있다. 반대 방향의 주의: 퍼지는 것은 *언어*이지 *프로그램*이 아니다 — 개인 사전은 수출되지 않으므로 프로그램 이식성은 목표가 아니고, 몸 사이 간극은 번역이 아니라 부탁(`[others:ask]`, 상호운용)으로 건넌다.)
+브라우저 / HTML / 사용자의 HTML 파일이 서로 다른 것이듯, **하네스 / IBL 표준 / 개인 사전**은 서로 다른 층이며 섞이지 않는다. 이 구분이 두 이동성을 만든다: 다른 사용자는 같은 IBL 위에 자기 어휘를 가질 수 있고(어휘와 그에 키잉된 축적물 — 관용구·얼린 스크립트·가이드 — 은 사람을 따라감), 하네스(모델·에이전트 러너)는 갈아끼워도 언어와 축적물은 무사하다. (선행 대조군: **SQL** — 방언(사전 차이)이 심한 채로도 명세가 퍼져 이겼다. 표준 코어가 가치의 대부분을 나르면 사전 간극은 치명상이 아니다. 단, 이 명제는 측정 가능해야 한다 — "문법+기능어 코어만으로 가치의 몇 할이 나가는가"를 실행 기록에서 셀 수 있다. 반대 방향의 주의: 퍼지는 것은 *언어*이지 *프로그램*이 아니다 — 개인 사전은 수출되지 않으므로 프로그램 이식성은 목표가 아니고, 몸 사이 간극은 번역이 아니라 부탁(`[others:ask]`, 상호운용)으로 건넌다.)
 
 **IBL 표준** — 모든 IndieBiz 인스턴스가 공유하는 문법·기능어 코어와 개인 사전의 경계:
 
@@ -471,9 +471,9 @@ API를 직접 사용하는 새 프로그램은 `#!ibl edition=2` 헤더를 넣�
 
 한 사람이 여러 몸(맥·폰·낯선 PC)을 쓰면 **사전도 몸마다 다르다**. 배포물은 전체 사전집이지만 **설치된 몸이 갖는 것은 자기 어휘뿐**이다.
 
-- **물리 분리**: 로더가 설치된 패키지의 어휘만 싣고(폰 번들은 빌드 시점에 물리 필터), 카탈로그(`build_environment`)와 해마 회상(`code_is_own`)이 **소유-필터**를 지난다. 원칙은 한 줄 — **남의 어휘를 학습하지 않는다**(미지의 어휘는 남의 것으로 판정).
+- **물리 분리**: 로더가 설치된 패키지의 어휘만 싣고(폰 번들은 빌드 시점에 물리 필터), 카탈로그(`build_environment`)와 관용구 소개(`code_is_own`)가 **소유-필터**를 지난다. 원칙은 한 줄 — **남의 어휘를 싣지 않는다**(미지의 어휘는 남의 것으로 판정).
 - **명함(capability card)**: `GET /nodes/card` — 레지스트리에서 파생한 desc-프로젝션(표준 코어 제외, params 미포함, 몸-인식 필터, `dictionary_hash`). 이웃 몸 등록 시 상호 자동 교환·캐시. 프롬프트 냄새는 ~70토큰/몸.
-- **부탁(ask)**: `[others:ask]{to, message}` → `POST /nodes/ask`. **상대의 액션 이름을 흉내 내지 않는다** — 자연어로 부탁하면 받는 몸이 *자기 사전*으로 컴파일→실행→통화로 회신하고(1회 자가교정), 자기 어휘 밖이면 정직하게 거절한다. 컴파일러 능력 축은 *해마 유무*(용례 있으면 조종실 경로, 없으면 사전-동봉 경량 모델).
+- **부탁(ask)**: `[others:ask]{to, message}` → `POST /nodes/ask`. **상대의 액션 이름을 흉내 내지 않는다** — 자연어로 부탁하면 받는 몸이 *자기 사전*으로 컴파일→실행→통화로 회신하고(1회 자가교정), 자기 어휘 밖이면 정직하게 거절한다. 컴파일러는 사전-동봉 경량 모델이고, 그 수단이 없으면 조종실 번역기로 넘긴다.
 - **`delegate` 와의 구별**: `[others:delegate]`=**인격**(에이전트)에게 일을 맡김 / `[others:ask]`=**몸**에게 능력을 부탁함.
 - **특권 배관 금지**: 몸 사이에 전용 RPC·공유 레지스트리 같은 특권 통로를 두지 않는다. 특별함은 배관이 아니라 **이웃 등급**(`body_trust`)이며, 폰-맥도 "최고 레벨 이웃"일 뿐이다.
 
@@ -499,14 +499,14 @@ IBL(실행 언어) 위에 표현을 맡는 언어가 두 부류 더 있고, 셋�
 이 시스템이 하드코딩하는 명사는 **몸의 명사**뿐이다 — 6개 노드(감각·자기·손발·타자·생성·표)와 액션 어휘, 즉 *작용의 거처*. **세계의 명사** — 사람·장소·사물·관계, "세계가 이런 곳이다"라는 앎 — 는 어떤 경우에도 코드·표준 쪽으로 넘어오지 않고, 오직 데이터(개인 사전·기억)에 **반증 가능한 퇴적물**로만 존재한다.
 
 - **선행 명사 스키마 금지**: 팔란티어식 Object Type·프라이머리 키·링크 타입 — 세계를 미리 명사로 모델링하고 데이터를 부어 넣는 방향 — 을 만들지 않는다. 스키마 명사는 "구축은 일회성, 조정은 상시"의 유지보수를 낳는다. 조직은 합의를 사기 위해 그 비용을 지불하지만, 주권자가 하나인 개인의 몸은 면제받는다 — **명사가 무료로 틀릴 수 있다는 것**이 이 형태의 해자다.
-- **세계상 저장의 원리**: 세 기억이 이미 독립적으로 공유하는 규율을 따른다 — **시스템이 판정하지 않고 증거를 노출한다**(포식기억: `conf`·`evidence_status`·`provisional`·surface, `freshness`는 호환 표지 / 심층메모리: 타임스탬프 동반 회상 / 해마: success_rate 표시). 명사·관계가 새로 필요해지면 빈도가 증명했을 때(결정화 사다리 — 용례→관용구→워크플로→가이드; 관용구 = 명시 인자·반환을 가진 재사용 함수, 문법 개정 없이 기억 단위만 더한 층, 정본 `docs/IBL_IDIOM_TIER_HANDOFF.md`) 데이터로만 추가하고, 반드시 반증 가능하게 — 신뢰도·부패 노출·폐기 사유를 달아서.
+- **세계상 저장의 원리**: 세 기억이 이미 독립적으로 공유하는 규율을 따른다 — **시스템이 판정하지 않고 증거를 노출한다**(포식기억: `conf`·`evidence_status`·`provisional`·surface, `freshness`는 호환 표지 / 심층메모리: 타임스탬프 동반 회상 / 관용구: 판본별 실적 표시). 명사·관계가 새로 필요해지면 빈도가 증명했을 때(결정화 사다리 — 되풀이된 문장→관용구→워크플로→가이드; 관용구 = 명시 인자·반환을 가진 재사용 함수, 문법 개정 없이 기억 단위만 더한 층, 정본 `docs/IBL_IDIOM_TIER_HANDOFF.md`) 데이터로만 추가하고, 반드시 반증 가능하게 — 신뢰도·부패 노출·폐기 사유를 달아서.
 - **근거**: 지각은 수동 수용이 아니라 능동 구성이다(예측처리). 몸은 고정되고 세계는 유동한다 — 감각 양식은 진화가 고정했고 그 위의 객체는 학습이 임시로 만든다. 이 조항은 "표준과 사전" 경계의 명사판이다: 동사의 문법이 표준이고 내용어가 사전이듯, **명사에서는 몸이 표준이고 세계가 사전이다.**
 
 ---
 
 ## IBL 설계 철학 — 어휘와 가능성의 공간
 
-> IBL을 개선할 때(액션 추가/삭제/통합, 증류, 패키지 설계) **이 문서를 먼저 읽어라.**
+> IBL을 개선할 때(액션 추가/삭제/통합, 관용구 등록, 패키지 설계) **이 문서를 먼저 읽어라.**
 > "어휘를 *얼마나* 만드느냐"가 아니라 "**무엇을 위해, 언제** 만드느냐"가 핵심이다.
 
 ## 핵심 명제
@@ -594,7 +594,7 @@ IBL의 진짜 엔진은 액션 목록이 아니라 `>>`(순차) `&`(병렬 — �
 4. **특수보다 보편 우선**: §4의 "기존 단어로 되면 만들지 마라"의 따름정리 — 이미 있는 *특수* 액션도 보편 액션이 *같은 접근*을 제공하면 보편으로 흡수하고 특수를 쳐낸다. (출력이 비슷해도 접근이 다르면 별개.)
 5. **land-grab 금지**: 보편어(`price`·`news`)는 보편 동작에만. 분야 액션이 보편어를 점유하면 인간이 못 맞힌다 — 분야가 이름에 드러나야.
 
-> 이름을 바꾸는 정리(rename)는 *방출/교재 표면(meta.yaml·프롬프트·tool.json·운영데이터·코퍼스)을 모두 새 이름으로 옮긴 뒤* 옛 이름 별칭을 **은퇴**시켜 단일 어휘를 유지한다. 영구 별칭은 모순을 쌓는 임시방편이다.
+> 이름을 바꾸는 정리(rename)는 *방출/교재 표면(meta.yaml·프롬프트·tool.json·운영데이터)을 모두 새 이름으로 옮긴 뒤* 옛 이름 별칭을 **은퇴**시켜 단일 어휘를 유지한다. 영구 별칭은 모순을 쌓는 임시방편이다.
 
 ## 4.6 몸-노드는 *열린 계급*, 통화 변환자는 *닫힌 계급* — 그래서 별도 `table` 노드
 
@@ -631,25 +631,24 @@ IBL의 진짜 엔진은 액션 목록이 아니라 `>>`(순차) `&`(병렬 — �
 
 > 옛 교훈(태그-only 시절): "engines에 이질적인 게 있다"는 관찰은 옳았고, 처음엔 *이름 이전*(화장+코퍼스 비용) 대신 태그·계약·문서로 그 다름을 *드러내는* 것으로 족하다고 봤다. 그러나 노드 on/off 요구가 생기자 태그로는 못 긋는 경계(끄기 단위)가 필요해져 결국 별도 노드로 승격했다 — 분류의 실효는 *기계가 그 구분에 작용할 때* 생긴다는 원리는 그대로다. 여기선 "작용"이 노드 토글이었다.
 
-## 5. *용례 증류*와 *단어 주조*를 혼동하지 마라
+## 5. *조합 굳히기*와 *단어 주조*를 혼동하지 마라
 
 | | 무엇 | 사전을 늘리나 | 트리거 |
 |---|---|---|---|
-| **용례(example) 증류** | 의도 → 어떤 *기존 단어*를 쓰나 | ❌ 안 늘림 | 새 의도여도 OK (조합 유창함을 가르침). 해마가 함 |
+| **조합 굳히기** (관용구·얼린 스크립트) | 되풀이되는 의도에 *기존 단어*의 조합으로 이름을 붙임 | ❌ 안 늘림 | 되풀이가 증명되면 OK. 등록은 명시적으로(§7.5) |
 | **단어(action) 주조** | 새 명명 액션 생성 | ✅ 늘림 | §4 엄격 기준만 |
 
-→ 빈도/낮은 해마 점수 트리거는 **용례 증류엔 적합, 단어 주조엔 부적합.** 같은 잣대로 보지 마라.
+→ 빈도 트리거는 **조합 굳히기엔 적합, 단어 주조엔 부적합.** 같은 잣대로 보지 마라.
 
-### 새 액션/op는 네 얼굴이 함께 살아야 한다
+### 새 액션/op는 세 얼굴이 함께 살아야 한다
 
 | 얼굴 | 정본 | AI에게 가르치는 것 |
 |---|---|---|
 | **몸** | handler 구현 + `_OP_DISPATCHERS` | 실제로 실행되는가 |
-| **사전** | `description` + `ops.values` | 카탈로그에서 무엇이 가능한가 |
-| **교재** | `ibl_usage.db`의 자연어→IBL 용례 + 재학습용 데이터 | 어떤 표현에서 이 액션/op를 떠올리는가 |
+| **사전** | `description` + `ops.values` + `params` | 카탈로그에서 무엇이 가능하고 어떻게 부르는가 |
 | **관측** | `ibl_param_shapes.json` + fixture 반환 shape | 어떤 인자와 반환 열을 실제로 쓰는가 |
 
-`target_description`과 `tool_json.input_schema`에 인자를 자세히 적어도 그것만으로 에이전트의 IBL 카탈로그에 인자명이 실리는 것은 아니다. 런타임 카탈로그는 `ibl_access.render_action_line()`이 `description`·`ops.values`를 방출하고, `⟨인자: …⟩`는 코퍼스와 실행 로그에서 **관측된 키**만 `ibl_param_sweep.py`가 만든다. 같은 규율로 `⟨동반: …⟩`(그 낱말 뒤에 실제로 이어진 낱말)은 `ibl_partner_sweep.py`가 만든다 — 선언이 아니라 흔적이라 새 액션은 첫 조합이 관측될 때까지 비어 있다. 따라서 새 op의 설명만 추가하면 AI는 존재는 보되 호출 모양을 몰라 범용 크롤·셸로 우회할 수 있다. 첫 등록은 자동 증류를 기다리지 말고 `data/guides/new_action_checklist.md`에 따라 다양한 manual seed를 넣고 실제 연상 프로브를 통과시킨다.
+`target_description`과 `tool_json.input_schema`에 인자를 자세히 적어도 그것만으로 에이전트의 IBL 카탈로그에 인자명이 실리는 것은 아니다. 런타임 카탈로그는 `ibl_access.render_action_line()`이 `description`·`ops.values`를 방출하고, `⟨인자: …⟩`는 실행 기록에서 **관측된 키**만 `ibl_param_sweep.py`가 만든다. 같은 규율로 `⟨동반: …⟩`(그 낱말 뒤에 실제로 이어진 낱말)은 `ibl_partner_sweep.py`가 만든다 — 선언이 아니라 흔적이라 새 액션은 첫 조합이 관측될 때까지 비어 있다. 따라서 새 op의 설명만 추가하면 AI는 존재는 보되 호출 모양을 몰라 범용 크롤·셸로 우회할 수 있다. 호출이 쓰는 인자는 `params`에 선언하고(`data/guides/new_action_checklist.md`), 계약 조회(`describe`)가 설명·인자·반환을 내는지 확인한다.
 
 ## 6. 가능성을 여는 세 가지 모드 — *큐레이션이 어디 있는가*로 고른다
 
@@ -667,7 +666,7 @@ IBL의 진짜 엔진은 액션 목록이 아니라 `>>`(순차) `&`(병렬 — �
 ### Mode C의 비용(정직하게)
 1. **모델이 문서 보고 조합할 만큼 좋아야 함.** 지저분한 API는 얇은 래퍼가 값을 함. (모델이 좋아질수록 C가 A를 잠식 — 좋은 방향.)
 2. **세밀한 *통제* 상실.** "X에 뭐든 한다"는 단일 액션은 에이전트별 제약(`allowed_nodes`)이 어렵다. 읽기/배포를 갈라야 하면 좁은 액션이 필요. **어휘화가 때로 사는 건 표현력이 아니라 권한 제어다.**
-3. 그래도 *유창함*은 용례로 누적 가능(§5).
+3. 그래도 *유창함*은 관용구·가이드로 누적 가능(§5).
 
 ## 7. 프롬프트 비용 — 어휘는 *상시 세금*, 가이드는 *주문형*
 
@@ -678,22 +677,21 @@ Cloudflare 50개를 어휘화하면 50개 설명이 *영원히 매 프롬프트*
 
 ### 7.5 관용구도 어휘다 — 상시 소개는 곧 세금 (2026-09-07 사용자 판정)
 
-`[fn:이름]` 관용구 가운데 **시스템 프롬프트에 소개되는 것**(`ibl_examples.always_on=1`)은 실질적으로 어휘다: 매 턴 세금을 물고, 모델이 이름으로 부른다. 그러므로 §7·§8이 액션에 요구하는 규율을 그대로 받는다 — **숫자를 마구 늘릴 수 없다.**
+`[fn:이름]` 관용구 가운데 **시스템 프롬프트에 소개되는 것**(소개 선정 `data/workflows/introduced.json`)은 실질적으로 어휘다: 매 턴 세금을 물고, 모델이 이름으로 부른다. 그러므로 §7·§8이 액션에 요구하는 규율을 그대로 받는다 — **숫자를 마구 늘릴 수 없다.**
 
-- **입력 함수의 제한된 축적**: 명시 inputs로 성공·원천 완료한 현재 IBL은 입력 **이름만** 함수 인자로 묶을 수 있다. 본문 AST·의존성·원 실행 출처를 검증하며 값 대입, 상수 일반화, 효과 추가는 금지한다. 기존 한 번의 반성 호출이 재사용 가치를 판단하고 이름만 제안한다. 자동 상시 소개는 하지 않으며 `always_on=0`, 새 입력의 성공 실적은 0에서 시작한다. 임의 관용구 생성·낱말 자동 작명 경로는 계속 중단한다.
-- **등록은 사람이**: 부정기로 에피소드 기억을 살펴 고른다 — `scripts/register_idiom.py`(관문은 자동 경로가 쓰던 그것 그대로: 구문·타입·서명·부를 수 있는가·개인 명사·이름 12자).
-- **등록 자격 = 코퍼스에 실릴 만한 것**: 승격은 그 이름을 부르는 용례를 해마 코퍼스에 함께 심는다. 낱말은 문장 안에 있는 모습을 본 적 있어야 실제로 불린다(교재 조합 노출률→실행 조합률 r=0.72).
-- **두 층**: `always_on=1` = 소개(어휘) / `always_on=0` = **등록만** — 이름으로 부를 수는 있으나 소개되지 않아 보통은 쓰이지 않는다. 앱 버튼처럼 명시 호출이 있는 자리가 그 층이다.
+- **함수는 명시적으로만 생긴다**: `[self:workflow]{op:"save"}`(`[def:]`) 또는 `scripts/register_idiom.py --add`. 실행 기록에서 자동으로 뽑아 등록하거나 이름을 짓는 경로는 없다.
+- **등록은 사람이**: 부정기로 에피소드 기억을 살펴 고른다 — `scripts/register_idiom.py`(관문: 구문·타입·서명·부를 수 있는가·개인 명사·이름 12자).
+- **두 층**: 소개 선정에 오른 이름 = 소개(어휘) / 그 밖 = **등록만** — 이름으로 부를 수는 있으나 소개되지 않아 보통은 쓰이지 않는다. 앱 버튼처럼 명시 호출이 있는 자리가 그 층이다. 선정은 `register_idiom.py --promote/--demote`로 바꾸며 이름에 붙는다 — 본문을 개정해도 선정은 남고, 선정을 바꿔도 정의 판본·실적은 바뀌지 않는다.
 - **함수 입력 연결**: `[def:이름]($첫인자,$다른인자){...}`의 첫 인자가 파이프 자리다. 명시 인자를 선언하고 전달하며, 본문 자유 변수에서 입력을 추측하지 않는다. 기존 저장 함수는 호환 어댑터가 원래 입력·반환 계약으로 실행한다.
 
-- **호출 교재**: 상시 항목은 `[fn:이름]{슬롯: 값} → 반환 형태` + `언제:` + 파이프 입력 자리 + 본문 지문이 맞는 `입력:` 교재를 싣는다. 입력 종류·필수 조건·실패·부분 결과·다음 값 연결에 필요한 설명은 유지한다. 긴 반환 관측 필드 목록·사용 횟수·내부 골격·조합 예제는 상시 소개에서 제외한다(2026-11-01). `⟨관측⟩`는 실행 흔적이며 보장 계약이 아니다. 전체 관측 필드는 회상·describe에, 예제는 기존 교재에 보존한다. 파이프 인자 중복 금지와 List/Record 연결 규칙은 공통 안내로 한 번만 싣는다. 계약이 부족하면 describe, 정의를 고칠 때는 실행기억 expand를 사용한다.
-- **선정·등록 입력**: `data/idioms/curated.json` → `scripts/curate_idioms.py`로 몸·서명·실재 어휘·조합 예시를 검사, `--apply --local-encoder`로 명시 반영한다. 실행 정본은 해마 원장/가지 문서이며 자동 덮어쓰지 않는다. 교재는 저장 본문과 일치할 때만 표시한다. 기존 본문 개정은 실행 이력 없는 이름에만 허용하며 SQLite 백업을 남긴다. 호출 용례는 `add_examples_batch`로 심고 전용 등록 출처의 실행 0 placeholder를 회수한다.
+- **호출 교재**: 상시 항목은 `[fn:이름]{슬롯: 값} → 반환 형태` + `언제:` + 파이프 입력 자리 + 본문 지문이 맞는 `입력:` 교재를 싣는다. 입력 종류·필수 조건·실패·부분 결과·다음 값 연결에 필요한 설명은 유지한다. 긴 반환 관측 필드 목록·사용 횟수·내부 골격·조합 예제는 상시 소개에서 제외한다(2026-11-01). `⟨관측⟩`는 실행 흔적이며 보장 계약이 아니다. 전체 관측 필드는 describe에, 예제는 기존 교재에 보존한다. 파이프 인자 중복 금지와 List/Record 연결 규칙은 공통 안내로 한 번만 싣는다. 계약이 부족하면 describe, 정의를 고칠 때는 `[self:workflow]{op:"detail"}`을 사용한다.
+- **선정·등록 입력**: 정의의 정본은 함수 원장(`data/workflows/catalog.json` + `revisions/`)이고 소개 선정은 같은 폴더의 `introduced.json`이다. 등록·개정은 `scripts/register_idiom.py`(`--add`·`--update --reason`·`--refresh`), 묶음 등록은 `scripts/register_webapp_idioms.py --seed-file`로 한다. 개정은 새 판본으로 서고 옛 판본은 원장에 남으며, 실적은 판본마다 따로 쌓인다. 호출 교재(`data/idioms/current_call_lessons.json`, 옛 `curated.json`)는 저장 본문과 일치할 때만 표시한다.
 - **선정 기준**: 중간 판단 없이 끝나는 반복 구간, 적은 인자, 앞뒤 통화 연결, 명확한 결과·실패 계약. 등록기의 40자 절감 하한은 짧은 표현을 막았으므로 호출이 더 길어지는 경우만 거절한다. 임의 본문 생성 중단·개인 명사·사건 고정값 관문은 유지한다. 입력 함수 추출은 원문의 AST 보존을 별도로 검증한다.
 - **내부 AI 호출 0**(2026-09-09 재확인): 상시 관용구 안에 원샷·AI 요약·평가 호출을 숨기지 않는다. 하위 fn·workflow·script·each·criteria까지 확인하며, 확인할 수 없는 동적 코드를 AI 없음으로 인증하지 않는다. 수동 등록 뒤 `/packages/reload`는 관용구 지도와 잎 액션 병기도 즉시 비운다. 추가 선정 3개의 입력·결과·검증은 [비-AI 관용구 확장](../../docs/IBL_IDIOM_EXPANSION_2026_09_09.md)에 기록한다.
 - **목록 조회 표현 교체(2026-09-12 사용자 선정)**: `열추려보기{목록,열,개수}`(select→take), `정렬해추리기{목록,기준,내림차순,열,개수}`(sort→take→select)를 상시 소개한다. 최근 조사·쇼핑·여행에서 반복된 조합이며 AI·저장은 없다. 운영 사용 기록이 없던 `원장에누적`·`위치마다읽기`는 명시 호출용으로 내려 소개 수 6개를 유지한다. 원래 변수와 실패·잘림 표지를 보존하고, 개수는 take의 양수/음수/0 규약을 따른다. 정의·호출 용례·강등 사유는 `data/idioms/curated.json`, 결과 계약 검증은 `backend/test_idiom_list_views_2026_09_12.py`에 있다. 모델 선택률·시간 절감은 별도 실측 대상이다.
-- **노출 지렛대 넷(2026-09-09, 사용자 지시 "1에서 4까지 전부")** — 09-09 노출 실험(54회)에서 자족형 관용구 둘은 적용 과제 6/6 에서 이름으로 불렸고 앞 통화를 파이프로 받는 위치마다읽기는 1/6 이었다. 그 갈림에서 집행한 규약: ①**자족형 서명** — 앞 통화에 기대는 관용구는 그 통화를 명시 슬롯으로 받는다(`위치마다읽기{위치, 개수, 줄수}`; 서명 개정은 `register_idiom.py --update --resign` 으로만, 옛 서명 용례를 이름으로 짚어 준다) ②**'언제'는 생산자가 아니라 입력 모양** — "grep 결과"가 아니라 "파일·줄번호 열이 있는 목록(grep·JSON·filter 결과)" ③**생산자가 다른 조합 용례** — 선정집 `examples[]` 로 심는다(같은 관문 통과). 회상이 손 조합을 먼저 보여 주면 상시 노출은 진다 ④**어휘 목록 병기** — 관용구는 어휘이므로 부록(`<ibl_idioms>`)만이 아니라 대체하는 **잎 액션 줄 바로 아래** `↳ 관용구 [fn:이름] (호출·용도: ibl_idioms)`로 상세 소개 위치만 가리킨다(2026-11-01 중복 설명 축약)(어느 낱말 옆인지는 몸의 마지막 잎 액션에서 파생, 코드에 이름 없음). `build_environment(expose_idioms=False)` 가 병기·부록을 함께 끈다(노출 실험의 비노출 조건). 결과·한계 = `docs/IBL_IDIOM_EXPOSURE_LEVERS_2026_09_09.md`.
+- **노출 지렛대 넷(2026-09-09, 사용자 지시 "1에서 4까지 전부")** — 09-09 노출 실험(54회)에서 자족형 관용구 둘은 적용 과제 6/6 에서 이름으로 불렸고 앞 통화를 파이프로 받는 위치마다읽기는 1/6 이었다. 그 갈림에서 집행한 규약: ①**자족형 서명** — 앞 통화에 기대는 관용구는 그 통화를 명시 슬롯으로 받는다(`위치마다읽기{위치, 개수, 줄수}`; 서명 개정은 `register_idiom.py --update --resign` 으로만) ②**'언제'는 생산자가 아니라 입력 모양** — "grep 결과"가 아니라 "파일·줄번호 열이 있는 목록(grep·JSON·filter 결과)" ③**생산자가 다른 조합 용례** — 호출 교재의 조합 용례로 싣는다(같은 관문 통과) ④**어휘 목록 병기** — 관용구는 어휘이므로 부록(`<ibl_idioms>`)만이 아니라 대체하는 **잎 액션 줄 바로 아래** `↳ 관용구 [fn:이름] (호출·용도: ibl_idioms)`로 상세 소개 위치만 가리킨다(2026-11-01 중복 설명 축약)(어느 낱말 옆인지는 몸의 마지막 잎 액션에서 파생, 코드에 이름 없음). `build_environment(expose_idioms=False)` 가 병기·부록을 함께 끈다(노출 실험의 비노출 조건). 결과·한계 = `docs/IBL_IDIOM_EXPOSURE_LEVERS_2026_09_09.md`.
 
-- **노출 조정(2026-09-21 사용자 선정)**: 최근 72시간에 호출이 없던 `고치고확인하기`·`미처리만고르기`는 등록과 명시 호출을 유지하고 상시 지도·잎 액션 병기에서 제외한다. `직전보고서찾아읽기`는 전역 노출로 올리지 않고 [AI 동향 보고서 가이드](../guides/ai_trend_report.md)에서 소개한다. 파일명 순서·앞 160줄 계약과 추가 열람·첫 작성 처리를 함께 안내한다. 노출 원장은 `data/idioms/curated.json`과 운영 `always_on`을 맞춘다.
+- **노출 조정(2026-09-21 사용자 선정)**: 최근 72시간에 호출이 없던 `고치고확인하기`·`미처리만고르기`는 등록과 명시 호출을 유지하고 상시 지도·잎 액션 병기에서 제외한다. `직전보고서찾아읽기`는 전역 노출로 올리지 않고 [AI 동향 보고서 가이드](../guides/ai_trend_report.md)에서 소개한다. 파일명 순서·앞 160줄 계약과 추가 열람·첫 작성 처리를 함께 안내한다.
 - **노출 조정(2026-11-12 사용자 선정)**: 10-29~11-12 사용 에피소드 362건에서 호출이 0회였던 `좁혀서읽기`·`열추려보기`·`정렬해추리기`는 등록과 명시 호출을 유지하고 상시 지도에서 제외한다. `주소마다읽기`는 같은 기간 손 조합 244회 대 호출 10회여서 서명을 개정했다 — 주소 문자열 목록, 4병렬, 선택 인자 `길이`(페이지당 앞부분 한 행), 수집 단계 실패의 주소별 보고(`ok`·`sources`). 입력 목록 자체의 실패·잘림은 종전대로 거절한다. `검색묶음추리기`는 상시 소개로 올리고 `기간`을 선택 인자(기본 0=제한 없음, 질의별 `days`)로 고쳤다 — 게시일을 주지 않는 출처는 기간을 거절한다. 호출 교재는 `data/idioms/current_call_lessons.json`, 경계 시험은 `backend/test_exposed_idiom_boundaries.py`·`scripts/test_ai_trend_idioms.py`, 집계 근거는 2026-11-12 감사(궤적 `ibl.started`·`supervision.tool.started`)다.
 
 `미처리만고르기`는 다시 상시 소개한다. 같은 키의 첫 후보를 남기고 이미 처리한 키를 제외하며 후보의 순서를 보존한다. 자료의 개정판도 새 후보로 다루려면 식별자와 판본을 복합 키로 쓴다. `검색묶음추리기`에 선택 인자 `순서기준`을 주면 수집한 후보를 모두 유지하면서 읽을 순서를 정할 수 있다. [검색 가이드](../guides/web_search.md)
@@ -727,11 +725,11 @@ Cloudflare 50개를 어휘화하면 50개 설명이 *영원히 매 프롬프트*
 새 기능/도구를 IBL에 넣을지 고민될 때, 순서대로:
 
 1. **좋은 외부 어휘(API/SDK/CLI)가 이미 있나?** → 있으면 **Mode C**(접근 액션 1개 + 가이드). 재어휘화 금지.
-2. **기존 IBL 단어 + 조합으로 *짧게* 표현되나?** → 되면 **그냥 조합**(단어 만들지 마라). 자주 쓰면 *용례*로만 증류.
+2. **기존 IBL 단어 + 조합으로 *짧게* 표현되나?** → 되면 **그냥 조합**(단어 만들지 마라). 자주 쓰면 *관용구*로 굳힌다(§7.5).
 3. **고유 접근(키·하드웨어·계정)을 여나?** → 열면 **Mode A**(어휘화). 차원을 추가하니까.
 4. **길고 깨지기 쉬운 고정 조합인가?** → 맞고 *안 변하면* Mode A(신뢰성 압축). *변하면* Mode B/조합(유연성 유지).
 5. **일회성 신규 로직인가?** → **Mode B**(코드).
-6. 어느 경우든 **유창함은 용례로 누적**(해마)하되 **사전은 최소로.** 조합이 흡수한 단어는 *쳐내라.*
+6. 어느 경우든 **유창함은 관용구·가이드로 누적**하되 **사전은 최소로.** 조합이 흡수한 단어는 *쳐내라.*
 
 **한 줄 요약: 외부 어휘는 빌리고(C), 기존 단어로 되면 조합하고(B/조합), 고유 접근·취약 고정 조합에만 단어를 만들어라(A) — 그리고 사전은 늘 가꿔라.**
 
@@ -743,11 +741,8 @@ Cloudflare 50개를 어휘화하면 50개 설명이 *영원히 매 프롬프트*
 
 YouTube는 `limbs:youtube`의 search/info/transcript/languages/channel/summarize/play/add/skip/seek/queue/stop/download/relay로 제공한다. 기본은 search이며 조회·재생의 효과와 반환은 op별로 선언한다. `ops.runs_on`을 쓰는 액션은 기본 `runs_on:anywhere`로 각 몸의 사전에 남기고, op별로 실행 위치를 제한한다. 폰의 검색·재생·큐는 로컬, PC 전용 조회·요약·다운로드·릴레이는 허브로 위임한다.
 
-라디오는 `limbs:radio`의 search/stations/play/stop/status/volume/favorite_*로,
 CCTV·공개 웹캠은 `limbs:cctv`의 search/nearby/open/capture/stats/refresh로 제공한다.
-라디오 stations는 현재 한국 방송사만 지원한다(country 생략/KR). CCTV nearby의
-`source:"windy"`는 공급처 선택이다. op 생략 시 기존 재생 의미(radio=play, cctv=open)를 유지한다.
-회원 라디오 검색은 허브, 재생 제어는 회원 기기, 즐겨찾기는 주인 전용이다.
+nearby의 `source:"windy"`는 공급처 선택이다. op를 생략하면 open을 실행한다.
 `ops.lands_on`은 실행 목적지(hub/body) 또는 회원 비공개(false)를 선언하며 빌드·실행이 함께 검증한다.
 
 ## 액션 카테고리
@@ -788,7 +783,7 @@ CCTV·공개 웹캠은 `limbs:cctv`의 search/nearby/open/capture/stats/refresh�
 - **지표어(indexical) 감각** (2026-07-22): `sense:here`(현재위치)·`sense:see`(카메라)·`sense:listen`(마이크)는 phone_only 를 벗었다 — 뜻은 몸 독립이고("지금 나 어디?") *어떻게 답하나*만 몸마다 다르다(폰=GPS/카메라, 데스크톱=`desktop_av` 프로브). 하드웨어가 없으면 거짓말 대신 `no_hardware` 로 정직하게 통화를 돌려준다. `sense:phone`(알림 피드)은 폰이 보내는 입력이라 별개.
 - **파일 듣기** (2026-09-10): `[sense:listen]{path}`는 파일 전사, `{path, question}`은 소리 내용 분석, `{path, op:"inspect"}`는 원본 신호 검사다. path 생략 시 기존 마이크 동작. 파일에 마이크는 불필요하며 실행·감독은 같은 구간 분석 증거를 재사용한다. [오디오 듣기 가이드](../guides/audio_listen.md).
 <!-- RUNS_ON:START -->
-- 현 분포: `anywhere` 124 · `pc_only` 46 · `phone_only` 1. (빌드 파생 — 손 수정 금지)
+- 현 분포: `anywhere` 124 · `pc_only` 45 · `phone_only` 1. (빌드 파생 — 손 수정 금지)
 <!-- RUNS_ON:END -->
 
 **분산 IBL — 액션이 실행 단위(폰↔맥 연합)**: 폰 프로파일에서 엔진(`ibl_engine.execute_ibl`)은 폰서 못 도는 액션을 거부하지 않고 **맥에 단건 위임**(`_forward_to_mac` ↔ 맥→폰 `forward_to_phone` 대칭). 이 chokepoint를 합성 code(`&`/`>>`/`??`)의 각 leaf가 거치므로 **혼합 code도 액션별로 쪼개져** 일부는 폰·일부는 맥서 실행되고 결과가 한 봉투로 결합된다(예: `[sense:weather] & [sense:world_bank]` → weather=폰·world_bank=맥). 맥 도달=`INDIEBIZ_MAC_URL`+`INDIEBIZ_MAC_PASSWORD`(원격 런처 세션), 미설정이면 graceful 에러. **맥→폰 도달(2026-06-17 라이브)**=`INDIEBIZ_PHONE_URL`+`INDIEBIZ_PHONE_TOKEN`: 폰 `phone_api` 미들웨어가 비localhost 요청에 `X-Phone-Token`을 검증(hmac.compare_digest, localhost=WebView 자기접속은 통과), 맥 `forward_to_phone`가 그 토큰을 자동 동봉. 폰 백엔드는 **앱 UI 없이 상주**(`AgentForegroundService`가 `App.ensureBackend()` 기동·START_STICKY·부팅 재기동)하고 **토큰이 있을 때만 `0.0.0.0`(LAN) 바인드**(노출과 인증을 한 묶음 — 토큰 없으면 `127.0.0.1` 전용). 빌린 산출 파일은 `_pull_remote_artifacts`로 양방향 회수(맥←phone_only·폰←mac_only). 보안: 양방향 게이트(맥→폰=토큰/폰→맥=HTTPS 터널+런처 비번), 인터넷 비노출(폰=LAN 한정), caveat=맥→폰 LAN 평문 HTTP(가정 WPA2 저위험·공용 WiFi 금지). 폰=몸(센서·신원·렌더) 자급·머리(연산)는 맥 연합 — 클라이언트-서버 아니라 주권 피어들의 협력(미래 피어=같은 뼈대+허가 층).
@@ -807,11 +802,11 @@ CCTV·공개 웹캠은 `limbs:cctv`의 search/nearby/open/capture/stats/refresh�
 ### 핵심 노드 분류
 
 <!-- IBL_STATS:START -->
-총 **171 액션** — sense 39 · self 58 · limbs 13 · others 20 · engines 19 · table 22
+총 **170 액션** — sense 39 · self 58 · limbs 13 · others 20 · engines 18 · table 22
 <!-- IBL_STATS:END -->
 (위 줄은 빌드가 레지스트리에서 재생성 — 손 수정 금지)
 
-(2026-08-16 **`table:rename`·`table:flatten` 신설** — 관계대수 ρ(rename)와 unnest(flatten). rename 은 *소스가 다른 통화를 join 하기 전에 키를 맞추는* 자리를 메우고, flatten 은 `[table:each]` 가 낸 중첩 결과를 한 판으로 모은다. 둘이 붙어 통화 대수가 닫힌 계급으로 완결 → 142에서 **144**. 이전: 2026-08-15 **연락처를 이웃의 op 로 흡수**: `others:contact` 은퇴 → `[others:neighbor]{op: "contact_add"|"contact_update"|"contact_delete"}`. 근거는 구조다 — contact 에는 **list op 이 없었고**(연락처는 neighbor detail 안에 실려 나온다) 전 op 가 부모 id(neighbor_id) 또는 자식 id(contact_id)를 요구했다 = 대등한 원장이 아니라 **자식 컬렉션**. `self:ledger` 의 item 이 add_image/remove_image 를 자기 op 로 갖는 것과 같은 모양. ★`self:ledger{store:"contact"}` 로 접지 않은 이유: store 축은 *대등한 원장*의 축인데 연락처는 대등하지 않다 — 넣었으면 store 가 거짓말을 시작했을 것이다. ★`others:neighbor` 자체는 유지 — `others`(타자) 노드 축이 실질 정보를 나르므로 `self:ledger` 로 옮기면 "이웃은 나다"가 된다. 코퍼스 0행(이관 없음)·메신저 계기 템플릿 2건 재배선 → 143에서 142. 이전: **지역정보 3형제 은퇴**: `sense:search_local`·`sense:local_query`·`self:local_save` + local-info 패키지 삭제. ★`search_local` 은 중복이자 **이미 죽어 있었다** — `[sense:search]{source:"naver", type:"cafe"}` 가 같은 일을 하고(라이브 대조: 후계 3건 vs 은퇴어 0건, 스크래핑 정지) 계수 19는 "호출됐다"이지 "결과를 냈다"가 아니었다. `local_save` 는 유일한 쓰기 경로인데 계수 0이고 수집 트리거가 없어 원장이 9개월 정지(최신 글 2025-11) → `local_query` 는 얼어붙은 39행을 읽고 있었다. ★부수 수리: 합성 용례 생성기 3종이 `local`(지역)을 **로컬 파일**로 오해해 `[self:local_save]{path:...}` 를 파이프 싱크로 쓰고 있었다(그 액션은 path 를 안 읽는다) → 정본인 `[self:write]` 로 교정(10건). 코퍼스 16행 중 5행은 search naver/cafe 로 이관, 11행은 후계어 없어 삭제. ★`area` 기본값이 `"오송"` 으로 하드코딩돼 있었다 — 세계의 명사가 코드에 박힌 "명사의 자리" 위반의 순수한 형태(패키지와 함께 소멸) → 146에서 143. 이전: **사업 원장 통합**: `self:business`·`business_item`·`business_document`·`work_guideline` → **`[self:ledger]{store, op}`**. 헌법 "명사의 자리" 집행 — 비즈니스·아이템·문서·지침은 *세계의 명사*라 어휘 이름이 아니라 데이터(store 라벨)가 나른다. 조항은 2026-08-06 선포인데 이 어휘들은 06-12 부터 있어 소급된 적이 없었다. ★store 는 Object Type 선언이 아닌 자유 라벨이라 "선행 명사 스키마 금지"와 충돌하지 않는다. ★저장 구조 무변경(사용자 판정): 기존 테이블로 라우팅만, 데이터 이관 0. ★부수 이득: `save`(business·item)와 `update`(document·guideline)가 같은 연산인데 이름만 달랐다 → `save` 통일. store 에 없는 op 는 가능한 op 를 알려주며 명시 거절. 코퍼스 41행 이관 → 149에서 146. 이전: **라디오 재생 제어 흡수**: `[limbs:player_status]`·`[limbs:volume]` 은퇴 → `[limbs:radio]{op:"status"|"volume"}`. 둘 다 desc 는 "음악·라디오"라고 선언하면서 구현은 라디오 모듈 전역만 만졌다(`limbs:explorer` 의 "Finder" 거짓말과 같은 부류 — 그건 이미 은퇴 사유였다). volume 의 "mpv IPC" 도 거짓(구현 docstring 이 "mpv 재시작 방식"). ★`limbs:radio_favorite` 는 **접지 않았다** — 즐겨찾기는 원장 CRUD 라 재생 제어와 `op` 축의 의미가 다르다(섞으면 한 축이 두 개념을 나른다). 코퍼스 11행 이관 시 곡/노래 의도 3행은 라디오가 아니라 `[limbs:youtube]{op:"queue"}` 로 정직 재배선(거짓 desc 를 보고 쓰인 행들 — 08-15 1차 "파인더→os_open" 선례). ⏳잔여 갭: 로컬 음악 재생 상태는 표면 `<audio>` 가 쥐고 있어 보고할 액션이 없다 → 151에서 149. 이전: 2026-08-15 **고차 문장**: `[table:each]{do, as, limit, on_error}` 신설 — 문장을
+(2026-08-16 **`table:rename`·`table:flatten` 신설** — 관계대수 ρ(rename)와 unnest(flatten). rename 은 *소스가 다른 통화를 join 하기 전에 키를 맞추는* 자리를 메우고, flatten 은 `[table:each]` 가 낸 중첩 결과를 한 판으로 모은다. 둘이 붙어 통화 대수가 닫힌 계급으로 완결 → 142에서 **144**. 이전: 2026-08-15 **연락처를 이웃의 op 로 흡수**: `others:contact` 은퇴 → `[others:neighbor]{op: "contact_add"|"contact_update"|"contact_delete"}`. 근거는 구조다 — contact 에는 **list op 이 없었고**(연락처는 neighbor detail 안에 실려 나온다) 전 op 가 부모 id(neighbor_id) 또는 자식 id(contact_id)를 요구했다 = 대등한 원장이 아니라 **자식 컬렉션**. `self:ledger` 의 item 이 add_image/remove_image 를 자기 op 로 갖는 것과 같은 모양. ★`self:ledger{store:"contact"}` 로 접지 않은 이유: store 축은 *대등한 원장*의 축인데 연락처는 대등하지 않다 — 넣었으면 store 가 거짓말을 시작했을 것이다. ★`others:neighbor` 자체는 유지 — `others`(타자) 노드 축이 실질 정보를 나르므로 `self:ledger` 로 옮기면 "이웃은 나다"가 된다. 코퍼스 0행(이관 없음)·메신저 계기 템플릿 2건 재배선 → 143에서 142. 이전: **지역정보 3형제 은퇴**: `sense:search_local`·`sense:local_query`·`self:local_save` + local-info 패키지 삭제. ★`search_local` 은 중복이자 **이미 죽어 있었다** — `[sense:search]{source:"naver", type:"cafe"}` 가 같은 일을 하고(라이브 대조: 후계 3건 vs 은퇴어 0건, 스크래핑 정지) 계수 19는 "호출됐다"이지 "결과를 냈다"가 아니었다. `local_save` 는 유일한 쓰기 경로인데 계수 0이고 수집 트리거가 없어 원장이 9개월 정지(최신 글 2025-11) → `local_query` 는 얼어붙은 39행을 읽고 있었다. ★부수 수리: 합성 용례 생성기 3종이 `local`(지역)을 **로컬 파일**로 오해해 `[self:local_save]{path:...}` 를 파이프 싱크로 쓰고 있었다(그 액션은 path 를 안 읽는다) → 정본인 `[self:write]` 로 교정(10건). 코퍼스 16행 중 5행은 search naver/cafe 로 이관, 11행은 후계어 없어 삭제. ★`area` 기본값이 `"오송"` 으로 하드코딩돼 있었다 — 세계의 명사가 코드에 박힌 "명사의 자리" 위반의 순수한 형태(패키지와 함께 소멸) → 146에서 143. 이전: **사업 원장 통합**: `self:business`·`business_item`·`business_document`·`work_guideline` → **`[self:ledger]{store, op}`**. 헌법 "명사의 자리" 집행 — 비즈니스·아이템·문서·지침은 *세계의 명사*라 어휘 이름이 아니라 데이터(store 라벨)가 나른다. 조항은 2026-08-06 선포인데 이 어휘들은 06-12 부터 있어 소급된 적이 없었다. ★store 는 Object Type 선언이 아닌 자유 라벨이라 "선행 명사 스키마 금지"와 충돌하지 않는다. ★저장 구조 무변경(사용자 판정): 기존 테이블로 라우팅만, 데이터 이관 0. ★부수 이득: `save`(business·item)와 `update`(document·guideline)가 같은 연산인데 이름만 달랐다 → `save` 통일. store 에 없는 op 는 가능한 op 를 알려주며 명시 거절. 코퍼스 41행 이관 → 149에서 146. 이전: **라디오 재생 제어 흡수**: `[limbs:player_status]`·`[limbs:volume]` 은퇴 → 당시 라디오의 상태·음량 op. 둘 다 desc 는 "음악·라디오"라고 선언하면서 구현은 라디오 모듈 전역만 만졌다(`limbs:explorer` 의 "Finder" 거짓말과 같은 부류 — 그건 이미 은퇴 사유였다). volume 의 "mpv IPC" 도 거짓(구현 docstring 이 "mpv 재시작 방식"). ★`limbs:radio_favorite` 는 **접지 않았다** — 즐겨찾기는 원장 CRUD 라 재생 제어와 `op` 축의 의미가 다르다(섞으면 한 축이 두 개념을 나른다). 코퍼스 11행 이관 시 곡/노래 의도 3행은 라디오가 아니라 `[limbs:youtube]{op:"queue"}` 로 정직 재배선(거짓 desc 를 보고 쓰인 행들 — 08-15 1차 "파인더→os_open" 선례). ⏳잔여 갭: 로컬 음악 재생 상태는 표면 `<audio>` 가 쥐고 있어 보고할 액션이 없다 → 151에서 149. 이전: 2026-08-15 **고차 문장**: `[table:each]{do, as, limit, on_error}` 신설 — 문장을
 값으로 받는 유일한 변환자. 같은 날 M1 로 문장 자리의 이름을 `do` 하나로 통일[trigger.pipeline·
 workflow.steps·schedule.pipeline·manage_events.event_action·delegate.steps 를 `do` 별칭으로 흡수 —
 핸들러 읽기키는 불변]. 정본 docs/HIGHER_ORDER_SENTENCE_DESIGN.md → 150에서 151. 이전: 2026-08-05 영상 어휘 정리: engines:html_video·engines:remotion 은퇴[영상의 정본 경로=`[self:deck]{op:"video"}` 덱→나레이션 MP4 결정화, 합성 파이프라인은 함수층 잔류·remotion-video 패키지 not_installed] → 152에서 150. 같은 날 슬라이드 어휘 일원화: engines:slide·slide_shadcn→`[self:slide]{op:"create"}`[lecture_id 미지정=스크래치 덱, aesthetic 관통] → 154에서 152. 같은 날 2b: search_books→`book{source:"google"}` 흡수[classic 은 서지↔원문 동음이의로 병합 금지 판정] → 155에서 154. 같은 날 2단계: 검색 5액션[search_ddg/naver/gnews/hn/guardian]→`search{source}` 하나 — web-kr 패키지 은퇴[naver 흡수]·guardian 은 study→web 이주 → 159에서 155. 같은 날 1단계: fs_query→file_find 메타 모드·self:agents→others:agents·run_pipeline→workflow{op:run}·image_critic→image_read{op:critic}·output op:file→write[파이프 싱크 겸용] 흡수 → 163에서 159. 이전: 웹앱 등기부[self:webapp] 추가 → 162에서 163. 이전: 몸 부탁[others:ask]·USB 손발[self:limb·limbs:guestpc]·신문 발행 결정화[engines:newspaper]·내 음악[self:music] 추가 → 157에서 162. 이전: 공개 표면 가족[others: portal/showcase/family_news/bulletin/publish/follow]·숙박/개체해소/중고[sense: stay/entity/used]·공급망 게이트[self:install_lib]·아이콘[engines:icon] → 157. 이전: engines 변환자/emitter 13종을 신규 `table` 노드로 분리(2026-06-30, 노드 5→6). 이전: `self:package` 생애주기 어휘 → 143).
@@ -821,7 +816,7 @@ workflow.steps·schedule.pipeline·manage_events.event_action·delegate.steps �
 | 노드 | 역할 | 대표 액션 |
 | --- | --- | --- |
 | `self` | 파일·문서·시트·기억·원장·작업·저장 프로그램 관리 | read, write, document, sheet, memory, forage, ledger, script, task, workflow |
-| `limbs` | 기기·브라우저와 미디어 대상의 조회·조작 | browser, screen, android, phone, guestpc, youtube, radio, cctv |
+| `limbs` | 기기·브라우저와 미디어 대상의 조회·조작 | browser, screen, android, phone, guestpc, youtube, cctv |
 | `sense` | 외부 정보와 몸별 감각의 획득 | search, crawl, stock, realty, paper, researcher, phone, here, listen, see |
 | `others` | 위임·소통·이웃·공개 표면 | delegate, ask, messages, feed, neighbor, portal, publish |
 | `engines` | 이미지·음성·웹 등 생성 | image_gemini, image_read, icon, newspaper, web, tts |
@@ -863,7 +858,7 @@ workflow.steps·schedule.pipeline·manage_events.event_action·delegate.steps �
 
 ### 수족 노드 — limbs (장치 제어 + 미디어 재생)
 
-구성: browser·screen·android·phone·guestpc 등 기기 제어와 youtube·radio·cctv 등 대상별 조회·조작. 정확한 op·실행 위치는 레지스트리의 액션/연산 계약을 따른다.
+구성: browser·screen·android·phone·guestpc 등 기기 제어와 youtube·cctv 등 대상별 조회·조작. 정확한 op·실행 위치는 레지스트리의 액션/연산 계약을 따른다.
 
 | 주요 액션 | 설명 | 예시 |
 |----------|------|------|
@@ -874,7 +869,6 @@ workflow.steps·schedule.pipeline·manage_events.event_action·delegate.steps �
 | `android` | 안드로이드 폰 화면 조작 (op: snapshot/tap/type/swipe/key/long_press/open_app) — snapshot으로 요소 읽고 ref/좌표로 탭. 집 PC=ADB+uiautomator(USB), 폰 자신=네이티브 AccessibilityService(USB 불필요, 한글은 ACTION_SET_TEXT라 IME 불필요). 핸들러가 INDIEBIZ_PROFILE로 분기 | `[limbs:android]{op: "snapshot"}` → `{op: "tap", query: "전송"}` |
 | `youtube` (channel) | YouTube 동영상·채널 조회 (op 분기). `channel`은 `handle`·`url`·`channel_id` 중 하나를 받음 | `[limbs:youtube]{op: "channel", handle: "@YouTube", limit: 3}` |
 | `youtube` (play) | 유튜브 재생 | `[limbs:youtube]{op: "play", url: "유튜브 링크"}` |
-| `radio` | 방송국 탐색·재생·즐겨찾기 | `[limbs:radio]{op:"stations"}` / `[limbs:radio]{op:"play", station_id:"kbs_coolfm"}` |
 | `cctv` | 카메라 탐색·열기·캡처·소스 관리 | `[limbs:cctv]{op:"search", query:"광화문"}` / `[limbs:cctv]{op:"stats"}` |
 | `youtube` (download) | 유튜브 미디어 다운로드 | `[limbs:youtube]{op: "download", url: "유튜브 링크"}` |
 
@@ -951,7 +945,7 @@ workflow.steps·schedule.pipeline·manage_events.event_action·delegate.steps �
 - **리모컨 의미론(2026-06-11 사용자 결정):** 부작용이 집 PC에서 일어나는 계기(라디오·유튜브뮤직 재생, 신문 띄우기)도 원격 노출 OK — `note:`로 "집 PC에서 실행됩니다" 경고만 명확히. 폰-로컬 실행은 폰 네이티브 배포의 일이므로 섞지 말 것.
 - `GET /launcher/instruments`가 app: 블록을 모아 계기 매니페스트로 자동 파생 (api_launcher_web._derive_instruments).
 - 정합성은 `build_ibl_nodes.py --check`의 `validate_app_blocks`가 정적 차단 (참조 액션 실존·$key↔inputs·view 어휘·계기 그룹·템플릿 판본) + 판본 2 앱-템플릿 컴파일 가드.
-- app: 블록은 에이전트 프롬프트에 직렬화되지 않는다 (프롬프트 비용 0). 해마 용례·임베딩과도 무관 — 에이전트가 호출하는 어휘가 아니라 표면이 읽는 선언이다.
+- app: 블록은 에이전트 프롬프트에 직렬화되지 않는다 (프롬프트 비용 0) — 에이전트가 호출하는 어휘가 아니라 표면이 읽는 선언이다.
 - 전체 어휘 명세: `docs/REMOTE_APP_GENERIC_RENDERER_PLAN.md`.
 
 ---
@@ -959,15 +953,6 @@ workflow.steps·schedule.pipeline·manage_events.event_action·delegate.steps �
 ## IBL 건강 유지·확인 시스템
 
 IBL은 단순하다 — 액션 한 항목 = **세 얼굴(src 정의 ↔ tool.json 스키마 ↔ handler 구현)이 일치**하고, 자기 `returns:` 역할의 통화 계약을 지키는 것. 그래서 건강도 단순하게 — **어휘를 쓸 때 만들고, 커밋 때 강제하고, 하루 한 번 회귀 그물로 확인.** 폴링 sweep도, AI 턴도 없다(전부 AI 0). (2026-06-27 단순화)
-
-### 용례는 계약에 기대어 있다 — 재검토 관문 (2026-09-18)
-
-실행기억의 용례는 "이 의도엔 이 문장"이라는 주장이고 그 주장은 액션의 **행동**에 기댄다. 행동이 바뀌면 용례는 구문·인자·타입·어휘 생존이 전부 초록인 채 거짓이 된다 — 09-17 전수 정독의 H 부류 27건(`[self:memory]{op:"save"}` 가 저장을 그만둔 뒤에도 "기억해둬"에 회상되던 15건, 결제 알림 전용이 된 `sense:phone` 의 카톡·문자 용례)이 그랬고, 그 변화는 전부 사전의 계약 필드에 드러나 있었다.
-
-- 원장 `data/ibl_example_review.json` 이 액션마다 **계약 필드의 지문**을 든다(description·target_description·implementation·returns·returns_variants·target_key·params·aliases·ops·side_effect·runs_on·router·tool). 예산·표시용 필드는 계약이 아니다.
-- `build_ibl_nodes.py --check`(= pre-commit)가 지금의 지문과 대조해, 달라진 액션이 있으면 **바뀐 필드와 그 액션을 쓰는 로컬 용례 수**를 말하고 실패한다.
-- 절차: `python3 scripts/iblbuild_example_review.py --show node:action` 으로 용례를 읽는다 → 거짓이 된 것을 고치거나 지운다(`add_examples_batch`·판정표) → `--ack node:action` 으로 원장을 올려 **원장도 같이 스테이지**한다. 빌드는 원장을 쓰지 않는다 — 읽었다는 서명은 읽은 쪽이 남긴다.
-- 못 잡는 것: 사전은 그대로인데 핸들러만 바뀐 변화. 그 자리는 "어휘 변경 시 문서 표면 갱신 의무"(`new_action_checklist.md`)가 막는다.
 
 ### 건강의 두 종류
 
@@ -1005,9 +990,9 @@ IBL은 단순하다 — 액션 한 항목 = **세 얼굴(src 정의 ↔ tool.jso
 
 가이드가 절차를 나르고, `--check`가 빠질 수 없는 부분을 강제한다:
 - **생성**: `data/guides/new_action_checklist.md` — 0.5단계(역할·통화 계약) + 2.5단계(fixture 한 줄 추가).
-- **가르치기**: 같은 체크리스트의 해마 단계 — `.venv`에서 `_load_model_sync()` 후 `add_examples_batch` 단일 경로로 자연어 변형·op·인자·조합 용례를 넣고, 재학습용 데이터에도 남긴다. 이어 `scripts/ibl_param_sweep.py`로 관측 인자 표면을 갱신하고 실제 연상 검색을 확인한다. **빌드 통과는 실행 가능성, 연상 프로브는 사용 가능성**을 각각 증명한다.
-- **라이브 반영**: `build_ibl_nodes.py`가 중앙 레지스트리·tool.json·문서 마커를 파생한다. `/packages/reload`는 `handler.py`만 교체하므로 미분리 `tool_*.py`·서브모듈 변경에는 백엔드 재기동이 필요하다. 별도 등록된 순수 변환 부품은 사본 검사·정본 반영·불변 판본 활성화를 거쳐 다음 호출에 재기동 없이 적용한다. 현재 지원과 검증은 [작업 지속·부분 수리 §9·10](../../docs/TASK_CONTINUOUS_REPAIR_DESIGN_2026_10_31.md#9-2026-10-31-첫-구현)를 따른다.
-- **삭제**: `data/guides/action_removal.md` — src·tool.json·handler·**fixture** 줄 + 해마·건강기록 정리.
+- **인자 표면**: 실행 뒤 `scripts/ibl_param_sweep.py`가 관측 인자 표면을 갱신한다. 계약 조회(`describe`)로 설명·인자·반환을 확인한다.
+- **라이브 반영**: `build_ibl_nodes.py`가 중앙 레지스트리·tool.json·문서 마커를 파생한다. `/packages/reload`는 `handler.py`만 교체하므로 미분리 `tool_*.py`·서브모듈 변경에는 백엔드 재기동이 필요하다. 에이전트 턴이 고친 패키지·어휘 원천은 `[self:patch]{op:"apply"}`로 확정한 뒤 세대 교체로 운영에 오른다(재기동 없는 부분 게시 경로는 2026-12-03에 없앴다 — [한 길 설계](../../docs/SELF_REPAIR_ONE_PATH_DESIGN_2026_12_03.md)).
+- **삭제**: `data/guides/action_removal.md` — src·tool.json·handler·**fixture** 줄 + 건강기록 정리.
 - 절차서·처리 플레이북: `docs/IBL_MAINTENANCE_MANUAL.md`.
 
 ### 수동 점검
@@ -1110,9 +1095,9 @@ unknown 효과는 자동 재사용/재시도하지 않는다. 권한·재개·�
 passed는 그 조건의 검사 결과이며 저장 재독만으로 내용의 정답을 보증하지 않는다.
 
 등록 Script·저장 함수의 재사용 후보를 인지 입력에 별도로 자동 주입하지 않는다.
-필요한 부품은 기존 검색·목록·상세 조회와 실행기억으로 찾고 check/run으로 적합성을 검증한다. 저장 함수는 소스·계약·의존 지문을
+필요한 부품은 기존 검색·목록·상세 조회로 찾고 check/run으로 적합성을 검증한다. 저장 함수는 소스·계약·의존 지문을
 함께 저장한다. 실행 결과의 capability_usage와 회상 사용 기록은 실제 성공 호출과 이름 언급을
-구분하며 품질 기여를 자동 추정하지 않는다. 운영 기억에 훈련을 일괄 시딩하지 않는다.
+구분하며 품질 기여를 자동 추정하지 않는다.
 
 `try`·`??` 안의 값 타입 오류는 실행 검사로 남겨 기존 복구 경로를 보존한다. 구문·이름·효과·권한 오류를 감추지는 않는다. 복구 문맥은 분석 요약의 키에 포함된다.
 

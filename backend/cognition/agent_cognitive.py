@@ -5,7 +5,7 @@ IndieBiz OS Core
 AgentRunner의 인지 관련 메서드를 분리한 Mixin 클래스.
 2026-07-17 모듈화(1500줄 규칙): 2455줄 단일 파일을 응집 클러스터로 분할 —
   cognitive_trace.py          도구 trace 직렬화·액션 원장·자기반성 메시지 (모듈 함수)
-  cognitive_recall.py         0단계 연상 회상 (해마+심층+포식+디스크골격)
+  cognitive_recall.py         0단계 연상 회상 (고른 낱말+심층+일화+가이드 지도)
   cognitive_consciousness.py  의식·무의식 분류·framing 캐시·SESSION_RESET
   cognitive_distill.py        턴 종료 후 증류 (심층+포식+_after_response)
   cognitive_eval.py           Goal 평가 루프 (달성기준·산출물 수집·평가자)
@@ -482,8 +482,8 @@ class AgentCognitiveMixin(
         # 2) 쉘 + 인지 도구
         lang_tools = [
             ("system_essentials", "run_command"),
-            # 에이전트 인지 도구 — IBL 경유 불가 (파라미터 구조 불일치)
-            ("system_essentials", "todo_write"),
+            # 에이전트 인지 도구 — IBL 경유 불가 (파라미터 구조 불일치). todo_write·reframe 은
+            # 회원과 공유하는 자기관리 도구라 아래 4)에서 executor_self_tools 로 붙인다.
             ("system_essentials", "ask_user_question"),
             ("system_essentials", "enter_plan_mode"),
             ("system_essentials", "exit_plan_mode"),
@@ -505,13 +505,12 @@ class AgentCognitiveMixin(
         from guide_registry import read_guide_schema
         tools.append(read_guide_schema())
 
-        # 4) 턴 안 재규정 — 자기 관리 도구 부류(ask_user_question 과 같은 자리, IBL 어휘 아님)
+        # 4) 실행자 자기관리 도구(재규정·차트·할일) — 주인·회원 공통 정의(executor_self_tools)
         try:
-            from reframe import TOOL_SCHEMA as _REFRAME_TOOL
-            tools.append(dict(_REFRAME_TOOL))
-
+            from executor_self_tools import schemas as _self_tool_schemas
+            tools.extend(_self_tool_schemas())
         except Exception as e:
-            print(f"[AgentRunner] reframe 도구 로드 실패(생략): {e}")
+            print(f"[AgentRunner] 자기관리 도구 로드 실패(생략): {e}")
 
         print(f"[AgentRunner] {self.config.get('name')}: IBL + 쉘 모드 (도구 {len(tools)}개)")
         return tools
@@ -522,24 +521,6 @@ class AgentCognitiveMixin(
         IBL(도메인 특화) + 쉘 + 가이드 검색 + 인지 도구.
         Python/Node.js 코드 실행은 write→run 패턴(`[self:write]` → `run_command`)으로 한다.
         """
-        return ["execute_ibl", "run_command", "read_guide", "reframe",
-                "todo_write", "ask_user_question", "enter_plan_mode", "exit_plan_mode"]
-
-    def augment_with_ibl_references(self, user_message: str) -> str:
-        """사용자 메시지에 IBL 참조 용례를 주입 (RAG)
-
-        유사한 과거 IBL 용례를 검색하여 AI가 참고할 수 있도록 메시지 앞에 추가.
-        실패 시 원본 메시지 그대로 반환 (graceful degradation).
-        """
-        try:
-            from ibl_usage_rag import IBLUsageRAG
-            rag = IBLUsageRAG()
-            allowed_nodes = self.config.get("allowed_nodes")
-            if allowed_nodes:
-                from ibl_access import resolve_allowed_nodes
-                allowed_set = resolve_allowed_nodes(allowed_nodes)
-            else:
-                allowed_set = None
-            return rag.inject_references(user_message, allowed_set)
-        except Exception:
-            return user_message
+        from executor_self_tools import EXECUTOR_SELF_TOOLS
+        return ["execute_ibl", "run_command", "read_guide", *EXECUTOR_SELF_TOOLS,
+                "ask_user_question", "enter_plan_mode", "exit_plan_mode"]

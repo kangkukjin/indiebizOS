@@ -125,7 +125,8 @@ def _phone_runnable(node: str, action: str) -> bool:
         _phone_runnable_cache["set"] = s
         _phone_runnable_cache["loaded"] = True
     rs = _phone_runnable_cache["set"]
-    return True if rs is None else (f"{node}:{action}" in rs)
+    from part_manifest import part_surfaces
+    return rs is None or f"{node}:{action}" in rs or f"{node}:{action}" in part_surfaces()[1]
 
 
 def load_nodes_installed() -> Dict:
@@ -158,8 +159,8 @@ def _load_nodes_installed() -> Dict:
         return _nodes
 
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            nodes = load_yaml(f.read()) or {"nodes": {}}
+        from edition_parts import load_catalog
+        nodes = load_catalog(path)
     except Exception as e:
         # 부재≠파손 — ibl_access.load_nodes_raw 와 같은 방침. 깨진 원장을 {"nodes":{}} 로
         # 눙치면 이 몸의 설치 어휘가 통째로 0이 된 채 조용히 돈다.
@@ -184,7 +185,7 @@ _pruned_foreign: Dict[str, str] = {}  # "node:action" → 사유 — 오류문 �
 
 
 def _prune_foreign_vocabulary(nodes_cfg: Dict) -> None:
-    """카탈로그·해마 소유-필터의 실행층 완결판 — 로드가 곧 설치다."""
+    """카탈로그 소유-필터의 실행층 완결판 — 로드가 곧 설치다."""
     try:
         from runtime_utils import detect_body
         profile = (detect_body() or {}).get("profile", "")
@@ -230,7 +231,7 @@ def invalidate_nodes() -> None:
 
 
 # === 사전 소유 판정 — capability_card 에서 이동 (2026-08-05 ⑦) ===
-# "이 코드가 내 사전인가"는 사전(여기)의 질문 — 해마(ibl_usage_db)·카탈로그(ibl_access)
+# "이 코드가 내 사전인가"는 사전(여기)의 질문 — 카탈로그(ibl_access)
 # 가 명함 모듈을 import 하지 않게 한다. 명함(카드 조립)은 capability_card 에 남는다.
 
 def self_can_run(node: str, action: str, cfg: dict) -> bool:
@@ -286,13 +287,12 @@ def foreign_actions(code: str) -> List[str]:
 
 
 def code_is_own(code: str) -> bool:
-    """IBL 코드가 이 몸의 사전으로만 구성돼 있는가 — 소유-필터(해마 회상·학습)용.
+    """IBL 코드가 이 몸의 사전으로만 구성돼 있는가 — 소유-필터(관용구 소개)용.
 
-    몸 독립 원칙: 남의 몸 어휘(맥의 phone_only, 폰의 비-runnable)는 학습·회상 대상이
+    몸 독립 원칙: 남의 몸 어휘(맥의 phone_only, 폰의 비-runnable)로 된 문장은 소개 대상이
     아니다. 상대 능력은 명함(냄새)으로 알고 [others:ask]로 부탁한다.
     ★미지=남의 것: 물리 분리 후 남의 어휘는 레지스트리에 없어 '미지'로만 보이므로,
-    옛 '미지=판정 밖(열어둠)' 방침은 남의 용례를 통째로 통과시켰다(실측: 맥 해마가
-    limbs:phone 용례를 회상 → 컴파일러가 남의 몸 어휘로 번역).
+    '미지=판정 밖(열어둠)'으로 두면 남의 문장이 통째로 통과한다.
     """
     try:
         return not foreign_actions(code)
@@ -304,8 +304,8 @@ def code_is_own(code: str) -> bool:
 
 def load_nodes_owned() -> Dict:
     """Static teaching catalog, including sleeping packages; never an execution catalog."""
-    with open(_get_nodes_path(), encoding="utf-8") as stream:
-        data = load_yaml(stream.read()) or {}
+    from edition_parts import load_catalog
+    data = load_catalog(_get_nodes_path())
     from runtime_utils import detect_body
     profile = detect_body().get("profile")
     for node, group in data.get("nodes", {}).items():
@@ -316,11 +316,3 @@ def load_nodes_owned() -> Dict:
                 del group["actions"][action]
     return data
 
-
-def code_is_owned(code: str) -> bool:
-    """배포 용례 시딩의 소유 판정. 잠든 보유도 허용하되 미지/다른 몸 어휘는 거절."""
-    nodes = load_nodes_owned().get("nodes", {})
-    for node, action in _ACT_RE.findall(_outside_strings(code)):
-        if node not in CONTROL_NODES and action not in nodes.get(node, {}).get("actions", {}):
-            return False
-    return True

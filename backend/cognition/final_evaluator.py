@@ -6,7 +6,7 @@ import time
 from collections import defaultdict, deque
 from pathlib import Path
 
-from cognitive_eval import CognitiveEvalMixin, EVALUATION_FILE_CHARS
+from cognitive_eval import CognitiveEvalMixin, EVALUATION_FILE_CHARS, bounded_attachment
 from supervision_store import digest
 
 
@@ -102,7 +102,6 @@ def work_record(controller):
 
 def goal_document_sections(controller):
     """평가자에게 건넬 '사용자가 가리킨 문서'. 감독 없이 도는 평가는 보존본이 없어 여기서 처음 읽는다."""
-    from cognitive_eval import bounded_attachment
     rows = []
     for record in capture_goal_documents(controller).values():
         if record.get("error"):
@@ -211,7 +210,6 @@ RECOVERED_EVIDENCE_CHARS = 2 * EVALUATION_FILE_CHARS
 
 def recovered_pages(store, refs, budget=RECOVERED_EVIDENCE_CHARS):
     """보완 구간의 증거 원문을 시간순으로 돌려준다. 예산은 최신 증거부터 배정한다."""
-    from cognitive_eval import bounded_attachment
     texts = {}
     for ref in reversed(refs):
         try:
@@ -278,6 +276,45 @@ def assertion_evidence(store, calls, criteria):
     return checks
 
 
+# 최종 검수에 들어갈 파일·알림 본문 전체의 글자 예산. 원본과 지문은 별도로 보존한다.
+SUBMISSION_CHARS = 2 * EVALUATION_FILE_CHARS
+
+
+def submission_preview(attachments, notifications, errors):
+    """파일마다 몫을 배분하고 작은 제출물의 남는 몫은 큰 제출물에 돌린다."""
+    from research_review import allocate
+    sections = [("최종 전달 알림", n.get("title", "") + "\n" + n.get("body", "")) for n in notifications]
+    files = {a["subject"]: a["text"] for a in attachments}
+    files.update({a["path"]: f"최종 제출물을 읽지 못했습니다: {a['error']}" for a in errors})
+    sections.extend(sorted(files.items()))
+    lengths = {i: len(body) for i, (_, body) in enumerate(sections)}
+    header_chars = sum(len(f"### {name}\n") for name, _ in sections) + 2 * max(0, len(sections) - 1)
+    sizes = allocate(lengths, budget=max(0, SUBMISSION_CHARS - header_chars), cap=EVALUATION_FILE_CHARS)
+    partial = False
+    shown = []
+    for i, (name, body) in enumerate(sections):
+        cap = sizes[i]
+        if len(body) > cap:
+            partial = True
+            if name.lower().endswith(".html"):
+                from bs4 import BeautifulSoup
+                original_chars = len(body)
+                try:
+                    visible = BeautifulSoup(body, "html.parser").get_text(separator="\n", strip=True)
+                except (ValueError, AssertionError, RecursionError):
+                    visible = None
+                if visible is not None:
+                    body = (f"[HTML 원문 {original_chars:,}자의 정적 텍스트. "
+                            "스크립트·스타일·실행 화면은 검토 범위 밖]\n" + visible)
+            body = bounded_attachment(name, body, cap)
+        shown.append(f"### {name}\n{body}")
+    text = "\n\n".join(shown)
+    # 파일명이 길거나 제출물이 아주 많아 표제와 발췌 안내만으로 예산을 넘는 경우도 포함한다.
+    if len(text) > SUBMISSION_CHARS:
+        return bounded_attachment("", text, SUBMISSION_CHARS), True
+    return text, partial
+
+
 def prepare(controller, tool_calls=None):
     """최종 결과 본문과 전달 판본을 고정한다. 실행 경로는 수집하지 않는다."""
     from supervisor_content import discover
@@ -292,18 +329,15 @@ def prepare(controller, tool_calls=None):
     artifact_response += "\n" + "\n".join(staged.values())
     controller.content_artifacts = [a for a in discover(controller, artifact_response, submitted=staged.values())
                                     if a["path"] not in staged]
-    attachments, files, snapshots = [], [], {}
-    for notice in (delivery or {}).get("notifications", []):
-        files.append("### 최종 전달 알림\n" + notice.get("title", "") + "\n" + notice.get("body", ""))
+    attachments, errors, snapshots = [], [], {}
     for artifact in controller.content_artifacts:
         path = artifact["path"]
         if artifact.get("error"):
-            files.append(f"### {path}\n최종 제출물을 읽지 못했습니다: {artifact['error']}")
+            errors.append(artifact)
             continue
         text = controller.store.read_evidence(artifact["evidence_id"], 0, None)["text"]
         attachments.append({"subject": path, "text": text, "role": "submission",
                             "source_ref": artifact['evidence_id'], "revision": artifact['evidence_id']})
-        files.append(f"### {path}\n{text}")
         snapshots[path] = {"hash": artifact["hash"], "mode": "bytes"}
     from research_context import current
     if research := current():
@@ -317,13 +351,14 @@ def prepare(controller, tool_calls=None):
     if criteria is None:
         criteria = criteria_contract(controller.message, controller.framing)
         controller._final_criteria_contract = copy.deepcopy(criteria)
-    context = {"criteria_contract": copy.deepcopy(criteria),
+    files, partial = submission_preview(attachments, (delivery or {}).get("notifications", []), errors)
+    context = {"partial_submissions": partial, "criteria_contract": copy.deepcopy(criteria),
                "visual_evidence": getattr(evaluator, 'visual_evidence', []),
                "visual_errors": getattr(evaluator, 'visual_errors', []),
-               "artifact_errors": [a for a in controller.content_artifacts if a.get("error")]}
+               "artifact_errors": errors}
     controller._evaluation_packet = {
-        "format_version": 4, "scope": "goal_result",
-        "response": response, "files": "\n\n".join(files), "attachments": attachments,
+        "format_version": 5, "scope": "goal_result",
+        "response": response, "files": files, "attachments": attachments,
         "images": images, "calls": [], "context": context,
         "criteria": json.dumps(criteria, ensure_ascii=False),
         "conversation_history": copy.deepcopy(getattr(controller, "history", [])),
@@ -417,6 +452,15 @@ def snapshot_error(controller):
 def invoke(controller, prompt="", *, phase="final"):
     """기존 평가 축의 원샷 호출. 의식 AIAgent/도구 실행 경로에 들어가지 않는다."""
     packet = controller._evaluation_packet
+    if packet.get("format_version", 0) == 4:
+        # 이전 체크포인트의 제출 당시 본문에서 재구성한다.
+        delivery = controller._evaluation_snapshot.get("delivery") or {}
+        packet["files"], packet["context"]["partial_submissions"] = submission_preview(
+            packet["attachments"], delivery.get("notifications", []), packet["context"].get("artifact_errors", []))
+        packet["format_version"] = 5
+    elif packet.get("format_version", 0) < 4 and len(packet["files"]) > EVALUATION_FILE_CHARS:
+        packet["files"] = bounded_attachment("", packet["files"])
+        packet["context"]["partial_submissions"] = True
     supplied_images = {i.get('_evidence_id') for i in packet.get('images', [])}
     for ref in packet['context'].get('visual_evidence', []):
         ref['delivered'] = ref['id'] in supplied_images

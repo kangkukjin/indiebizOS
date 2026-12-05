@@ -37,8 +37,7 @@ def prepare(store, row, edits, *, selector=None, metadata=None):
                       for key in ('before', 'after')}} for e in edits]
     p = {'id': identifier('proposal'), 'project': row['id'], 'root_identity': identity(row['path']), 'root': row['path'],
          'attribution': attribution(), 'edits': edits, 'selector': selector or {}, 'analysis': metadata, 'created_at': time.time(), 'state': 'prepared',
-         # 수리 사본의 변경은 수리 반영·폐기 절차가 소유한다 — 대화 되돌리기가 이 표식으로 가른다.
-         'scope': 'candidate' if row.get('mode') == 'repair' else 'live'}
+         'scope': 'live'}
     validate_attribution(p)
     store.save('workspace_proposal', p)
     return {'proposal': p['id'], 'state': 'prepared', 'paths': [e['path'] for e in edits],
@@ -73,20 +72,6 @@ def apply(store, row, proposal, *, recover=False, writer=None):
             root = pending.get('root')
             if root and targets.intersection(str(Path(root) / e['path']) for e in pending['edits']):
                 raise CodingConflict('먼저 중단된 변경을 복구하세요: ' + pending['id'])
-        if row.get('mode') == 'repair':
-            from repair_context import active
-            from thread_context import get_repair_workspace
-            from program_boundary import protected_reason
-            candidate = get_repair_workspace(create=False)
-            if not active() or not candidate or Path(candidate).resolve() != Path(row['path']).resolve():
-                raise PermissionError('현재 수리 후보만 변경할 수 있습니다')
-            for edit in p['edits']:
-                from script_workspace import owned_script_work_path
-                if owned_script_work_path(safe_path(row['path'], edit['path'])) is not None:
-                    continue
-                reason = protected_reason(edit['path'])
-                if reason:
-                    raise PermissionError(str(reason))
         remaining = []
         for e in p['edits']:
             target = safe_path(row['path'], e['path'])
@@ -218,59 +203,20 @@ def delete_file(path):
     return apply(service.store, row, p['proposal'])
 
 
-def repair_candidate():
-    """이 호출이 쓰는 수리 사본. 승인된 수리 턴이 아니면 None — 조회만으로 사본을 만들지 않는다."""
-    from thread_context import get_repair_workspace
-    candidate = get_repair_workspace(create=False)
-    if not candidate:
-        return None
-    from repair_context import active
-    return Path(candidate).resolve() if active() else None
-
-
 def owning_workspace(service, folder):
-    """대상 폴더를 소유한 작업 공간과, 그 안에서 폴더가 놓인 상대 위치.
-
-    현재 수리 사본 안의 대상은 사본 전체가 하나의 수리 작업 공간이다(패치 편집과 같은 문).
-    평문 쓰기·복사·삭제가 폴더 단위 일반 공간으로 열리면 validate_targets 가 사본 경로를
-    '다른 후보 소유'로 거절해, 세션에 묶인 수리 턴이 한 글자도 쓰지 못했다(에피소드 6334).
-    현재 사본·승인·보호 코어의 재확인은 apply 의 repair 분기가 한다.
-    """
-    candidate = repair_candidate()
-    if candidate is not None:
-        resolved = Path(folder).resolve()
-        if resolved.is_relative_to(candidate):
-            return service.open(candidate, mode='repair'), resolved.relative_to(candidate)
+    """대상 폴더를 소유한 작업 공간과, 그 안에서 폴더가 놓인 상대 위치."""
     return service.open(folder), Path('.')
 
 
 def validate_targets(row, edits):
-    if not str(row['id']).startswith('files_') or row.get('mode') == 'repair':
+    """파일 작업 공간의 쓰기도 파일 도구와 같은 관문 하나를 지난다(write_gate) — 문이 둘이면 판정이 갈린다."""
+    if not str(row['id']).startswith('files_'):
         return
-    from runtime_utils import get_base_path
-    from program_boundary import describe
-    base = Path(get_base_path()).resolve()
+    from write_gate import refusal
     for edit in edits:
-        target = safe_path(row['path'], edit['path'])
-        from script_workspace import owned_script_work_path
-        if owned_script_work_path(target) is not None:
-            continue
-        if target.is_relative_to(base):
-            relative = target.relative_to(base).as_posix()
-            spec = describe(relative) or {}
-            if spec and spec.get('route') != 'file':
-                raise PermissionError(_program_refusal(base, relative, spec))
-
-
-def _program_refusal(base, relative, spec):
-    """거절은 판정한 경로와 사유, 그리고 지금 통하는 길을 말한다(이름만으로는 어느 경로인지 모른다)."""
-    reason = spec.get('reason')
-    judged = relative + (f' ({reason})' if reason else '')
-    candidate = repair_candidate()
-    if candidate is not None and candidate.is_relative_to(base):
-        return ('이 수리 턴의 프로그램 변경은 현재 수리 사본 '
-                + candidate.relative_to(base).as_posix() + ' 안에서만 합니다. 거절한 대상: ' + judged)
-    return '몸의 코드·관리 자료는 기존 수리/관리 경로로 변경하세요: ' + judged
+        refused = refusal(safe_path(row['path'], edit['path']))
+        if refused:
+            raise PermissionError(refused.removeprefix('Error:').strip())
 
 
 from contextlib import contextmanager

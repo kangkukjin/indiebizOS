@@ -91,13 +91,6 @@ class IBLRequest(BaseModel):
                                        # 모델이 아니라 표면(mcp_server)이 생성·소비한다).
 
 
-class EmbedRequest(BaseModel):
-    """폰-자아 해마 인코더 렌트(PHONE_SELF_HOSTING_HANDOFF §6.3): 텍스트→768벡터.
-    단건은 text, 배치는 texts. 둘 다 오면 texts 우선."""
-    text: Optional[str] = None
-    texts: Optional[List[str]] = None
-
-
 class GuideRequest(BaseModel):
     """가이드 읽기 — **claude_code(아웃오브프로세스 MCP) 프로바이더 전용 브리지**.
 
@@ -143,16 +136,6 @@ class ValidateRequest(BaseModel):
     inputs: Optional[dict] = None
     declared_inputs: Optional[List[str]] = None
 
-
-class DistillRequest(BaseModel):
-    """수동 모드: 성공한 실행을 해마에 증류(학습)하는 요청.
-
-    top_score = 번역 시 해마가 내놓은 최고 참조 점수. 임계값(0.7) 미만일 때만
-    증류된다 — 해마가 이미 잘 아는 패턴은 다시 학습하지 않는다."""
-    intent: str
-    code: str
-    task_ref: dict
-    top_score: float = 0.0
 
 class ApproveRequest(BaseModel):
     """사람 승인(② 권한 연결): human_confirm 액션이 돌려준 approval_required.challenge 에 대해 토큰을 발급한다."""
@@ -265,8 +248,8 @@ async def execute_ibl_code(req: IBLRequest):
             set_progress_ticket(None)
             # project_id 를 안 실은 호출(claude_code MCP 재진입은 project_path 만 보낸다)도 경로의
             # 프로젝트를 세운다 — 비워 두면 풀 스레드의 남은 값이나 빈 값으로 행위자 열쇠
-            # (red_report.current_owner = 프로젝트:에이전트)가 어긋나 자기 수리 세션 apply 가
-            # '소유자 불일치'로 거절됐다(2026-10-08). 프로젝트 밖 경로는 "" 로 비운다.
+            # (프로젝트:에이전트)가 어긋나 같은 턴의 후속 호출이 '소유자 불일치'로 거절된다(2026-10-08).
+            # 프로젝트 밖 경로는 "" 로 비운다.
             from trigger_engine import project_id_of_path
             set_current_project_id(unicodedata.normalize(
                 "NFC", req.project_id or project_id_of_path(project_path)))
@@ -490,36 +473,6 @@ async def reframe_bridge(req: ReframeRequest):
     return await asyncio.to_thread(run)
 
 
-@router.post("/embed")
-async def embed_text(req: EmbedRequest):
-    """텍스트 → 768차원 L2 정규화 벡터 (폰-자아 해마의 인코더 렌트).
-
-    상시 켜둔 맥엔 fine-tuned 임베딩 모델이 떠 있다. 폰-자아는 무거운 torch 런타임을
-    번들하는 대신 이 엔드포인트로 질의 텍스트를 보내 벡터를 받고, 자기 로컬 인덱스에서
-    brute-force 코사인 검색한다(인코더=공유 substrate / 인덱스=사적 경험, 절단면 일치).
-    문서 인덱싱과 동일 encode+정규화라 같은 벡터공간 — search_semantic 과 동치.
-    (PHONE_SELF_HOSTING_HANDOFF §6.3·§6.6)"""
-    inputs = req.texts if req.texts is not None else ([req.text] if req.text else [])
-    if not inputs:
-        raise HTTPException(status_code=400, detail="text 또는 texts 가 필요합니다.")
-    try:
-        import asyncio
-        from ibl_usage_db import IBLUsageDB
-        db = IBLUsageDB()
-        vectors = await asyncio.to_thread(db.embed_vectors, inputs)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    if vectors is None:
-        raise HTTPException(status_code=503,
-                            detail="임베딩 모델 미가용 (sentence-transformers 미설치 또는 로드 실패)")
-    out = {"dim": IBLUsageDB.EMBEDDING_DIM, "count": len(vectors)}
-    if req.texts is not None:
-        out["vectors"] = vectors
-    else:
-        out["vector"] = vectors[0]
-    return out
-
-
 @router.get("/actions/catalog")
 async def get_actions_catalog():
     """IBL 액션 카탈로그 — 마법책 UI 데이터 소스.
@@ -585,46 +538,34 @@ from ibl_translate import (  # noqa: E402
 
 @router.post("/translate")
 async def translate_to_ibl(req: TranslateRequest):
-    """자연어 의도 → IBL 코드 (해마 용례 + 본격 system_ai 모델). 실행하지 않는다.
+    """자연어 의도 → IBL 코드 (문법 교재 + 본격 system_ai 모델). 실행하지 않는다.
 
-    수동 모드(계기판)의 1단계. 시스템 AI와 *같은 모델*이 해마(과거 용례)에 기대어
-    번역만 하고, 사용자는 다음 단계에서 dry-run으로 검수한다.
+    수동 모드(계기판)의 1단계. 시스템 AI와 *같은 모델*이 번역만 하고,
+    사용자는 다음 단계에서 dry-run으로 검수한다.
     (경량 모델보다 번역 품질↑ — 지역·맥락 추론 등. 비용은 번역 1회 분.)
     """
     intent = (req.intent or "").strip()
     if not intent:
         raise HTTPException(status_code=400, detail="빈 명령입니다.")
 
-    allowed = set(req.allowed_nodes) if req.allowed_nodes else None
-
-    # ★워커 스레드에서(asyncio.to_thread) — 해마 회상 + system_ai_call(블로킹 LLM HTTP)을
+    # ★워커 스레드에서(asyncio.to_thread) — system_ai_call(블로킹 LLM HTTP)을
     #   이벤트 루프 위에서 돌리면 호출 내내 /health 까지 굶는다(2026-08-16 keeper 오발
     #   사건: 모델 교체 후 워밍업 translate 중 /health 무응답 → keeper 가 죽음으로 오판).
     #   /ibl/execute 의 to_thread 선례와 같은 부류.
     def _do_translate():
-        # 1) 해마: 자연어 → 과거 IBL 용례 연상
-        try:
-            from ibl_usage_rag import IBLUsageRAG
-            references = IBLUsageRAG().get_references(intent, allowed_nodes=allowed)
-        except Exception:
-            references = ""
-
-        # 2) 본격 system_ai 모델: 용례를 근거로 IBL 코드 번역
+        # 본격 system_ai 모델: 문법 교재를 근거로 IBL 코드 번역
         from consciousness_agent import system_ai_call
         prompt = f'사용자 명령: "{intent}"\n\n'
-        if references:
-            prompt += f"참고 용례 (이 액션 이름들만 사용하라):\n{references}\n\n"
-        else:
-            prompt += "(관련 과거 용례 없음 — 위 6개 노드 지식으로 직접 번역하라.)\n\n"
+        prompt += "(위 6개 노드 지식으로 직접 번역하라.)\n\n"
         prompt += "위 명령을 IBL 코드로 번역하라. IBL 코드만 출력."
 
         spec = load_ibl_spec()
         system_prompt = IBL_TRANSLATE_TASK + (f"\n\n<ibl_spec>\n{spec}\n</ibl_spec>" if spec else "")
         # 수동 모드 번역 = 모델 기어 '실행' 축(role=translate)으로 해소.
-        return references, system_ai_call(prompt, system_prompt=system_prompt, role="translate")
+        return system_ai_call(prompt, system_prompt=system_prompt, role="translate")
 
     import asyncio
-    references, raw = await asyncio.to_thread(_do_translate)
+    raw = await asyncio.to_thread(_do_translate)
     if not raw:
         raise HTTPException(status_code=503, detail="번역 모델이 응답하지 않았습니다. 모델 기어(실행 축) 설정을 확인하세요.")
 
@@ -636,7 +577,6 @@ async def translate_to_ibl(req: TranslateRequest):
     return {
         "intent": intent,
         "ibl_code": ibl_code,
-        "references": references,  # 리터러시: 어떤 과거 용례를 근거로 했는지 병기
         "raw": raw,
     }
 
@@ -765,31 +705,3 @@ def validate_request_code(code: str, edition=None, inputs=None, declared_inputs=
     return {**v2, "valid": v2.get("ok", False),
             'has_side_effect': bool(effects - {'read_external','model','pure'}),
             'has_ai_call': 'model' in effects}
-
-
-@router.post("/distill")
-async def distill_ibl(req: DistillRequest):
-    """수동 모드의 성공 실행을 해마에 증류한다 (자율주행/수동 → 학습 코퍼스의 상향 흐름).
-
-    인간이 검수해 실행한 IBL이라 품질이 높다. 기존 경험 증류 경로를 그대로 재사용:
-    top_score < 0.7 일 때만 일반화해 ibl_distilled.json + 해마 인덱스에 축적된다.
-    """
-    intent = (req.intent or "").strip()
-    code = req.code or ""
-    if not intent or not code.strip():
-        return {"distilled": False, "reason": "intent/code 가 비어 있습니다."}
-
-    try:
-        from ibl_usage_rag import distill_experience
-        from ibl_continuations import completed_call
-        call = completed_call(req.task_ref, code)
-        if call is None:
-            return {"distilled": False, "reason": "이 원문의 완료된 실행 영수증이 필요합니다. 실행 결과를 확인하세요."}
-        tool_calls = [call]
-        # ★워커 스레드에서 — 증류는 내부에서 경량 LLM(반성)을 블로킹 호출한다.
-        #   translate 와 같은 부류(이벤트 루프 기아 → /health 무응답 → keeper 오발).
-        import asyncio
-        ok = await asyncio.to_thread(distill_experience, intent, tool_calls, req.top_score)
-        return {"distilled": bool(ok)}
-    except Exception as e:
-        return {"distilled": False, "reason": str(e)}

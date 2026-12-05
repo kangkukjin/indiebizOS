@@ -44,18 +44,15 @@ PKG_TABLE_END = "<!-- PACKAGES_TABLE:END -->"
 
 def _git_ls(root: Path, pathspec: str) -> list[str] | None:
     try:
-        candidate = os.environ.get("INDIEBIZ_REPAIR_CHILD") == "1"
-        args = ["git", "ls-files"]
-        if candidate:
-            args += ["--cached", "--others", "--exclude-standard"]
+        # 추적 파일만 센다. 확정(apply) 때는 몸이 확정할 경로를 얹은 임시 색인(GIT_INDEX_FILE)으로 이 빌더를
+        # 돌리므로, 턴이 만든 새 파일도 각인 관문의 검사와 같은 집합으로 세어진다(derived_outputs._candidate_index).
         out = subprocess.run(
-            args + ["--", pathspec],
+            ["git", "ls-files", "--", pathspec],
             cwd=root, capture_output=True, text=True, timeout=20,
         )
         if out.returncode != 0:
             return None
-        return sorted({ln for ln in out.stdout.splitlines() if ln.strip()
-                       and (not candidate or (root / ln).is_file())})
+        return sorted({ln for ln in out.stdout.splitlines() if ln.strip()})
     except Exception:
         return None
 
@@ -115,7 +112,7 @@ def collect_doc_facts(root: Path, data: dict | None) -> dict | None:
             ro = a.get("runs_on") or "anywhere"
             runs_on[ro] = runs_on.get(ro, 0) + 1
 
-    tools_dirs = [root / "data/packages" / loc / "tools" for loc in ("installed", "not_installed")]
+    tools_dirs = [root / "data/packages/installed/tools"]
     op_packages = []
     packages = []  # (id, name, desc) — packages.md 표 재발행용
     for tools_dir in tools_dirs:
@@ -147,8 +144,8 @@ def collect_doc_facts(root: Path, data: dict | None) -> dict | None:
         "nodes": per,
         "node_count": len(per),
         "total": sum(per.values()),
-        "tools_n": sum(_count_pkg_dirs(root, f"data/packages/{loc}/tools") for loc in ("installed", "not_installed")),
-        "exts_n": sum(_count_pkg_dirs(root, f"data/packages/{loc}/extensions") for loc in ("installed", "not_installed")),
+        "tools_n": _count_pkg_dirs(root, "data/packages/installed/tools"),
+        "exts_n": _count_pkg_dirs(root, "data/packages/installed/extensions"),
         "backend_py": len(py_files),
         "layers": layers,
         "guides_n": guides_n,
@@ -199,6 +196,8 @@ def _template_values(f: dict, curation: dict, grammar: dict) -> dict:
         desc = entry.get("description", _cell(desc))
         rows.append(f"| {pid} | {name} | {desc} |")
     values["package_rows"] = "\n".join(rows)
+    values["packages_n"] = len(f["packages"])
+    values["package_ids"] = " · ".join(pid for pid, _, _ in f["packages"])
     operators = grammar["operators"]
     values["operator_spec_rows"] = "\n".join(
         f"| `{o['symbol']}` | {o['name']} | {o['meaning']} |" for o in operators)
@@ -250,6 +249,8 @@ DOC_TARGETS = [
     ("data/system_docs/ibl.md", IBL_STATS_START, IBL_STATS_END, partial(_render_template, "ibl")),
     ("data/system_docs/ibl.md", "<!-- RUNS_ON:START -->", "<!-- RUNS_ON:END -->", partial(_render_template, "ibl_runs_on")),
     ("data/system_docs/inventory.md", IBL_STATS_START, IBL_STATS_END, partial(_render_template, "inventory")),
+    ("data/system_docs/inventory.md", "<!-- PACKAGES_LIST:START -->", "<!-- PACKAGES_LIST:END -->",
+     partial(_render_template, "inventory_packages")),
     ("data/system_docs/packages.md", IBL_STATS_START, IBL_STATS_END, partial(_render_template, "packages_head")),
     ("data/system_docs/packages.md", PKG_TABLE_START, PKG_TABLE_END, partial(_render_template, "packages_table")),
     ("data/system_docs/packages.md", "<!-- EXT_COUNT:START -->", "<!-- EXT_COUNT:END -->", partial(_render_template, "packages_ext")),

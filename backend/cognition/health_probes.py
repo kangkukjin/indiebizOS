@@ -3,7 +3,7 @@
 - _run_import_coverage: 의존성 커버리지(§1F, scripts/check_import_coverage.py)
 - _run_playwright_browsers: playwright 브라우저 주소 정합(§1G)
 - _run_silent_failure_regression: 침묵-실패 회귀 스위트(§1E)
-- _run_red_drift: RED 드리프트(§1H, scripts/check_red_drift.py)
+- _run_red_drift: 미커밋 순찰(§1H, scripts/check_red_drift.py)
 모두 subprocess(라이브 프로세스 무접촉)이며 self_checks 형식의 행 하나를 돌려준다.
 호출자는 world_pulse_health.run_ibl_health_check 하나다.
 """
@@ -153,15 +153,13 @@ def _run_silent_failure_regression(_root) -> Dict:
 
 
 def _run_red_drift(_root) -> Dict:
-    """RED 드리프트 순찰(§1H, 2026-08-18) — 격리를 안 지난 살아있는 기질 변경 가시화.
+    """미커밋 순찰(§1H, 2026-08-18·12-03 개정) — 확정 없이 오래 떠 있는 몸의 코드 변경 가시화.
 
-    08-17 워크트리 격리는 `[self:write]`/`[self:edit]` 문 하나에만 걸려 있다.
-    아웃오브프로세스 편집자(Claude Code 세션)·`[self:script]`·`run_command` 는
-    backend 를 라이브로 직행하고, 게이트는 repo 루트 미탐지 시 fail-open 이다.
-    차단은 원리적으로 불가(그 손은 이 프로세스 밖) — 그래서 **가시성**만 맡는다.
+    정본을 고치는 손은 여럿이다(턴의 파일 도구·턴이 돌린 셸·바깥 개발 세션). 셸과 바깥 세션의 변경은
+    누구의 것인지 알 수 없어 그대로 남는다. 차단은 원리적으로 불가 — 그래서 **가시성**만 맡는다.
 
-    신호는 git 이 낸다: 미커밋 backend/*.py 인데 격리 세션이 안 붙잡은 것 + 고아 격리본.
-    작업 중(24시간 이내)은 통과, 방치는 실패. 커밋(=사람 승인)하면 저절로 해소된다.
+    신호는 git 이 낸다: 미커밋 backend/*.py + `.worktrees/` 의 옛 사본 잔재.
+    작업 중(24시간 이내)은 통과, 방치는 실패. 커밋(=확정)하면 저절로 해소된다.
     """
     import subprocess
     script = _root / "scripts" / "check_red_drift.py"
@@ -182,8 +180,8 @@ def _run_red_drift(_root) -> Dict:
     if proc.returncode == 0:
         return {"node": "__static__", "action": "red_drift", "success": True,
                 "response_ms": ms, "data_quality": "ok", "error_message": None}
-    # 방치 항목 요약 — 어느 파일이 격리 밖에 떠 있는지가 곧 진단이다.
+    # 방치 항목 요약 — 어느 파일이 확정 없이 떠 있는지가 곧 진단이다.
     stale = [l.strip() for l in (proc.stdout or "").splitlines() if "‼ 방치" in l]
     note = " / ".join(stale)[:220] or ((proc.stdout or proc.stderr or "").strip()[-220:])
     return {"node": "__static__", "action": "red_drift", "success": False,
-            "response_ms": ms, "data_quality": "isolation_bypass", "error_message": note}
+            "response_ms": ms, "data_quality": "uncommitted_stale", "error_message": note}

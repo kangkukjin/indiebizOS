@@ -2,21 +2,7 @@
 package_manager.py - 도구 패키지 관리 시스템
 IndieBiz OS Core
 
-설계 원칙:
-- 도구 패키지만 관리 (extensions 개념 폐기)
-- 보유 = 두 폴더의 합집합, 활성 = 몸별 원장 한 곳
-- AI가 폴더를 분석하여 유효성 판별 및 README 자동 생성
-
-packages/
-├── not_installed/tools/  # 설치되지 않은 도구 패키지
-│   └── youtube/
-├── installed/tools/      # 설치된 도구 패키지
-│   └── time/
-└── dev/tools/            # 개발 중인 도구 패키지
-
-available = not_installed + installed (논리적 합집합)
-활성 선택: data/vocabulary/activation.json (이 몸의 원장)
-깨움/잠재움은 폴더와 기억을 보존한다. 폴더 위치는 최초 이관 때만 읽는다.
+기본 묶음과 이 몸의 부품은 활성 원장을 공유한다. 선반은 설치 원본이다.
 """
 
 import json
@@ -25,7 +11,6 @@ import asyncio
 import inspect
 import importlib.util
 from pathlib import Path
-from datetime import datetime
 from typing import Dict, Any, List, Optional
 
 from runtime_utils import get_python_cmd
@@ -200,12 +185,6 @@ def validate_tool_package(pkg_path: Path) -> Dict[str, Any]:
     return result
 
 
-def ensure_package_dirs():
-    """패키지 디렉토리 생성"""
-    (NOT_INSTALLED_PATH / "tools").mkdir(parents=True, exist_ok=True)
-    (INSTALLED_PATH / "tools").mkdir(parents=True, exist_ok=True)
-
-
 class PackageManager:
     """도구 패키지 관리자"""
 
@@ -215,7 +194,6 @@ class PackageManager:
     _cache_ttl: float = 60.0  # 60초 캐시 유효시간
 
     def __init__(self):
-        ensure_package_dirs()
         self._cache = {}
 
     def _is_cache_valid(self) -> bool:
@@ -323,208 +301,48 @@ class PackageManager:
         packages = []
         for pid, entry in inventory().get("packages", {}).items():
             info = self._scan_package(entry["path"])
-            info.update(installed=is_active(pid), active=is_active(pid), package_type="tools")
+            info.update(installed=True, active=is_active(pid), location=entry["location"],
+                        path=str(entry["path"]), package_type="tools")
             packages.append(info)
+        from edition_parts import shelf
+        owned = {p["id"] for p in packages}
+        for pid, path in shelf().items():
+            if pid not in owned:
+                packages.append({**self._scan_package(path), "installed": False, "active": False,
+                                 "location": "shelf", "path": str(path), "package_type": "tools"})
         return packages
 
     def list_available(self, package_type: str = None) -> List[Dict[str, Any]]:
         return self._scan_all_packages()
 
     def list_installed(self, package_type: str = None) -> List[Dict[str, Any]]:
-        return [p for p in self._scan_all_packages() if p["active"]]
+        return [p for p in self._scan_all_packages() if p["installed"]]
 
     def get_package_info(self, package_id: str, package_type: str = None) -> Optional[Dict[str, Any]]:
         """패키지 정보 조회"""
-        installed_path = INSTALLED_PATH / "tools" / package_id
-        not_installed_path = NOT_INSTALLED_PATH / "tools" / package_id
-
-        # 설치된 패키지
-        if installed_path.exists():
-            pkg_info = self._scan_package(installed_path)
-            from vocabulary_state import is_active
-            pkg_info["installed"] = is_active(package_id)
-            pkg_info["package_type"] = "tools"
-            pkg_info["path"] = str(installed_path)
-            return pkg_info
-        # 미설치 패키지
-        elif not_installed_path.exists():
-            pkg_info = self._scan_package(not_installed_path)
-            from vocabulary_state import is_active
-            pkg_info["installed"] = is_active(package_id)
-            pkg_info["package_type"] = "tools"
-            pkg_info["path"] = str(not_installed_path)
-            return pkg_info
-        return None
+        from vocabulary_state import valid_id
+        valid_id(package_id)
+        return next((row for row in self._scan_all_packages() if row["id"] == package_id), None)
 
     # ============ 패키지 설치/제거 ============
 
     def install_package(self, package_id: str, package_type: str = None,
                         skip_validation: bool = False, *, authority=None) -> Dict[str, Any]:
-        """보유 묶음을 깨우는 호환 진입점. 파일 이동·AI 설치·코퍼스 재생성 없음."""
-        from vocabulary_lifecycle import set_package_active
-        return set_package_active(package_id, True, authority=authority)
+        from part_lifecycle import change_part
+        return change_part(package_id, True, authority=authority)
 
     async def install_package_with_ai(self, package_id: str, api_key: str,
                                       provider: str = "google", model: str = None):
         """옛 자동 설치는 사람의 어휘 선택을 대신하지 않는다."""
-        return self.install_package(package_id)
+        return await asyncio.to_thread(self.install_package, package_id)
 
     def uninstall_package(self, package_id: str, package_type: str = None,
-                          *, authority=None) -> Dict[str, Any]:
-        """잠재우기. 파일·설정·용례·벡터와 건강 기록을 보존한다."""
+                          *, authority=None, cascade=False) -> Dict[str, Any]:
+        """들여온 부품을 제거한다."""
         from vocabulary_policy import require_optional
         require_optional(package_id)
-        from vocabulary_lifecycle import set_package_active
-        return set_package_active(package_id, False, authority=authority)
-
-    def _update_inventory(self):
-        """inventory.md 전체 재생성"""
-        try:
-            from system_docs import read_doc, write_doc
-
-            # 현재 상태 스캔
-            tools = self._scan_all_packages()
-
-            # inventory.md 내용 생성
-            self._regenerate_inventory_md(tools)
-
-        except Exception as e:
-            print(f"[PackageManager] inventory.md 업데이트 실패: {e}")
-
-    def _regenerate_inventory_md(self, tools: List[Dict]):
-        """inventory.md 전체 재생성"""
-        from system_docs import read_doc, write_doc
-
-        # 기존 내용에서 보존할 섹션 추출
-        existing = read_doc("inventory")
-        preserved_sections = self._extract_preserved_sections(existing)
-
-        # 새 문서 생성
-        lines = ["# IndieBiz OS 인벤토리", ""]
-
-        # 보존된 섹션 추가 (프로젝트, 폴더)
-        if preserved_sections.get("projects"):
-            lines.extend(preserved_sections["projects"])
-            lines.append("")
-
-        if preserved_sections.get("folders"):
-            lines.extend(preserved_sections["folders"])
-            lines.append("")
-
-        # 도구 패키지 섹션
-        lines.append(f"## 도구 패키지 (Tools) - {len(tools)}개")
-        lines.append("에이전트가 사용할 수 있는 유틸리티")
-        lines.append("")
-        lines.append("| ID | 이름 | 설명 | 상태 |")
-        lines.append("|----|------|------|------|")
-        for pkg in sorted(tools, key=lambda x: x['id']):
-            status = "설치됨" if pkg.get("installed") else "미설치"
-            desc = pkg.get("description", "").replace("\n", " ").replace("|", "/").strip()[:40]
-            lines.append(f"| {pkg['id']} | {pkg['name']} | {desc} | {status} |")
-        lines.append("")
-
-        # 보존된 섹션 추가 (extensions·IBL 어휘 — 2026-08-21 시한폭탄 수리: 보존 목록에
-        # 없어서 다음 재생성 한 번에 두 절이 통째로 사라질 상태였다. IBL 어휘 절의
-        # 마커 구간은 build_ibl_nodes 가 재생성하므로 여기서는 통째로 보존만 한다.)
-        if preserved_sections.get("extensions"):
-            lines.extend(preserved_sections["extensions"])
-            lines.append("")
-
-        if preserved_sections.get("ibl"):
-            lines.extend(preserved_sections["ibl"])
-            lines.append("")
-
-        # 보존된 섹션 추가 (템플릿, 스위치, 에이전트)
-        if preserved_sections.get("templates"):
-            lines.extend(preserved_sections["templates"])
-            lines.append("")
-
-        if preserved_sections.get("switches"):
-            lines.extend(preserved_sections["switches"])
-            lines.append("")
-
-        if preserved_sections.get("agents"):
-            lines.extend(preserved_sections["agents"])
-            lines.append("")
-
-        # 타임스탬프
-        lines.append("---")
-        lines.append(f"*마지막 업데이트: {datetime.now().strftime('%Y-%m-%d %H:%M')}*")
-
-        write_doc("inventory", "\n".join(lines))
-
-    def _extract_preserved_sections(self, content: str) -> Dict[str, List[str]]:
-        """기존 inventory.md에서 보존할 섹션 추출"""
-        sections = {
-            "projects": [],
-            "folders": [],
-            "extensions": [],
-            "ibl": [],
-            "templates": [],
-            "switches": [],
-            "agents": []
-        }
-
-        if not content:
-            return sections
-
-        current_section = None
-        current_lines = []
-
-        def _flush():
-            # 섹션 끝의 빈 줄은 보존하지 않음 (재생성 시 매번 새로 붙기 때문에 누적 방지)
-            while current_lines and current_lines[-1] == "":
-                current_lines.pop()
-            if current_section:
-                sections[current_section] = current_lines
-
-        for line in content.split('\n'):
-            if line.startswith('## 프로젝트'):
-                _flush()
-                current_section = "projects"
-                current_lines = [line]
-            elif line.startswith('## 폴더'):
-                _flush()
-                current_section = "folders"
-                current_lines = [line]
-            elif line.startswith('## 도구'):
-                _flush()
-                current_section = None
-                current_lines = []
-            elif line.startswith('## 백엔드'):
-                _flush()
-                current_section = "extensions"
-                current_lines = [line]
-            elif line.startswith('## IBL'):
-                _flush()
-                current_section = "ibl"
-                current_lines = [line]
-            elif line.startswith('## 템플릿'):
-                _flush()
-                current_section = "templates"
-                current_lines = [line]
-            elif line.startswith('## 스위치'):
-                _flush()
-                current_section = "switches"
-                current_lines = [line]
-            elif line.startswith('## 에이전트'):
-                _flush()
-                current_section = "agents"
-                current_lines = [line]
-            elif line.startswith('---'):
-                _flush()
-                current_section = None
-                current_lines = []
-            elif current_section:
-                current_lines.append(line)
-        _flush()
-
-        if current_section:
-            sections[current_section] = current_lines
-
-        return sections
-
-    # ============ AI 기반 폴더 분석 ============
+        from part_lifecycle import change_part
+        return change_part(package_id, False, authority=authority, cascade=cascade)
 
     def analyze_folder_basic(self, folder_path: str) -> Dict[str, Any]:
         """폴더 기본 분석 (AI 없이)"""
@@ -538,7 +356,7 @@ class PackageManager:
 
         all_files = []
         for f in folder.iterdir():
-            if f.is_file() and not f.name.startswith('.'):
+            if f.is_file() and not any(part.startswith('.') for part in f.relative_to(pkg_path).parts):
                 all_files.append(f.name)
 
         if not all_files:
@@ -700,25 +518,33 @@ README 존재: {basic_analysis['has_readme']}
 
     def remove_package(self, package_id: str, package_type: str = None,
                        *, authority=None) -> Dict[str, Any]:
-        """옛 삭제 진입점도 잠재우기로 수렴한다. 개인 자료의 삭제는 별도 작업이다."""
+        """보유 부품의 제거 진입점."""
         return self.uninstall_package(package_id, authority=authority)
+
+    def _file_root(self, package_id: str):
+        from edition_parts import shelf
+        from vocabulary_state import inventory, valid_id
+        held = inventory()["packages"].get(valid_id(package_id))
+        return held["path"] if held else shelf().get(package_id)
 
     def get_package_files(self, package_id: str, package_type: str = None) -> List[str]:
         """패키지 내 파일 목록"""
-        pkg_path = NOT_INSTALLED_PATH / "tools" / package_id
-        if not pkg_path.exists():
+        pkg_path = self._file_root(package_id)
+        if pkg_path is None:
             return []
 
         files = []
         for f in pkg_path.rglob('*'):
-            if f.is_file() and not f.name.startswith('.'):
+            if f.is_file() and not any(part.startswith('.') for part in f.relative_to(pkg_path).parts):
                 rel_path = f.relative_to(pkg_path)
                 files.append(str(rel_path))
         return files
 
     def read_package_file(self, package_id: str, package_type: str, file_path: str) -> Optional[str]:
         """패키지 내 파일 읽기"""
-        pkg_path = NOT_INSTALLED_PATH / "tools" / package_id
+        pkg_path = self._file_root(package_id)
+        if pkg_path is None:
+            return None
         full_path = pkg_path / file_path
 
         # 보안: 패키지 경로 밖으로 나가는 것 방지
@@ -738,9 +564,11 @@ README 존재: {basic_analysis['has_readme']}
     def update_package_metadata(self, package_id: str, package_type: str = None,
                                  name: str = None, description: str = None) -> Dict[str, Any]:
         """패키지 README.md 업데이트로 메타데이터 변경"""
-        pkg_path = NOT_INSTALLED_PATH / "tools" / package_id
-        if not pkg_path.exists():
-            raise ValueError(f"패키지를 찾을 수 없습니다: {package_id}")
+        from vocabulary_state import inventory, valid_id
+        entry = inventory()["packages"].get(valid_id(package_id))
+        if not entry or entry["location"] != "part":
+            raise ValueError("이 몸에 설치한 부품의 메타데이터만 수정할 수 있습니다")
+        pkg_path = entry["path"]
 
         readme_path = pkg_path / "README.md"
 
@@ -751,8 +579,6 @@ README 존재: {basic_analysis['has_readme']}
         content = f"# {new_name}\n\n{new_desc}\n"
         readme_path.write_text(content, encoding='utf-8')
 
-        # inventory.md 업데이트
-        self._update_inventory()
 
         return self._scan_package(pkg_path)
 

@@ -69,8 +69,8 @@ def test_idle_shutdown_needs_no_episode_module(tmp_path):
 import sys
 from pathlib import Path
 control = Path(sys.argv[1])
-sys.path[:0] = [str(control / 'backend/base'), str(control / 'backend/datastore')]
-from restart_red import record_interrupted
+sys.path[:0] = [str(control / 'backend/base'), str(control / 'backend/services')]
+from restart_controller import record_interrupted
 record_interrupted(sys.argv[2], {'live_episode_ids': []}, 'intentional_shutdown')
 assert 'episode_logger' not in sys.modules
 ''', control, tmp_path)
@@ -151,15 +151,19 @@ if __name__ == '__main__':
     raise SystemExit(pytest.main([__file__, *sys.argv[1:]]))
 
 
-def test_published_program_watcher_dependencies_survive_old_support_generation(tmp_path):
+def test_watcher_dependencies_come_from_the_control_base(tmp_path):
+    """감시자가 후보 준비를 미루고 죽은 턴을 되돌릴 때 쓰는 모듈은 기반 사본 것이다 — 워커 세대가 낡아도 돈다."""
     control = sealed_control(tmp_path)
     run_isolated('''
 import sys
 from pathlib import Path
 control = Path(sys.argv[1])
 sys.path[:0] = [str(control / 'backend/base'), str(control / 'backend/services')]
-from program_versions import covers_changes
-from program_boundary import eligible
-assert covers_changes(sys.argv[2], sys.argv[2], {'ordinary.py'}, {}) == set()
-assert not eligible('backend/base/program_versions.py')
+import restart_candidates, turn_changes, program_boundary
+for module in (restart_candidates, turn_changes, program_boundary):
+    assert Path(module.__file__).is_relative_to(control), module.__file__
+assert program_boundary.sealed('backend/app.py') and not program_boundary.sealed('data/scripts/a.py')
+assert program_boundary.protected_reason('backend/base/turn_changes.py')
+assert turn_changes.holding(sys.argv[2], program_boundary.sealed) == []
+assert turn_changes.sweep_dead(sys.argv[2], program_boundary.sealed, lambda owner: False) == []
 ''', control, tmp_path)

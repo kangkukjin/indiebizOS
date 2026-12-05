@@ -16,9 +16,8 @@
 무엇을 넣나:
   [A] 카탈로그 fixture 전수 (`data/ibl_nodes.yaml` 의 action.fixture · ops.fixture)
   [B] 교재 코드 블록 (`data/common_prompts/fragments/12_ibl_only.md`, WRONG 예시 블록 제외)
-  [C] `--corpus` : 해마 코퍼스 `ibl_examples` 전수 (기본은 보고만, `--strict` 면 차단)
 
-사용: python3 scripts/check_validate_parity.py [--corpus] [--strict] [--verbose] [--typecheck]
+사용: python3 scripts/check_validate_parity.py [--strict] [--verbose] [--typecheck]
       --typecheck: 정적 통화 검사(ibl_typecheck)의 error 도 거짓 빨강으로 센다 — 실행되는 문장에 error 0 (2026-09-05)
       (시스템 python 이면 .venv 로 스스로 재실행한다 — 검수기는 백엔드 모듈이라.)
 실패 시 exit 1.
@@ -54,7 +53,6 @@ except Exception as e:  # 관문 고장 = 무검사가 아니라 실패 (fail-cl
 
 TEXTBOOK = os.path.join(ROOT, "data", "common_prompts", "fragments", "12_ibl_only.md")
 NODES = os.path.join(ROOT, "data", "ibl_nodes.yaml")
-CORPUS = os.path.join(ROOT, "data", "ibl_usage.db")
 
 
 def fixtures():
@@ -99,18 +97,6 @@ def textbook_blocks():
         if code:
             out.append((f"textbook block#{i + 1}", code))
     return out
-
-
-def corpus():
-    import sqlite3
-    if not os.path.exists(CORPUS):
-        return []
-    conn = sqlite3.connect(CORPUS)
-    try:
-        rows = conn.execute("SELECT id, ibl_code FROM ibl_current_examples").fetchall()
-    finally:
-        conn.close()
-    return [(f"corpus#{r[0]}", r[1]) for r in rows if isinstance(r[1], str) and r[1].strip()]
 
 
 def _all_actions_known(steps) -> bool:
@@ -163,8 +149,7 @@ def main() -> int:
         return 1 if b else 0
     total_bad = []
     for name, items, blocking in (("fixture", fixtures(), True),
-                                  ("textbook", textbook_blocks(), True),
-                                  ("corpus", corpus() if "--corpus" in args else [], strict)):
+                                  ("textbook", textbook_blocks(), True)):
         if not items:
             continue
         seen, bad = check(items, strict, verbose, typecheck=typecheck)

@@ -41,16 +41,14 @@ if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, *sys.argv[1:]]))
 
 
-@pytest.mark.parametrize('repair', [False, True])
 @pytest.mark.parametrize('form', ['relative', 'absolute', 'workspace'])
-def test_data_owner_is_independent_of_generation_and_project(tmp_path, monkeypatch, repair, form):
-    live, copy, generation = (tmp_path / name for name in ('live', 'copy', 'generation'))
-    for root in (live, copy, generation):
+def test_data_owner_is_independent_of_generation_and_project(tmp_path, monkeypatch, form):
+    live, generation = (tmp_path / name for name in ('live', 'generation'))
+    for root in (live, generation):
         root.mkdir()
     monkeypatch.setenv('INDIEBIZ_BASE_PATH', str(live))
     monkeypatch.setenv('INDIEBIZ_CODE_ROOT', str(generation))
-    monkeypatch.setattr('thread_context.get_repair_workspace', lambda: str(copy) if repair else None)
-    owner = copy if repair else live
+    owner = live
     (owner / 'items.json').write_text('[{"id":"owned"}]')
     (live / 'ledger.json').write_text('[{"id":"live"}]')
     args = {'path': {'relative': 'new/ledger.json', 'absolute': str(owner / 'new/ledger.json'),
@@ -61,8 +59,6 @@ def test_data_owner_is_independent_of_generation_and_project(tmp_path, monkeypat
     assert json.loads((owner / 'new/ledger.json').read_text()) == [{'id': 'owned'}]
     assert json.loads((live / 'ledger.json').read_text()) == [{'id': 'live'}]
     assert not LG.op_select({'path': str(generation / 'items.json')})['success']
-    if repair:
-        assert not LG.op_select({'path': str(live / 'ledger.json')})['success']
 
 
 @pytest.mark.parametrize('field', ['path', 'items_file'])

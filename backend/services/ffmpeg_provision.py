@@ -5,7 +5,7 @@
 설치에서 "재생 불가"였다. 이 모듈이 첫 실행에 ffmpeg 정적 빌드(ffplay 포함)를 내려받아
 userData/bin 에 심는다 → 사용자 무설치(OOTB).
 
-설계는 hippocampus_provision 패턴을 그대로 본뜬다: 백그라운드·멱등·시끄럽게(로그), 이미
+설계는 embedding_runtime_provision 패턴을 그대로 본뜬다: 백그라운드·멱등·시끄럽게(로그), 이미
 있으면 아무것도 안 함, 실패해도 부팅·본체엔 영향 없음(안내로 폴백).
 
 - 윈도우: gyan.dev essentials zip(ffmpeg/ffplay/ffprobe.exe) → userData/bin 전개. 다운로드는

@@ -1,6 +1,6 @@
 """파이프 싱크 — [self:write] 의 본체 (2026-09-02, 1500줄 규칙으로 handler.py 에서 분리).
 
-경로 해소(resolve_output_path)·RED 격리(_red_stage)는 handler 가 끝내고 여기엔 **쓸 경로와 내용**만 온다.
+경로 해소(resolve_output_path)·쓰기 관문은 handler 가 끝내고 여기엔 **쓸 경로와 내용**만 온다.
 11회차 규칙(message 있으면 산문)·F18-2(자백된 형제 제외)·B53-4(정직 표지 제외)·V53-1 ⓑ(format:"json"
 통화 보존 스위치)·스필 싱크가 이 한 함수에 산다 — 싱크의 규약이 한 자리에 있어야 다음 변경이 갈라지지 않는다.
 """
@@ -38,8 +38,8 @@ def csv_text(content, columns=None):
 
 
 
-def write_sink(tool_input: dict, path: str, _live_target: str, redirected: bool, *,
-               _red_write_prepare, _red_write_finalize, _vocab_enforce, agent_id: str = "") -> str:
+def write_sink(tool_input: dict, path: str, redirected: bool, *,
+               content_refusal, effect_note, agent_id: str = "") -> str:
     """쓸 경로가 정해진 뒤의 싱크 본체. 반환 = 결과 봉투 JSON 문자열(핸들러 계약)."""
     content = tool_input.get("content")  # 파이프 싱크(구 output op:file 흡수 2026-08-05): 생략 시 _prev_result, ""는 유효
     piped = False
@@ -164,12 +164,11 @@ def write_sink(tool_input: dict, path: str, _live_target: str, redirected: bool,
     if not isinstance(content, str):
         content = json.dumps(content, ensure_ascii=False, indent=2) if isinstance(content, (dict, list)) else str(content)
     with _file_io.file_lock(path):
-        _red_err = _red_write_prepare(path, content)  # 그랜트된 RED 쓰기 안전판(구문검증+백업)
-        if _red_err:
-            return _red_err
+        refused = content_refusal(path, content)  # 프로그램 .py 의 구문 사전검증
+        if refused:
+            return refused
         _file_io.atomic_write_text(path, content)
         byte_size = len(content.encode("utf-8"))
-        _red_write_finalize(path)  # backend .py 면 워치독(헬스체크·자동 롤백) 보장
     # 쓰기 관문 원장 — 행위자 동반 사건 기록(관측일 뿐, 실패해도 본 쓰기 무영향)
     try:
         from write_ledger import log_write
@@ -188,15 +187,9 @@ def write_sink(tool_input: dict, path: str, _live_target: str, redirected: bool,
             pass
     if excluded_meta:
         result["excluded_meta"] = excluded_meta   # 원장에서 뺀 실행 메타·정직 표지(신고, B53-4)
-    if (_vg := _vocab_enforce(path)):   # 어휘 빌드 입력이면 파생물 재생성(09-01)
-        result["live_derived"] = _vg
-    if path != _live_target:   # 격리 사본에 쌓였다 — 라이브는 아직 무변경
-        result.update({
-            "staged": True, "live_path": os.path.abspath(_live_target),
-            "note": ("격리 사본에 기록했습니다 — 라이브는 무변경입니다(리로드 없음). "
-                     "검증 후 실제로 반영하려면 [self:patch]{op:\"apply\"} 를 "
-                     "호출하세요. 적용하지 않으면 이 수정은 라이브에 없습니다."),
-        })
+    effect = effect_note(abs_path)
+    if "[self:patch]" in effect:   # 봉인 세대의 원천 — 확정해야 남는다는 사실을 결과가 말한다
+        result["note"] = effect
     if excluded_untransformed:
         result["excluded_untransformed"] = excluded_untransformed
         result["note"] = (f"변환을 따라오지 못한 형제 키 {', '.join(excluded_untransformed)} 는 "

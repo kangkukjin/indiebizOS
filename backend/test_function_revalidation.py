@@ -169,7 +169,6 @@ def test_discover_describe_apply_save_and_rediscover_same_interface(abilities, t
     reg, calls, _ = abilities
     monkeypatch.setattr('principal.is_owner', lambda: True)
     monkeypatch.setattr('runtime_utils.get_base_path', lambda: tmp_path)
-    monkeypatch.setattr('thread_context.get_repair_workspace', lambda **kw: None)
     monkeypatch.setattr('thread_context.get_allowed_nodes', lambda **kw: None)
     monkeypatch.setattr('ibl_access.exposed_idiom_names', lambda *a: set())
     save('prepare', '[def:prepare]($rows){assert len($rows)>0,"empty";return $rows[0:2]}',

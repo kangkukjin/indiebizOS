@@ -111,7 +111,7 @@ def test_failed_exec_does_not_poison_sys_modules(tmp_path):
 def test_handlers_use_the_shared_loader():
     """레이스를 고친 4개 핸들러가 인라인 주문으로 되돌아가지 않았는가."""
     root = Path(_BACKEND).parent / "data" / "packages" / "installed" / "tools"
-    for pkg in ("youtube", "radio", "cctv", "browser-action"):
+    for pkg in ("youtube", "cctv", "browser-action"):
         src = (root / pkg / "handler.py").read_text(encoding="utf-8")
         assert "load_singleton" in src, pkg
         assert "sys.modules[" not in src.replace("sys.modules[_", ""), pkg

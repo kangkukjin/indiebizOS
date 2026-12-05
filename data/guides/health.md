@@ -33,11 +33,11 @@
 - **delete**: 기록 삭제. `record_type`(measurement/symptom/medication/document) + `record_id`
   (**조회 출력의 (#번호)**). soft-delete(tombstone)라 폰 동기화에 전파. `person` 지정 시 그 사람 것만(오삭제 방지).
 
-## 파라미터 정합 메모 (스펙↔코퍼스)
+## 파라미터 정합 메모
 
-학습 코퍼스는 `{op: "query", category: "혈당"}` / `{op: "save", category: "혈압", value: ...}` 평탄형을
-가르치고, 핸들러가 한국어·평탄형·query_type 혼용을 전부 정규화한다(모듈 상단 공용 지도).
-**새 용례를 시드할 땐 평탄형(위 권장형)을 쓸 것** — data 중첩형도 동작하지만 정본은 짧은 쪽.
+정본은 `{op: "query", category: "혈당"}` / `{op: "save", category: "혈압", value: ...}` 평탄형이고,
+핸들러가 한국어·평탄형·query_type 혼용을 전부 정규화한다(모듈 상단 공용 지도).
+data 중첩형도 동작하지만 **새로 쓸 땐 평탄형(위 권장형)을 쓸 것**.
 
 ## 저장 구조
 

@@ -10,7 +10,7 @@ forager(=AI)가 디스크·웹·코드를 *포식*하며 배운 것을 세션 �
    같은 종류의 사실이 관문 없는 두 번째 저장소에 쌓였고, 09-03 자동 주입 폐지 뒤로는 읽는 경로도 없었다.
    docs/FORAGE_MEMORY_AUDIT_2026_09_18.md)
 
-해마([[execution-memory-architecture]])의 *공간판* — 증류(경험 누적)·정리(위생)·
+탐색에서 배운 것의 기억 — 증류(경험 누적)·정리(위생)·
 lazy freshness(감쇠 곡선 대신 mtime 노출, 판단은 AI). 안전판 4(defeasible+prune_reason /
 prior_class 게이팅 / surface 카운터패스 / provenance)를 스키마가 강제한다.
 

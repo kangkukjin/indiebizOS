@@ -5,23 +5,24 @@ from ibl_v2_ir import unpack
 
 
 PIPES = [
-    ("naver>>filter>>take", '$r=[sense:search]{source:"naver",query:"AI"}; '
-     'return $r.items >> [table:filter]{where:($row)=>$row.title != ""} '
-     '>> [table:take]{n:3}', "items"),
-    ("world_bank>>chart", '$r=[sense:world_bank]{indicator:"인구",country:"한국",date:"2015:2023"}; '
-     'return $r.items >> [table:chart]{chart_type:"line"}', "chart"),
-    ("paper>>take>>document", '$r=[sense:paper]{query:"transformer"}; '
-     'return $r.items >> [table:take]{n:5} >> [table:document]{format:"html"}', "doc"),
-    ("legal>>dedup>>take", '$r=[sense:legal]{query:"도로교통법"}; '
-     '$unique=$r.items >> [table:dedup]{}; return $unique.items >> [table:take]{n:3}', "items"),
-    ("kosis>>take", '$r=[sense:kosis]{op:"lookup",query:"인구"}; '
-     'return $r.items >> [table:take]{n:5}', "items"),
+    ("sample_rows>>filter>>take", '$rows=[{title:""},{title:"A"},{title:"B"},{title:"C"}]; '
+     'return $rows >> [table:filter]{where:($row)=>$row.title != ""} '
+     '>> [table:take]{n:2}', [{"title": "A"}, {"title": "B"}]),
+    ("sample_rows>>chart", '$rows=[{year:2021,value:10},{year:2022,value:15},{year:2023,value:12}]; '
+     'return $rows >> [table:chart]{chart_type:"line",x:"year",y:"value",title:"차트 점검 예제"}', "chart"),
+    ("sample_rows>>take>>document", '$rows=[{title:"예제 문서 A"},{title:"예제 문서 B"},{title:"예제 문서 C"}]; '
+     'return $rows >> [table:take]{n:2} >> [table:document]{format:"html"}', "doc"),
+    ("sample_rows>>dedup>>take", '$rows=[{title:"A"},{title:"A"},{title:"B"},{title:"C"}]; '
+     '$unique=$rows >> [table:dedup]{by:"title"}; return $unique.items >> [table:take]{n:2}',
+     [{"title": "A"}, {"title": "B"}]),
+    ("sample_items>>take", '$r={items:[{year:2021},{year:2022},{year:2023}]}; '
+     'return $r.items >> [table:take]{n:2}', [{"year": 2021}, {"year": 2022}]),
 ]
 
 
-def pipe_ok(value, kind):
-    if kind == "items":
-        return isinstance(value, list) and bool(value) and all(isinstance(row, dict) for row in value)
+def pipe_ok(value, expected):
+    if isinstance(expected, list):
+        return value == expected
     if not isinstance(value, dict) or value.get("success") is not True:
         return False
     # Successful execution alone does not establish an output artifact.

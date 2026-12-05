@@ -68,11 +68,7 @@ _BODY_DEFAULTS = {'_ROOT': _ROOT, '_SCRIPT_DIR': _SCRIPT_DIR, '_REGISTRY': _REGI
 
 
 def _path(name):
-    from thread_context import get_repair_workspace
-    root = get_repair_workspace()
     original = globals()[name]
-    if root:
-        return Path(root) / original.relative_to(_ROOT)
     # 실행 상태 원장(상태·로그·잡)만 런타임 상태 루트(INDIEBIZ_RUNTIME_STATE_DIR) 아래로 — 회귀 격리
     # 시임(2026-10-04, docs/REGRESSION_TESTING.md). 정의 원장(_REGISTRY)·본문(_SCRIPT_DIR) 은 그대로.
     # 시험이 전역을 직접 바꿨으면(기본값과 다르면) 그 값을 존중한다.
@@ -284,17 +280,25 @@ def _atomic_write(path, text):
 
 
 def _read_registry():
-    path = _path('_REGISTRY')
-    if not path.exists():
-        return {}
-    d = yaml.safe_load(path.read_text(encoding='utf-8'))
-    if not isinstance(d, dict) or any(not isinstance(v, dict) for v in d.values()):
-        raise ValueError('스크립트 등록부가 손상되었습니다. 빈 등록부로 덮어쓰지 않습니다.')
-    return d
+    from script_mutation import registry_view
+    return registry_view(_path('_REGISTRY'))
 
 
 def _write_registry(d):
-    _atomic_write(_path("_REGISTRY"), yaml.safe_dump(d, allow_unicode=True, sort_keys=True))
+    from script_mutation import registry_entries, registry_owner
+    path = _path('_REGISTRY')
+    before = _read_registry()
+    changed = [sid for sid in before.keys() | d.keys() if before.get(sid) != d.get(sid)]
+    if len(changed) != 1:
+        raise ValueError('등록 변경은 한 스크립트에 적용합니다.')
+    sid = changed[0]
+    target = registry_owner(path, sid, d.get(sid))
+    entries = registry_entries(target)
+    if sid in d:
+        entries[sid] = d[sid]
+    else:
+        entries.pop(sid)
+    _atomic_write(target, yaml.safe_dump(entries, allow_unicode=True, sort_keys=True))
 
 
 def _read_state():
@@ -794,10 +798,6 @@ def _run_background(sid, entry, script_path, stdin_data, timeout, interp, interp
     try:
         command = [sys.executable or "python3", str(_BG_RUNNER), str(job_path)]
         environment = _child_env("background")
-        from thread_context import get_repair_workspace
-        if get_repair_workspace():
-            from repair_process import prepare
-            command, environment = prepare(command, get_repair_workspace(), env=environment)
         runner = platform_utils.spawn_detached(
             command,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

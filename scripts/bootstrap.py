@@ -139,12 +139,12 @@ def main() -> int:
             print("  ⚠ 브라우저 다운로드 실패 — 슬라이드/영상 렌더·browser-action 만 비활성. "
                   "나중에 `python scripts/check_playwright_browsers.py --install` 로 재시도", flush=True)
 
-        step("시맨틱 메모리 — requirements-ml.txt (해마 벡터 회상, ~2GB — 실패 시 키워드 회상으로 저하)")
+        step("시맨틱 메모리 — requirements-ml.txt (심층기억·노트북 벡터 검색, ~2GB — 실패 시 키워드 검색으로 저하)")
         try:
             run([vpy, "-m", "pip", "install", "--quiet", "-r",
                  os.path.join(ROOT, "backend", "requirements-ml.txt")])
         except subprocess.CalledProcessError:
-            print("  ⚠ 시맨틱 메모리 설치 실패 — 해마가 키워드(FTS) 회상으로 동작. "
+            print("  ⚠ 시맨틱 메모리 설치 실패 — 기억 검색이 키워드(FTS)로 동작. "
                   "나중에 이 스크립트 재실행으로 재시도 가능", flush=True)
 
     step(".env — API 키 자리")

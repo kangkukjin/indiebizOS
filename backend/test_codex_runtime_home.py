@@ -1,4 +1,4 @@
-"""수리·코딩의 격리 실행 기록이 완료 전 주행기록까지 전달되는지 확인한다."""
+"""코딩 격리 실행의 기록이 완료 전 주행기록까지 전달되는지 확인한다."""
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,20 +10,12 @@ from providers.codex import CodexProvider
 from test_codex_journal_2026_09_12 import _file, _journal_db, _response, _row
 
 
-@pytest.mark.parametrize("profile", ["normal", "coding", "repair"])
+@pytest.mark.parametrize("profile", ["normal", "coding"])
 def test_actual_launch_home_feeds_live_rounds(tmp_path, monkeypatch, profile):
     parent = tmp_path / "parent"
     parent.mkdir()
     (parent / "auth.json").write_text("{}")
     monkeypatch.setenv("CODEX_HOME", str(parent))
-    monkeypatch.setattr("repair_context.active", lambda: profile == "repair")
-    monkeypatch.setattr("repair_context.activation_only", lambda: False)
-    monkeypatch.setattr("repair_continuation.current", lambda: {"root_task_id": "repair-root"})
-    st = SimpleNamespace(task_key=lambda key: key,
-                         ensure_session=lambda *args: {"worktree": "workspace"})
-    handler = SimpleNamespace(_REPO_ROOT=tmp_path, _staging_mod=lambda: st,
-                              _staging_key=lambda: "repair-root")
-    monkeypatch.setattr("tool_loader.load_tool_handler", lambda _: handler)
     provider = CodexProvider(api_key="", model="test", system_prompt="")
     provider._completion_channel = "test"
     provider._reset_turn_state()
@@ -63,7 +55,7 @@ def test_actual_launch_home_feeds_live_rounds(tmp_path, monkeypatch, profile):
     monkeypatch.setattr(el, "record_trajectory_event", record)
     monkeypatch.setattr("model_call_context.fields", lambda **kw: {})
     token = el._current_episode.set(SimpleNamespace(steps=[]))
-    role = el._current_role.set("system_repair")
+    role = el._current_role.set("execution")
     try:
         provider._translate_stream_event({"type": "thread.started", "thread_id": "thread"}, "", 0)
         assert el.get_episode_journal()[0]["execution_rounds"] == 2
@@ -80,7 +72,6 @@ def test_actual_launch_home_feeds_live_rounds(tmp_path, monkeypatch, profile):
     # A subsequent ordinary turn must not keep the preceding isolated home.
     provider._reset_turn_state()
     provider.execution_profile = ""
-    monkeypatch.setattr("repair_context.active", lambda: False)
     provider._prepare_launch_context(None)
     assert provider._runtime_home == parent
 

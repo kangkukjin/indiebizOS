@@ -94,6 +94,7 @@ def test_external_lifecycle_changes_and_new_import_appear(box):
     set_package_active("awake", True, authority=HUMAN_AUTHORITY)
     assert get_desktop()["placements"]["awake"]["parent"] == ROOT
     (box / "data/packages/installed/tools/new").mkdir()
+    (box / "data/packages/installed/tools/new/tool.json").write_text("{}")
     assert get_desktop()["placements"]["new"]["parent"] == STORE
 
 

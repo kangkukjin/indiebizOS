@@ -195,14 +195,11 @@ def _web_video_policy(path=None):
 
 
 def video_policy_version():
-    from component_registry import registry, active_source, sha
-    from runtime_utils import get_code_root, get_source_root
-    from coding_process import available
+    from component_registry import registry, sha
+    from runtime_utils import get_code_root
     from pathlib import Path
     spec = registry(get_code_root())["media.web_video_policy"]
-    source = (active_source(get_source_root(), get_code_root(), spec) if available() else
-              (Path(get_code_root()) / spec['source']).read_bytes())
-    return sha(source)[:16]
+    return sha((Path(get_code_root()) / spec['source']).read_bytes())[:16]
 
 
 def _web_encode_args():

@@ -93,7 +93,6 @@ def isolated_runtime_stores(tmp_path, monkeypatch):
     import ibl_run_journal
     import workflow_store
     import script_workspace
-    import repair_continuation
     import runtime_utils
     real_root = Path(__file__).resolve().parents[1]
 
@@ -102,7 +101,7 @@ def isolated_runtime_stores(tmp_path, monkeypatch):
         base = Path(runtime_utils.get_base_path()).resolve()
         return (base / "data").joinpath(*sub) if base != real_root else tmp_path.joinpath(*sub)
     monkeypatch.setattr(ibl_run_journal, "runs_root", lambda: follow("ibl_runs"))
-    monkeypatch.setattr(repair_continuation, "state_root", lambda: follow("system_ai_state"))
+    monkeypatch.setattr(runtime_utils, "system_ai_state_root", lambda: follow("system_ai_state"))
     monkeypatch.setattr(workflow_store, "_get_workflows_path", lambda: _mk(follow("workflows")))
     import research_planning
     research_root = research_planning._root
@@ -115,13 +114,7 @@ def isolated_runtime_stores(tmp_path, monkeypatch):
     # 시스템 문서(changelog.log·inventory.md 는 추적 파일): 프로젝트 생성·개명·삭제가 쓴다(2026-10-06 실측 1회 11줄).
     import system_docs
     monkeypatch.setattr(system_docs, "docs_root", lambda: follow("system_docs"))
-    from thread_context import get_repair_workspace
-
-    def storage_root():
-        # 원본과 같은 우선순위(수리 작업공간 > base) — 실 저장소를 가리킬 때만 tmp.
-        ws = get_repair_workspace()
-        return Path(ws) / "data" / "script_runs" / "transient" if ws else follow("script_runs", "transient")
-    monkeypatch.setattr(script_workspace, "storage_root", storage_root)
+    monkeypatch.setattr(script_workspace, "storage_root", lambda: follow("script_runs", "transient"))
     # 환경변수 시임은 시험 단위로 새 디렉터리(시험끼리 섞이지 않게) — 시험이 끝나면 monkeypatch 가
     # 세션(워커) 단위 값으로 되돌리므로, 늦게 쓰는 작업자 스레드도 실 저장소가 아니라 그리로 간다.
     monkeypatch.setenv("INDIEBIZ_RUNTIME_STATE_DIR", str(tmp_path / "state"))
@@ -238,25 +231,6 @@ def deep_execution_off_unless_tested(monkeypatch):
     (test_deep_execution.py 의 no_live_config). 운영 설정 파일의 값도 검사에 새지 않는다."""
     import deep_execution
     monkeypatch.setattr(deep_execution, "_file_settings", lambda: {"enabled": False})
-
-
-@pytest.fixture
-def isolated_distill_training(tmp_path, monkeypatch):
-    """증류의 임시 파일→replace 저장도 운영 학습 자료 밖에서 검증한다."""
-    from pathlib import Path
-    import ibl_usage_rag as rag
-    import ibl_idiom
-
-    root = tmp_path / 'distill_workspace'
-    prompt = Path(rag.__file__).resolve().parents[2] / 'data/common_prompts/reflection_prompt.md'
-    target = root / 'data/common_prompts/reflection_prompt.md'
-    target.parent.mkdir(parents=True)
-    target.write_bytes(prompt.read_bytes())
-    training = root / 'data/training/ibl_distilled.json'
-    training.parent.mkdir(parents=True)
-    monkeypatch.setattr(rag, '__file__', str(root / 'backend/cognition/ibl_usage_rag.py'))
-    monkeypatch.setattr(ibl_idiom, '__file__', str(root / 'backend/cognition/ibl_idiom.py'))
-    return training
 
 
 @pytest.fixture(scope="session")

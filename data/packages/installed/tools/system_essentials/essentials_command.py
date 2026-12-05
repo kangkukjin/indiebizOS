@@ -1,5 +1,21 @@
 """몸의 셸 — 명령은 몸이 쥐고(process session), 끝나거나 제한 시간이 지나면 돌아온다."""
 import json
+import re
+
+# 이 몸의 백엔드를 겨눈 kill — 그 순간 이 턴을 돌리는 워커가 함께 죽어 에피소드가 닫히지 않는다(2026-08-18 실측).
+# 셸은 튜링완전이라 완전 차단은 아니다. 흔한 직접 형태만 막는다.
+_KILL_RE = re.compile(r"\b(?:kill|pkill|killall)\b([^;&|]*)")
+_BACKEND_MARKERS = ("uvicorn", "api.py", "backend_keeper", "8765")
+
+
+def self_kill_refusal(command):
+    """이 몸의 백엔드를 죽이는 명령이면 거절 문장, 아니면 None."""
+    for match in _KILL_RE.finditer(command or ""):
+        args = match.group(1).lower()
+        if any(marker in args for marker in _BACKEND_MARKERS) or any(m in command.lower() for m in ("lsof", ":8765")):  # vj-ok: 명령행 표식 탐지
+            return ("Error: 이 몸의 백엔드를 kill 로 재기동시킬 수 없습니다 — 그 순간 이 턴도 함께 죽습니다. "
+                    "프로그램 변경을 운영에 올리는 일은 [self:patch]{op:\"apply\"} 뒤 제어자의 세대 교체가 맡습니다.")
+    return None
 
 
 def execute_command(h, tool_input, project_path):
@@ -26,28 +42,19 @@ def execute_command(h, tool_input, project_path):
             return f"__REQUIRES_APPROVAL__:{command}"
         return json.dumps(run_local(tool_input), ensure_ascii=False)
 
-    # 리로드 강제 금지 — touch/kill 로 자기 몸을 재기동하면 그 리로드가 **이 턴을
-    # 실행 중인 워커를 죽인다**(에피소드 미종료·화면 작업표시 영구 정지, 08-18 실측).
-    # 반영은 [self:patch]{op:"apply"}, 판정은 워치독이 다음 턴에. 로직=repair_staging.
-    try:
-        _rf = h._staging_mod().reload_forcing_violation(
-            command, str(h._REPO_ROOT) if h._REPO_ROOT is not None else "")
-    except Exception:
-        _rf = None
-    if _rf:
-        return json.dumps({"success": False, "error": _rf}, ensure_ascii=False)
+    refused = self_kill_refusal(command)
+    if refused:
+        return json.dumps({"success": False, "error": refused}, ensure_ascii=False)
 
-    # 위험한 명령어 감지 - 승인되지 않았으면 승인 요청
+    # 위험한 명령어 감지 - 승인되지 않았으면 승인 요청.
     if not approved and h.is_dangerous_command(command):
         return f"__REQUIRES_APPROVAL__:{command}"
 
-    # 명령어 실행
+    # 명령어 실행. 셸은 경로를 미리 알 수 없어 쓰기 관문을 지나지 않는다 — 셸이 정본에 남긴 변경은 턴 기록의
+    # other 로 보이고([self:patch]{op:"status"}), 고를 때만 확정하거나 되돌린다.
     try:
         from code_analysis_scope import working_directory
-        project_path = str(working_directory(tool_input.get('cwd') if not h._red_grant_active() else None, project_path))
-        if h._red_grant_active() and tool_input.get('mode') != 'session':
-            return json.dumps(h._load_sibling("repair_tool_scope").run_shell(
-                h, command, timeout, **({'shell': tool_input['shell']} if tool_input.get('shell') else {})), ensure_ascii=False)
+        project_path = str(working_directory(tool_input.get('cwd'), project_path))
         if tool_input.get("mode") == "session" or tool_input.get("io") == "pty":
             # 입력을 주고받을 세션 — 입력 통로를 열어 둔 채 접수증을 바로 돌려준다. 고르는 기준은 걸리는 시간이
             # 아니라 입력을 보낼 것인가다.

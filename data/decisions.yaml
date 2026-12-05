@@ -52,7 +52,7 @@
 - id: no-switch-by-usage-frequency
   date: 2026-08
   verdict: 기각
-  ruling: "사용 빈도를 근거로 어휘를 스위치화(끄기)하지 않는다 — 처방은 시딩·설명 개선"
+  ruling: "사용 빈도를 근거로 어휘를 스위치화(끄기)하지 않는다 — 처방은 설명·가이드 개선"
   why: >
     안 쓰이는 어휘의 원인은 대개 모델이 몰라서(회상·설명 부족)이지 무가치해서가 아니다.
     빈도 기준 정리는 결정화 사다리를 거꾸로 태운다.
@@ -92,8 +92,8 @@
   verdict: 채택
   ruling: "가이드에 그대로 실행될 완성 처방 문장 금지 — 원리·경계·'직접 조합하라'. 자리표 골격 예시(재컴파일 출발점)는 허용(08-30 개정)"
   why: >
-    가이드에 적힌 문장은 처방으로 굳는다. 문장은 진화해야 하고, 좋은 조합은 가이드가 아니라
-    해마(증류)가 흔적으로 배운다. ("가이드에 초안 문장을 구체적으로 담지 마 — 그러면 그렇게 하게 된다.")
+    가이드에 적힌 문장은 처방으로 굳는다. 문장은 진화해야 하고, 되풀이될 조합은 가이드가 아니라
+    이름 붙은 관용구로 굳힌다. ("가이드에 초안 문장을 구체적으로 담지 마 — 그러면 그렇게 하게 된다.")
     2026-08-30 개정: 전면 금지가 아니라 형식의 문제다. 배관을 회상하지 못한 주행이 같은 일을
     수십 번의 미세 호출로 다시 조립한 실측 뒤, 보고서 가이드에 자리표 골격 + '고쳐 쓰는 것이
     정상' 규칙 + 실행 예산·정지 조건을 넣었다. 금지되는 것은 그대로 실행될 완성 초안이다.
@@ -231,8 +231,7 @@
     "반복 보고서를 얼린 워크플로로 돌리는 건 항상 거부한다. 창의적으로 IBL 을 조합하는 능력이
     없으면 새 과제에서 결국 비효율적이다." 워크플로로 얼려 왕복을 줄이는 것은 발전이 아니고,
     보고 싶은 것은 에이전트가 즉석에서 문장을 지어내는 것이다(2026-09-04). 이름 붙은 배관이
-    있어도 모델이 스스로 판단해 불러야 한다. 가지 문서의 '주행' 절도 얼린 워크플로가 아니라
-    용례다(커밋 de0c1a55).
+    있어도 모델이 스스로 판단해 불러야 한다.
   keywords: [워크플로, workflow, 얼리기, 고정 배관, 보고서 자동화, 파이프라인 고정, 왕복 줄이기, 스위치처럼]
   source: "사용자 원칙 2026-09-05 (docs/IBL_STATIC_TYPECHECK_HANDOFF.md 에 인용), 2026-09-04 (Claude Code 세션)"
   status: active
@@ -298,12 +297,13 @@
 - id: execution-map-injection-removed
   date: 2026-09-17
   verdict: 기각
-  ruling: "실행기억 지도(execution_map)는 프롬프트에 자동 주입하지 않는다 — 가이드 목차(guide_map)만 남긴다. 내부 활용은 유지"
+  ruling: "실행기억 지도(execution_map)는 프롬프트에 자동 주입하지 않는다 — 가이드 목차(guide_map)만 남긴다"
   why: >
-    실행기억은 해마가 자동으로 연상하고 IBL 문법도 주입되므로 지도를 매 턴 실을 필요가 없다.
+    IBL 문법이 주입되므로 지도를 매 턴 실을 필요가 없다.
     다만 그 지도는 가이드의 유일한 목차를 겸하고 있어 목차는 남겼다 — 목차까지 빼면 가이드를
     읽지 않아 보고서가 반토막 나던 일이 되풀이된다. 주입을 줄일 때는 그 블록이 겸하던 다른
-    기능을 먼저 셀 것.
+    기능을 먼저 셀 것. 2026-12-04 해마기억을 걷어내며 지도 자체도 없어졌다 — 목차는 가이드
+    등록부의 topic 에서 나온다.
   keywords: [execution_map, 실행기억 지도, 실행 지도, guide_map, 가이드 목차, 지도 주입, 방법 지도]
   source: "사용자 판정 2026-09-17 (커밋 14180cfa)"
   status: active
@@ -442,7 +442,9 @@
   why: "패턴 공간 수치가 올라도 런타임에서 얻은 것과 잃은 것이 같으면 바꿀 이유가 없다. 2026-11-11 재학습은 이 판정으로 직전 모델로 복구했다."
   keywords: [해마 재학습, 재학습 채택, 모델 채택, runtime_ab, 동률, 직전 모델]
   source: "사용자 판정 2026-11-11 (커밋 c3b33d15, docs/REMOTE_EXECUTION_CONTINUITY_REPAIR_DESIGN_2026_11_11.md)"
-  status: active
+  status: superseded
+  superseded_by: hippocampus-removed
+  superseded_why: "재학습할 해마 모델이 없어졌다 (2026-12-04)"
   scent: false
 
 - id: limb-unit-is-hardware
@@ -561,7 +563,9 @@
     턴(재기동 뒤·검수 지점 복원)은 같은 턴이 이어지는 것이라 그대로다.
   keywords: [수리 재개, 멈춘 수리, 계속해, 수리를 완료해줘, repair_resume, user_resume, resume_context, 수리 인계, repair_continuation, 재개 규정, state_facts]
   source: "사용자 판정 2026-11-17 (\"네, 구현해\" — 에피소드 6192 점검 대화에서 이어진 논의)"
-  status: active
+  status: superseded
+  superseded_by: self-repair-one-path
+  superseded_why: "수리 재개라는 절차 자체가 없어졌다 — 멈춘 일을 잇는 말도 평소 턴이고 의식이 평소처럼 규정한다 (2026-12-03)"
   scent: false
 
 - id: repair-always-framed-by-consciousness
@@ -579,7 +583,9 @@
     요청을 수리로 판정한 것이 아니라 목표가 정해진 업무 안의 한 걸음이고, 범위가 요청한 파일로 묶여 있다.
   keywords: ["#repair", 수리 판정, REPAIR, 직접 수리, direct_framing, repair_execution, 의식 건너뛰기, 수리 규정, 자기수리 심층실행, 한정 수리, task_repair, 의식 없이, 의식을 거치지, 의식 호출을 건너, 의식을 건너, 심층실행 없이, 바로 고치게]
   source: "사용자 판정 2026-11-17 (에피소드 6192 점검 대화, docs/REMAINING_REPAIRS_DESIGN_2026_11_17.md 1·2절)"
-  status: active
+  status: superseded
+  superseded_by: self-repair-one-path
+  superseded_why: "수리 판정(REPAIR)과 한정 수리(task_repair)가 없어졌다 — #repair 는 #think 로 읽혀 의식이 규정한다는 뜻은 그대로 남는다 (2026-12-03)"
   scent: false
 
 - id: session-size-shown-no-auto-reset
@@ -637,7 +643,9 @@
     하지 말 것: 이 정정을 다시 없애는 것(먼저 0b20946f 와 이 항목을 볼 것), needs_repair 에 다른 뜻을 겹치는 것.
   keywords: [분류 정정, 오분류, REPAIR, needs_repair, repair_declined, 수리 분류, 무의식 분류, 의식 정정, 수리 사본, 그랜트, consciousness_corrected_classification, "#repair", 프로젝트 산출물, 잘못 분류, 분류가 틀, 수리로 가 버, 수리로 분류, 분류를 그대로]
   source: "사용자 판정 2026-11-18 (\"분류가 오판된 경우 의식이 그걸 고치게 해야하지 않아?\" — 에피소드 6230 점검 대화, docs/SELF_REPAIR_BOUNDARIES_2026_10_31.md '분류가 틀렸을 때 의식이 바로잡는다')"
-  status: active
+  status: superseded
+  superseded_by: self-repair-one-path
+  superseded_why: "바로잡을 수리 분류와 needs_repair 가 없어졌다 — 모든 요청이 평소 분류(EXECUTE/THINK)로 간다 (2026-12-03)"
   scent: false
 
 - id: ownerless-paths-are-file-content
@@ -657,7 +665,9 @@
     하지 말 것: FILE_CONTENT_ROOTS 같은 허용 목록을 되살리는 것, 프로그램 구역 판정을 폴더별 예외로 푸는 것.
   keywords: [주인 없는 경로, 수리 범위 밖 변경, route=file, 파일 소유, FILE_CONTENT_ROOTS, PROGRAM_TREES, projects, helper, 수리 턴, 보호 코어, 문서 폴더 목록, program_boundary, 허용 목록, 정해진 폴더만, 쓸 수 있는 경로, 경로를 목록, 폴더를 더하, 수리 중에는]
   source: "사용자 판정 2026-11-18 (\"둘 다 네 추천대로 할께. 주인없는 경로 문제를 고치고 보호코어의 범위도 다시 생각해 봐.\" — docs/SELF_REPAIR_BOUNDARIES_2026_10_31.md '주인 없는 경로는 파일 콘텐츠다 · 보호 코어 범위 재검토')"
-  status: active
+  status: superseded
+  superseded_by: self-repair-one-path
+  superseded_why: "수리 턴과 수리 사본이 없어졌다 — 쓰기 관문은 술어 하나(보호 목록·주인의 턴)이고 그 밖의 경로는 평소 파일이다. 허용 목록을 되살리지 말라는 뜻은 새 판정에 이어진다 (2026-12-03)"
   scent: false
 
 - id: hippocampus-injection-off-trial
@@ -673,5 +683,46 @@
     재지 않은 것(다른 실행자 모델·시스템 AI·긴 일·기기 제어)은 docs/HIPPOCAMPUS_ABLATION_2026_11_29.md.
   keywords: [해마, hippocampus, 실행기억 주입, 용례 주입, 회상 주입, execution_memory, HIPPOCAMPUS_AUTO, 닮은 용례, 용례가 안 실, 용례가 실리지, 실행기억이 비, 연상기억이 비]
   source: "사용자 지시 2026-11-29 (Claude Code 세션)"
+  status: superseded
+  superseded_by: hippocampus-removed
+  superseded_why: "시험이 끝났다 — 끄고 일한 동안 문제가 없어 자동 주입뿐 아니라 해마기억 전체를 걷어냈다. 스위치(HIPPOCAMPUS_AUTO)·어휘 입구·경험 증류·용례 창고도 없다 (2026-12-04)"
+  scent: false
+
+- id: self-repair-one-path
+  date: 2026-12-03
+  verdict: 채택
+  ruling: "자기수리는 평소 실행 경로 하나다 — 수리 분류·수리 사본·적용 서비스·영수증·자동 이어 돌기·수리 전용 최고 모델과 의식 강제를 없앴다. 정본을 직접 고치고, 몸은 쓰기 관문(보호 목록·주인의 턴)·턴 기록과 되돌리기·확정(apply) 뒤 세대 교체만 맡는다. 수리 사고에 관문·원장·사본을 다시 더하지 말 것"
+  why: >
+    사용자: "Indiebizos는 업무가 수리에 관련된 일이 생기면 실패하는 일이 너무 많아. 나는 그게 불필요하게
+    복잡하게 수리에 대한 규칙을 쌓아올리고 문제가 생기면 다시 거기에 규칙을 쌓아서 땜질을 하는 식으로 문제를
+    해결하려고 했기 때문이라고 생각해." 수리 경로의 실패는 사본·영수증·적용 예약·이어 돌기 같은 층이 서로의
+    예외를 낳은 데서 나왔다(2026-12-02 검증에서 구멍 일곱). 그래서 층을 고치지 않고 없앴다. 2026-08-05 헌법의
+    조건 가운데 남은 것은 "사람이 명령했는가" 하나다(봉인 세대의 원천과 화면 소스는 주인이 직접 시킨 턴만
+    고친다, 그 밖의 턴은 [self:patch] propose). 최고 모델 고정과 의식 강제는 내렸다. 보호 목록은 망가지면
+    되돌리기·교체·권한 판정 자체가 안 되는 것만이고 바깥 개발 세션의 몫이다. 확정하지 않고 닫힌 턴의 봉인 경로
+    변경은 되돌려지고, 교체 결과는 그 대화에 통지 한 번으로 온다(자동으로 이어 도는 턴 없음).
+    하지 말 것: 수리 모드·수리 분류·needs_repair 를 되살리는 것, 프로그램 변경 전용 사본·적용 서비스·영수증·
+    검증 계획 의무를 다시 만드는 것, 수리 사고가 났다고 관문·원장을 한 겹 더하는 것(먼저 경로를 줄일 수 있는지
+    볼 것), 보호 목록을 '걸릴 때마다' 늘리는 것. 정본 docs/SELF_REPAIR_ONE_PATH_DESIGN_2026_12_03.md.
+  keywords: [자기수리, 수리 경로, 수리 모드, 수리 사본, 수리 분류, REPAIR, "#repair", needs_repair, repair_staging, red_apply, 적용 서비스, 수리 영수증, 수리 재개, 수리 인계, 한정 수리, task_repair, verification_plan, 그랜트, red_grant, 워크트리, 격리본, 쓰기 관문, write_gate, 보호 목록, program_boundary, turn_changes, 턴 되돌리기, 확정, apply, propose, 세대 교체 통지, swap_notice, 최고 모델 고정, 의식 강제, 수리가 실패, 수리가 멈, 고치다가 멈, 수리 규칙, 별도 사본, 사본에서 작업, 관문을 하나 더, 수리 사고, 수리 세션, 수리 중에는, 수리로 분류, 수리는 의식]
+  source: "사용자 지시 2026-12-03 (\"그래. 자기수리에 대한 수리설계를 해줘\" → \"끝까지 구현해줘. 정하는건 네 추천을 따를게\" — Claude Code 세션)"
+  status: active
+  scent: false
+
+- id: hippocampus-removed
+  date: 2026-12-04
+  verdict: 채택
+  ruling: "해마기억(실행 용례 창고·전용 인코더·자동 회상·경험 증류의 실행 구획)을 걷어냈다. 절차의 기억은 명시 등록한 관용구·얼린 스크립트·가이드다"
+  why: >
+    사용자: "그간 해마기억을 끄고 작업했는데 문제가 없어. 그러니까 해마기억을 제거하는 일을 해야겠어. 안그러면
+    그건 기본시스템의 일부가 될테니까." 2026-11-29부터 자동 주입을 끄고 일한 동안 문제가 없었고, 남겨 두면 쓰지
+    않는 장치가 기본 시스템의 일부로 굳는다. 없앤 것: 용례 DB(ibl_usage.db)·학습 인코더·가지 문서 트리·
+    execution_memory 회상·경험 증류의 실행 구획(용례·주행·함수 자동 생성)·회상 성패 되먹임·정리 패스·재학습과
+    시딩 절차·[self:memory] 의 실행 창고 입구. 남은 것: 이름 붙은 함수는 함수 원장(data/workflows/catalog.json +
+    revisions/)이 유일한 주인이고 명시적으로만 생긴다, 상시 소개 선정은 introduced.json, 가이드 목차는 가이드
+    등록부의 topic, 통합 증류는 심층·포식 둘. 옛 자료는 지우지 않고 data/_backups/2026-12-04_hippocampus_retire/
+    로 옮겼다(실삭제는 사용자 결정).
+  keywords: [해마, hippocampus, 실행기억, 용례 창고, 용례 주입, 회상 주입, 용례 시딩, execution_memory, ibl_usage, 경험 증류, 용례 증류, 해마 재학습, 닮은 용례, 용례가 안 실, 용례가 실리지, 실행기억이 비, 연상기억이 비]
+  source: "사용자 지시 2026-12-04 (Claude Code 세션)"
   status: active
   scent: false

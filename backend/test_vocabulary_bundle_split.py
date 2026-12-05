@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 import vocabulary_state as state
 from vocabulary_archive import export_directory, unpack
@@ -86,7 +87,7 @@ def test_late_package_arrival_is_inherited_even_after_cached_read(split_box):
 
 
 def test_fresh_install_inherits_sleeping_parent_location(split_box):
-    asleep = split_box / "data/packages/not_installed/tools"
+    asleep = split_box / "data/parts"
     asleep.mkdir(parents=True)
     (split_box / "data/packages/installed/tools/study").rename(asleep / "study")
     actual = state.read_state(split_box)
@@ -174,18 +175,23 @@ print("ok")
 
 def test_split_archives_register_without_any_original_bundle(runtime):
     from vocabulary_import import import_package
-    from ibl_usage_db import IBLUsageDB
     payloads = {pid: export_directory(PACKAGES / pid, pid) for pid in SPLITS}
+    from edition_parts import declarations
+    catalog = runtime / "data/ibl_nodes.yaml"
+    base = yaml.safe_load(catalog.read_text())
     for pid in set(SPLITS) | {s for s, _ in SPLITS.values()}:
-        (runtime / "data/packages/installed/tools" / pid).unlink()
+        directory = runtime / "data/packages/installed/tools" / pid
+        for node, group in declarations(directory).items():
+            for word in group["actions"]:
+                base["nodes"][node]["actions"].pop(word)
+        directory.unlink()
+    catalog.write_text(yaml.safe_dump(base, allow_unicode=True))
     state.invalidate_inventory()
     for pid, payload in payloads.items():
         result = import_package(payload)
         assert result["package_id"] == pid and result["status"] == "sleeping"
-        assert result["seeded"] > 0
         assert not state.is_active(pid)
         assert import_package(payload)["status"] == "already_owned"
-    assert IBLUsageDB().get_stats()["total_examples"] >= 5
 
 
 def test_world_bank_response_contract(monkeypatch):

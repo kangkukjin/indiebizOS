@@ -670,7 +670,6 @@ class AgentCommunicationMixin:
                 cancelled = lambda: requested(self.project_id, task_id) or self.cancel_event.is_set()
                 from steer_inbox import task_scope
                 with principal.narrow(owner, 'workflow delegation'), \
-                        tc.repair_workspace_scope(ctx.get('repair_workspace')), \
                         task_scope((self.config.get('id'), self.config.get('name')), task_id):
                     if cancelled():
                         result = {"success": False, "status": "cancelled", "error": "실행 전 취소됨"}

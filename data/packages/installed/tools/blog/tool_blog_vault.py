@@ -361,7 +361,7 @@ def _vault_index() -> Dict[str, str]:
 
 
 def build_semantic_links(k: int = 6, min_sim: float = 0.55) -> Dict[str, Any]:
-    """해마 임베딩으로 각 글의 의미적 이웃 top-k를 계산해 '## 관련 글' [[링크]]를
+    """글 임베딩으로 각 글의 의미적 이웃 top-k를 계산해 '## 관련 글' [[링크]]를
     .md 하단에 기록. Obsidian 그래프가 의미 기반으로 연결된다.
     본문 없는(임베딩 없는) 짧은 글은 대상에서 제외된다."""
     import numpy as np

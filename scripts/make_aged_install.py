@@ -201,15 +201,6 @@ def personalize(tree: Path, tag: str) -> dict:
         con.executemany("INSERT INTO action_health (node, action, success, timestamp) VALUES (?,?,?,?)",
                         [("sense", "cctv_search", 1, "2026-01-01T00:00:00"), ("self", "storage", 1, "2026-01-01T00:00:00")])
         con.commit(); con.close()
-    usage = data / "ibl_usage.db"
-    have_usage = False
-    if usage.exists():
-        con = sqlite3.connect(str(usage))
-        if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ibl_examples'").fetchone():
-            con.execute("INSERT INTO ibl_examples (intent, ibl_code, created_at, updated_at) VALUES (?,?,?,?)",
-                        ("픽스처 옛 이름", '[self:storage_scan]{path: "/tmp"}', "2026-01-01", "2026-01-01"))
-            con.commit(); have_usage = True
-        con.close()
     # 5) 은퇴 예정 어휘 조각 (부팅은 ibl_nodes.yaml 만 읽으므로 src 조각 하나는 부팅에 무해)
     frag = data / "ibl_nodes_src" / RETIRED_FRAGMENT
     frag.parent.mkdir(parents=True, exist_ok=True)
@@ -223,7 +214,6 @@ def personalize(tree: Path, tag: str) -> dict:
         "user_config_sha": sha(tree / USER_CONFIG),
         "business_user_rows": 3,
         "have_world_pulse": have_wp,
-        "have_usage": have_usage,
     }
 
 
@@ -238,7 +228,7 @@ def build(out: Path, tag: str = None, python: str = None) -> dict:
     add_worktree(tag, tree)
     boot(tree, tree, python, label=f"aged-boot({tag})")
     expect = personalize(tree, tag)
-    print(f"[fixture] 개인화 주입 완료 (world_pulse={expect['have_world_pulse']}, usage={expect['have_usage']})", flush=True)
+    print(f"[fixture] 개인화 주입 완료 (world_pulse={expect['have_world_pulse']})", flush=True)
     return {"tree": tree, "tag": tag, "python": python, "expect": expect}
 
 

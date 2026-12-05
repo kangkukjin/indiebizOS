@@ -29,7 +29,7 @@ def prompt_composition_agents():
 def prompt_composition_assemble(req: AssembleRequest):
     """한 에이전트의 프롬프트를 샘플 메시지로 실제 조립해 조각별로 돌려준다(LLM 0).
 
-    sync def — 해마 회상(임베딩 검색)이 블로킹이라 FastAPI 스레드풀에서 돈다(recall_preview 와 같은 이유).
+    sync def — 회상(임베딩 검색)이 블로킹이라 FastAPI 스레드풀에서 돈다(recall_preview 와 같은 이유).
     """
     try:
         return PC.assemble(req.agent_id, req.sample_message or "", req.project_id)

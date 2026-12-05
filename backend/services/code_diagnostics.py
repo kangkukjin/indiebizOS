@@ -38,10 +38,6 @@ def root_for(path):
     scope = check(path)
     if scope:
         return Path(scope['root'])
-    from thread_context import get_repair_workspace
-    candidate = get_repair_workspace(create=False)
-    if candidate and path.is_relative_to(Path(candidate).resolve()):
-        return Path(candidate).resolve()
     from code_analysis_drivers import select
     _, spec = select(path)
     for parent in path.parents:

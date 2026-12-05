@@ -191,11 +191,13 @@ export function SchedulerDialog({
                       const actionLabel = task.action ? (ACTION_LABELS[task.action] || task.action) : '';
 
                       return (
-                        <div key={task.id} className={`flex items-center gap-3 px-5 py-4 ${task.enabled === false ? 'opacity-50' : ''}`}>
+                        <div key={task.id} className={`flex items-center gap-3 px-5 py-4 ${(task.paused || task.enabled === false) ? 'opacity-50' : ''}`}>
                           {/* 활성화 상태 표시 */}
-                          <span className={`shrink-0 ${task.enabled !== false ? 'text-green-500' : 'text-gray-300'}`}>
-                            {task.enabled !== false ? <ToggleRight size={24} /> : <ToggleLeft size={24} />}
+                          <span className={`shrink-0 ${!task.paused && task.enabled !== false ? 'text-green-500' : 'text-gray-300'}`}>
+                            {!task.paused && task.enabled !== false ? <ToggleRight size={24} /> : <ToggleLeft size={24} />}
                           </span>
+
+                          {task.paused && <span className="text-xs text-amber-700" title={task.missing_actions?.join(', ')}>필요한 어휘가 없어 멈춤</span>}
 
                           {/* 시간 */}
                           <span className="font-bold text-lg text-gray-800 w-14 shrink-0">{task.time || '--:--'}</span>

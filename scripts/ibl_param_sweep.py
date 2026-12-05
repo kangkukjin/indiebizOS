@@ -3,14 +3,13 @@
 """입력 모양(인자 이름) 관측 스윕 — 카탈로그가 "무엇을 받는지"까지 말하게 한다 (2026-08-23).
 
 왜: 반환 모양은 ⟨열: …⟩ 로 실측·방출되는데(ibl_shape_sweep), **입력 모양은 아무 데도
-구조로 없다** — 151 액션 중 정식 params 스키마 0, 인자 의미는 전부 `target_description`
-산문(41K자, 어휘 텍스트의 73%)에 있고 그 산문은 프롬프트에 실리지도 않는다(해마 RAG 만 읽음).
-모델은 인자를 해마 예문에서 *추측*한다. 한글 비유로 말하면 글자 모양(조음 구조)이 반은
-비어 있는 셈이다 — 이 스윕이 그 반을 채운다.
+구조로 없다** — 정식 params 스키마가 없는 액션의 인자 의미는 `target_description`
+산문에 있고 그 산문은 프롬프트에 실리지 않는다. 한글 비유로 말하면 글자 모양(조음 구조)이
+반은 비어 있는 셈이다 — 이 스윕이 그 반을 채운다.
 
 무엇을: 선언 스키마를 손으로 쓰지 않는다(선행 명사 스키마 금지 — 헌법 '명사의 자리').
-대신 **쓰인 흔적을 측정**한다 — 교재(코퍼스 ibl_usage.db)와 실행(episode_log 의 완전
-관측 execute_ibl 코드)을 진짜 파서(ibl_v2_parser.parse)로 뜯어 액션별·op별 인자 키의 빈도를
+대신 **쓰인 흔적을 측정**한다 — 실행 원장(world_pulse.db 의 ibl_code_corpus, 실제로 돈
+문장 원문)을 진짜 파서(ibl_v2_parser.parse)로 뜯어 액션별·op별 인자 키의 빈도를
 `data/ibl_param_shapes.json` 에 적고, ibl_access 가 카탈로그 줄에 ⟨인자: a·b·(c)⟩ 로 붙인다
 (괄호 = 가끔 쓰이는 선택 인자, 괄호 없음 = 거의 항상 함께 오는 인자).
 
@@ -34,7 +33,6 @@ sys.path.insert(0, str(ROOT / "backend"))
 import boot_paths  # noqa: F401,E402 — 층 디렉토리 등재
 
 OUT = ROOT / "data" / "ibl_param_shapes.json"
-CORPUS = ROOT / "data" / "ibl_usage.db"
 EPISODES = ROOT / "data" / "world_pulse.db"
 
 MAX_KEYS = 8          # 한 줄에 싣는 인자 수 상한(카탈로그 폭 예산)
@@ -54,16 +52,6 @@ def _walk(program, out):
                for node in walk_nodes(program) if node.kind == 'call')
 
 
-def _codes_from_corpus():
-    if not CORPUS.exists():
-        return []
-    try:
-        return [r[0] for r in sqlite3.connect(CORPUS).execute("SELECT ibl_code FROM ibl_current_examples") if r[0]]
-    except sqlite3.Error as e:
-        print(f"[경고] 코퍼스 읽기 실패: {e}")
-        return []
-
-
 def _codes_from_episodes():
     """Complete current source observations, selected by their stored format index."""
     if not EPISODES.exists():
@@ -76,54 +64,48 @@ def _codes_from_episodes():
 def observe(min_ratio: float = 0.05):
     from ibl_v2_parser import parse
 
-    corpus = _codes_from_corpus()
     execs, trunc, malformed = _codes_from_episodes()
-    print(f"교재 {len(corpus)}건 · 실행 {len(execs)}건 (절단 {trunc}·깨짐 {malformed} 은 분모 제외)")
+    print(f"실행 {len(execs)}건 (절단 {trunc}·깨짐 {malformed} 은 분모 제외)")
 
     # 색인 키: node:action 과 node:action#op — 둘 다 센다(op 줄이 자기 인자만 말할 수 있게)
     n_samples = collections.Counter()
     key_counts = collections.defaultdict(collections.Counter)
-    src_counts = collections.defaultdict(collections.Counter)
-    key_src = collections.defaultdict(lambda: collections.defaultdict(collections.Counter))
     pair_counts = collections.defaultdict(collections.Counter)   # 같은 호출에 함께 온 키 쌍
     folded = collections.Counter()                               # 선언 별칭 → 정규 키로 접은 횟수
     aliases = _alias_map()
     parse_fail = 0
-    for origin, codes in (("corpus", corpus), ("exec", execs)):
-        for code in codes:
-            try:
-                steps = parse(code)
-            except Exception:
-                parse_fail += 1
-                continue
-            found = []
-            _walk(steps, found)
-            for node, action, params in found:
-                qa = f"{node}:{action}"
-                amap = aliases.get(qa) or {}
-                keys = []
-                for k in params.keys():
-                    if k == "op" or str(k).startswith("_"):
-                        continue
-                    canon = amap.get(k)
-                    if canon:
-                        folded[f"{qa}: {k}→{canon}"] += 1
-                        k = canon
-                    if k not in keys:
-                        keys.append(k)
-                op = params.get("op")
-                idx = [qa]
-                if isinstance(op, str) and op:
-                    idx.append(f"{qa}#{op}")
-                for q in idx:
-                    n_samples[q] += 1
-                    src_counts[q][origin] += 1
-                    for i, k in enumerate(keys):
-                        key_counts[q][k] += 1
-                        key_src[q][k][origin] += 1
-                        for k2 in keys[i + 1:]:
-                            pair_counts[q][tuple(sorted((k, k2)))] += 1
-    print(f"파싱 실패 {parse_fail}건 (교재·실행 합산)")
+    for code in execs:
+        try:
+            steps = parse(code)
+        except Exception:
+            parse_fail += 1
+            continue
+        found = []
+        _walk(steps, found)
+        for node, action, params in found:
+            qa = f"{node}:{action}"
+            amap = aliases.get(qa) or {}
+            keys = []
+            for k in params.keys():
+                if k == "op" or str(k).startswith("_"):
+                    continue
+                canon = amap.get(k)
+                if canon:
+                    folded[f"{qa}: {k}→{canon}"] += 1
+                    k = canon
+                if k not in keys:
+                    keys.append(k)
+            op = params.get("op")
+            idx = [qa]
+            if isinstance(op, str) and op:
+                idx.append(f"{qa}#{op}")
+            for q in idx:
+                n_samples[q] += 1
+                for i, k in enumerate(keys):
+                    key_counts[q][k] += 1
+                    for k2 in keys[i + 1:]:
+                        pair_counts[q][tuple(sorted((k, k2)))] += 1
+    print(f"파싱 실패 {parse_fail}건")
     if folded:
         print(f"선언 별칭 접기 {sum(folded.values())}건: " +
               ", ".join(f"{k}×{v}" for k, v in folded.most_common(6)))
@@ -148,8 +130,6 @@ def observe(min_ratio: float = 0.05):
             continue
         shapes[q] = {
             "n": n,
-            "n_corpus": src_counts[q].get("corpus", 0),
-            "n_exec": src_counts[q].get("exec", 0),
             "keys": ranked[:MAX_KEYS],
         }
     # ── 분열 후보: 한 슬롯을 두 이름이 나눠 가진 자리 ──────────────────────────
@@ -170,57 +150,23 @@ def observe(min_ratio: float = 0.05):
                     split.append({"action": q, "keys": [a, b], "counts": [ca, cb], "n": n})
     split.sort(key=lambda d: -min(d["counts"]))
 
-    # ── 교재 없는 실행 키 — 두 부류를 섞지 않는다 ──────────────────────────────
-    # ★2026-08-23 교정: 처음엔 이걸 통째로 "인자 오류율 대리 지표"라 불렀는데 거짓이었다.
-    # [sense:search_ddg]{query:} 163건은 **오류가 아니라** 교재가 그 액션을 한 번도 안
-    # 가르친 것이다(그 액션의 코퍼스 예문 0건). 갈라서 센다:
-    #   ⓐ 교재 공백  = 그 액션 자체가 코퍼스에 없다 → 시드 대기열의 재료(모델은 옳게 쓰고 있다)
-    #   ⓑ 발명 후보  = 그 액션은 코퍼스에 있는데 *이 키만* 교재에 없다 → 인자 오류율 대리 지표
-    #   ⓒ 은퇴·환각 이름 = 카탈로그 밖 액션 — ⓐ에 섞으면 '교재 공백'이 부풀어 거짓이 된다
-    #     (08-23 실측: search_ddg/naver/gnews 옛 이름 호출 ~330건이 ⓐ의 72% 였다. 마지막 호출 08-08).
-    gap, invented, exec_key_total = [], [], 0
-    retired_n = 0
-    for q, per_key in key_src.items():
-        if "#" in q:
-            continue
-        if known and q not in known:
-            retired_n += sum(srcs.get("exec", 0) for srcs in per_key.values())
-            continue
-        taught_action = src_counts[q].get("corpus", 0) > 0
-        for k, srcs in per_key.items():
-            exec_n = srcs.get("exec", 0)
-            if not exec_n:
-                continue
-            exec_key_total += exec_n
-            if srcs.get("corpus"):
-                continue
-            (invented if taught_action else gap).append({"action": q, "key": k, "exec": exec_n})
-    for lst in (gap, invented):
-        lst.sort(key=lambda d: -d["exec"])
-    gap_n = sum(d["exec"] for d in gap)
-    invented_n = sum(d["exec"] for d in invented)
-    rate = round(invented_n / exec_key_total, 4) if exec_key_total else 0.0
+    # 카탈로그 밖 이름(은퇴·환각)으로 부른 호출 수 — 모양에는 싣지 않고 신고만 한다.
+    retired_n = sum(n for q, n in n_samples.items() if "#" not in q and known and q not in known)
     print(f"분열 후보 {len(split)}건" + (f" (상위: " + ", ".join(
         f"{d['action']} {d['keys'][0]}/{d['keys'][1]}" for d in split[:4]) + ")" if split else ""))
-    print(f"ⓐ 교재 공백 {gap_n}건({len(gap)}종) — 코퍼스에 없는 액션을 실사용이 쓴다(시드 재료)")
-    print(f"ⓒ 은퇴·환각 이름 호출 {retired_n}건 — 카탈로그 밖(분모·ⓐ에서 제외)")
-    print(f"ⓑ 발명 후보 {invented_n}/{exec_key_total} = {rate * 100:.1f}% ({len(invented)}종) "
-          f"— 교재가 있는 액션에 교재 없는 키. ★인자 오류율 대리 지표(낮을수록 좋다)")
+    print(f"은퇴·환각 이름 호출 {retired_n}건 — 카탈로그 밖(분모에서 제외)")
 
     return shapes, dict(parse_fail=parse_fail, truncated=trunc, malformed=malformed,
-                        corpus=len(corpus), exec=len(execs), unknown_actions=unknown,
+                        exec=len(execs), unknown_actions=unknown,
                         folded=sum(folded.values()),
                         split_candidates=split[:40],
-                        invented_keys={"n": invented_n, "of": exec_key_total, "rate": rate,
-                                       "top": invented[:25]},
-                        corpus_gap_keys={"n": gap_n, "top": gap[:25]},
                         retired_or_unknown_calls=retired_n)
 
 
 def _alias_map() -> dict:
     """액션별 {별칭 → 정규 키} — 어휘 데이터(`aliases:` 블록)가 단일 소스.
 
-    별칭은 *관용*이지 *교재*가 아니다 — 카탈로그가 둘 다 광고하면 언어가 두 이름을 가르친다.
+    별칭은 *관용*이다 — 카탈로그가 둘 다 광고하면 언어가 두 이름을 가르친다.
     선언된 별칭은 정규 키로 접어서 센다(호출은 계속 둘 다 통과 — ibl_routing._normalize_param_aliases)."""
     out = {}
     try:
@@ -253,7 +199,7 @@ def main():
         min_ratio = float(sys.argv[sys.argv.index("--min-ratio") + 1])
     shapes, meta = observe(min_ratio)
     doc = {
-        "_comment": ("GENERATED by scripts/ibl_param_sweep.py — 교재(코퍼스)+실행(episode_log) 실측 인자 키. "
+        "_comment": ("GENERATED by scripts/ibl_param_sweep.py — 실행 원장 실측 인자 키. "
                      "직접 수정 금지. ibl_access 가 카탈로그 줄에 ⟨인자: …⟩ 로 붙인다. "
                      "선언이 아니라 관측(쓰인 흔적)이다 — 비율은 그 액션 호출 중 그 키가 함께 온 비율."),
         "updated": time.strftime("%Y-%m-%dT%H:%M:%S"),

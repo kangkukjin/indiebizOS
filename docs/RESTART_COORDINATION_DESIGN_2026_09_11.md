@@ -1,5 +1,7 @@
 # 재기동 제어 단일화와 조건부 blue/green 설계
 
+> **2026-12-03 부분 대체**: 이 문서의 RED 예약 적용·수행자(`red_apply`·`red_watchdog`·`restart_helper`) 행은 [한 길 설계](SELF_REPAIR_ONE_PATH_DESIGN_2026_12_03.md)로 없어졌다. 제어자 단일화(R0·R1)는 그대로다.
+
 상태: **R0·R1 구현·검증 완료, 결과와 한계는 §9**. 설계 기준: 정본 main `777430f9`, 2026-09-11.
 관련: [단순화 수리 기록](SYSTEM_SIMPLIFICATION_PLAN.md), [실행 원장 조회 설계](EXECUTION_TRACE_VIEW_DESIGN_2026_09_11.md).
 

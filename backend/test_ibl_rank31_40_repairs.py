@@ -10,7 +10,6 @@ from types import SimpleNamespace
 
 import boot_paths  # noqa: F401
 import pytest
-from test_repair_workspace_completion import setup as repair_setup
 
 ROOT = Path(__file__).resolve().parents[1]
 PKG = ROOT / 'data/packages/installed/tools'
@@ -291,47 +290,6 @@ def test_portal_audit_filters_before_limit(tmp_path, monkeypatch):
     assert json.loads(handler._fn_audit({'portal': 'missing'}))['success'] is False
 
 
-def test_patch_post_apply_verification_failure_is_reported(repair_setup, monkeypatch):
-    import red_apply
-    from test_repair_workspace_completion import ready
-    root, wt, mod, sess = repair_setup
-    (wt / 'a.txt').write_text('new')
-    sess['activation_commands'] = {'active_verify_cmd': 'probe'}
-    ready(root, mod, sess)
-    monkeypatch.setattr(red_apply, '_run_post_verify', lambda *a, **kw: {'exit_code': 1, 'output': 'fixture failure'})
-    result = mod._perform_apply(str(root), sess, [], None, None)
-    result = mod._complete_immediate(str(root), sess, result, {})
-    assert result['applied'] and not result['success'] and not result['complete']
-    assert result['activation']['state'] == 'failed'
-    assert not mod.read_session(str(root), sess['key']).get('commit')
-
-
-def test_patch_parallel_proposals_have_distinct_sessions(tmp_path, monkeypatch):
-    mod = load('system_essentials', 'repair_staging')
-    barrier = threading.Barrier(2)
-    sessions = {}
-    monkeypatch.setattr(mod, '_is_git_repo', lambda *a: True)
-    monkeypatch.setattr(mod, 'read_session', lambda *a: None)
-    monkeypatch.setattr(mod, 'datetime', SimpleNamespace(now=lambda: SimpleNamespace(strftime=lambda *a: 'same_second')))
-    def stage(repo, key, target):
-        barrier.wait(timeout=5)
-        path = tmp_path / (key + '.py')
-        sessions[key] = {'worktree': '.', 'files': {}}
-        return str(path)
-    monkeypatch.setattr(mod, 'stage_file', stage)
-    monkeypatch.setattr(mod, 'load_session', lambda repo, key: sessions[key])
-    monkeypatch.setattr(mod, '_git', lambda *a: SimpleNamespace(stdout='diff'))
-    monkeypatch.setattr(mod, 'verify', lambda *a: (True, []))
-    monkeypatch.setattr(mod, '_save_session', lambda *a: None)
-    def propose(i):
-        return mod.op_propose({'_repo_root': str(tmp_path), '_red_check': lambda p: 'red',
-                               'path': 'backend/x.py', 'content': str(i), 'reason': 'fixture'})
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(propose, range(2)))
-    assert all(r['success'] for r in results)
-    assert results[0]['proposal_id'] != results[1]['proposal_id']
-
-
 @pytest.mark.parametrize('result, expected', [
     ({'edition': 2, 'success': True, 'value': {'items': [{'id': 1}]}}, True),
     ({'success': False, 'error': 'fixture failure'}, False),
@@ -399,39 +357,6 @@ def test_channel_trigger_dry_run_uses_type_specific_config(monkeypatch):
     monkeypatch.setattr(trigger_engine, 'load_triggers', lambda: {'triggers': [
         {'id': 'fixture', 'type': 'channel', 'pipeline': '#!ibl edition=2\n[self:time]{}'}]})
     assert validate_code('#!ibl edition=2\n[self:trigger]{op:"update", id:"fixture", config:{repeat:"source-rule"}}')['valid']
-
-
-def test_failed_patch_verification_reaches_restart_controller(tmp_path, monkeypatch):
-    import restart_red as mod
-    import red_watchdog
-    path = tmp_path / 'manifest.json'
-    path.write_text('{}')
-    monkeypatch.setattr(mod, 'manifest_path', lambda *a: path)
-    monkeypatch.setattr(mod, 'read_json', lambda *a: {'owner': 'fixture', 'files': {'x': 'fixture'}})
-    monkeypatch.setattr(mod, 'inspect_job', lambda *a: {'controller_apply': {
-        'applied': True, 'success': False, 'verified': False, 'error': 'derived failed', 'checks': []}})
-    monkeypatch.setattr(red_watchdog, '_touches_safety', lambda *a: False)
-    state = {'generation': 'fixture', 'request': {'operation': 'red_apply', 'payload': {'job_path': 'fixture'}}}
-    assert mod.verify_after_boot(tmp_path, state) is False
-    assert json.loads(path.with_name('result.json').read_text())['outcome'] == 'verification_failed'
-
-
-def test_patch_delete_failure_is_not_reported_as_removed(repair_setup, monkeypatch):
-    from test_repair_workspace_completion import ready
-    root, wt, mod, sess = repair_setup
-    path = root / 'a.txt'
-    (wt / 'a.txt').unlink()
-    ready(root, mod, sess)
-    original = mod.os.remove
-    def remove(target):
-        if str(target) == str(path):
-            raise PermissionError('fixture')
-        return original(target)
-    monkeypatch.setattr(mod.os, 'remove', remove)
-    with pytest.raises(OSError, match='삭제 실패'):
-        mod._perform_apply(str(root), sess, [], None, None)
-    assert path.read_text() == 'before'
-    assert mod.read_session(str(root), sess['key'])['status'] == 'applying'
 
 
 if __name__ == '__main__':

@@ -19,19 +19,16 @@ def digest(value):
 
 def roots():
     from runtime_utils import get_base_path
-    from thread_context import get_repair_workspace
     import function_store
-    code = Path(get_repair_workspace() or get_base_path()).resolve()
+    code = Path(get_base_path()).resolve()
     functions = Path(os.environ.get('INDIEBIZ_FUNCTION_STORE_ROOT') or function_store.storage_root()).resolve()
     return code, functions
 
 
 def read_registry(root):
     path = root / 'data/scripts/registry.yaml'
-    value = yaml.safe_load(path.read_text()) if path.is_file() else {}
-    if not isinstance(value, dict) or any(not isinstance(v, dict) for v in value.values()):
-        raise ValueError('스크립트 등록부 형식이 잘못되었습니다.')
-    return value
+    from script_mutation import registry_view
+    return registry_view(path)
 
 
 def source_path(root, raw):
@@ -62,6 +59,14 @@ def observe(kind, target, root, functions):
     node, action = target.split(':')
     record = load_nodes_owned().get('nodes', {}).get(node, {}).get('actions', {}).get(action)
     return {'present': record is not None, 'revision': digest(record) if record else '', 'record': record}
+
+
+def built_revision(root, target):
+    """정본에 빌드된 어휘 목록에서 본 대상의 판본. 없으면 ''. 운영 판본과 같아지는 때는 세대 교체 뒤다."""
+    catalog = yaml.safe_load((root / 'data/ibl_nodes.yaml').read_text())
+    node, action = target.split(':')
+    record = catalog.get('nodes', {}).get(node, {}).get('actions', {}).get(action)
+    return digest(record) if record else ''
 
 
 def _literal(value):
@@ -203,20 +208,16 @@ def plan(request):
                 or 'expected' not in probe or set(probe) - {'code', 'inputs', 'expected'}):
             raise ValueError('각 probe에는 code와 expected, 선택 inputs만 지정하세요.')
     apply_args = request.get('apply', {})
-    if not isinstance(apply_args, dict) or set(apply_args) - {'verification_plan', 'verify_cmd', 'active_verify_cmd'}:
-        raise ValueError('apply는 기존 수리의 verification_plan/verify_cmd/active_verify_cmd만 받습니다.')
+    if not isinstance(apply_args, dict) or set(apply_args) - {'paths', 'reason'}:
+        raise ValueError('apply는 확정(self:patch apply)의 paths/reason만 받습니다.')
     details = {'version': 1, 'kind': kind, 'target': target, 'operation': operation,
                'root': str(root), 'functions': str(functions), 'before': old['revision'],
                'expected': expected, 'expected_description': mutation[1].get('description') if mutation else None, 'files': files, 'probes': probes, 'apply': apply_args,
                'impact': {**impact, 'callers': [r['location'] for r in impact['callers']]}}
-    from program_boundary import managed
-    details['ownership'] = managed(kind, target)
-    from thread_context import get_repair_workspace
-    workspace = get_repair_workspace()
-    child_source = os.environ.get('INDIEBIZ_SOURCE_ROOT') if os.environ.get('INDIEBIZ_REPAIR_CHILD') == '1' else None
-    # A sandbox child is not itself the parent repair. Tests and nested bodies
-    # have their own data root and must use their normal management lifecycle.
-    details['repair'] = any(value and Path(value).resolve() == root for value in (workspace, child_source))
+    # 정의는 저마다의 소유자가 게시한다. 어휘(action)만 프로그램 변경이라 확정 뒤 세대 교체로 운영에 오른다.
+    details['ownership'] = {'kind': kind, 'target': target,
+                            'owner': {'idiom': 'function-store', 'script': 'script-registry', 'action': 'vocabulary'}[kind],
+                            'activation': 'generation-swap' if kind == 'action' else 'owner-revision'}
     if kind == 'script':
         details['other_registrations'] = digest({k: v for k, v in read_registry(root).items() if k != target})
     details['request_id'] = request.get('request_id') or digest(details)
@@ -285,7 +286,7 @@ def batch(requests):
             'atomic': False, 'completion': 'each child is preserved by existing execution receipts'}
 
 
-def _program(plan, mutation, *, verify_only=False):
+def _program(plan, mutation, *, verify_only=False, candidate_revision=None):
     control = lambda op: '[self:script]{id:"능력변경",args:{op:' + _literal(op) + ',plan:$plan}}'
     lines = ['#!ibl edition=2', '$plan = ' + _literal(plan)]
     if verify_only:
@@ -297,11 +298,14 @@ def _program(plan, mutation, *, verify_only=False):
     elif mutation:
         lines.append('$applied = ' + _call(*mutation))
     else:
-        # The current repair owner chooses and persists candidate/apply/activation.
-        # Do not impersonate its authority from the registered script subprocess.
-        lines.append('$applied = ' + _call('self:patch', {'op': 'apply', **plan['apply']}))
-    if plan['kind'] == 'action':
-        lines.extend(['$stage = [self:script]{id:"능력변경",args:{op:"completion",receipt:$applied}}',
+        # 확정은 이 턴의 주인 연산이다(각인 + 세대 교체 대기). 등록 스크립트 자식이 대신하지 않는다.
+        lines.append('$applied = ' + _call('self:patch', {'op': 'apply', 'paths': sorted(plan['files']), **plan['apply']}))
+    if plan['kind'] == 'action' and verify_only:
+        lines.append('$observed = [self:script]{id:"능력변경",args:{op:"status",plan:$plan,candidate_revision:'
+                     + _literal(candidate_revision or '') + '}}')
+    elif plan['kind'] == 'action':
+        # 운영은 봉인 세대에서 돈다 — 확정한 어휘는 턴이 끝난 뒤 교체로 오른다. 여기서 멈추고 통지 뒤 verify 로 잇는다.
+        lines.extend(['$stage = [self:script]{id:"능력변경",args:{op:"completion",receipt:$applied,plan:$plan}}',
                       '[if:not $stage.complete] { return $stage }'])
         lines.append('$observed = [self:script]{id:"능력변경",args:{op:"status",plan:$plan,candidate_revision:$pre.candidate_revision}}')
     else:
@@ -358,32 +362,30 @@ def status(plan, candidate_revision=None):
 
 
 def finish_plan(plan):
-    """Return a parent-owned imprint/apply call; the child never performs it."""
+    """Return a parent-owned imprint call; the child never performs it."""
     root, _ = validate_plan(plan)
     others = {k: v for k, v in read_registry(root).items() if k != plan['target']}
     if digest(others) != plan.get('other_registrations'):
         raise ValueError('다른 등록 변경이 겹쳤습니다. 등록부 전체를 함께 커밋하지 않습니다.')
-    if plan.get('repair'):
-        program = ('$receipt = ' + _call('self:patch', {'op': 'apply', **plan['apply']}) +
-                   '\nreturn [self:script]{id:"능력변경",args:{op:"completion",receipt:$receipt}}')
-    else:
-        from capability_change_checks import changed_files
-        if not (root / '.git').exists():
-            return {'success': True, 'program': 'return {required:true,completed:false,reason:"source repository unavailable"}'}
-        paths = ['data/scripts/registry.yaml', *plan['files']]
-        import subprocess
-        previous = subprocess.run(['git', 'show', 'HEAD:data/scripts/registry.yaml'],
-                                  cwd=root, capture_output=True, text=True)
-        if previous.returncode == 0:
-            old = yaml.safe_load(previous.stdout) or {}
-            if {k: v for k, v in old.items() if k != plan['target']} != others:
-                raise ValueError('다른 스크립트의 미커밋 등록 변경이 있습니다. 함께 커밋하지 않습니다.')
-        changed = set(changed_files(root))
-        paths = [p for p in paths if p in changed]
-        program = ('$receipt = ' + _call('self:body', {'op': 'commit', 'paths': paths,
-                    'message': '등록 스크립트 ' + plan['target'] + ' ' + plan['operation']}) +
-                    '\nreturn {required:true,completed:true,receipt:$receipt}'
-                   if paths else 'return {required:false,completed:true}')
+    from capability_change_checks import changed_files
+    if not (root / '.git').exists():
+        return {'success': True, 'program': 'return {required:true,completed:false,reason:"source repository unavailable"}'}
+    paths = ['data/scripts/registry.yaml', *plan['files']]
+    import subprocess
+    previous = subprocess.run(['git', 'show', 'HEAD:data/scripts/registry.yaml'],
+                              cwd=root, capture_output=True, text=True)
+    if previous.returncode == 0:
+        old = yaml.safe_load(previous.stdout) or {}
+        from script_mutation import registry_entries
+        shared = registry_entries(root / 'data/scripts/registry.yaml')
+        if {k: v for k, v in old.items() if k != plan['target']} != {k: v for k, v in shared.items() if k != plan['target']}:
+            raise ValueError('다른 스크립트의 미커밋 등록 변경이 있습니다. 함께 커밋하지 않습니다.')
+    changed = set(changed_files(root))
+    paths = [p for p in paths if p in changed]
+    program = ('$receipt = ' + _call('self:body', {'op': 'commit', 'paths': paths,
+                'message': '등록 스크립트 ' + plan['target'] + ' ' + plan['operation']}) +
+                '\nreturn {required:true,completed:true,receipt:$receipt}'
+               if paths else 'return {required:false,completed:true}')
     return {'success': True, 'program': program}
 
 
@@ -397,27 +399,31 @@ def operate(args):
     if op == 'status':
         return status(args['plan'], args.get('candidate_revision'))
     if op == 'completion':
+        # 확정(self:patch apply)의 영수증을 읽는다. 봉인 세대의 원천이 들었으면 운영 반영은 턴이 끝난 뒤의 교체다.
         receipt = args['receipt']
-        complete = receipt.get('complete') is True
+        applied = receipt.get('success') is True
+        waiting = bool(receipt.get('awaiting_swap'))
+        complete = applied and not waiting
         return {'success': True, 'complete': complete, 'completed': complete, 'required': True,
-                'receipt': receipt,
-                'stages': {key: receipt.get(key) for key in ('saved', 'verified', 'applied', 'activated', 'delivered')},
-                'recovery': receipt.get('recovery'),
-                'next': 'none' if complete else 'existing repair recovery'}
+                'receipt': receipt, 'plan': args.get('plan'),
+                'stages': {'applied': applied, 'commit': receipt.get('commit'), 'awaiting_swap': waiting},
+                'next': ('none' if complete else
+                         '세대 교체 통지가 온 뒤의 턴에서 op:"verify"(plan, probes)로 운영 판본과 동작을 확인' if applied else
+                         '확정 영수증의 사유를 고친 뒤 계획부터 다시 실행')}
     if op == 'verify':
         saved = copy.deepcopy(args['plan'])
-        validate_plan(saved)
-        if saved['kind'] == 'action':
-            raise ValueError('어휘 반영 재개는 기존 self:patch의 recovery 영수증을 사용하세요.')
-        if not status(saved)['matches']:
-            raise ValueError('반영된 상태가 계획과 다릅니다. 검증만 이어갈 수 없습니다.')
+        root, _ = validate_plan(saved)
+        revision = built_revision(root, saved['target']) if saved['kind'] == 'action' else None
+        if not status(saved, revision)['matches']:
+            raise ValueError('반영된 상태가 계획과 다릅니다. 검증만 이어갈 수 없습니다.' + (
+                ' 확정한 어휘는 세대 교체 뒤에 운영에 오릅니다 — 교체 통지를 확인하세요.' if saved['kind'] == 'action' else ''))
         probes = args.get('probes')
         if not isinstance(probes, list) or any(not isinstance(p, dict) or not isinstance(p.get('code'), str)
                 or 'expected' not in p or set(p) - {'code', 'inputs', 'expected'} for p in probes):
             raise ValueError('다시 실행할 probes 목록을 명시하세요. 완료한 외부 효과는 넣지 마세요.')
         saved['probes'] = probes
         return {'success': True, 'plan': saved, 'edition': 2,
-                'program': _program(saved, None, verify_only=True)}
+                'program': _program(saved, None, verify_only=True, candidate_revision=revision)}
     if op == 'finish_plan':
         return finish_plan(args['plan'])
     if op == 'check':
@@ -430,12 +436,8 @@ def operate(args):
             from capability_change_checks import check
             result = check(root, list(plan_data['files']), prepare=True)
             if result['ok']:
-                catalog = yaml.safe_load((root / 'data/ibl_nodes.yaml').read_text())
-                node, action = plan_data['target'].split(':')
-                present = action in catalog.get('nodes', {}).get(node, {}).get('actions', {})
-                record = catalog.get('nodes', {}).get(node, {}).get('actions', {}).get(action)
-                result['candidate_revision'] = digest(record) if record else ''
-                if present != (plan_data['operation'] != 'remove'):
+                result['candidate_revision'] = built_revision(root, plan_data['target'])
+                if bool(result['candidate_revision']) != (plan_data['operation'] != 'remove'):
                     raise ValueError('빌드된 어휘가 요청한 추가/수정/제거 상태와 다릅니다.')
             return result
         return {'success': True, 'ok': True, 'revision': current['revision']}

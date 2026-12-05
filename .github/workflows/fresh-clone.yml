@@ -42,9 +42,6 @@ jobs:
         with:
           python-version: '3.11'
 
-      # --check 의 코퍼스 param 검사는 data/training/*.json 을 읽는데, 그 코퍼스는
-      # 사용자 실사용에서 증류된 개인 데이터라 의도적으로 미추적이다. 그 검사만
-      # "코퍼스/파서 미가용 — 건너뜀"으로 스스로 알리고 빠진다(침묵 아님).
       - name: IBL 어휘 의존성
         run: pip install pyyaml filelock
 

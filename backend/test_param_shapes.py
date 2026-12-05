@@ -118,13 +118,6 @@ def test_declared_aliases_cover_the_handler_private_ones():
     assert "to" in al("sense", "navigate_route").get("destination", [])
 
 
-def test_sweep_separates_corpus_gap_from_invention():
-    """교재 없는 실행 키를 통째로 '오류'라 부르면 거짓말이다(08-23 자기교정 —
-    [sense:search_ddg]{query:} 163건은 옳은 키인데 교재가 그 액션을 안 가르친 것)."""
-    src = open(os.path.join(_ROOT, "scripts", "ibl_param_sweep.py"), encoding="utf-8").read()
-    assert "corpus_gap_keys" in src and "invented_keys" in src and "taught_action" in src
-
-
 def test_sweep_reports_truncation_and_parse_failures():
     """깨짐≠없음 — 스윕은 절단·파싱 실패를 분모에서 빼고 건수를 신고한다."""
     src = open(os.path.join(_ROOT, "scripts", "ibl_param_sweep.py"), encoding="utf-8").read()

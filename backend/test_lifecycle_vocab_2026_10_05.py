@@ -79,7 +79,10 @@ def test_project_folder_trash_lifecycle_and_requires(world):
     pp = str(world.tmp)
     r = L.project_op({"op": "create", "name": "연구"})
     assert r["success"] and r["project"]["id"] == "연구" and (world.tmp / "projects" / "연구").is_dir()
-    assert "PROJECT_CREATED: 연구" in (world.tmp / "data/system_docs/changelog.log").read_text()
+    assert "PROJECT_CREATED: 연구" in (world.tmp / "data/system_docs/activity.local.log").read_text()
+    assert "연구" in (world.tmp / "data/system_docs/projects.local.md").read_text()
+    shared = world.tmp / "data/system_docs/changelog.log"
+    assert not shared.exists() or "PROJECT_CREATED: 연구" not in shared.read_text()
     assert any(p["id"] == "연구" for p in L.project_op({"op": "list"})["items"])
     assert L.project_op({"op": "templates"})["count"] >= 1
     f = L.folder_op({"op": "create", "name": "묶음"})

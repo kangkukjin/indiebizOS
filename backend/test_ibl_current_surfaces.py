@@ -36,18 +36,5 @@ def test_scheduled_source_preserves_inputs_actor_and_origin(tmp_path, monkeypatc
         tc.restore(original)
 
 
-def test_saved_current_function_runs_through_existing_entry(tmp_path, monkeypatch):
-    import workflow_store, ibl_usage_db, ibl_run_journal
-    from workflow_engine import execute_workflow_action, execute_workflow
-    monkeypatch.setattr(workflow_store, '_get_workflows_path', lambda: tmp_path)
-    monkeypatch.setattr(ibl_usage_db, 'DB_PATH', str(tmp_path/'usage.db'))
-    monkeypatch.setattr(ibl_usage_db.IBLUsageDB, '_instance', None)
-    monkeypatch.setattr(ibl_run_journal, 'journal_root', lambda _: tmp_path/'runs')
-    saved = execute_workflow_action('workflow', {'op':'save','code':'[def:곱]($x){return $x * 4}'}, str(tmp_path))
-    assert saved['success'], saved
-    result = execute_workflow('곱', str(tmp_path), params={'x':5})
-    assert result['success'] and result['value'] == 20
-
-
 if __name__ == '__main__':
     raise SystemExit(pytest.main([__file__, '-q']))

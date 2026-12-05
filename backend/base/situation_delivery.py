@@ -122,7 +122,7 @@ def prepare(messages, provider, *, shape='openai'):
     from model_call_context import fields
     identity = fields()
     role = identity.get('role', getattr(provider, 'agent_role', 'execution')) or 'execution'
-    if role not in {'execution', 'system_ai', 'system_repair'}:
+    if role not in {'execution', 'system_ai'}:
         return None
     consumer = 'api:' + (identity.get('call_id') or str(id(provider)))
     acknowledged = set(situation.cursors.get(consumer, {}).get('chain', []))

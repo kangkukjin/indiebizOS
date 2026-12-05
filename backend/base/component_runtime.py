@@ -1,27 +1,15 @@
-"""등록된 순수 변환 부품: 고정 입력/소스, 제한 자식 실행, 세대와 연결된 활성 판본."""
+"""등록된 순수 변환 부품: 고정 입력/소스, 제한 자식 실행. 소스는 봉인 세대의 것이다."""
 import json
 from pathlib import Path
 import sys
 import tempfile
 
 from file_script import strict_json
-from component_registry import (sha, registry, home, active, object_path, store_object,
-                                publish, active_source, covers_changes, atomic_json)
+from component_registry import sha, registry
+from restart_protocol import atomic_json
 from script_process import run_process, check_invocation
 
 MAX_BYTES = 4 * 1024 * 1024
-
-
-def execution_fingerprint():
-    """순수 자식은 -I -S로 실행한다. 설치된 앱 라이브러리는 의존성이 아니다."""
-    import coding_process
-    import script_process
-    import file_script
-    import component_registry
-    modules = [Path(__file__), *(Path(m.__file__) for m in
-               (coding_process, script_process, file_script, component_registry))]
-    return sha(json.dumps({'python': sys.version, 'base': str(Path(sys.base_prefix).resolve()),
-                           'runtime': [sha(p.read_bytes()) for p in modules]}, sort_keys=True).encode())
 
 
 def sandbox(command, directory):
@@ -64,8 +52,7 @@ def run(source, value, *, check=None):
                            Path(getattr(sys, '_base_executable', sys.executable))).resolve())
         command = sandbox([interpreter, '-I', '-S', '-c', bootstrap], root)
         result = run_process(command, encoded, cwd=str(root),
-                             env={'PATH': '/usr/bin:/bin', 'TMPDIR': str(root),
-                                  'INDIEBIZ_REPAIR_CHILD': '1'},
+                             env={'PATH': '/usr/bin:/bin', 'TMPDIR': str(root)},
                              timeout=10, check=check or check_invocation, terminate_descendants=True)
         output = root / 'result.json'
         if result['exit_code'] or result['timed_out'] or not output.is_file():
@@ -100,16 +87,13 @@ def call(component_id, value):
     from runtime_utils import get_source_root, get_code_root
     repo, code = get_source_root(), get_code_root()
     spec = registry(code)[component_id]
-    source = active_source(repo, code, spec)
+    source = (Path(code) / spec['source']).read_bytes()
     try:
-        from coding_process import available
-        baseline = (Path(code) / spec['source']).read_bytes()
-        if spec.get('portable_baseline') and ((source == baseline and not active(repo, spec)) or not available()):
-            # 배포된 기본 기능은 모듈처럼 실행한다. 게시된 후보만 제한 자식으로
-            # 실행하며 제한 실행 미지원 OS에서는 항상 배포 원본을 유지한다.
+        if spec.get('portable_baseline'):
+            # 배포된 기본 기능은 모듈처럼 실행한다(제한 실행을 지원하지 않는 몸에서도 같다).
             scope = {}
             check_invocation()
-            exec(compile(baseline, str(Path(code) / spec['source']), 'exec'), scope)
+            exec(compile(source, str(Path(code) / spec['source']), 'exec'), scope)
             return validate_output(spec, scope['transform'](value))
         return validate_output(spec, run(source, value))
     except (ValueError, RuntimeError) as exc:
@@ -118,5 +102,5 @@ def call(component_id, value):
         ref = Path(repo) / 'data/script_runs' / ('component-' + uuid4().hex) / 'input.json'
         ref.parent.mkdir(parents=True, exist_ok=True)
         atomic_json(ref, value)
-        raise ValueError(f'{exc}; component={component_id}; source={Path(repo) / spec["source"]}; '
+        raise ValueError(f'{exc}; component={component_id}; source={Path(code) / spec["source"]}; '
                          f'input_ref={ref}; source_version={sha(source)}') from exc

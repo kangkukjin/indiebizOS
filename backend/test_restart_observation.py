@@ -5,7 +5,7 @@ from io import BytesIO
 import pytest
 
 
-@pytest.mark.parametrize("module", ["quiescent_reload", "red_apply"])
+@pytest.mark.parametrize("module", ["quiescent_reload"])
 @pytest.mark.parametrize("payload,expected", [
     ({"live_turns": []}, (True, [])),
     ({"live_turns": [], "live_turns_observation": "unknown"}, (True, None)),

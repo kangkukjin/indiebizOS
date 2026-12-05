@@ -231,7 +231,7 @@ return $점검
 
 배포 정의의 정본은 `data/idioms/pc_control*.ibl`·`pc_read_batch.ibl`, 구현은 `data/scripts/pc_control.py`다.
 설치 목록 `data/idioms/installed.json`이 첫 부팅에도 정의를 제공한다. 같은 이름의 다른 개인
-정의는 충돌로 신고한다. 임베딩 색인 등록은 `register_webapp_idioms.py --seed-file pc_control_seeds.json`을 사용한다.
+정의는 충돌로 신고한다. 개인 원장에 손으로 등록·개정할 때는 `register_webapp_idioms.py --seed-file pc_control_seeds.json`을 사용한다.
 구현은 prepare→guestpc→task→검증을 연결한다. `PC제어실행`은 두 공개 함수가 공유하는 내부 부품이며 대상 선택 결과를 입력받는다.
 
 ## 범용 원격 화면·입력

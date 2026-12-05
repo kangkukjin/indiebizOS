@@ -10,25 +10,6 @@ import hardware_registry
 import pytest
 
 
-def test_function_use_requires_current_identity_and_separates_success():
-    ref = {'scope_id': 'owner', 'function_id': 'function', 'revision': 'v2'}
-    item = {'id': '5', 'alias': '재사용', 'code': '[fn:재사용]{}', 'function_ref': ref}
-    ev = {'ibl_codes': ['#!ibl edition=2\n[fn:재사용]{}'], 'tool_calls': []}
-    assert recall._used_hippocampus(['5'], {'items': [item]}, ev)['used'] == []
-    def usage(**fields):
-        return {'result': {'capability_usage': [{'function_ref': {**ref, 'name': '재사용'},
-                                                'call_id': '1', 'run_id': 'run', **fields}]}}
-    ev['tool_calls'] = [usage(success=False)]
-    result = recall._used_hippocampus(['5'], {'items': [item]}, ev)
-    assert result['attempted'] == ['5'] and result['successful'] == []
-    ev['tool_calls'] = [usage(success=True, source_complete=True)]
-    result = recall._used_hippocampus(['5'], {'items': [item]}, ev)
-    assert result['used'] == result['successful'] == ['5']
-    assert result['function_receipts'][0]['call_id'] == '1'
-    ev['tool_calls'][0]['result']['capability_usage'][0]['function_ref']['revision'] = 'v1'
-    assert recall._used_hippocampus(['5'], {'items': [item]}, ev)['used'] == []
-
-
 @pytest.fixture(autouse=True)
 def isolated_hardware(monkeypatch, tmp_path):
     import guide_registry
@@ -344,8 +325,8 @@ def test_retired_catalogs_are_not_searched_or_presented(monkeypatch, channel, ro
     """모든 공통 진입점에서 기존 기억은 남고 방법·부품 후보는 분류 후에도 추가되지 않는다."""
     from dataclasses import replace
     import episode_logger
-    expected = {"hippocampus", "memory_map", "recalled_memory", "episodes",
-                "guide_map", "connected_limbs", "pending_repair", "decision_ledger"}
+    expected = {"selected_action", "memory_map", "recalled_memory", "episodes",
+                "guide_map", "connected_limbs", "decision_ledger"}
     import reusable_catalog
 
     def unexpected_discovery(*args, **kwargs):
@@ -377,8 +358,8 @@ def test_retired_catalogs_are_not_searched_or_presented(monkeypatch, channel, ro
 def test_rehearsal_probe_can_switch_off_a_source_and_real_turns_cannot(monkeypatch):
     """넣은 판과 뺀 판을 같은 요청으로 견주는 시험의 스위치(2026-11-29) — 리허설 턴에서만 듣는다."""
     import thread_context as tc
-    fake = (recall.Source("hippocampus", "execution_memory", 1, True,
-                          lambda req, r: recall.Block("hippocampus", "execution_memory", "<execution_memory>x</execution_memory>")),
+    fake = (recall.Source("episodes", "episodic_memory", 1, True,
+                          lambda req, r: recall.Block("episodes", "episodic_memory", "<episodic_memory>x</episodic_memory>")),
             recall.Source("guide_map", "guide_map", 1, True,
                           lambda req, r: recall.Block("guide_map", "guide_map", "<guide_map>y</guide_map>")))
     monkeypatch.setattr(recall, "SOURCES", fake)
@@ -390,62 +371,25 @@ def test_rehearsal_probe_can_switch_off_a_source_and_real_turns_cannot(monkeypat
         return made
 
     try:
-        tc.set_recall_exclude(["hippocampus", "없는 공급원"])
+        tc.set_recall_exclude(["episodes", "없는 공급원"])
         tc.set_task_origin("user")
-        assert [b.source for b in run().blocks] == ["hippocampus", "guide_map"]     # 실사용 턴은 끄지 못한다
+        assert [b.source for b in run().blocks] == ["episodes", "guide_map"]     # 실사용 턴은 끄지 못한다
         tc.set_task_origin("training")
         probed = run()
-        assert [b.source for b in probed.blocks] == ["guide_map"] and probed.excluded == ["hippocampus"]
+        assert [b.source for b in probed.blocks] == ["guide_map"] and probed.excluded == ["episodes"]
         tc.set_recall_exclude(())
-        assert [b.source for b in run().blocks] == ["hippocampus", "guide_map"]
+        assert [b.source for b in run().blocks] == ["episodes", "guide_map"]
     finally:
         tc.set_recall_exclude(())
-        tc.set_task_origin(None)
-
-
-def test_hippocampus_injection_is_off_by_default_and_the_search_is_not_run(monkeypatch):
-    """2026-11-29 사용자 지시: 해마 용례의 자동 주입을 끈다. 구획이 없을 뿐 아니라 검색도 하지 않는다(턴마다 2초쯤).
-    남는 것 — 사용자가 고른 액션의 용례, 켠 판을 견주는 리허설 턴, 그리고 스위치를 되돌렸을 때의 종전 동작."""
-    import ibl_usage_rag
-    import thread_context as tc
-    assert recall.HIPPOCAMPUS_AUTO is False
-    searched = []
-    monkeypatch.setattr(ibl_usage_rag, "build_execution_memory_detail", lambda *a, **kw: searched.append("search") or {
-        "xml": "<execution_memory>용례</execution_memory>", "top_score": 0.7, "top_code": "[x:y]", "presented": []})
-    monkeypatch.setattr(ibl_usage_rag, "build_execution_memory_from_hint",
-                        lambda hint, allowed: searched.append("hint") or ("<execution_memory>고른 액션</execution_memory>", 1.0, "[x:y]"))
-    monkeypatch.setattr(recall, "SOURCES", tuple(s for s in recall.SOURCES if s.name == "hippocampus"))
-    monkeypatch.setattr(recall, "_principal_ok", lambda: True)
-
-    def run(**request):
-        made = recall.Recall(recall.RecallRequest(None, "오늘 날씨", [], "sample", **request))
-        recall._run_phase(made, 1)
-        return made
-
-    try:
-        tc.set_task_origin("user")
-        plain = run()
-        assert plain.blocks == [] and searched == [] and plain.reflex.score == 0.0     # 구획도 검색도 없다
-        assert [b.tag for b in run(action_hint="x:y").blocks] == ["execution_memory"] and searched == ["hint"]
-        tc.set_recall_include(["hippocampus"])
-        assert run().blocks == [] and searched == ["hint"]                             # 실사용 턴은 켤 수 없다
-        tc.set_task_origin("training")
-        assert [b.tag for b in run().blocks] == ["execution_memory"] and searched == ["hint", "search"]
-        tc.set_recall_include(())
-        assert run().blocks == []
-        monkeypatch.setattr(recall, "HIPPOCAMPUS_AUTO", True)                          # 되돌리는 길은 값 하나다
-        tc.set_task_origin("user")
-        assert [b.tag for b in run().blocks] == ["execution_memory"]
-    finally:
-        tc.set_recall_include(())
         tc.set_task_origin(None)
 
 
 def test_guide_map_note_does_not_point_at_a_block_that_is_not_there(monkeypatch):
-    import hippo_tree
-    monkeypatch.setattr(hippo_tree, "sync_all", lambda: None)
-    monkeypatch.setattr(hippo_tree, "guide_map_text", lambda: "- 가지: a.md")
-    off = recall._guide_map(recall.RecallRequest(None, "m", []), None).text
-    assert "<execution_memory>" not in off and 'store:"실행"' in off
-    monkeypatch.setattr(recall, "HIPPOCAMPUS_AUTO", True)
-    assert "위 <execution_memory> 의 닮은 용례" in recall._guide_map(recall.RecallRequest(None, "m", []), None).text
+    """가이드 목차는 가이드 등록부에서 오고, 없는 구획(실행기억)을 가리키는 안내를 싣지 않는다."""
+    import guide_registry
+    monkeypatch.setattr(guide_registry, "topic_map_text", lambda: "- 가지: a.md")
+    monkeypatch.setattr(guide_registry, "catalog_revision", lambda: "r1")
+    text = recall._guide_map(recall.RecallRequest(None, "m", []), None).text
+    assert "- 가지: a.md" in text and 'catalog_revision="r1"' in text
+    assert "execution_memory" not in text and 'store:"실행"' not in text
+

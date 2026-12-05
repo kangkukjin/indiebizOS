@@ -20,38 +20,24 @@ def use_legacy(monkeypatch, codes):
     monkeypatch.setattr(function_store, 'snapshot', snapshot)
 
 
-def import_memory(conn):
-    """Publish explicit current fixtures and attach their immutable references."""
+def publish_fixture(name, code, intent='', *, topic=None, introduce=False):
+    """시험 정의를 함수 원장에 내고, introduce 면 상시 소개에도 올린다."""
     from function_library import register
-    cursor = conn.execute("SELECT * FROM ibl_examples WHERE COALESCE(alias,'') != ''")
-    columns = [c[0] for c in cursor.description]
-    id_sql = '' if 'id' in columns else 'rowid AS id,'
-    conn.execute(f'CREATE VIEW IF NOT EXISTS ibl_current_examples AS SELECT {id_sql}* FROM ibl_examples')
-    for raw in cursor.fetchall():
-        row = dict(zip(columns, raw))
-        name, code = row['alias'], row['ibl_code']
-        old = function_store.resolve(name, include_inactive=True)
-        register_fixture_dependencies(code)
-        ref = register(name, code, row.get('intent', ''),
-                       legacy={k:row[k] for k in ('always_on','topic') if k in row},
-                       expected_revision=(old or {}).get('revision'))
-        if 'provenance' in columns and 'id' in columns:
-            provenance = json.loads(row.get('provenance') or '{}')
-            provenance['function_ref'] = ref
-            conn.execute('UPDATE ibl_examples SET provenance=? WHERE id=?',
-                         (json.dumps(provenance), row['id']))
-    conn.commit()
+    old = function_store.resolve(name, include_inactive=True)
+    register_fixture_dependencies(code)
+    ref = register(name, code, intent, expected_revision=(old or {}).get('revision'))
+    if introduce:
+        import function_exposure
+        function_exposure.introduce(name, topic=topic, when=intent or None)
+    return ref
 
 
-def test_fixture_import_is_explicit(tmp_path):
-    import sqlite3
-    with sqlite3.connect(tmp_path / 'memory.db') as conn:
-        conn.execute('CREATE TABLE ibl_examples(alias,ibl_code,intent)')
-        conn.execute('INSERT INTO ibl_examples VALUES(?,?,?)', ('fixture', '#!ibl edition=2\n[def:fixture](){return 1}', 'test'))
-        assert function_store.resolve('fixture') is None
-        import_memory(conn)
-        assert function_store.resolve('fixture', include_inactive=True)['source'] == '#!ibl edition=2\n[def:fixture](){return 1}'
-        assert function_store.resolve('fixture', include_inactive=True)['state'] == 'active'
+def test_fixture_publication_is_explicit():
+    source = '#!ibl edition=2\n[def:fixture](){return 1}'
+    assert function_store.resolve('fixture') is None
+    publish_fixture('fixture', source, 'test')
+    row = function_store.resolve('fixture', include_inactive=True)
+    assert row['source'] == source and row['state'] == 'active'
 
 
 if __name__ == '__main__':

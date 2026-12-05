@@ -147,8 +147,6 @@ tasks.register('bundleIndiebizBase', Zip) {
         // 앱 표면 렌더 어휘의 순수 로직(데스크탑과 단일 소스) — 없으면 폰 앱 탭이 통째로 죽는다
         if (!file("${_ROOT}/backend/static/app_render_core.js").exists()) missing << "backend/static/app_render_core.js"
         if (!file("${_ROOT}/data/common_prompts").exists()) missing << "data/common_prompts"
-        if (!file("${_ROOT}/data/ibl_hippo_index.json").exists()) missing << "data/ibl_hippo_index.json (scripts/export_hippo_index.py 실행)"
-        if (!file("${_ROOT}/data/ibl_hippo_vecs.f32").exists()) missing << "data/ibl_hippo_vecs.f32 (scripts/export_hippo_index.py 실행)"
         if (!file("${_ROOT}/data/bodies/android.nodes.yaml").exists()) missing << "data/bodies/android.nodes.yaml (build_body_bundle.py 파생)"
         _PHONE_PACKAGES.each { p -> if (!file("${_ROOT}/data/packages/installed/tools/${p}").exists()) missing << "tools/${p}" }
         if (missing) throw new GradleException("정본 누락: ${missing.join(', ')} — 폰 엔진 번들을 만들 수 없습니다(드리프트 방지).")
@@ -210,9 +208,6 @@ tasks.register('bundleIndiebizBase', Zip) {
     from("${_ROOT}/data/common_prompts") {
         into 'data/common_prompts'
     }
-    // 렌트 해마 정적 인덱스 (step6: export_hippo_index.py 파생 — 메타 JSON + 정규화 벡터 f32)
-    from("${_ROOT}/data/ibl_hippo_index.json") { into 'data' }
-    from("${_ROOT}/data/ibl_hippo_vecs.f32") { into 'data' }
     // 폰안전 패키지(handler.py + tool.json + 가이드 등) → 원 구조 보존
     _PHONE_PACKAGES.each { p ->
         from("${_ROOT}/data/packages/installed/tools/${p}") {

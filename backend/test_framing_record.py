@@ -44,7 +44,6 @@ def test_recovery_prefix_cannot_replace_new_user_request(monkeypatch, tmp_path):
     _remember(runner, '업데이트하다 중단했다', achieved=False)
     request = '다시 확인해 보고 완성해줘.'
     augmented = '이전 실행 복구 관측\n' * 1000 + '[이번 사용자 요청]\n' + request
-    monkeypatch.setattr('repair_resume._oneshot', lambda *a: pytest.fail('경량 모델이 규정에 불렸다'))
 
     def execute(prompt, history):
         framing = runner._run_consciousness_or_reuse(prompt, history)

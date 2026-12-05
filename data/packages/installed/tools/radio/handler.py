@@ -2,11 +2,6 @@ import os
 import sys
 from pathlib import Path
 
-# common 유틸리티 사용
-_backend_dir = os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "backend")
-if _backend_dir not in sys.path:
-    sys.path.insert(0, os.path.abspath(_backend_dir))
-
 current_dir = Path(__file__).parent
 
 # 싱글턴 패턴 - 재생 프로세스/상태가 유지되도록.

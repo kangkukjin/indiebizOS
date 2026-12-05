@@ -4,7 +4,7 @@ from pathlib import Path
 from coding_git import safe_path, CodingConflict
 from coding_store import CodingStore, fingerprint
 from code_analysis_scope import check
-from file_changes import state, identity, encoded, decoded, prepare, apply, recover, repair_candidate
+from file_changes import state, identity, encoded, decoded, prepare, apply, recover
 from lsp_positions import decode, encode
 from text_patch import parse, update
 
@@ -18,10 +18,7 @@ class FileWorkspace:
         check(path, write=mode != 'inspect')
         if not path.is_dir():
             raise ValueError('files 작업 공간은 폴더여야 합니다')
-        if mode is None:
-            # 현재 수리 사본의 루트는 수리 작업 공간이다. 호출자가 모드를 빠뜨리면 일반 공간으로 열려
-            # 사본 안의 편집이 '다른 후보 소유'로 거절된다(패치 편집이 수리 턴에서 막혔던 자리).
-            mode = 'repair' if path == repair_candidate() else 'edit'
+        mode = mode or 'edit'
         row = {'id': 'files_' + fingerprint(str(path))[:32], 'path': str(path),
                'name': path.name, 'mode': mode, 'root_identity': identity(path)}
         return self.store.save('file_workspace', row)

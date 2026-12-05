@@ -52,14 +52,12 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(CL, "VERDICTS_PATH", root / "outputs" / "imagination_training" / "PENDING_VERDICTS.md")
     monkeypatch.setattr(CL, "GUIDES_DIR", data / "guides")
     monkeypatch.setattr(CL, "GUIDE_INDEX_PATH", data / "guide_db.json")
-    monkeypatch.setattr(CL, "HIPPO_TREE_DIR", data / "hippocampus_tree")
     monkeypatch.setattr(CL, "WORKFLOWS_DIR", data / "workflows")
     monkeypatch.setattr(CL, "SCRIPTS_DIR", data / "scripts")
     monkeypatch.setattr(CL, "SCRIPTS_STATE_PATH", data / "scripts.json")
     monkeypatch.setattr(CL, "NODES_PATH", data / "ibl_nodes.yaml")
     monkeypatch.setattr(CL, "PULSE_DB_PATH", data / "world_pulse.db")
     monkeypatch.setattr(CL, "GUIDE_USAGE_DB_PATH", data / "guide_usage.db")
-    monkeypatch.setattr(CL, "USAGE_DB_PATH", data / "ibl_usage.db")
     monkeypatch.setattr(CL, "TRIGGERS_PATH", data / "event_triggers.json")
     monkeypatch.setattr(CL, "CALENDAR_PATH", data / "calendar_events.json")
     monkeypatch.setattr(CL, "PROMPT_DIRS", (data / "common_prompts", data / "system_ai_prompts"))
@@ -84,9 +82,6 @@ def env(tmp_path, monkeypatch):
     conn.commit(); conn.close()
     conn = sqlite3.connect(str(data / "guide_usage.db"))
     conn.execute("CREATE TABLE guide_use (id INTEGER PRIMARY KEY, guide TEXT, used_on TEXT, origin TEXT, n INTEGER)")
-    conn.commit(); conn.close()
-    conn = sqlite3.connect(str(data / "ibl_usage.db"))
-    conn.execute("CREATE TABLE ibl_examples (id INTEGER PRIMARY KEY, intent TEXT, ibl_code TEXT, source TEXT)")
     conn.commit(); conn.close()
 
     class Env:
@@ -241,39 +236,6 @@ def test_unrooted_cycle_becomes_candidate_without_being_prelabelled(env):
         "triggers": [{"id": "root", "enabled": True, "pipeline": "a.md"}]}))
     result = CL.compute_transitions(today=TODAY, apply=False)
     assert not {"guide:a.md", "guide:b.md"} & _candidates(result)
-
-
-def test_tree_line_and_registry_seed_are_both_exposed_and_counted(env, monkeypatch):
-    """합침 규칙(2026-11-26): 가지 문서 줄은 가이드를 덧붙일 뿐 등록된 가이드를 가리지 못한다 —
-    지도와 생명주기가 같은 유효 링크를 세고 출처만 tree / tree-seed 로 갈린다."""
-    import hippo_tree
-    _guide(env, "seed.md", "씨앗")
-    _guide(env, "override.md", "직접 선택")
-    index = json.loads(CL.GUIDE_INDEX_PATH.read_text())
-    index["guides"][0]["topic"] = "한 가지"
-    CL.GUIDE_INDEX_PATH.write_text(json.dumps(index))
-    doc = CL.HIPPO_TREE_DIR / "한 가지" / "memory.md"
-    doc.parent.mkdir(parents=True)
-    doc.write_text("guide: override.md\n")
-    monkeypatch.setattr(hippo_tree, "DOC_DIR", str(CL.HIPPO_TREE_DIR))
-    monkeypatch.setattr(hippo_tree, "GUIDE_DB_PATH", str(CL.GUIDE_INDEX_PATH))
-    monkeypatch.setattr(hippo_tree, "topic_counts", lambda *_: {})
-    monkeypatch.setattr(hippo_tree, "phrase_counts", lambda *_: {})
-    rows = hippo_tree.map_lines()
-    assert next(r for r in rows if r["topic"] == "한 가지")["guide"] == "override.md, seed.md"
-    _seed_state(env)
-    result = CL.compute_transitions(today=TODAY, apply=False, include_details=True)
-    observed = result["observations"]
-    assert observed["guide:override.md"]["live_references"] == ["tree:한 가지"]
-    assert observed["guide:seed.md"]["live_references"] == ["tree-seed:한 가지"]
-    assert "guide:seed.md" not in _candidates(result)
-    # 가이드를 지도에서 내리는 길은 등록부의 topic 을 고치는 것 — 노출과 지지가 함께 사라진다
-    index["guides"][0]["topic"] = ""
-    CL.GUIDE_INDEX_PATH.write_text(json.dumps(index))
-    result = CL.compute_transitions(today=TODAY, apply=False, include_details=True)
-    assert result["observations"]["guide:seed.md"]["live_references"] == []
-    assert "guide:seed.md" in _candidates(result)
-    assert result["observations"]["guide:override.md"]["live_references"] == ["tree:한 가지"]
 
 
 def test_dry_run_does_not_advance_candidates_or_write_any_file(env):

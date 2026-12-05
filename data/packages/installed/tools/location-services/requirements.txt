@@ -1,4 +1,0 @@
-requests
-feedparser
-jinja2
-ddgs

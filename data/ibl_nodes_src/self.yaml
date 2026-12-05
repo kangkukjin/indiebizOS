@@ -43,7 +43,7 @@
         value_validator: calendar
         code_params: [event_action, do]
         aliases:
-          op: [action]   # 구 어휘 action= 호환 (2026-07-21 op 정규화 — 옛 코퍼스·해마 용례·저장 파이프라인)
+          op: [action]   # 구 어휘 action= 호환 (2026-07-21 op 정규화 — 옛 저장 파이프라인)
           # do = 문장 자리의 정본 이름(2026-08-15 고차 문장 M1). 핸들러 읽기키는 event_action 유지.
           event_action: [do]
           # F18 (2026-08-17 12회차): create 가 event.id 로 돌려주는데 delete/update/toggle 은
@@ -286,7 +286,7 @@
         side_effect: true     # 파괴적 op 보유 — 통화(returns)와 안전은 다른 축
         fixture: '[self:workflow]{op: "list"}'
         description: 관용구 등록·조회·개정·은퇴·실행 — list/detail/save/delete/run. run은 판본 2 저장본(workflow_id) 또는 명시 판본 2 pipeline(저장 안 함).
-        target_description: '관용구 등록은 code:"[def:이름]($인자){return ...}". 명시 인자·기본값·값 반환을 사용하며 code로 저장하면 현재 문법으로 검사한다. run은 workflow_id/name + params Record로 호출하고 현재 저장 정의를 호출한다. 관용구의 본문은 통합 원장의 불변 revision 하나가 소유하며, 기억은 그 정의의 참조·사용 맥락·학습 기록이다. 개정·은퇴 시 detail의 revision을 expected_revision에 넣으면 동시 수정 충돌을 검출한다. 정의 개정은 실행 중 관리 연산이며 코드 사본·apply·재기동 없이 같은 원장에 반영된다. 저장 영수증 function_ref를 확인하고 새 IBL 호출로 검증한다. 이미 컴파일한 프로그램은 기존 판본을 유지한다. function_refs는 실행과 의존 관용구의 고정 판본 목록이다. 저장 호출자를 깨뜨리는 개정·삭제는 거절된다(새 이름 저장→호출자 전환→옛 정의 삭제). 새 조합은 [fn:이름]{인자:값}으로 부른다. 반복 변경 절차는 capability_change.md의 능력변경완료 관용구. pipeline run에는 기존 실행 영수증 resume을 전달할 수 있다. 현재 작성법은 workflow.md. 과거 기록은 list/detail에 history:true를 지정해 열람한다. 실행 목록에는 현재 함수만 포함된다.'
+        target_description: '관용구 등록은 code:"[def:이름]($인자){return ...}". 명시 인자·기본값·값 반환을 사용하며 code로 저장하면 현재 문법으로 검사한다. run은 workflow_id/name + params Record로 호출하고 현재 저장 정의를 호출한다. 관용구의 본문은 통합 원장의 불변 revision 하나가 소유한다. 개정·은퇴 시 detail의 revision을 expected_revision에 넣으면 동시 수정 충돌을 검출한다. 정의 개정은 실행 중 관리 연산이며 코드 사본·apply·재기동 없이 같은 원장에 반영된다. 저장 영수증 function_ref를 확인하고 새 IBL 호출로 검증한다. 이미 컴파일한 프로그램은 기존 판본을 유지한다. function_refs는 실행과 의존 관용구의 고정 판본 목록이다. 저장 호출자를 깨뜨리는 개정·삭제는 거절된다(새 이름 저장→호출자 전환→옛 정의 삭제). 새 조합은 [fn:이름]{인자:값}으로 부른다. 반복 변경 절차는 capability_change.md의 능력변경완료 관용구. pipeline run에는 기존 실행 영수증 resume을 전달할 수 있다. 현재 작성법은 workflow.md. 과거 기록은 list/detail에 history:true를 지정해 열람한다. 실행 목록에는 현재 함수만 포함된다.'
         group: workflow
         target_key: op
         router: workflow_engine
@@ -780,21 +780,23 @@
       package:
         # 닫힌 인자 계약(2026-09-29 78회차 F78-2 census) — 구현이 실제로 읽는 키. 밖의 인자는 check·실행이 UNKNOWN_ARGUMENT.
         open_params: false
-        params: {op: string, package_id: string, profile: string}
+        params: {op: string, package_id: string, profile: string, cascade: boolean}
         aliases:
           package_id: [name]   # _package_op 폴백 키
         # list op 가 목록을 낸다 — self:switch·self:trigger 와 같은 부류.
         returns: items
         # 활성 선택은 사람의 동작 — activate/deactivate 는 requires(owner + human_confirm)로 실행기 관문이 사람 승인 토큰을 요구한다
-        # (② 권한 연결 2026-10-05). install/remove 는 변경 제안만 반환한다(호환).
+        # (② 권한 연결 2026-10-05). install/remove 도 같은 사람 승인 경계를 따른다.
         side_effect: true
         requires:
           ops:
+            install: {principal: [owner], human_confirm: true}
+            remove: {principal: [owner], human_confirm: true}
             activate: {principal: [owner], human_confirm: true}
             deactivate: {principal: [owner], human_confirm: true}
         fixture: '[self:package]{op: "list"}'
-        description: 도구 패키지 생애주기 관리 (op 분기). list=보유 묶음, info=상세, activate/deactivate=깨우기/잠재우기(주인 + 사람 승인 토큰), install/remove=제안만(호환), reload=런타임 캐시 초기화(POST /packages/reload 의 낱말 자리).
-        target_description: 'list/reload — (파라미터 없음). info/install/remove/activate/deactivate — package_id(필수). activate/deactivate 는 profile(owner=주인 선택, member=회원 공개 허용; 기본 owner)을 받고, 사람 승인이 없으면 approval_required{challenge} 로 거절되며, 승인 뒤 같은 요청을 approval 과 함께 다시 보낸다. reload 는 되살린 범위(reloaded)와 못 되살린 범위(not_reloaded — tool_*.py·backend 는 재기동)를 봉투로 말한다.'
+        description: 도구 패키지 생애주기 관리 (op 분기). list=보유 묶음, info=상세, activate/deactivate=깨우기/잠재우기(주인 + 사람 승인 토큰), install/remove=선반에서 설치·들여온 부품 제거(사람 승인), reload=런타임 캐시 초기화(POST /packages/reload 의 낱말 자리).
+        target_description: 'list/reload — (파라미터 없음). info/install/remove/activate/deactivate — package_id(필수). info는 제거 영향을 함께 반환하고 remove의 cascade=true는 의존 부품을 함께 제거한다. activate/deactivate 는 profile(owner=주인 선택, member=회원 공개 허용; 기본 owner)을 받고, 사람 승인이 없으면 approval_required{challenge} 로 거절되며, 승인 뒤 같은 요청을 approval 과 함께 다시 보낸다. reload 는 되살린 범위(reloaded)와 못 되살린 범위(not_reloaded — tool_*.py·backend 는 재기동)를 봉투로 말한다.'
         group: system
         target_key: op
         router: system
@@ -819,6 +821,8 @@
             list: false
             info: false
           exempt:
+            install: 사람 승인과 선반 부품 필요
+            remove: 사람 승인과 설치된 부품 필요
             activate: 사람 승인 토큰 필요 — 고정 fixture 부적합
             deactivate: 사람 승인 토큰 필요 — 고정 fixture 부적합
           fixture:
@@ -827,9 +831,9 @@
             list: 사용 중/잠든 보유 묶음 목록 (package_id, 어휘 액션 수 포함)
             info: 패키지 상세 정보 (package_id)
             activate: 묶음 깨우기 (package_id) — 주인 + 사람 승인 토큰(requires). 파일·기억은 보존, 선택만 바뀐다
-            deactivate: 묶음 잠재우기 (package_id) — 주인 + 사람 승인 토큰(requires). 소개·회상·실행에서 빠지되 파일·용례·기록 보존
-            install: 깨우기 제안 — 호환(activate 가 실제 선택) (package_id)
-            remove: 잠재우기 제안 — 호환(deactivate 가 실제 선택) (package_id)
+            deactivate: 묶음 잠재우기 (package_id) — 주인 + 사람 승인 토큰(requires). 소개·실행에서 빠지되 파일·기록 보존
+            install: 선반에서 부품 설치 (package_id, 사람 승인)
+            remove: 들여온 부품 제거 (package_id, cascade=true면 기대는 부품도 제거, 사람 승인)
             reload: 런타임 캐시만 초기화 — 카탈로그·api_registry·실행기·의식·handler.py (POST /packages/reload 동형)
         implementation: vocabulary_lifecycle.set_package_active 공통 진입점. activate/deactivate 는 실행기 관문(action_requires.gate)이 사람 승인 토큰을 소비한 뒤 HUMAN_AUTHORITY 로 선택을 바꾸고 공통 캐시를 초기화한다(조종실 HTTP 와 같은 진입점). install/remove 는 제안만.
         keywords:

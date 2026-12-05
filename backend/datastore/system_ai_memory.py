@@ -710,14 +710,6 @@ def complete_task(task_id: str, result: str = None) -> bool:
     from task_worker_store import defer_completion
     if defer_completion(MEMORY_DB_PATH, task_id, result):
         return True
-    from repair_continuation import task_state
-    pending = task_state(task_id)
-    if pending and pending != "completed":
-        init_memory_db()
-        with _get_exclusive_connection() as conn:
-            cursor = conn.execute("UPDATE tasks SET status=?, result=?, completed_at=NULL WHERE task_id=?",
-                                  (pending, result if result else None, task_id))
-            return cursor.rowcount > 0
     import json as _json
     init_memory_db()
 

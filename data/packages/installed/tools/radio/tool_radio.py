@@ -10,11 +10,6 @@ import time
 from pathlib import Path
 from threading import Lock
 
-# common 유틸리티 사용
-_backend_dir = os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "backend")
-if _backend_dir not in sys.path:
-    sys.path.insert(0, os.path.abspath(_backend_dir))
-
 from common.api_client import api_call_raw
 from common.platform_utils import (
     find_binary, install_hint, spawn_detached,
@@ -23,7 +18,9 @@ from common.platform_utils import (
 
 # ─── 상수 ───
 
-DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+from runtime_utils import get_base_path
+
+DATA_DIR = str(get_base_path() / "data/part_state/radio")
 FAVORITES_PATH = os.path.join(DATA_DIR, "favorites.json")
 # 재생기(ffplay)는 spawn_detached(유닉스 setsid / 윈도우 DETACHED_PROCESS)로 백엔드에서 분리 실행 →
 # 백엔드(Electron 자식)가 죽어도 계속 재생된다.
@@ -706,9 +703,12 @@ def _ensure_data_dir():
 
 def _load_favorites():
     _ensure_data_dir()
-    if os.path.isfile(FAVORITES_PATH):
+    source = Path(FAVORITES_PATH)
+    if not source.exists():
+        source = get_base_path() / "data/packages/installed/tools/radio/data/favorites.json"
+    if source.is_file():
         try:
-            with open(FAVORITES_PATH, "r", encoding="utf-8") as f:
+            with source.open(encoding="utf-8") as f:
                 return json.load(f)
         except Exception:
             return []

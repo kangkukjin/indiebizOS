@@ -83,19 +83,5 @@ def test_no_new_fact_means_no_memory_update(memory_harness, monkeypatch, choice)
     assert not h.updates and not h.saved
 
 
-def test_learning_run_keeps_whole_turn_cost_separate_from_ibl_cost(tmp_path, monkeypatch):
-    import hippo_tree
-    path = tmp_path / "memory.md"
-    path.write_text("# 시험\n")
-    monkeypatch.setattr(hippo_tree, "doc_path", lambda topic: str(path))
-    monkeypatch.setattr(hippo_tree, "_stamp", lambda *a: None)
-    cost = {"execution_calls": 48, "execution_failures": 2, "supervisor_tool_failures": 3, "wall_s": 873.7}
-    hippo_tree.note_run("시험", "목표", ['[self:list]{path: "."}'], calls=16, failed=0, turn_cost=cost)
-    text = path.read_text()
-    assert "호출 16 · 실패 0" in text
-    assert '"execution_calls": 48' in text and '"supervisor_tool_failures": 3' in text
-    assert "위 머리는 IBL만" in text
-
-
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__]))

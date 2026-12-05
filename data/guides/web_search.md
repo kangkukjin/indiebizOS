@@ -67,9 +67,9 @@ $행 = $본문 >> [table:select]{columns:["request_index","text"]}
 return {items:$행,ok:$발췌.ok,sources:$발췌.sources}
 ```
 
-정의·호출 용례의 등록 입력은
+정의의 등록 입력은
 `data/idioms/url_extract_seeds.json`, 등록 명령은
-`.venv/bin/python3 scripts/register_webapp_idioms.py --seed-file url_extract_seeds.json --apply --local-encoder`다.
+`.venv/bin/python3 scripts/register_webapp_idioms.py --seed-file url_extract_seeds.json --apply`다.
 
 ## 4. 웹 랜드마크 — 어떤 출처를 더 살필까
 

@@ -82,15 +82,13 @@ issue는 `outputs/limb_issue/<별칭>/`에 설정·실행파일·사용법을 �
 
 정의 정본은 `data/idioms/guestpc_*.ibl`, 등록 자료는 `guestpc_seeds.json`이다.
 기존 네 함수의 이름을 유지하며 선택 인자를 추가했다. 아래는 기존 정의의 명시 개정과 새 정의
-등록을 함께 한다. SQLite backup 후 기존 개정 원장에 옛 정의·통계를 보존하고 신규 용례는
-`add_examples_batch`로 등록한다. 벡터 색인까지 확인하며 상시 소개는 끈다.
+등록을 함께 한다. 옛 판본은 함수 원장에 남으며 상시 소개에는 올리지 않는다.
 
 ```bash
-.venv/bin/python3 scripts/register_webapp_idioms.py --seed-file guestpc_seeds.json --apply --local-encoder --revise-reason "상주 헬퍼 계약 정렬과 전송·깨우기·중지·재생 관용구 검증"
+.venv/bin/python3 scripts/register_webapp_idioms.py --seed-file guestpc_seeds.json --apply --revise-reason "상주 헬퍼 계약 정렬과 전송·깨우기·중지·재생 관용구 검증"
 ```
 
-`--local-encoder`는 실행 중인 중앙 백엔드의 임베딩을 사용한다. 꺼져 있으면 이 옵션을 빼서
-로컬 모델을 적재한다. 동일 자료의 재등록은 멱등이다. 검사: `backend/test_guestpc_idioms.py`,
+동일 자료의 재등록은 멱등이다. 검사: `backend/test_guestpc_idioms.py`,
 `backend/test_guestpc_resident_idioms.py`, `backend/test_resident_pcs.py`. 임시 중앙 원장과 실제
 핸들러·IBL 실행기를 연결해 검사하며 OS 설치·WOL·실제 오디오 출력 검증은 별도다.
 

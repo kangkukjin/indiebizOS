@@ -945,14 +945,11 @@ def _limb_update(tool_input):
     """사용자 요청의 헬퍼 교체: 조종실과 같은 중앙 배포·접수 경로."""
     import resident_pcs
     import thread_context
-    import repair_context
     target = tool_input.get("target")
     if not isinstance(target, str) or not target.strip():
         return {"success": False, "error": "update에는 target(PC 이름·device_id)이 필요합니다."}
     if thread_context.get_task_origin() != "user":
         return {"success": False, "error": "helper_update_user_request_required"}
-    if repair_context.active():
-        return {"success": False, "error": "helper_update_has_no_repair_sandbox"}
     try:
         rec = resident_pcs.resolve(target.strip())
         if rec["registration"].get("adapter") == "indiebiz-v1":

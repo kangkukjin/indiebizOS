@@ -140,43 +140,9 @@ class _StubUsageDB:
         return True
 
 
-@pytest.fixture
-def stub_usage_db(monkeypatch):
-    import ibl_usage_db as mod
-    _StubUsageDB.calls = []
-    monkeypatch.setattr(mod, "IBLUsageDB", _StubUsageDB)
-    return _StubUsageDB
-
-
 def _tc(code, success=True):
     return {"tool_name": "execute_ibl", "input": {"code": code, "edition": 2}, "success": success,
             "elapsed_ms": 12}
-
-
-def test_attribution_skipped_when_recall_unused(stub_usage_db):
-    from ibl_usage_rag import record_recall_outcome
-    top = '[self:read]{path:"a.txt"}'
-    ok = record_recall_outcome(top, 0.9, [_tc('[sense:search]{q:"자동화"}')])
-    assert ok is False
-    assert stub_usage_db.calls == []  # 안 쓰인 회상에 성공이 귀속되지 않는다
-
-
-def test_attribution_recorded_when_recall_used(stub_usage_db):
-    from ibl_usage_rag import record_recall_outcome
-    top = '[self:read]{path:"a.txt"}'
-    ok = record_recall_outcome(top, 0.9, [_tc('[self:read]{path:"b.txt"}')], turn_tokens=100)
-    assert ok is True
-    assert stub_usage_db.calls == [(top, True, 12, 100)]
-
-
-def test_attribution_failure_still_requires_usage(stub_usage_db):
-    """실패 귀속(감쇠)도 같은 관문 — 안 쓰인 회상이 남의 실패로 깎이지 않는다."""
-    from ibl_usage_rag import record_recall_outcome
-    top = '[self:read]{path:"a.txt"}'
-    assert record_recall_outcome(top, 0.9, [_tc('[sense:search]{}', success=False)]) is False
-    assert stub_usage_db.calls == []
-    assert record_recall_outcome(top, 0.9, [_tc('[self:read]{}', success=False)]) is True
-    assert stub_usage_db.calls == [(top, False, None, None)]
 
 
 # ---------- ③ 자동 회상은 used_at 을 올리지 않는다 ----------

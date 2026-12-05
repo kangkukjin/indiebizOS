@@ -73,18 +73,6 @@ def test_music_year_is_numeric_or_unknown_without_rewriting_tag(raw, expected):
     assert row['genre'] == 'Jazz / 재즈'
 
 
-def test_radio_identity_only_when_catalog_supports_it(monkeypatch):
-    mod = module('radio', 'tool_radio')
-    known = mod._favorite_record({'name': 'KBS Cool FM'})
-    assert known['station_id'] == 'kbs_coolfm' and known['broadcaster'] == 'KBS'
-    known = mod._favorite_record({'name': 'My channel', 'stream_url': mod.TBS_URLS['fm']})
-    assert known['station_id'] == 'tbs_fm'
-    unknown = mod._favorite_record({'name': 'KBS fan mix', 'stream_url': 'https://example.invalid/radio'})
-    assert unknown['station_id'] is None and unknown['broadcaster'] is None
-    monkeypatch.setattr(mod, '_load_favorites', lambda: [{'name': 'KBS Cool FM'}])
-    monkeypatch.setattr(mod, '_save_favorites', lambda _: pytest.fail('list must not write'))
-    assert json.loads(mod.get_radio_favorites())['items'][0]['station_id'] == 'kbs_coolfm'
-    assert 'stream_url' in json.loads(mod.get_korean_radio())['items'][0]
 
 
 @pytest.mark.parametrize('op,argument', [('filter', 'where:($r)=>$r.missing == 1'),

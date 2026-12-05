@@ -10,8 +10,8 @@ import pytest
 import boot_paths  # noqa: F401
 import deep_execution as de
 from problem_chart import Chart, LIMITS, digest
-from test_deep_execution import (EARLIER, HANDOFF, KEEP_LAST, copy_session, logged, make_bound as make,  # noqa: F401
-                                 no_live_config, resumed_turn, scope, script)
+from test_deep_execution import (KEEP_LAST, logged, make_bound as make,  # noqa: F401
+                                 no_live_config, scope, script)
 
 LISTED = "1. 없음\n2. 택배로 받는다 / 직접 가서 받는다(새로 열림) / 다른 매장(닫힘: 재고 없음)\n3. 픽업 재고"
 
@@ -244,9 +244,6 @@ def test_arrival_carries_the_head_of_a_long_answer_and_says_where_the_rest_is():
     empty.add_step({"branch": "가", "judgment": "나"}, "다", "라")
     empty.end("")                                                          # 답변 없이 끝난 턴: 도착은 없고 길 상태만 끝난 말로
     assert [r["kind"] for r in empty.records] == ["step"] and "끝날 때 가던 길: 길1 가" in empty.render({})
-    later = Chart()
-    later.load(chart.export())                                             # 이어받은 턴은 다시 도는 중이다
-    assert later.ended is False and "가는 중: 길1 가" in later.render({})
 
 
 def test_a_turn_that_wrote_nothing_leaves_no_chart(turn, scope):
@@ -398,39 +395,6 @@ def test_saved_research_judgments_ride_the_chart_as_receipt_lines(tmp_path, monk
     assert "실행자가 적은 길이" not in state
     # 확인하지 못한 것(연구 질문의 빈자리)도 영수증을 타고 온다.
     assert f"연구 질문에 적어 둔 확인하지 못한 것: 질문 {pin['question_id']} 판본 {pin['revision']} — 매장의 납기 확답" in state
-
-
-def test_the_path_record_crosses_a_repair_restart(tmp_path, monkeypatch, scope):
-    import supervision_bus
-    row = {"task_id": "prior", "staging_task_id": "prior", "phase": "execution",
-           "deep": {"depth": 3, "done": 1, "ordered": True, "memo": [EARLIER]}}   # 2026-11-26 이전의 인계: 메모만 있다
-    copy_session("prior", "staging")
-    framing = {**HANDOFF, "first_step": "남은 검사를 돌린다"}
-    with resumed_turn(row, by_user=True):
-        _, controller = make(tmp_path, monkeypatch, scope, framing=framing, repair=True)
-    monkeypatch.setattr(supervision_bus, "current", lambda *args: controller)
-    assert controller.deep_record()["memo"] == [EARLIER]                  # 앞선 턴의 되돌아보기는 그대로 넘어간다
-    write(controller, "캐시를 비워도 같은 오류", "설정 파일을 본다", branch="캐시 비우기", judgment="캐시가 원인이 아니다",
-          state="closed", reopen="같은 오류가 캐시 경로에서 다시 보이면",
-          others=[{"branch": "의존성 판본 고정", "why": "설정에서 원인이 안 나오면"}])
-    write(controller, "설정의 경로가 옛 폴더를 가리킨다", "경로를 고친다", branch="설정 경로", judgment="여기가 원인이다")
-    carried = controller.deep_record()
-    json.dumps(carried)                                                  # 인계 기록(JSON)에 그대로 실린다
-    assert [r["kind"] for r in carried["chart"]["records"]] == ["map", "step", "step"]
-    assert "rethink" not in json.dumps(carried["chart"], ensure_ascii=False)   # 지도의 본문은 memo 가 한 번만 나른다
-    controller.close()
-    scope.remove(controller)
-    with resumed_turn({**row, "deep": carried}, by_user=True):
-        _, later = make(tmp_path / "next", monkeypatch, scope, framing=framing, repair=True)
-    monkeypatch.setattr(supervision_bus, "current", lambda *args: later)
-    view = read(later)
-    assert "캐시가 원인이 아니다" in view and "원인은 캐시였다" in view and "앞선 턴" in view
-    assert "닫음: 길1 캐시 비우기 — 캐시가 원인이 아니다 (걸음 2) · 다시 열 조건: 같은 오류가 캐시 경로에서 다시 보이면" in view
-    assert "안 감: 길2 의존성 판본 고정 — 설정에서 원인이 안 나오면 (걸음 2에서 봄)" in view
-    assert later._framing_channel.chart.steps == 0                       # 이어받은 걸음은 이 턴의 기록으로 세지 않는다
-    assert later.deep_record()["chart"] == carried["chart"]              # 쓰지 않은 기록은 그대로 다음으로 넘어간다
-    told = write(later, "경로를 고친 뒤 검사 통과", "마친다", branch="길3", judgment="고쳐졌다")
-    assert "걸음 4 기록 — 길3 설정 경로" in told["recorded"]
 
 
 def test_a_research_receipt_keeps_what_could_not_be_confirmed():

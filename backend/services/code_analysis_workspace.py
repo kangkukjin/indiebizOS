@@ -14,24 +14,10 @@ class AnalysisWorkspace:
     def project(self, resource):
         row = self.store.get('code_view', resource) if resource.startswith('codeview_') else self.projects_api.project(resource)
         self.analysis.validate(row)
-        if row.get('mode') == 'repair':
-            from repair_context import active
-            from thread_context import get_repair_workspace
-            candidate = get_repair_workspace(create=False)
-            if not active() or not candidate or Path(candidate).resolve() != Path(row['path']).resolve():
-                raise PermissionError('현재 수리 후보가 아닌 작업 공간입니다')
         return row
 
     def open(self, path, goal=None, mode=None):
         check(path)
-        from thread_context import get_repair_workspace
-        from repair_context import active
-        candidate = get_repair_workspace(create=False)
-        if candidate and active() and Path(path).resolve() == Path(candidate).resolve():
-            from code_analysis_changes import identity
-            row = {'id': self.projects_api.resource_id(Path(candidate).resolve()), 'path': str(Path(candidate).resolve()),
-                   'name': Path(candidate).name, 'mode': 'repair', 'root_identity': identity(candidate)}
-            return self.store.save('project', row)
         if mode == 'inspect':
             return self.analysis.inspect(path)
         if mode not in (None, 'edit'):

@@ -632,7 +632,7 @@ def _validate_app_block(blabel: str, blk: dict, qualified_set: set, inherited: d
     for t in _app_action_templates(blk):
         # 값 뒤에 붙은 대괄호는 조각내기($t[0:10]·$r.name[a:b])이지 액션 호출이 아니다 — 노드는 글자로 시작하고 값에 붙지 않는다.
         for ref_node, ref_action in re.findall(r"(?<![\w\]\)])\[([^\W\d]\w*):(\w+)\]", t):
-            # [fn:이름] = 관용구 호출(2026-10-05 앱 구성 재계획) — 앱은 어휘 조합+관용구로 선다. 이름은 해마·워크플로
+            # [fn:이름] = 관용구 호출(2026-10-05 앱 구성 재계획) — 앱은 어휘 조합+관용구로 선다. 이름은 함수
             # 원장이 실행 시점에 해소하므로 빌드는 존재를 단정하지 않는다(없으면 실행이 정직하게 거절한다).
             if ref_node in ("fn", "def"):
                 continue
@@ -650,7 +650,7 @@ def _validate_app_block(blabel: str, blk: dict, qualified_set: set, inherited: d
     return issues
 
 
-def validate_standalone_instruments(data: dict) -> list[str]:
+def validate_standalone_instruments(data: dict, directory=None) -> list[str]:
     """data/instruments/*.yaml (어휘 없는 순수 앱) 검증 — 노드 app: 블록과 같은 어휘.
 
     각 파일은 하나의 계기: instrument/icon/name 필수 + 각 모드가 앱 블록.
@@ -661,7 +661,7 @@ def validate_standalone_instruments(data: dict) -> list[str]:
     import re
     import yaml
     issues: list[str] = []
-    inst_dir = os.path.join(os.path.dirname(__file__), "..", "data", "instruments")
+    inst_dir = directory or os.path.join(os.path.dirname(__file__), "..", "data", "instruments")
     if not os.path.isdir(inst_dir):
         return issues
     nodes = data.get("nodes", {}) if isinstance(data, dict) else {}
@@ -961,7 +961,7 @@ def validate_app_template_params(data: dict, root: Path) -> list[str]:
 
 # === 판본 2 앱 템플릿 컴파일 가드 (2026-10-05 표면 바인딩 ①) ===
 # 치환 정규식 검사를 다른 정규식으로 바꾸지 않는다 — 판본 2 컴파일러가 템플릿 원문을 그대로 검사한다.
-# 입력은 값 없이 타입만(Unknown) 선언하고 $item 은 열린 레코드다. 등록되지 않은 [fn:이름] 은 경고(실행 시 해마·
+# 입력은 값 없이 타입만(Unknown) 선언하고 $item 은 열린 레코드다. 등록되지 않은 [fn:이름] 은 경고(실행 시 함수 
 # 워크플로 원장이 해소하며 없으면 실행이 거절한다).
 
 def _edition2_blocks(data: dict) -> list[tuple[str, dict]]:
@@ -1043,7 +1043,7 @@ def check_app_templates_edition2(data: dict, root: Path) -> tuple[list[str], lis
                 continue
             for issue in checked[t]:
                 if issue.get("code") == "FUNCTION" and "등록된 함수가 없습니다" in issue.get("message", ""):
-                    warnings.append(f"{label}: {issue['message']} — 실행 시 해마·워크플로 원장에서 해소되지 않으면 거절된다 ({t!r})")
+                    warnings.append(f"{label}: {issue['message']} — 실행 시 함수 원장에서 해소되지 않으면 거절된다 ({t!r})")
                     continue
                 if issue.get("code") == "UNSUPPORTED_ADAPTER":
                     # 사전집(배포물)에는 있는데 이 몸의 활성 레지스트리에 없는 어휘 = 잠든 패키지 또는 다른 몸 전용(phone_only 등).

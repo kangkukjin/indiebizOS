@@ -1,4 +1,4 @@
-"""Edition migration, old vocabulary bridges and actual memory round trips."""
+"""Edition migration, old vocabulary bridges and function registration round trips."""
 import json
 import sqlite3
 from pathlib import Path
@@ -11,44 +11,51 @@ from ibl_edition import source_edition, program_hash
 from ibl_v2_entry import handle_request
 
 
+class _Functions:
+    """함수 원장에 등록하고 그 판본의 실적을 읽는 시험용 손잡이."""
+
+    def add(self, code, name, intent='검증용 순수 목록 계산'):
+        from function_library import register
+        try:
+            register(name, code, intent)
+        except Exception:
+            return 0
+        return 1
+
+    def find(self, name):
+        import function_store
+        from capability_history import function_statistics
+        row = function_store.resolve(name)
+        if row is None:
+            return None
+        return {**row, **function_statistics(function_store.reference(row))}
+
+
 @pytest.fixture
 def memory(tmp_path, monkeypatch):
-    import ibl_usage_db as module
     import workflow_store
-    monkeypatch.setattr(module, 'DB_PATH', str(tmp_path / 'usage.db'))
-    monkeypatch.setattr(module.IBLUsageDB, '_instance', None)
-    monkeypatch.setattr(module.IBLUsageDB, '_index_batch', lambda *a, **k: None)
-    monkeypatch.setattr(module.IBLUsageDB, '_index_single', lambda *a, **k: None)
-    monkeypatch.setattr(module, '_tree_refresh', lambda *a, **k: None)
     workflows = tmp_path / 'workflows'
     workflows.mkdir()
     monkeypatch.setattr(workflow_store, '_get_workflows_path', lambda: workflows)
-    return module.IBLUsageDB()
-
-
-def example(code, alias='', **extra):
-    return {'intent': '검증용 순수 목록 계산', 'ibl_code': code, 'alias': alias,
-            'category': 'phrase' if alias else 'composition', 'nodes': 'table', **extra}
+    return _Functions()
 
 
 def test_new_registration_excludes_old_edition_and_executes_native(memory):
     old = '$return = $목록 >> [table:take]{n:$개수}'
     new = '#!ibl edition=2\n[def:앞부분]($목록,$개수=1){$목록 >> [table:take]{n:$개수}}'
-    assert memory.add_examples_batch([example(old, '앞부분'), example(new, '앞부분')]) == 1
-    assert memory.find_phrase_by_alias('앞부분') is not None
-    assert memory.find_phrase_by_alias('앞부분')['ibl_code'] == new
+    assert memory.add(old, '앞부분') == 0 and memory.add(new, '앞부분') == 1
+    assert memory.find('앞부분')['source'] == new
     result = handle_request({'edition': 2, 'code': '[fn:앞부분]{목록:["007",2]}'})
     assert result['success'] and result['value'] == ['007'], result
-    assert memory.find_phrase_by_alias('앞부분') is not None
-    assert memory.find_phrase_by_alias('앞부분')['success_count'] == 1
+    assert memory.find('앞부분')['success_count'] == 1
 
 
 def test_native_local_override_does_not_credit_stored_function(memory):
     code = '#!ibl edition=2\n[def:값](){return 1}'
-    assert memory.add_examples_batch([example(code, '값')]) == 1
+    assert memory.add(code, '값') == 1
     result = handle_request({'edition': 2, 'code': '[def:값](){return 2}\n[fn:값]{}'})
     assert result['value'] == 2
-    assert memory.find_phrase_by_alias('값')['success_count'] == 0
+    assert memory.find('값')['success_count'] == 0
 
 
 @pytest.mark.parametrize('check', [True, False])
@@ -56,14 +63,14 @@ def test_legacy_function_cannot_be_registered_or_called(memory, check, monkeypat
     import ibl_engine
     monkeypatch.setattr(ibl_engine, 'execute_ibl', lambda *a, **k: pytest.fail('effect'))
     code = '$return = $목록 >> [table:take]{n:$개수}'
-    assert memory.add_examples_batch([example(code, '예전앞부분')]) == 0
+    assert memory.add(code, '예전앞부분') == 0
     result = handle_request({'edition': 2, 'code': '[fn:예전앞부분]{목록:[],개수:1}', 'check':check})
     assert not result.get('success', result.get('ok', False)) and not result['executed']
 
 
 def test_native_pipe_receiver_rejects_collision_and_missing_argument(memory):
     code = '#!ibl edition=2\n[def:앞부분]($목록,$개수){return $목록 >> [table:take]{n:$개수}}'
-    assert memory.add_examples_batch([example(code, '앞부분')]) == 1
+    assert memory.add(code, '앞부분') == 1
     result = handle_request({'edition': 2, 'code': '[{id:"007"},{id:"b"}] >> [fn:앞부분]{개수:1}'})
     assert result['success'] and result['value'] == [{'id':'007'}]
     for code, issue in [('[] >> [fn:앞부분]{목록:[],개수:1}', 'PIPE_COLLISION'),
@@ -157,67 +164,10 @@ def test_bridge_errors_and_large_values_are_not_success(memory, monkeypatch):
 
 
 def test_compiler_gate_rejects_unbound_v2_and_accepts_explicit_function(memory):
-    assert memory.add_examples_batch([example('#!ibl edition=2\nreturn $missing')]) == 0
-    assert memory.add_examples_batch([example('#!ibl edition=2\n[def:f]($x){return $x}', 'f')]) == 1
-    assert memory.find_phrase_by_alias('f')['signature'] == 'x'
-
-
-def test_recall_labels_editions_and_expands_definition_without_wrapping(memory):
-    from ibl_usage_db import UsageExample
-    from ibl_usage_rag import IBLUsageRAG
-    import hippo_tree
-    import xml.etree.ElementTree as ET
-    code = '#!ibl edition=2\n[def:f]($x){return $x}'
-    ex = UsageExample(1, '값 반환', code, 'table', 'phrase', 1, .8, 'synthetic', -1,
-                      alias='f', signature='x')
-    root = ET.fromstring(IBLUsageRAG._format_references(None, [], phrases=[ex]))
-    ref = root.find('ref')
-    assert ref.attrib['edition'] == '2' and '#!ibl edition=2' in ref.text
-    assert hippo_tree.phrase_def_block('f', code) == code
-    assert hippo_tree.split_sentences(code) == [code]
-
-
-def test_v2_selection_is_atomic_and_never_joins_program_return_scopes(memory):
-    from ibl_distill_value import source_rows
-    from ibl_distill_gates import select_distill_source
-    source = '$x=1\nreturn $x+2'
-    tc = {'input': {'code': source, 'edition': 2}}
-    rows = source_rows([(4, tc)])
-    assert len(rows) == 1 and rows[0]['edition'] == 2
-    code, _ = select_distill_source({'call_ids': [1]}, [rows[0]['code']])
-    assert code == '#!ibl edition=2\n' + source
-    for calls in ([code, code], [code, '[self:time]']):
-        assert select_distill_source({'call_ids': [1, 2]}, calls)[0] is None
-
-
-@pytest.mark.parametrize('change', [{'inputs': {'x': 2}}, {'partial': True}, {'check': True}])
-def test_learning_rejects_external_input_partial_or_check(memory, change):
-    from ibl_v2_experience import closed_call
-    request = {'code': 'return 1', 'edition': 2}
-    result = {'success': True, 'executed': True, 'source_complete': True}
-    if change.get('partial'):
-        result['source_complete'] = False
-    elif change.get('check'):
-        result['executed'] = False
-    else:
-        request.update(change)
-    assert closed_call({'input': request, 'result': result}) is None
-
-
-def test_successful_closed_program_enters_existing_distillation_path(memory, monkeypatch, tmp_path):
-    from test_distill_source_recovery_2026_09_09 import _arm
-    import ibl_v2_adapters
-    monkeypatch.setattr(ibl_v2_adapters, 'load_registry', lambda *a: {})
-    import ibl_v2_store
-    monkeypatch.setattr(ibl_v2_store, 'definitions', lambda: {})
-    source = '#!ibl edition=2\n$x=[1,2,3]\nreturn reduce($x,0,($a,$b)=>$a+$b)'
-    reply = {'decision': 'keep', 'intent': '목록 합산', 'benefit': '반복 합산 재사용',
-             'applicability': '숫자 목록', 'source_ids': [1], 'scope': 'component', 'topic': '시험'}
-    rag, saved, asked, _ = _arm(monkeypatch, tmp_path, [reply])
-    tc = {'tool_name': 'execute_ibl', 'success': True, 'input': {'code': source},
-          'result': {'edition': 2, 'success': True, 'executed': True, 'source_complete': True, 'value': 6}}
-    assert rag.distill_experience('합산 재사용', [tc], 0)
-    assert len(asked) == 1 and saved[0]['ibl_code'] == source
+    from ibl_signature_slot import signature_of
+    assert memory.add('#!ibl edition=2\n[def:g](){return $missing}', 'g') == 0
+    assert memory.add('#!ibl edition=2\n[def:f]($x){return $x}', 'f') == 1
+    assert signature_of(memory.find('f')['source']) == 'x'
 
 
 def test_corpus_distinguishes_identical_text_editions_and_joins_trajectory(tmp_path, monkeypatch):
@@ -252,7 +202,9 @@ def test_reviewed_seeds_compile_and_native_translations_agree(memory):
     from ibl_v2_runtime import Runtime
     root = Path(__file__).resolve().parents[1]
     examples = json.loads((root / 'data/idioms/ibl_v2_seeds.json').read_text())
-    assert memory.add_examples_batch(examples) == len(examples)
+    for ex in examples:
+        if ex.get('alias'):
+            assert memory.add(ex['ibl_code'], ex['alias'], ex.get('intent', '')) == 1, ex['alias']
     registry = load_registry()
     for ex in examples:
         if not ex.get('alias'):

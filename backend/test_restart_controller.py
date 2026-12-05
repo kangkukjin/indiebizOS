@@ -52,14 +52,6 @@ class Adapter:
     def permit(self, state):
         pass
 
-    def helper(self, action, state):
-        from restart_red import apply_job, verify_after_boot
-        if action == "apply":
-            value = apply_job(self.base, state["request"]["payload"]["job_path"])
-        else:
-            value = {"verified": verify_after_boot(self.base, state)}
-        return {"ok": True, "result": value}, []
-
     def port_free(self):
         return not self.occupied
 
@@ -180,7 +172,7 @@ def test_force_records_cut_only_after_actual_death(setup, monkeypatch):
     ctl, adapter, now = setup
     adapter.busy = 1
     records = []
-    monkeypatch.setattr("restart_red.record_interrupted", lambda *args: records.append(args))
+    monkeypatch.setattr("restart_controller.record_interrupted", lambda *args: records.append(args))
     submit(ctl, policy={"drain_timeout_s": 1, "force": True})
     ticks(ctl, 3)
     now[0] += 2
@@ -204,24 +196,6 @@ def test_force_never_converts_unknown_to_zero(setup):
     now[0] += 2
     ctl.tick()
     assert ctl.state["resume_pending"] and not adapter.stops
-
-
-def test_failed_red_post_verification_never_reports_healthy(tmp_path, monkeypatch):
-    from restart_protocol import read_json
-    from restart_red import verify_after_boot
-    from types import SimpleNamespace
-    manifest = tmp_path / "data/system_ai_state/red_backups/test/manifest.json"
-    job = tmp_path / "data/system_ai_state/repair_sessions/test.apply.json"
-    atomic_json(manifest, {"files": {"backend/app.py": "before.py"}})
-    atomic_json(job, {"repo": str(tmp_path), "key": "test", "verify_cmd": "false"})
-    monkeypatch.setattr("red_apply._run_post_verify", lambda *a: {"ran": True, "exit_code": 1})
-    staging = SimpleNamespace(task_key=lambda x: x, write_followup=lambda *a: None)
-    monkeypatch.setattr("red_apply._load_handler", lambda *a: SimpleNamespace(_staging_mod=lambda: staging))
-    state = {"generation": "new", "request": {"operation": "red_apply", "payload": {
-        "manifest_path": str(manifest), "job_path": str(job)}}}
-    assert verify_after_boot(tmp_path, state) is False
-    result = read_json(manifest.with_name("result.json"))
-    assert result["outcome"] == "verification_failed" and result["recovered"] is False
 
 
 def test_source_change_during_drain_does_not_defer_sealed_candidate(setup):
@@ -251,36 +225,6 @@ def test_syntax_failure_keeps_active(setup):
     ticks(ctl, 2)
     assert ctl.state["last_result"]["outcome"] == "check_failed"
     assert not adapter.stops
-
-
-@pytest.mark.parametrize("moment", ["before_check", "during_drain", "drain_completion"])
-def test_superseded_red_reservation_never_stops_active_worker(setup, moment, monkeypatch):
-    from restart_red import reservation
-    ctl, adapter, _ = setup
-    job_path = ctl.base / "data/system_ai_state/repair_sessions/task.apply.json"
-    job = {"repo": str(ctl.base), "key": "task", "task_id": "task",
-           "scheduled_at": "first", "readiness_hash": "ready"}
-    atomic_json(job_path, job)
-    atomic_json(job_path.with_name("task.json"), {"status": "apply_scheduled", "scheduled_at": "first"})
-    submit(ctl, operation="red_apply", payload={"job_path": str(job_path), "reservation": reservation(job)})
-    if moment != "before_check":
-        ticks(ctl, 2)
-        # 2026-10-27: red_apply 는 현역을 살려 둔 채 PUBLISHING 에서 정본 반영부터 한다(drain 은 그 뒤).
-        assert ctl.state["phase"] == "PUBLISHING"
-    if moment == "drain_completion":
-        helper = adapter.helper
-        def reschedule(action, state):
-            if action == "apply":
-                atomic_json(job_path, {**job, "scheduled_at": "second"})
-            return helper(action, state)
-        monkeypatch.setattr(adapter, "helper", reschedule)
-    else:
-        atomic_json(job_path, {**job, "scheduled_at": "second"})
-    ticks(ctl)
-    assert not adapter.stops and not adapter.spawns and adapter.accepting
-    assert ctl.state["phase"] == "ACTIVE"
-    # 교체된 예약은 적용 전에 거절된다 — 현역 유지(G2), 수리 세션은 보존.
-    assert ctl.state["last_result"]["outcome"] in {"check_failed", "apply_rejected"}
 
 
 def test_crash_does_not_replay_user_work(setup):
@@ -348,49 +292,6 @@ def test_controller_death_around_state_write(setup, edge, phase):
     assert adapter.spawns <= 1
     if ctl.state["phase"] == "ACTIVE":
         assert adapter.accepting and adapter.running
-
-
-def test_rejected_apply_without_live_write_keeps_new_worker_active(setup, monkeypatch):
-    """L97-6b(긴문장 97회차): 쓰기 직전 재검증 실패(라이브 무변경)는 복구 불가가 아니라 거절이다 — 작업자를 죽이지 않는다."""
-    ctl, adapter, _ = setup
-    rejection = {"applied": False, "verified": False, "success": False,
-                 "error": "쓰기 직전 재검증 실패(workspace_ready) — 라이브 무변경"}
-    def helper(action, state):
-        return ({"ok": True, "result": rejection} if action == "apply"
-                else {"ok": True, "result": {"verified": False}}), []
-    monkeypatch.setattr(adapter, "helper", helper)
-    from restart_red import reservation
-    job_path = ctl.base / "data/system_ai_state/repair_sessions/task.apply.json"
-    job = {"repo": str(ctl.base), "key": "task", "task_id": "task",
-           "scheduled_at": "first", "readiness_hash": "ready"}
-    atomic_json(job_path, job)
-    atomic_json(job_path.with_name("task.json"), {"status": "apply_scheduled", "scheduled_at": "first"})
-    submit(ctl, operation="red_apply", payload={"job_path": str(job_path), "reservation": reservation(job)})
-    ticks(ctl, 30)
-    assert ctl.state["phase"] == "ACTIVE", ctl.state
-    assert ctl.state["last_result"]["outcome"] == "apply_rejected"
-    assert ctl.state["red_outcome"] == rejection
-    # 거절은 현역을 건드리지 않는다 — 정지도 재기동도 없다(G2: 교체 전 실패는 현역 유지).
-    assert adapter.running and adapter.accepting and adapter.spawns == 0 and adapter.stops == 0
-
-
-@pytest.mark.parametrize('operation,outcome', [
-    ('red_apply', None), ('red_apply', {}), ('red_apply', {'applied': None}),
-    ('red_apply', {'applied': True}), ('red_verify', None),
-    ('red_verify', {'applied': False}),
-])
-def test_failed_verify_without_explicit_apply_rejection_still_recovers(setup, monkeypatch, operation, outcome):
-    """미관측 적용·이미 쓴 코드의 검증 실패를 '무변경 거절'로 승격하지 않는다."""
-    ctl, adapter, _ = setup
-    ctl.start_generation(code_manifest(ctl.code_root))
-    ctl.save(request={'operation': operation, 'request_id': 'verify-probe'}, red_outcome=outcome)
-    adapter.spawn(ctl.state)
-    adapter.accepting = False
-    monkeypatch.setattr(adapter, 'helper', lambda *a: ({'ok': True, 'result': {'verified': False}}, []))
-    ctl.tick()
-    assert ctl.state['phase'] == 'RECOVERING'
-    assert ctl.state['recovery_reason'] == 'red_verification_failed'
-    assert not adapter.accepting
 
 
 if __name__ == "__main__":
@@ -524,36 +425,6 @@ def test_controller_presence_distinguishes_missing_from_stopped(tmp_path):
     atomic_json(base / "data/.intentional_shutdown", {})
     assert controller_presence(base, state)["revive"] is False
     assert controller_presence(base, {})["verdict"] == "no_state"
-
-
-def test_real_boot_verifier_accepts_rejected_session_as_rejection(setup, monkeypatch):
-    """거절 뒤 staging인 실제 예약 원장을 통과한다. verify 결과를 가짜로 주지 않는다."""
-    from restart_red import reservation, verify_after_boot
-    ctl, adapter, _ = setup
-    job_path = ctl.base / 'data/system_ai_state/repair_sessions/task.apply.json'
-    job = {'repo': str(ctl.base), 'key': 'task', 'task_id': 'task',
-           'scheduled_at': 'first', 'readiness_hash': 'ready'}
-    atomic_json(job_path, job)
-    atomic_json(job_path.with_name('task.json'), {'status': 'apply_scheduled', 'scheduled_at': 'first'})
-    rejection = {'applied': False, 'verified': False, 'success': False, 'error': 'input conflict'}
-    def helper(action, state):
-        if action == 'apply':
-            atomic_json(job_path.with_name('task.json'), {'status': 'staging'})
-            atomic_json(job_path, {**job, 'controller_apply': rejection})
-            return {'ok': True, 'result': rejection}, []
-        return {'ok': True, 'result': {'verified': verify_after_boot(ctl.base, state)}}, []
-    monkeypatch.setattr(adapter, 'helper', helper)
-    submit(ctl, operation='red_apply', payload={'job_path': str(job_path), 'reservation': reservation(job)})
-    ticks(ctl, 30)
-    assert ctl.state['phase'] == 'ACTIVE' and adapter.running and adapter.accepting
-    assert ctl.state['last_result']['outcome'] == 'apply_rejected'
-    from restart_protocol import read_json
-    assert read_json(job_path)['done_at'] is not None
-    # 같은 경로의 다른 예약은 거절 영수증을 빌려 쓸 수 없다.
-    state = {**ctl.state, 'request': {'operation': 'red_apply',
-             'payload': {'job_path': str(job_path), 'reservation': {**reservation(job), 'scheduled_at': 'other'}}}}
-    with pytest.raises(ValueError, match='판본'):
-        verify_after_boot(ctl.base, state)
 
 
 @pytest.mark.parametrize('next_handover', [None, {'token': 'following-transfer'}])

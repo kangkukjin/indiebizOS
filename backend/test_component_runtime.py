@@ -51,37 +51,26 @@ def transform(x):
         assert c.run(source, {'port': server.getsockname()[1], 'pid': os.getpid()}) == ['denied', 'denied']
 
 
-def test_invalid_contract_and_corrupt_version_rejected(tmp_path):
+def test_invalid_contract_rejected():
     spec = c.registry(ROOT)['web.naver_response']
     with pytest.raises(ValueError, match='계약'):
         c.verify(spec, b'def transform(x): return []')
-    version = c.store_object(tmp_path, b'def transform(x): return []')
-    c.publish(tmp_path, spec, version, receipt={'commit': 'test'})
-    assert c.active(tmp_path, spec)['version'] == version
-    c.object_path(tmp_path, version).write_text('tampered')
-    with pytest.raises(ValueError, match='손상'):
-        c.active_source(tmp_path, ROOT, spec)
 
 
-def test_new_generation_source_supersedes_old_overlay(tmp_path):
+def test_call_runs_the_source_of_the_running_generation(tmp_path, monkeypatch):
+    """따로 게시한 판본은 없다 — 지금 도는 코드 root 의 소스가 곧 부품이다."""
     import shutil
-    code = tmp_path / 'code'
+    import runtime_utils
     original = c.registry(ROOT)['web.naver_response']
-    dest = code / original['source']; dest.parent.mkdir(parents=True)
-    shutil.copyfile(ROOT / original['source'], dest)
+    dest = tmp_path / original['source']
+    dest.parent.mkdir(parents=True)
     shutil.copyfile(ROOT / Path(original['source']).parent / 'runtime_components.json',
                     dest.parent / 'runtime_components.json')
-    spec = c.registry(code)['web.naver_response']
-    version = c.store_object(tmp_path, b'def transform(x): return []')
-    c.publish(tmp_path, spec, version, receipt={'commit': 'fixture'})
-    live = tmp_path / spec['source']; live.parent.mkdir(parents=True)
-    live.write_bytes(c.object_path(tmp_path, version).read_bytes())
-    assert c.active_source(tmp_path, code, spec) == b'def transform(x): return []'
-    live.write_bytes(dest.read_bytes())
-    assert c.active_source(tmp_path, code, spec) == dest.read_bytes()
-    live.write_bytes(c.object_path(tmp_path, version).read_bytes())
-    dest.write_text('def transform(x): return [x]\n')
-    assert c.active_source(tmp_path, code, c.registry(code)['web.naver_response']) == dest.read_bytes()
+    dest.write_text('def transform(x):\n    return [{"title": "generation", "meta": "", "summary": "", "url": ""}]\n')
+    monkeypatch.setattr(runtime_utils, 'get_code_root', lambda: tmp_path)
+    monkeypatch.setattr(runtime_utils, 'get_source_root', lambda: tmp_path)
+    rows = c.call('web.naver_response', {'response': {'items': []}, 'type': 'news'})
+    assert [row['title'] for row in rows] == ['generation']
 
 
 if __name__ == "__main__":

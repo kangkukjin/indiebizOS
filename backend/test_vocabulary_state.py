@@ -12,7 +12,8 @@ def box(tmp_path, monkeypatch):
     (tmp_path / "data/vocabulary_policy.yaml").write_text(
         'version: 1\nstandard_nodes: [self, others, table]\nrequired_packages: {base: core}\n')
     for pid, loc in (("base", "installed"), ("awake", "installed"), ("asleep", "not_installed")):
-        p = tmp_path / "data/packages" / loc / "tools" / pid
+        p = (tmp_path / "data/parts" / pid if loc == "not_installed" else
+             tmp_path / "data/packages" / loc / "tools" / pid)
         p.mkdir(parents=True)
         (p / "tool.json").write_text(json.dumps({"tools": [{"name": pid}]}))
         (p / "ibl_actions.yaml").write_text(f'node: sense\nactions:\n  {pid}: {{tool: {pid}, router: handler}}\n')
@@ -29,7 +30,7 @@ def test_inventory_and_initial_selection(box):
     assert set(state.inventory()["packages"]) == {"base", "awake", "asleep"}
     assert state.is_active("awake", box)
     assert not state.is_active("asleep", box)
-    assert state.package_path("asleep").parent.parent.name == "not_installed"
+    assert state.package_path("asleep").parent.name == "parts"
     assert "잠들어" in state.action_reason("sense", "asleep")
     with pytest.raises(ValueError, match="잠들어"):
         state.require_tool_active("asleep")
@@ -38,9 +39,12 @@ def test_inventory_and_initial_selection(box):
 def test_folder_location_is_not_selection_after_migration(box):
     state.read_state()
     old = state.package_path("awake")
-    old.rename(box / "data/packages/not_installed/tools/awake")
-    assert state.is_active("awake")
-    assert state.package_path("awake").exists()
+    shelf = box / "data/packages/not_installed/tools"
+    shelf.mkdir(parents=True)
+    old.rename(shelf / "awake")
+    assert not state.is_active("awake")
+    with pytest.raises(ValueError, match="보유하지 않은"):
+        state.package_path("awake")
     new = box / "data/packages/installed/tools/new"
     new.mkdir()
     assert not state.is_active("new")

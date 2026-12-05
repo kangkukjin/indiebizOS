@@ -183,7 +183,6 @@ def test_configured_body_alias_keeps_turn_paths_canonical(tmp_path, monkeypatch)
     alias = tmp_path / 'body-link'
     alias.symlink_to(body, target_is_directory=True)
     monkeypatch.setattr('runtime_utils.get_base_path', lambda: alias)
-    monkeypatch.setattr('thread_context.get_repair_workspace', lambda: None)
     with request_scope(alias, 'alias-test'):
         path = Path(script_workspace.expand('~turn/main.py'))
         assert path.is_relative_to(body) and not path.is_relative_to(alias)

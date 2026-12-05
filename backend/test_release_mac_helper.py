@@ -18,10 +18,6 @@ def test_automatic_jobs_stop_before_any_keychain_access(release_module, monkeypa
     monkeypatch.setattr(release_module, "run", lambda *a, **kw: pytest.fail("private key access"))
     with pytest.raises(PermissionError):
         release_module.release("mac-amd64")
-    monkeypatch.delenv("PYTEST_CURRENT_TEST")
-    monkeypatch.setenv("INDIEBIZ_REPAIR_CHILD", "1")
-    with pytest.raises(PermissionError):
-        release_module.release("mac-amd64")
 
 
 @pytest.fixture

@@ -34,7 +34,6 @@ def scripts(tmp_path, monkeypatch):
         return state["environment"]
 
     monkeypatch.setattr(runtime_utils, "get_base_path", lambda: tmp_path)
-    monkeypatch.setattr(thread_context, "get_repair_workspace", lambda **kw: None)
     monkeypatch.setattr(python_environment_lock, "fingerprint", fingerprint)
 
     def run(rt, args):

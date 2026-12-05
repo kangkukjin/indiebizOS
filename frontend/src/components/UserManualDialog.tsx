@@ -55,7 +55,7 @@ export function UserManualDialog({ show, onClose }: UserManualDialogProps) {
               ['6. 자율주행 — 인지', '분류→의식→실행→평가→증류', 'bg-indigo-50 hover:bg-indigo-100'],
               ['7. 조종실', '주권 기관 · 모델 기어 레버', 'bg-cyan-50 hover:bg-cyan-100'],
               ['8. 앱 모드', '결정화된 계기 24종', 'bg-orange-50 hover:bg-orange-100'],
-              ['9. 메모리 — 7종', '해마 · 심층 · 포식 기억', 'bg-blue-50 hover:bg-blue-100'],
+              ['9. 메모리 — 7종', '심층 · 일화 · 포식 기억', 'bg-blue-50 hover:bg-blue-100'],
               ['10. 포식 브라우저', '정답이 아닌 시야를 넓히는 검색', 'bg-teal-50 hover:bg-teal-100'],
               ['11. AI 프로바이더 설정', 'API 키 · 모델 기어 · 외부 하네스', 'bg-red-50 hover:bg-red-100'],
               ['12. 도구 패키지', '설치 · 제작 · 공유', 'bg-purple-50 hover:bg-purple-100'],
@@ -378,12 +378,12 @@ export function UserManualDialog({ show, onClose }: UserManualDialogProps) {
 
           <div className="bg-white border rounded-lg p-3 space-y-2 text-sm">
             {[
-              ['0 · 연상', '해마(과거 IBL 사례) + 심층메모리(사용자 사실)를 1회 검색', 'bg-slate-100 text-slate-700'],
-              ['1 · 반사', '해마 점수 ≥ 0.85 → 곧장 실행(무의식 스킵). 미만이면 경량 AI가 EXECUTE/THINK 분류', 'bg-blue-100 text-blue-700'],
+              ['0 · 연상', '심층메모리(사용자 사실) · 지난 일화 · 가이드 목차를 한 번에 모아 싣는다', 'bg-slate-100 text-slate-700'],
+              ['1 · 반사', '경량 AI가 곧장 실행(EXECUTE)할지 먼저 생각(THINK)할지 분류', 'bg-blue-100 text-blue-700'],
               ['2 · 의식', '(THINK만) 본격 AI가 "지금 무슨 문제를 풀어야 하나" 규정 + 달성 기준', 'bg-purple-100 text-purple-700'],
               ['3 · 실행', 'IBL 엔진 → 도구 실행', 'bg-green-100 text-green-700'],
               ['4 · 평가', '경량 AI가 달성 기준 대비 검증. 미달이면 재시도 (최대 3라운드)', 'bg-amber-100 text-amber-700'],
-              ['5 · 증류', '성공 경험을 해마·심층메모리에 저장 → 다음엔 더 빠르게', 'bg-rose-100 text-rose-700'],
+              ['5 · 증류', '끝난 대화에서 사용자 사실은 심층메모리에, 찾아낸 자리는 포식 기억에 저장 → 다음엔 더 빠르게', 'bg-rose-100 text-rose-700'],
             ].map(([step, desc, c], i) => (
               <div key={i} className="flex items-start gap-2">
                 <span className={`px-2 py-0.5 rounded font-medium flex-shrink-0 ${c}`}>{step}</span>
@@ -428,7 +428,6 @@ export function UserManualDialog({ show, onClose }: UserManualDialogProps) {
                 ['번역', '경량 모델이 자연어를 IBL 코드로 컴파일'],
                 ['검수', 'dry-run으로 무엇이 실행될지 먼저 보여줌'],
                 ['실행', '확인 후 게이팅 실행'],
-                ['증류', '성공한 실행을 해마에 학습'],
               ].map(([s, d], i) => (
                 <div key={i} className="flex items-start gap-2">
                   <div className="bg-cyan-100 text-cyan-700 rounded-full w-6 h-6 flex items-center justify-center flex-shrink-0">{i + 1}</div>
@@ -524,7 +523,7 @@ export function UserManualDialog({ show, onClose }: UserManualDialogProps) {
                   ['의미 (정적 지식)', '시스템 문서'],
                   ['작업 (단기)', '대화 이력'],
                   ['일화 (경험)', '에피소드 로그'],
-                  ['절차 (방법)', 'IBL 액션 + 해마 (자연어→IBL 자기학습)'],
+                  ['절차 (방법)', 'IBL 액션 + 관용구 (이름 붙은 함수) + 가이드'],
                   ['관계 (사용자 사실)', '심층메모리 (선호·결정·중요날짜 자동 흡수)'],
                   ['자기상태 (항상성)', 'World Pulse + Self-Check'],
                   ['공간 (포식)', '포식 기억 (냄새지도 — 어디에 무엇이 사는가)'],
@@ -541,12 +540,12 @@ export function UserManualDialog({ show, onClose }: UserManualDialogProps) {
           <div className="bg-blue-50 p-4 rounded-lg">
             <div className="flex items-center gap-2 mb-1">
               <Sparkles className="w-6 h-6 text-blue-600" />
-              <strong className="text-blue-800">핵심은 사실이 아니라 직관(감)</strong>
+              <strong className="text-blue-800">쓸수록 쌓이는 기억</strong>
             </div>
             <p className="text-blue-700 text-sm">
-              요리사의 손이 소금에서 알아서 멈추듯, <strong>해마 점수</strong>(과거에 해본 일인가)가
-              인지 라우팅을 가릅니다. 두 자기학습 루프(해마 증류 / 심층메모리 증류)가
-              <strong> 쓸수록</strong> 시스템을 빠르고 개인적으로 만듭니다 — 이게 핏이 쌓이는 방식입니다.
+              대화가 끝나면 두 자기학습 루프(심층메모리 증류 / 포식 기억 증류)가 사용자에 대한 사실과
+              무엇이 어디에 있는지를 남깁니다. <strong> 쓸수록</strong> 시스템이 빠르고 개인적으로
+              됩니다 — 이게 핏이 쌓이는 방식입니다.
             </p>
           </div>
         </div>
@@ -837,7 +836,7 @@ export function UserManualDialog({ show, onClose }: UserManualDialogProps) {
             <div className="bg-purple-50 p-3 rounded-lg">
               <strong className="text-purple-800">🔒 사적인 것</strong>
               <p className="text-purple-700">
-                각 자아의 <strong>주관적 기억</strong>(대화·해마)은 사적입니다 — 몸마다 다른 경험이 쌓입니다.
+                각 자아의 <strong>주관적 기억</strong>(대화·심층메모리)은 사적입니다 — 몸마다 다른 경험이 쌓입니다.
               </p>
             </div>
           </div>

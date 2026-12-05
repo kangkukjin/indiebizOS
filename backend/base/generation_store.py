@@ -40,12 +40,12 @@ WINDOWS = sys.platform == "win32"
 MANIFEST = "manifest.json"
 SEALED = "SEALED"
 
-CODE_DIRS = ("backend", "scripts", "data/packages/installed", "data/ibl_nodes_src")
+CODE_DIRS = ("backend", "scripts", "data/packages/installed", "data/ibl_nodes_src", "data/parts")
 CODE_FILES = ("mcp_server.py", "requirements.txt", "requirements-core.txt", "data/ibl_nodes.yaml")
 # 코드 쪽 경로를 뺀 나머지 data/ 항목과 최상위 항목은 정본 링크다.
 CODE_TOP = {"backend", "scripts", "mcp_server.py", "requirements.txt", "requirements-core.txt", "data"}
 NEVER_LINK_TOP = {".git", ".worktrees", "__pycache__", ".pytest_cache", ".hypothesis", ".DS_Store"}
-DATA_CODE = {"packages", "ibl_nodes.yaml", "ibl_nodes_src"}
+DATA_CODE = {"packages", "ibl_nodes.yaml", "ibl_nodes_src", "parts"}
 EXCLUDED_PARTS = {"__pycache__", ".hypothesis", ".pytest_cache", "node_modules", ".venv", ".render_workspaces",
                   ".tmp", ".git", ".DS_Store"}
 EXCLUDED_SUFFIXES = (".pyc", ".pyo", ".db", ".db-shm", ".db-wal", ".db.bak", ".sqlite", ".sqlite3", ".log")
@@ -98,14 +98,30 @@ def _git(root, *args):
 def code_files(source_root):
     """실행 입력 파일의 상대 경로 집합. git 이 있으면 추적+미추적(비무시) 파일, 없으면 규칙만."""
     root = Path(source_root)
-    scopes = [s for s in (*CODE_DIRS, *CODE_FILES) if (root / s).exists()]
+    scopes = [s for s in (*CODE_DIRS, *CODE_FILES) if s != "data/parts" and (root / s).exists()]
+    parts = root / "data/parts"
+    private = set()
+    if parts.is_dir():
+        for package in parts.iterdir():
+            if package.is_symlink() or not package.is_dir() or package.name.startswith("."):
+                continue
+            receipt = package / ".installed-files.json"
+            if not receipt.is_file():
+                continue
+            for rel in [".installed-files.json", *json.loads(receipt.read_bytes())]:
+                path = package / rel
+                if not path.resolve().is_relative_to(package.resolve()) or not path.is_file():
+                    raise CandidateChanged(f"부품 설치 파일이 바뀌었습니다: {package.name}/{rel}")
+                private.add(path.relative_to(root).as_posix())
+        if (parts / ".catalog.json").is_file():
+            private.add("data/parts/.catalog.json")
     if not scopes:
-        return set()
+        return private
     out = _git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *scopes)
     if out is not None:
         names = {os.fsdecode(x) for x in out.split(b"\0") if x}
         # 삭제됐지만 아직 인덱스에 남은 추적 파일은 실행 입력이 아니다.
-        return {n for n in names if not _excluded(n) and (root / n).is_file()}
+        return private | {n for n in names if not _excluded(n) and (root / n).is_file()}
     names = set()
     for scope in scopes:
         path = root / scope
@@ -117,7 +133,7 @@ def code_files(source_root):
                 rel = p.relative_to(root).as_posix()
                 if not _excluded(rel):
                     names.add(rel)
-    return names
+    return names | private
 
 
 def execution_inventory(source_root):
@@ -215,6 +231,8 @@ def _populate(source_root, target, files):
         shutil.copy2(root / rel, dst, follow_symlinks=True)
     # 패키지 상태(패키지 안 data/)·git 무시 항목은 정본으로 링크한다.
     for scope in CODE_DIRS:
+        if scope == "data/parts":
+            continue  # 설치 영수증에 기록한 파일만 세대에 들어간다.
         base = root / scope
         if not base.is_dir():
             continue

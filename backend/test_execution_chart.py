@@ -172,31 +172,6 @@ def test_failed_final_save_does_not_present_a_reflection_as_the_closed_document(
             state.chart.add_step(PICKUP["chart"], "늦은 관측", "늦은 행동")
 
 
-def test_component_checkpoint_restores_original_decisions_once(tmp_path, monkeypatch):
-    import repair_continuation
-    monkeypatch.setattr("common.spill.spill_dir", lambda: str(tmp_path))
-    pin = {"question_id": "q1", "revision": 1, "revision_digest": "version-1"}
-    with active("before") as b:
-        invoke(b.task)
-        b.chart.chart.add_receipts([pin])
-        b.chart.chart.add_map({"round": 1, "rethink": "경로 확인"}, 1)
-        checkpoint = b.chart.checkpoint()
-    runner = SimpleNamespace(ai=None)
-    with actor_context(agent_id="worker", task_id="after"), repair_continuation.resuming({
-            "kind": "component_task", "chart_checkpoint": checkpoint}):
-        token = execution_turn.enter(runner, request="같은 요청")
-        binding = execution_turn.current()
-        try:
-            binding.continuation_key = "verified-parent"
-            state = execution_chart.attach(binding)
-            state.chart.add_receipts([pin])
-            assert state.chart.steps == 0 and not state.chart.fresh()
-            assert [r["kind"] for r in state.chart.records] == ["step", "receipt", "map"]
-            assert "걸음 4" in invoke("after", agent="worker")["recorded"]
-        finally:
-            execution_turn.leave(token)
-
-
 def test_replayed_mcp_request_returns_its_receipt_after_an_intervening_choice(tmp_path, monkeypatch):
     import asyncio
     import mcp_server

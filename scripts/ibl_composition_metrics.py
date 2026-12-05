@@ -3,10 +3,8 @@
 
 왜 총량을 믿지 않는가: 08-21~22 실측에서 조합률이 12.0%→29.2% 로 뛰었는데, 오른 것은
 표 꼬리(`소스 >> table:*`) 한 칸뿐이고 팬아웃은 오히려 내려갔으며 다단 파이프는 불변(1.3%)이었다.
-총 조합률 하나로는 이 셋이 구분되지 않는다. 그래서 이 측정기는 네 층 × 일곱 칸으로 가른다.
+총 조합률 하나로는 이 셋이 구분되지 않는다. 그래서 이 측정기는 실행(execute_ibl)을 일곱 칸으로 가른다.
 
-  4층 — 교재(코퍼스) → 회상(프롬프트 주입 ref) → 실행(execute_ibl) → 표면(계기판 파싱)
-        층 사이 낙차가 병목의 위치다. 세 층이 평평하면 병목은 맨 위(교재)다.
   7칸 — 단일 / 표꼬리 / 다단 / 팬아웃(동일)·(이종) / 제어 / 변수
         같은 '조합'이라도 표꼬리·팬아웃은 아래 칸, 다단·제어·변수가 프로그램 칸이다.
 
@@ -51,11 +49,9 @@ docs/IBL_PROGRAM_GRADE_DESIGN.md §5 의 측정기.
 """
 import sqlite3, re, json, collections, sys
 import pathlib
-import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DB = str(ROOT/"data"/"world_pulse.db")
-CORPUS = str(ROOT/"data"/"ibl_usage.db")
 OUT = str(ROOT/"data"/"ibl_composition_metrics.json")
 # 첫 인자: 날짜(YYYY-MM-DD)면 "그날 이후 전부", 숫자면 "최근 N 에피소드".
 # ★기본값은 날짜다 — 슬라이딩 N 창은 기준선을 재현하지 못한다(창이 밀리면 분모가 바뀐다).
@@ -142,12 +138,7 @@ else:
                        "WHERE COALESCE(source, 'usage') NOT IN ('test', 'training') ORDER BY id DESC LIMIT ?",
                        (N,)).fetchall()
 
-REF_ATTR = re.compile(r"<ref\s+intent=\"(?:.*?)\"\s+code='(.*)'\s+score=")     # 수리 전 형식
-REF_CDATA = re.compile(r"<ref\s+[^>]*?><!\[CDATA\[(.*?)\]\]></ref>", re.S)     # 수리 후 형식
-BLOCK = re.compile(r"<ibl_references\b.*?</ibl_references>", re.S)
-
 stats = []
-blocks_total = blocks_dead = 0
 trunc_total = 0
 hidden_total = 0
 legacy_total = 0
@@ -189,30 +180,11 @@ for eid, ts, agent, msg, log in rows:
     hidden_total += hidden
     legacy_total += legacy
     malformed_total += malformed
-    # 회상층 — 이 턴의 프롬프트에 실제로 주입된 용례
-    refs = REF_ATTR.findall(log) + [m.group(1) for m in REF_CDATA.finditer(log)]
-    # 표면층 — 계기판(ManualMode.tsx)은 이 블록을 DOMParser 로 진짜 파싱한다.
-    # 비적합이면 예외가 아니라 **빈 목록** → '번역 근거' 패널이 조용히 사라진다.
-    for b in BLOCK.findall(log):
-        blocks_total += 1
-        try:
-            ET.fromstring(b)
-        except ET.ParseError:
-            blocks_dead += 1
     stats.append(dict(id=eid, ts=ts, agent=agent, msg=(msg or "")[:70].replace("\n", " "),
                       n_tools=sum(tools.values()), tools=dict(tools), ibl=ibl,
-                      truncated=trunc, hidden_chars=hidden, malformed=malformed,
-                      refs=refs))
+                      truncated=trunc, hidden_chars=hidden, malformed=malformed))
 
 exec_codes = [c for s in stats for c in s["ibl"]]
-recall_codes = [c for s in stats for c in s["refs"]]
-
-# ─────────────────────────── 교재층 (코퍼스) ───────────────────────────
-corpus_codes = []
-try:
-    corpus_codes = [r[0] for r in sqlite3.connect(CORPUS).execute("SELECT ibl_code FROM ibl_examples")]
-except sqlite3.Error as e:
-    print(f"[경고] 코퍼스 읽기 실패 — 교재층 생략: {e}")
 
 # ─────────────────────────── 출력 ───────────────────────────
 win = [s["ts"] for s in stats if s["ts"]]
@@ -226,14 +198,10 @@ print(f"IBL 호출 {_calls}건 중 완전 관측 {len(exec_codes)}건 · "
       + (f" · ★code 파싱 실패 {malformed_total}건(절단 아님 = 값이 깨졌다)"
          if malformed_total else ""))
 
-print("\n=== ① 4층 조합률 — 층 사이 낙차가 병목의 위치 ===")
+print("\n=== ① 실행 조합률 ===")
 print(HDR)
-for label, codes in (("교재(코퍼스)", corpus_codes), ("회상(주입 ref)", recall_codes), ("실행(호출)", exec_codes)):
-    if codes:
-        print(fmt(tally(codes), label))
-if blocks_total:
-    print(f"{'표면(계기판)':<16}{blocks_total:>6}  참조 블록 중 XML 파싱 실패(패널 빈 목록) "
-          f"{blocks_dead}건 = {blocks_dead/blocks_total:.0%}")
+if exec_codes:
+    print(fmt(tally(exec_codes), "실행(호출)"))
 
 print("\n=== ② 배치 전/후 — 옛 기준선 15% 는 두 체제의 평균이라 쓰지 않는다 ===")
 print(HDR)
@@ -259,20 +227,15 @@ for d in sorted(day_sys):
     if day_sys[d]:
         print(fmt(tally(day_sys[d]), d))
 
-print("\n=== ④ 주체별 (실행 / 회상) ===")
+print("\n=== ④ 주체별 (실행) ===")
 by_ag = collections.defaultdict(list)
-by_ag_ref = collections.defaultdict(list)
 for s in stats:
     by_ag[s["agent"] or "?"] += s["ibl"]
-    by_ag_ref[s["agent"] or "?"] += s["refs"]
 for a, codes in sorted(by_ag.items(), key=lambda x: -len(x[1])):
     if not codes:
         continue
     t = tally(codes)
-    r = by_ag_ref.get(a) or []
-    rc = sum(1 for x in r if composed(x))
-    rs = f"회상 {rc}/{len(r)} = {rc/len(r):.1%}" if r else "회상 0"
-    print(f"{a:<14} 실행 {t['n']-t['단일']:>4}/{t['n']:<5} = {(t['n']-t['단일'])/t['n']:>6.1%}   {rs}")
+    print(f"{a:<14} 실행 {t['n']-t['단일']:>4}/{t['n']:<5} = {(t['n']-t['단일'])/t['n']:>6.1%}")
 
 print("\n=== ⑤ 모양 다양성 — 한 습관의 반복인가, 일반화인가 ===")
 for label, pred in ((f"~{SPLIT} 전", lambda t: t < SPLIT), (f"{SPLIT}~ 후", lambda t: t >= SPLIT)):
@@ -335,9 +298,7 @@ json.dump(dict(
                 split=SPLIT, calls_observed=len(exec_codes), calls_truncated=trunc_total,
                 hidden_chars=hidden_total, calls_truncated_legacy=legacy_total,
                 calls_malformed=malformed_total),
-    layers={lab: dict(tally(c)) for lab, c in
-            (("corpus", corpus_codes), ("recall", recall_codes), ("exec", exec_codes)) if c},
-    surface=dict(blocks=blocks_total, unparseable=blocks_dead),
+    layers={"exec": dict(tally(exec_codes))} if exec_codes else {},
     by_day={d: dict(tally(v)) for d, v in day.items() if v},
     by_day_system_ai={d: dict(tally(v)) for d, v in day_sys.items() if v},
     by_agent={a: dict(tally(v)) for a, v in by_ag.items() if v},

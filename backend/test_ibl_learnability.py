@@ -95,10 +95,8 @@ def sink(monkeypatch):
     import write_ledger
     monkeypatch.setattr(write_ledger, 'log_write', lambda *a, **k: None)
     def write(prev, path):
-        return json.loads(mod.write_sink({'_prev_result': prev, 'format': 'json'}, str(path), str(path), False,
-                                        _red_write_prepare=lambda *a: None,
-                                        _red_write_finalize=lambda *a: None,
-                                        _vocab_enforce=lambda *a: None))
+        return json.loads(mod.write_sink({'_prev_result': prev, 'format': 'json'}, str(path), False,
+                                        content_refusal=lambda *a: None, effect_note=lambda *a: ''))
     return write
 
 

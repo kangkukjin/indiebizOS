@@ -42,8 +42,7 @@ ASSEMBLY = {"api", "boot_common", "file_script_cli", "code_analysis_cli"}
 #: _force_exclude_glob 과 같은 부류를 가리킨다(data/bodies/android.json) — 두 자리가 갈리면
 #: 한쪽만 통과하는 모듈이 생긴다. 부류는 파일별로 전개하지 않는다(2026-09-07 retire_ 추가).
 EXEMPT_PREFIX = ("test_", "migrate_", "retire_")
-EXEMPT = {"prompt_benchmark", "ibl_opus_bulk_gen", "ibl_synthetic_generator",
-          "ibl_synthetic_opus", "ibl_embedding_trainer",
+EXEMPT = {"prompt_benchmark",
           "boot_paths", "conftest"}  # 부트스트랩 — backend 루트가 정위치
 
 # 동결 부채 — 시작 47간선(⑦ 전반부) → 7간선(⑦ 후반부, 2026-08-05). 신규 추가 금지.

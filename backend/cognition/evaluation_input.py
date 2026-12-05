@@ -13,7 +13,7 @@ SUPPORT_PREVIEW_CHARS = 60000
 
 
 class CompleteInput(str):
-    """Deliver the final result whole or report transport overflow; never select evidence."""
+    """Check the assembled comparison, including any marked excerpts, before transport."""
 
     def prepare_request(self, provider, images=None):
         check(provider, serialized(provider, str(self), images), images=images, reserve=8192)

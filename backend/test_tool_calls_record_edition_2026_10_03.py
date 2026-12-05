@@ -1,6 +1,6 @@
 """기록층 판본 정규화(2026-10-03, ep4278 추적).
 
-증상: `[연상:사용] hippocampus 0/3(executed)` — 회상된 관용구를 실제로 실행했는데 사용 0.
+증상: `[연상:사용] … 0/3(executed)` — 제시된 관용구를 실제로 실행했는데 사용 0.
 뿌리: agent_pipeline 의 tool_start 기록이 모델 원입력(edition 없음)을 그대로 적어, 소비자
 (연상 사용 집계·관용구 귀속·증류 재사용)가 `explicit_source(code, None)` → 판본 1 로 파싱해
 `return` 에서 실패했다. 실행층(system_tools)은 authoring_request 로 판본 2 를 기본값 삼아 돈다.
@@ -16,30 +16,21 @@ from ibl_edition import authoring_request
 
 RAW = {"code": 'return [fn:AI동향준비읽기]{폴더:"~workspace/outputs/ai_trend_reports"}',
        "describe": ["fn:검색묶음추리기"], "wait": 60}
-PHRASE = {"id": "4878", "kind": "phrase", "alias": "AI동향준비읽기",
-          "code": '#!ibl edition=2\n[def:AI동향준비읽기]($폴더) {\n  $후보 = [self:list]{path:$폴더}\n  return $후보\n}'}
 
 
-def _presented():
-    return [{"source": "hippocampus", "ids": ["4878"], "join": {"items": [dict(PHRASE)]}}]
+def _call(tool_input):
+    return {"tool_name": "execute_ibl", "input": tool_input, "success": True}
 
 
-def test_raw_codex_input_without_edition_is_missed_by_consumer(monkeypatch):
-    """소비자는 기록된 edition 을 믿는다 — 원입력 그대로면 v2 코드를 놓친다(기록층이 정규화해야 하는 이유)."""
-    import episode_logger
-    monkeypatch.setattr(episode_logger, "record_trajectory_event", lambda *a, **k: None)
-    out = AR.record_usage(_presented(), tool_calls=[{"tool_name": "execute_ibl", "input": dict(RAW), "success": True}])
-    assert out[0]["used"] == []
+def test_raw_codex_input_without_edition_is_missed_by_consumer():
+    """소비자는 기록된 edition 을 믿는다 — 원입력 그대로면 v2 코드를 v2 로 읽지 못한다(기록층이 정규화해야 하는 이유)."""
+    assert not any(code.startswith("#!ibl edition=2\n") for code in AR._ibl_codes([_call(dict(RAW))]))
 
 
-def test_normalized_record_counts_phrase_call_as_used(monkeypatch):
-    import episode_logger
-    monkeypatch.setattr(episode_logger, "record_trajectory_event", lambda *a, **k: None)
-    tc = {"tool_name": "execute_ibl", "input": authoring_request(dict(RAW)), "success": True}
+def test_normalized_record_is_read_as_current_edition():
+    tc = _call(authoring_request(dict(RAW)))
     assert tc["input"]["edition"] == 2 and "edition" not in RAW          # 원입력은 바꾸지 않는다
     assert AR._ibl_codes([tc])[0].startswith("#!ibl edition=2\n")
-    out = AR.record_usage(_presented(), tool_calls=[tc])
-    assert out[0]["used"] == ["4878"] and out[0]["evidence"] == "executed"
 
 
 def test_explicit_edition_or_header_is_kept_as_is():

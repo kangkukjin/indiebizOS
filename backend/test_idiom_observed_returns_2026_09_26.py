@@ -4,7 +4,6 @@
 정본: docs/IBL_INCREMENTAL_EXECUTION_2026_09_26.md §5
 """
 import json
-import sqlite3
 import boot_paths  # noqa: F401
 import pytest
 from ibl_v2_compile import compile_program
@@ -66,38 +65,23 @@ def test_record_functions_feeds_observed_returns_only_on_success():
     assert 'completed' not in stats['returns_observed']
 
 
-def test_idiom_rows_carry_observation_in_returns_column(tmp_path):
+def test_idiom_rows_carry_observation_in_returns_column():
+    import function_exposure
     from ibl_access import _current_idiom_rows
-    conn = sqlite3.connect(tmp_path / "u.db")
-    conn.execute("CREATE TABLE ibl_examples(intent TEXT, ibl_code TEXT, success_count INT, fail_count INT, topic TEXT, alias TEXT, "
-                 "returns TEXT, signature TEXT, returns_observed TEXT, updated_at TEXT, always_on INT)")
-    code = "#!ibl edition=2\n[def:보고]($설정={}){return {a:1}}"
-    obs = json.dumps({"kind": "record", "keys": ["status", "report"]})
-    conn.execute("INSERT INTO ibl_examples VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                 ("보고서를 쓴다", code, 1, 0, "", "보고", "Record", "설정", obs, "2026-09-26", 1))
-    conn.execute("INSERT INTO ibl_examples VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                 ("옛 정의", "[self:time]", 1, 0, "", "옛것", "prose", "", "", "2026-09-01", 1))
-    from test_function_support import import_memory
     from function_store import resolve, reference
     from capability_history import record_function_call
     from function_library import register
-    register('보고', code)
-    conn.execute('CREATE VIEW ibl_current_examples AS SELECT rowid AS id,* FROM ibl_examples WHERE alias="보고"')
+    code = "#!ibl edition=2\n[def:보고]($설정={}){return {a:1}}"
+    register('보고', code, '보고서를 쓴다')
     record_function_call(reference(resolve('보고')), 'observation-fixture', 'call', success=True,
                          dependency_revision='fixture', source_complete=True,
-                         observed={'kind':'record', 'keys':['status','report']})
-    rows = conn.execute("SELECT intent,ibl_code,success_count,fail_count,COALESCE(topic,''),alias,COALESCE(returns,''),signature "
-                        "FROM ibl_examples").fetchall()
-    out = _current_idiom_rows(conn, rows, "COALESCE(returns,'')", "signature")
-    by = {r[5]: r for r in out}
+                         observed={'kind': 'record', 'keys': ['status', 'report']})
+    function_exposure.introduce('보고')
+    function_exposure.introduce('옛것', when='정의가 없는 이름')
+    by = {r[5]: r for r in _current_idiom_rows(function_exposure.load())}
     assert len(by["보고"]) == 8 and by["보고"][6] == "Record⟨관측: status·report⟩"
-    assert "옛것" not in by  # 구판은 역사로 보존하며 현재 호출 교재에서 제외한다.
-
-
-def test_call_line_shows_observation_to_the_model():
-    from hippo_tree import phrase_call_line
-    line = phrase_call_line("보고", "#!ibl edition=2\n[def:보고]($설정={}){return {a:1}}", "Record⟨관측: status·report⟩", "설정")
-    assert line.endswith("→ Record⟨관측: status·report⟩") and "[fn:보고]{" in line
+    assert by["보고"][2] == 1
+    assert "옛것" not in by  # 지금 가리키는 활성 정의가 없는 이름은 소개 행이 되지 않는다.
 
 
 if __name__ == "__main__":

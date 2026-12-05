@@ -1,22 +1,10 @@
-"""증류 입력 예산: 구획마다 따로 잰다. 실행 근거가 길어도 사용자의 말이 빠지지 않고, 넘치는 구획은 닫힌 단위로 골라 담는다(ep6736)."""
+"""증류 입력 예산: 구획마다 따로 잰다. 관측이 길어도 사용자의 말이 빠지지 않고, 넘치는 구획은 닫힌 단위로 골라 담는다(ep6736)."""
 import json
 
 import boot_paths  # noqa: F401
 
 import unified_distill as ud
 from distill_memory_adapters import fit_deep, fit_forage
-
-
-def v2(code):
-    return '#!ibl edition=2\n' + code
-
-
-def execution(codes):
-    return {'source_calls': codes, 'user_message': '정리가 먼저다', 'rows': [
-        {'id': i, 'code': c, 'tool_call_index': i, 'statement_index': 1}
-        for i, c in enumerate(codes, 1)], 'comparison_examples': [],
-        'outcome': {'goal_evaluation': None, 'call_results': [
-            {'tool_call_index': i, 'excerpt': '확인'} for i in range(1, len(codes) + 1)]}}
 
 
 def deep(units=3, memory='기억', tree='- 가지'):
@@ -60,29 +48,24 @@ def within_budget(fitted):
     return True
 
 
-def many_calls(count=14, width=2600):
-    return [v2(f'$자료{i} = [sense:search]{{query:"{"가" * width}{i}"}}\nreturn $자료{i}.items') for i in range(count)]
-
-
-def test_long_execution_does_not_push_out_the_users_words():
-    # 실행 원문만으로 예산이 몇 번은 찬다. 한 예산을 나눠 쓰던 때는 사용자 원문이 통째로 빠졌다.
-    codes = many_calls()
-    assert alone('execution', execution(codes)) > ud.MAX_INPUT_BYTES * 3
-    only_execution = ud.fit_input(prepared(execution=execution(codes)))['sections']['execution']
-    fitted = ud.fit_input(prepared(execution=execution(codes), deep=deep()))
+def test_long_observations_do_not_push_out_the_users_words():
+    # 관측만으로 예산이 넘친다. 한 예산을 나눠 쓰던 때는 사용자 원문이 통째로 빠졌다.
+    spatial = forage(['가' * 1500, '나' * 1500, '다' * 1500, '라' * 1500])
+    assert alone('forage', spatial) > ud.MAX_INPUT_BYTES
+    only_forage = ud.fit_input(prepared(forage=spatial))['sections']['forage']
+    fitted = ud.fit_input(prepared(deep=deep(), forage=spatial))
     kept = fitted['sections']
     assert kept['deep'] == deep() and not fitted['skip_reasons']
-    assert kept['execution'] == only_execution  # 실행 근거는 사용자 원문이 있든 없든 같은 원문을 고른다
-    assert kept['execution']['partial_selection'] and len(kept['execution']['rows']) == 2
-    assert all(row['code'] in codes for row in kept['execution']['rows'])  # 원문은 자르지 않는다
+    assert kept['forage'] == only_forage  # 관측은 사용자 원문이 있든 없든 같은 것을 고른다
+    assert kept['forage']['omitted_ids'] == [4]
+    assert all(len(row['result']) == 1500 for row in kept['forage']['observations'])  # 원문은 자르지 않는다
     visible = ud.model_input(fitted)['sections']
     assert [u['text'] for u in visible['deep']['units']] == ['사용자의 말 1', '사용자의 말 2', '사용자의 말 3']
-    assert within_budget(fitted) and fitted['input_bytes'] > ud.MAX_INPUT_BYTES
+    assert within_budget(fitted)
 
 
 def test_sections_that_fit_are_carried_whole():
-    codes = [v2('$자료 = [sense:search]{query:"자료"}\nreturn $자료.items')]
-    whole = {'execution': execution(codes), 'deep': deep(), 'forage': forage(['가' * 300])}
+    whole = {'deep': deep(), 'forage': forage(['가' * 300])}
     fitted = ud.fit_input(prepared(**whole))
     assert fitted['sections'] == whole and not fitted['skip_reasons'] and fitted['omitted_context'] == []
     assert fitted['input_bytes'] <= ud.MAX_INPUT_BYTES
@@ -133,22 +116,20 @@ def test_observations_that_fit_are_kept_with_their_known_claims():
 
 
 def test_one_kind_does_not_decide_whether_another_is_seen():
-    # 세 구획이 저마다 예산을 넘는다. 어느 것도 다른 것 때문에 빠지지 않고, 제 몫만큼 골라 담긴다.
-    codes = many_calls()
+    # 두 구획이 저마다 예산을 넘는다. 어느 것도 다른 것 때문에 빠지지 않고, 제 몫만큼 골라 담긴다.
     spatial = forage(['가' * 1500, '나' * 1500, '다' * 1500, '라' * 1500])
     words = deep(units=4, memory='기' * 2500)
-    fitted = ud.fit_input(prepared(execution=execution(codes), deep=words, forage=spatial))
+    fitted = ud.fit_input(prepared(deep=words, forage=spatial))
     kept = fitted['sections']
-    assert list(kept) == ['execution', 'deep', 'forage'] and not fitted['skip_reasons']
-    for kind, section in (('execution', execution(codes)), ('deep', words), ('forage', spatial)):
+    assert list(kept) == ['deep', 'forage'] and not fitted['skip_reasons']
+    for kind, section in (('deep', words), ('forage', spatial)):
         assert kept[kind] == ud.fit_input(prepared(**{kind: section}))['sections'][kind]
     assert within_budget(fitted)
 
 
 def test_observations_leave_the_reason_when_none_of_them_fits():
-    codes = many_calls()
-    fitted = ud.fit_input(prepared(execution=execution(codes), deep=deep(), forage=forage(['가' * 6000])))
-    assert list(fitted['sections']) == ['execution', 'deep']
+    fitted = ud.fit_input(prepared(deep=deep(), forage=forage(['가' * 9000])))
+    assert list(fitted['sections']) == ['deep']
     assert fitted['skip_reasons'] == {'forage': 'complete_section_exceeds_input_budget'}
 
 

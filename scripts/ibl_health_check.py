@@ -401,20 +401,10 @@ def _run_checks(static_future):
     print("\n" + "="*72); print("§1C 골든 파이프 (명시 값 흐름)"); print("="*72)
     pipe_pass = 0
     pipe_fails = []
-    for name, code, kind in PIPES:
+    for name, code, expected in PIPES:
         progress("골든 파이프", name)
         fr = final_of(execute(code))
-        ok = pipe_ok(fr, kind)
-        if not ok:
-            # 외부 API 일시 블립 흡수 — 1회 재시도. 이 절의 목적은 문법·통화 흐름 회귀지
-            # 외부 API liveness 가 아니다(arXiv 가 00:05 UTC 인덱스 갱신 창에서 상습 블립
-            # → 아침 09:05 KST 점검마다 4/5 거짓 경보, 2026-08-06 진단). 진짜 회귀는
-            # 결정론적이라 재시도로 안 사라진다.
-            time.sleep(3)
-            fr = final_of(execute(code))
-            ok = pipe_ok(fr, kind)
-            if ok:
-                print(f"  [RETRY] {name} — 1차 블립, 재시도로 통과")
+        ok = pipe_ok(fr, expected)
         pipe_pass += ok
         if not ok:
             pipe_fails.append(name + ": " + str(fr)[:160])

@@ -2534,7 +2534,7 @@ nodes:
         side_effect: false
         research_snapshot: false
         runs_on: anywhere
-        fixture: '[sense:sqlite]{op: "tables", path: "~workspace/data/ibl_usage.db"}'
+        fixture: '[sense:sqlite]{op: "tables", path: "~workspace/data/world_pulse.db"}'
         description: SQLite 파일 읽기 전용 조회 (op 분기) — query(SELECT → 행 items)·tables(표 목록·행 수)·schema(열 목록). 몸의 원장(.db)을 셸 sqlite3 대신 문장으로 본다. 쓰기는 거절.
         group: system
         target_description: 'op=query(기본): path(SQLite 파일 — ~workspace/·절대·저장소 상대)·query(SELECT/WITH/PRAGMA/EXPLAIN 만 — INSERT·UPDATE·DELETE·DDL 은 거절)·params(? 자리 값 목록)·limit(기본 200, 상한 2000; 명시한 유효 limit은 selection, 기본값·안전 상한은 source) → items(행 dict)+columns / tables: path → items(name·rows) / schema: path·table → items(cid·name·type·notnull·pk). BLOB은 {$blob:{bytes,hex}} 무손실 표현과 markers.blob_columns로 신고한다. 중복 열 이름은 AS로 구별해야 하며 설정 변경 PRAGMA는 거절한다. 표·열 이름을 모르면 tables→schema→query 순. 결과는 >> [table:filter]/[table:groupby] 로 흐른다.'
@@ -2564,9 +2564,9 @@ nodes:
             tables: false
             schema: false
           fixture:
-            tables: '[sense:sqlite]{op: "tables", path: "~workspace/data/ibl_usage.db"}'
-            schema: '[sense:sqlite]{op: "schema", path: "~workspace/data/ibl_usage.db", table: "ibl_examples"}'
-            query: '[sense:sqlite]{op: "query", path: "~workspace/data/ibl_usage.db", query: "SELECT name FROM sqlite_master WHERE type = ''table'' ORDER BY name", limit: 5}'
+            tables: '[sense:sqlite]{op: "tables", path: "~workspace/data/world_pulse.db"}'
+            schema: '[sense:sqlite]{op: "schema", path: "~workspace/data/world_pulse.db", table: "episode_log"}'
+            query: '[sense:sqlite]{op: "query", path: "~workspace/data/world_pulse.db", query: "SELECT name FROM sqlite_master WHERE type = ''table'' ORDER BY name", limit: 5}'
           values:
             query: SELECT 실행 — path·query(·params·limit) → 행 items + columns
             tables: 표 목록과 행 수 — 어떤 표가 있나
@@ -3285,7 +3285,7 @@ nodes:
         side_effect: true
         fixture: '[self:workflow]{op: "list"}'
         description: 관용구 등록·조회·개정·은퇴·실행 — list/detail/save/delete/run. run은 판본 2 저장본(workflow_id) 또는 명시 판본 2 pipeline(저장 안 함).
-        target_description: 관용구 등록은 code:"[def:이름]($인자){return ...}". 명시 인자·기본값·값 반환을 사용하며 code로 저장하면 현재 문법으로 검사한다. run은 workflow_id/name + params Record로 호출하고 현재 저장 정의를 호출한다. 관용구의 본문은 통합 원장의 불변 revision 하나가 소유하며, 기억은 그 정의의 참조·사용 맥락·학습 기록이다. 개정·은퇴 시 detail의 revision을 expected_revision에 넣으면 동시 수정 충돌을 검출한다. 정의 개정은 실행 중 관리 연산이며 코드 사본·apply·재기동 없이 같은 원장에 반영된다. 저장 영수증 function_ref를 확인하고 새 IBL 호출로 검증한다. 이미 컴파일한 프로그램은 기존 판본을 유지한다. function_refs는 실행과 의존 관용구의 고정 판본 목록이다. 저장 호출자를 깨뜨리는 개정·삭제는 거절된다(새 이름 저장→호출자 전환→옛 정의 삭제). 새 조합은 [fn:이름]{인자:값}으로 부른다. 반복 변경 절차는 capability_change.md의 능력변경완료 관용구. pipeline run에는 기존 실행 영수증 resume을 전달할 수 있다. 현재 작성법은 workflow.md. 과거 기록은 list/detail에 history:true를 지정해 열람한다. 실행 목록에는 현재 함수만 포함된다.
+        target_description: 관용구 등록은 code:"[def:이름]($인자){return ...}". 명시 인자·기본값·값 반환을 사용하며 code로 저장하면 현재 문법으로 검사한다. run은 workflow_id/name + params Record로 호출하고 현재 저장 정의를 호출한다. 관용구의 본문은 통합 원장의 불변 revision 하나가 소유한다. 개정·은퇴 시 detail의 revision을 expected_revision에 넣으면 동시 수정 충돌을 검출한다. 정의 개정은 실행 중 관리 연산이며 코드 사본·apply·재기동 없이 같은 원장에 반영된다. 저장 영수증 function_ref를 확인하고 새 IBL 호출로 검증한다. 이미 컴파일한 프로그램은 기존 판본을 유지한다. function_refs는 실행과 의존 관용구의 고정 판본 목록이다. 저장 호출자를 깨뜨리는 개정·삭제는 거절된다(새 이름 저장→호출자 전환→옛 정의 삭제). 새 조합은 [fn:이름]{인자:값}으로 부른다. 반복 변경 절차는 capability_change.md의 능력변경완료 관용구. pipeline run에는 기존 실행 영수증 resume을 전달할 수 있다. 현재 작성법은 workflow.md. 과거 기록은 list/detail에 history:true를 지정해 열람한다. 실행 목록에는 현재 함수만 포함된다.
         group: workflow
         target_key: op
         router: workflow_engine
@@ -3891,6 +3891,7 @@ nodes:
           op: string
           package_id: string
           profile: string
+          cascade: boolean
         aliases:
           package_id:
           - name
@@ -3898,6 +3899,14 @@ nodes:
         side_effect: true
         requires:
           ops:
+            install:
+              principal:
+              - owner
+              human_confirm: true
+            remove:
+              principal:
+              - owner
+              human_confirm: true
             activate:
               principal:
               - owner
@@ -3907,8 +3916,8 @@ nodes:
               - owner
               human_confirm: true
         fixture: '[self:package]{op: "list"}'
-        description: 도구 패키지 생애주기 관리 (op 분기). list=보유 묶음, info=상세, activate/deactivate=깨우기/잠재우기(주인 + 사람 승인 토큰), install/remove=제안만(호환), reload=런타임 캐시 초기화(POST /packages/reload 의 낱말 자리).
-        target_description: list/reload — (파라미터 없음). info/install/remove/activate/deactivate — package_id(필수). activate/deactivate 는 profile(owner=주인 선택, member=회원 공개 허용; 기본 owner)을 받고, 사람 승인이 없으면 approval_required{challenge} 로 거절되며, 승인 뒤 같은 요청을 approval 과 함께 다시 보낸다. reload 는 되살린 범위(reloaded)와 못 되살린 범위(not_reloaded — tool_*.py·backend 는 재기동)를 봉투로 말한다.
+        description: 도구 패키지 생애주기 관리 (op 분기). list=보유 묶음, info=상세, activate/deactivate=깨우기/잠재우기(주인 + 사람 승인 토큰), install/remove=선반에서 설치·들여온 부품 제거(사람 승인), reload=런타임 캐시 초기화(POST /packages/reload 의 낱말 자리).
+        target_description: list/reload — (파라미터 없음). info/install/remove/activate/deactivate — package_id(필수). info는 제거 영향을 함께 반환하고 remove의 cascade=true는 의존 부품을 함께 제거한다. activate/deactivate 는 profile(owner=주인 선택, member=회원 공개 허용; 기본 owner)을 받고, 사람 승인이 없으면 approval_required{challenge} 로 거절되며, 승인 뒤 같은 요청을 approval 과 함께 다시 보낸다. reload 는 되살린 범위(reloaded)와 못 되살린 범위(not_reloaded — tool_*.py·backend 는 재기동)를 봉투로 말한다.
         group: system
         target_key: op
         router: system
@@ -3937,6 +3946,8 @@ nodes:
             list: false
             info: false
           exempt:
+            install: 사람 승인과 선반 부품 필요
+            remove: 사람 승인과 설치된 부품 필요
             activate: 사람 승인 토큰 필요 — 고정 fixture 부적합
             deactivate: 사람 승인 토큰 필요 — 고정 fixture 부적합
           fixture:
@@ -3945,9 +3956,9 @@ nodes:
             list: 사용 중/잠든 보유 묶음 목록 (package_id, 어휘 액션 수 포함)
             info: 패키지 상세 정보 (package_id)
             activate: 묶음 깨우기 (package_id) — 주인 + 사람 승인 토큰(requires). 파일·기억은 보존, 선택만 바뀐다
-            deactivate: 묶음 잠재우기 (package_id) — 주인 + 사람 승인 토큰(requires). 소개·회상·실행에서 빠지되 파일·용례·기록 보존
-            install: 깨우기 제안 — 호환(activate 가 실제 선택) (package_id)
-            remove: 잠재우기 제안 — 호환(deactivate 가 실제 선택) (package_id)
+            deactivate: 묶음 잠재우기 (package_id) — 주인 + 사람 승인 토큰(requires). 소개·실행에서 빠지되 파일·기록 보존
+            install: 선반에서 부품 설치 (package_id, 사람 승인)
+            remove: 들여온 부품 제거 (package_id, cascade=true면 기대는 부품도 제거, 사람 승인)
             reload: 런타임 캐시만 초기화 — 카탈로그·api_registry·실행기·의식·handler.py (POST /packages/reload 동형)
         implementation: vocabulary_lifecycle.set_package_active 공통 진입점. activate/deactivate 는 실행기 관문(action_requires.gate)이 사람 승인 토큰을 소비한 뒤 HUMAN_AUTHORITY 로 선택을 바꾸고 공통 캐시를 초기화한다(조종실 HTTP 와 같은 진입점). install/remove 는 제안만.
         keywords:
@@ -5021,17 +5032,12 @@ nodes:
         - 나레이션 동영상
         scope: workspace
       memory:
-        experience_skip_ops:
-        - search
-        - read
-        - recall
-        - save
         returns: items
         side_effect: true
         fixture: '[self:memory]{op: "search", query: "test"}'
         description: 심층 메모리 관리 (op 분기). 장기 기억을 **주제 가지(node) 트리**에 둔다 — 프롬프트의 <memory_map>(목차)에서 가지를 고른 뒤 recall 로 연다. 자아별 사적 기억(폰·맥 각자 로컬). 최근 대화 로그는 recent/agents 별도.
         group: memory
-        target_description: save — content 필수. 즉시 저장하지 않으며 입력 본문도 저장 대기열에 넣지 않는다. saved:false와 자동 선별 안내를 반환하므로 저장 완료로 보고하지 않는다. 최종 검수·응답 후 기존 자동 선별이 사용자 원문의 지속 사실·선호·확정 결정만 보존한다. 조사 결과·AI 분석·사소한 사실·일회성 조건은 제외하고 0건 저장도 정상이다. 별도 save 호출은 필요 없다. 대화 밖 직접 호출은 not_saved. recall — node 가지를 연다(소개·출처·기억·하위 가지). store:"실행"에서 expand:"이름"은 현재 활성 함수 정의, expand:"#id"는 용례 한 건만 반환하며 node를 생략해 직접 조회할 수 있다. node를 지정하면 그 가지와 상위 함수 범위로 한정한다. 없는 선택은 success:false다. expand:"주행"·"all"은 node가 필요하다. node·expand 모두 생략하면 지도다. 가지 조회는 함수 서명·용례 이름을 먼저 보여 주며 본문은 명시 expand로 연다. move — memory_id를 node로 이동(store 동일). search — query 필수(FTS+시맨틱), category 필터(사용자선호/사용자정보/작업기록/의사결정/중요날짜/기타; 그 밖은 명시 거절), node 필터 옵션. read/delete — 장기기억 결과의 memory_id만 사용. 대화 결과는 conversation_id이며 read/delete/move에 사용할 수 없다. node/category 필터가 있으면 해당 범위의 장기기억 안에서 top_k개를 검색한다. 검색의 preview_truncated이면 read로 전문·출처를 확인한다. 기존 기억의 사용자 발화·AI 기록·출처 미확인을 구분하고 현재 대상·날짜와 대조한다. 잘못된 기억은 delete.
+        target_description: save — content 필수. 즉시 저장하지 않으며 입력 본문도 저장 대기열에 넣지 않는다. saved:false와 자동 선별 안내를 반환하므로 저장 완료로 보고하지 않는다. 최종 검수·응답 후 기존 자동 선별이 사용자 원문의 지속 사실·선호·확정 결정만 보존한다. 조사 결과·AI 분석·사소한 사실·일회성 조건은 제외하고 0건 저장도 정상이다. 별도 save 호출은 필요 없다. 대화 밖 직접 호출은 not_saved. recall — node 가지를 연다(소개·출처·기억·하위 가지). node를 생략하면 지도다. move — memory_id를 node로 이동. search — query 필수(FTS+시맨틱), category 필터(사용자선호/사용자정보/작업기록/의사결정/중요날짜/기타; 그 밖은 명시 거절), node 필터 옵션. read/delete — 장기기억 결과의 memory_id만 사용. 대화 결과는 conversation_id이며 read/delete/move에 사용할 수 없다. node/category 필터가 있으면 해당 범위의 장기기억 안에서 top_k개를 검색한다. 검색의 preview_truncated이면 read로 전문·출처를 확인한다. 기존 기억의 사용자 발화·AI 기록·출처 미확인을 구분하고 현재 대상·날짜와 대조한다. 잘못된 기억은 delete.
         target_key: op
         router: handler
         params:
@@ -5066,8 +5072,8 @@ nodes:
             search: 키워드·자연어 검색 (FTS+시맨틱 통합, node 필터 옵션)
             read: 전문 조회 (memory_id; content·source·text·메타데이터 Record)
             delete: 삭제 (memory_id)
-            recall: 가지 열기 (node — 문서 전문+기억+하위 가지; 생략=지도; store 실행=IBL 함수 서명·용례, 본문은 expand)
-            move: 가지 이동 (memory_id + node; store 실행=용례)
+            recall: 가지 열기 (node — 문서 전문+기억+하위 가지; 생략=지도)
+            move: 가지 이동 (memory_id + node)
         implementation: handler.py가 op로 분기. save는 정책 안내만 반환하며 쓰기는 최종 응답 후 cognitive_distill이 담당. recall/move는 memory_tree. 문서 동기화는 본문 commit 뒤 벡터를 갱신하고 실패 ID를 index_pending으로 보존해 다음 recall에서 재시도한다.
         keywords:
         - 메모리
@@ -5426,7 +5432,7 @@ nodes:
             remove: 소스 빼기 (source_id)
             list: 노트북 목록
             delete: 노트북 삭제 (소스·색인 포함 — 그 노트북의 포식 기억 문서는 _gone 으로 접힘, 일주일 뒤 삭제)
-        implementation: notebook 패키지 notebook_op — 저장·색인·검색=notebook_core.py(data/notebook/notebooks.db sqlite WAL, 청크 650자 문단 경계, 하이브리드=ko-sroberta 768d+sqlite-vec+FTS5 BM25, 미설치 시 FTS 폴백 — ★해마 임베딩 모델 아님). ask=문서 지도·본문 경로 또는 청크 검색 경로. 본문 인용은 실제 제공한 source/loc로 검증하고 유효 인용 없으면 실패. 청크 경로는 handler가 발췌 top-K를 경량 AI 제약 생성(발췌만·[n] 인용 의무·모름=NOT_IN_SOURCES)에 넣고, 인용을 결정론 후검증(무효 [n] 제거·quote는 청크 원문에서 코드가 추출=인용 환각 차단). 원본=경로 참조+mtime(사본 없음), 변경은 sources op가 stale로 노출. 스캔(이미지) PDF=OCR 없음 정직 거부. 설계 정본=docs/NOTEBOOK_GROUNDED_QUERY_DESIGN.md
+        implementation: notebook 패키지 notebook_op — 저장·색인·검색=notebook_core.py(data/notebook/notebooks.db sqlite WAL, 청크 650자 문단 경계, 하이브리드=ko-sroberta 768d+sqlite-vec+FTS5 BM25, 미설치 시 FTS 폴백). ask=문서 지도·본문 경로 또는 청크 검색 경로. 본문 인용은 실제 제공한 source/loc로 검증하고 유효 인용 없으면 실패. 청크 경로는 handler가 발췌 top-K를 경량 AI 제약 생성(발췌만·[n] 인용 의무·모름=NOT_IN_SOURCES)에 넣고, 인용을 결정론 후검증(무효 [n] 제거·quote는 청크 원문에서 코드가 추출=인용 환각 차단). 원본=경로 참조+mtime(사본 없음), 변경은 sources op가 stale로 노출. 스캔(이미지) PDF=OCR 없음 정직 거부. 설계 정본=docs/NOTEBOOK_GROUNDED_QUERY_DESIGN.md
         app:
           edition: 2
           instrument: notebook
@@ -5785,7 +5791,7 @@ nodes:
             backend/common/expression_ops.py: 23dc34b094b9e6f19eb39b8f87cd4dbd6941d44d0509b2920447baa5a9959d39
             backend/common/expression_parser.py: 444a853d69b536fcd39c8744c35560f9ab6d17b2aa2865f12b296db1e183f5f7
             backend/base/principal.py: d7f943517c8ca857a01f8330c5b4a2695b2a999a8aa18962e380778bce3cc58a
-            backend/base/runtime_utils.py: d1d8f8d314d7299a4b8994277feaf54f561db1b621b3f2cfe76291b0ec707094
+            backend/base/runtime_utils.py: 73ae43267a0f942275d13548d0913fec3c7aecfbdcf9b3c5f28c6f0be93da580
             backend/common/field_path.py: b9126e62791f69d4a24bdb928dbbe582d795745a21951378a91cd43ed21449df
             backend/common/ibl_vars.py: c34c6be2bd233867b0a2cd9e675249d0a5f49459831cd2abcdb4ef1ea6b9944e
             backend/common/record_contract.py: ae4ef8cd12cc2d659a1604a896fdf3884a9643042df96ad323f7ae8392fc3fe5
@@ -6031,8 +6037,8 @@ nodes:
           path: $path
         member_transform: member_documents:read_document
         path_audited:
-          at: '2026-12-01'
-          impl: af7fa16902a758ce
+          at: '2026-12-05'
+          impl: 4d285319a47d7580
         target_key: path
         aliases:
           offset:
@@ -6049,8 +6055,8 @@ nodes:
           path: $path
         member_transform: member_documents:fill_document
         path_audited:
-          at: '2026-12-01'
-          impl: af7fa16902a758ce
+          at: '2026-12-05'
+          impl: 4d285319a47d7580
         returns: items
         side_effect: true
         exempt: 템플릿 문서 경로 인자 필요(고정 fixture 부적합)
@@ -6128,8 +6134,8 @@ nodes:
           content: $content
         member_transform: member_documents:write
         path_audited:
-          at: '2026-12-01'
-          impl: af7fa16902a758ce
+          at: '2026-12-05'
+          impl: 4d285319a47d7580
         target_key: path
       list:
         callable_contract:
@@ -6568,10 +6574,10 @@ nodes:
         target_key: path
       patch:
         returns: effect
-        description: 자기수리 사본·관련 검사·정본 반영. 실행자가 검사·오류를 판단해 적용하며 반영 후 원래 업무를 이어간다.
+        description: 이 턴이 정본 프로그램에 남긴 변경의 현황·확정·되돌리기. 프로그램은 [self:edit]·[self:write]로 정본을 직접 고치고, 봉인 세대의 원천(backend·scripts·도구 패키지·어휘 원천)은 같은 턴 안에 apply로 확정해야 남는다.
         group: file
         ops:
-          default: propose
+          default: status
           returns:
             status: items
           side_effect:
@@ -6579,11 +6585,11 @@ nodes:
           fixture:
             status: '[self:patch]{op: "status"}'
           values:
-            propose: 등록 부품 사본 적재 또는 한정 구현 수리 후 업무 복귀. pending_repair 뒤 턴 종료. 나머지는 승인용 제안.
-            apply: 실행자가 선택한 고정 묶음 정본 반영과 소유자 활성화. scheduled이면 턴 종료
-            status: path 지정 시 공통 소유권·보호 사유 조회. 그 밖에는 사본·적용·활성·커밋·재개 상태를 key로 조회
-            discard: 격리 사본 폐기 (proposal_id 로 제안도 폐기). 라이브는 원래 무변경이라 되돌릴 것이 없다
-        target_description: 'op — propose(기본): path + reason으로 관측 결함의 진단·수리를 맡긴다(content 또는 old_string/new_string 수정안은 선택). paths는 path를 포함하는 같은 업무에 필요한 일반 프로그램의 기존 상대 경로 1~64개. 대상 권한은 program_boundary의 공통 판정이며 일반 모듈·패키지·스크립트·개인 사전을 포함하고 보호 코어는 제외하며 관련 시험은 함께 유지보수한다. 등록 순수 부품의 수정안은 무재기동 사본에 우선 적재한다. pending_repair 뒤 턴을 닫으면 수리 후 같은 목표·예산으로 업무가 복귀한다. 그 밖의 RED 변경은 승인용 제안만 저장(apply{proposal_id}) / apply: 실행자가 선택한 고정 묶음 정본 적용 — 적용 전 거절은 라이브 무변경이며 적용 후 실패는 applied·stage·activation·commit·recovery로 구분한다. proposal_id 를 주면 이 세션 대신 그 제안을 적용(재작업 불필요) — 세대 교체가 필요하면 이 턴이 닫힌 뒤 분리 수행자가 활성화하므로(scheduled 응답) 기다리지 말고 턴을 닫을 것, 활성화 전 읽기 검사는 verify_cmd, 반영 후 읽기 전용 확인은 active_verify_cmd 로 위탁. 기능 검사는 사본에서 끝내며 커밋은 기존 각인 서비스가 수리 델타만 수행 / status: path 지정 시 공통 판정기의 정적 소유권 조회(사본 생성 없음), 그 밖에는 스테이징 세션 + 적용 대기 제안 목록(verified 는 candidate_hash 판본의 기계 검증, key 조회는 현재 사본 해시를 다시 세어 verified_current·현재 files 로 답함) / discard: 격리 사본 폐기(proposal_id 로 제안도). 라이브는 원래 무변경. 반영·활성 확인·커밋·전체 완료를 구분한다. 동시 제안은 각각 고유한 proposal_id를 가진다.'
+            status: 이 턴이 바꾼 경로와 시도본·제안·교체 대기 목록. path를 주면 그 경로의 소유
+            apply: 이 턴의 변경 확정(파생물 맞춤·각인·세대 교체 예약). proposal_id·key는 가져오기
+            discard: 이 턴의 확정하지 않은 변경 되돌리기. proposal_id·key를 주면 그 제안·보관된 시도본을 버린다
+            propose: 주인이 직접 시키지 않은 턴이 프로그램 변경을 제안으로 남긴다(정본 무변경)
+        target_description: 'op — status(기본): 이 턴이 쓴 경로(items: owner this_turn·state applied/unapplied)와 턴이 열린 뒤 바뀐 그 밖의 경로(owner unknown — 셸이나 다른 세션이 쓴 것), 보관된 시도본(kept_attempts), 제안(proposals), 세대 교체 대기(awaiting_swap). path를 주면 그 경로의 소유만 답한다(protected·sealed·owner_turn_only·writable_now). key를 주면 그 턴 기록 / apply: 주인이 직접 시킨 턴만. 이 턴의 미확정 변경을 확정한다 — 몸이 빌더(어휘·몸 묶음)를 돌려 파생물을 맞추고, 커밋 훅을 거쳐 각인하고, 봉인 세대의 원천이 들었으면 턴이 끝난 뒤 세대를 교체한다(결과는 같은 대화에 통지). reason은 커밋 메시지. paths는 이 턴이 셸로 만든·바꾼 경로를 확정에 넣을 때만(owner unknown 가운데 고른다). 빌더·커밋 훅이 막으면 그 출력이 돌아오고 정본의 변경은 그대로다 — 고치고 다시 apply. 턴 전부터 미커밋이던 파일·다른 변경이 섞인 파일은 각인에서 빠진다(uncommitted). proposal_id 또는 key를 주면 확정이 아니라 그 제안·보관된 시도본을 이 턴의 변경으로 가져온다(확인 뒤 apply) / discard: 이 턴의 확정하지 않은 변경을 턴 전 내용으로 되돌린다. paths로 owner unknown 경로도 고를 수 있다. 다른 변경이 얹힌 경로는 건드리지 않고 skipped로 알린다. proposal_id·key를 주면 그 제안·시도본을 버린다 / propose: 주인이 직접 시키지 않은 턴(예약·위임·외부 채널)이 path + reason + (content 또는 old_string+new_string)으로 제안을 남긴다. 봉인 세대의 원천은 확정하지 않으면 턴이 끝날 때 되돌려지고 시도본으로 보관된다. 보호 목록(관문·활성화·권한·지침)은 어느 턴도 고치지 않는다.'
         aliases:
           old_string:
           - old
@@ -6593,7 +6599,7 @@ nodes:
           - rationale
         router: handler
         tool: patch_op
-        implementation: repair_staging.py (system_essentials 형제 모듈) — 세션별 worktree(.worktrees/repair-<task>)에 라이브 원본을 씨로 스테이징, verify() 배터리, apply 가 _red_write_prepare/_red_write_finalize(백업·keeper·워치독)를 통과해 라이브 반영.
+        implementation: turn_patch.py (system_essentials 형제 모듈) — 쓰기 관문(backend/base/write_gate.py)이 턴 기록(backend/base/turn_changes.py)에 남긴 앞·뒤 내용을 읽어 현황·확정·되돌리기를 한다. 확정은 derived_outputs 빌더 → body_ops 각인 → 교체 대기 기록. 사본·그랜트·검사 영수증 없음(docs/SELF_REPAIR_ONE_PATH_DESIGN_2026_12_03.md).
         target_key: op
         keywords:
         - 자기수정
@@ -7044,8 +7050,8 @@ nodes:
             '
         member_transform: script_ops:member_script
         path_audited:
-          at: '2026-12-01'
-          impl: af7fa16902a758ce
+          at: '2026-12-05'
+          impl: 4d285319a47d7580
         pipe_in: true
         lands_on: body
         limb_op:
@@ -7727,7 +7733,7 @@ nodes:
         member_transform: radio_member:control
         path_audited:
           at: '2026-10-20'
-          impl: fa1eb2d31bfef8b2
+          impl: b7cecf17aede266c
         returns: effect
         description: 라디오 조작 — 방송국 검색·목록, 재생·정지·상태·음량, 즐겨찾기를 한 대상의 op로 제공.
         target_description: 'search: 전세계 방송국 검색(query/name, tag, country, language, limit). stations: 한국 방송사 채널 목록(country 생략 또는 KR만 지원, broadcaster 옵션). play: station_id 또는 stream_url, name·volume·mode(client/host) 옵션; 출력지는 요청 표면이 정한다. stop/status/volume: 현재 라디오 제어(volume 0~100). favorite_list/favorite_add/favorite_remove: 주인 즐겨찾기 조회/등록/삭제. 추가는 station_id/stream_url 생략 시 현재 채널, 삭제는 name 또는 stream_url.'
@@ -10545,45 +10551,6 @@ nodes:
         - 카탈로그
         - shadcn
         - UI
-      remotion:
-        returns: effect
-        runs_on: pc_only
-        description: 'Remotion(React TSX) MP4 영상. op: render_inline(composition_code) / render_file(composition_file) / status (기본 render_inline).'
-        target_description: 'op로 분기 (기본 render_inline).
-
-          - render_inline: composition_code(인라인 TSX 문자열) 필수.
-
-          - render_file: composition_file(TSX 파일 절대경로) 필수.
-
-          - status: 파라미터 없음, Remotion/Node.js 설치 상태만 반환.
-
-          '
-        group: media_produce
-        router: handler
-        tool: remotion
-        implementation: op로 분기. render_inline은 React TSX 컴포지션을 생성하고 Remotion CLI(npx remotion render)로 MP4 렌더링. render_file은 저장된 TSX 파일로 렌더링. status는 which/npm list로 설치 상태 확인.
-        target_key: composition_code
-        keywords:
-        - 영상
-        - React
-        - Remotion
-        - TSX
-        - MP4
-        - 렌더링
-        - 상태
-        params:
-          action: string
-          bgm_path: string
-          composition_file: string
-          output_filename: string
-          voice: string
-          duration_in_frames: integer
-          fps: integer
-          height: integer
-          width: integer
-          asset_paths: array
-          narration_texts: array
-          props: object
     description: '작업장: 미디어 생성 — 신문, 슬라이드, 영상, 이미지, 음성(TTS), 웹사이트. (표·통화 변환 문법은 table 노드.)'
     tags:
     - 생성

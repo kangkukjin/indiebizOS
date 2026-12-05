@@ -9,6 +9,3 @@ plotly>=5.10.0
 
 # Plotly PNG 내보내기용 (plotly 사용시 필요)
 kaleido>=0.2.1
-
-# 수치 연산 (추세선, 이동평균 등)
-numpy>=1.20.0

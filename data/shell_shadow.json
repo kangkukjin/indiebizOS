@@ -231,7 +231,8 @@
       "params": [
         "op",
         "package_id",
-        "profile"
+        "profile",
+        "cascade"
       ]
     },
     "self:read": {

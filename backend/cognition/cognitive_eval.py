@@ -1,6 +1,6 @@
 """사용자 목표와 최종 결과를 비교하는 선택적 원샷 평가.
 
-최종 응답·제출물 본문을 전문으로 전달하고 판정을 반환한다.
+최종 응답과 검수용 제출물 본문을 전달하고 판정을 반환한다.
 실행 기록의 재감사, 증거 회수, 평가 뒤 작업 재실행은 이 경로의 책임이 아니다.
 """
 
@@ -137,13 +137,15 @@ def bounded_attachment(path: str, content: str, cap: int = EVALUATION_FILE_CHARS
     '파싱되는가·필수 항목이 있는가·건수가 맞는가'이지 2,698행 전부가 아니다."""
     if not isinstance(content, str) or len(content) <= cap:
         return content
-    head, tail = content[:cap * 2 // 3], content[-(cap // 6):]
+    tail_size = cap // 6
+    head, tail = content[:cap * 2 // 3], content[len(content) - tail_size:]
     outline = ""
     if str(path).lower().endswith(".json"):
         try:
             outline = " 하네스 확인: JSON 파싱 성공, 구조 " + _json_outline(json.loads(content)) + "."
-        except ValueError as exc:
+        except (ValueError, RecursionError) as exc:
             outline = f" 하네스 확인: JSON 파싱 실패 — {exc}."
+    outline = outline[:min(2000, cap // 12)]
     return (f"[전체 {len(content):,}자 중 앞 {len(head):,}자·뒤 {len(tail):,}자만 첨부.{outline} "
             f"발췌 밖 내용의 부재를 단정하지 말 것]\n{head}\n…(중략)…\n{tail}")
 
@@ -319,85 +321,6 @@ class CognitiveEvalMixin:
         self.visual_errors = errors
         return images if max_images is None else images[-max_images:]
 
-    # 예약이 이보다 오래 apply_scheduled 로 남아 있으면 수행자(red_apply) 좌초로 보고
-    # 주입하지 않는다 — red_report.SCHEDULED_STALE_S 와 같은 값(그쪽이 좌초 재보고를 맡는다).
-    _SCHEDULED_FRESH_S = 30 * 60
-
-    def _scheduled_repair_note(self) -> str:
-        """예약은 검증 완료가 아니다. 현재 구간을 닫고 영속 인계에서 이어간다."""
-        state = self._scheduled_repair_state()
-        if not state:
-            return ""
-        return ("## 자기수리 지연 적용 상태 (기계 판독)\n"
-                "격리 검증을 통과한 변경의 적용이 예약되어 있습니다. 라이브 쓰기는 현재 실행 "
-                "구간이 닫힌 뒤에 진행됩니다. 이 구간에서 기다리거나 같은 파일을 다시 쓰지 마세요. "
-                "예약을 증상 소멸·사용자 목표 달성으로 판정하지 마세요. 적용 후 인계가 실제 결과와 "
-                "남은 기준을 검증하며, 실패 시 보존된 증거로 필요한 부분만 보완합니다.\n\n")
-
-    def _scheduled_repair_state(self):
-        """이 턴 수리 세션의 신선한 적용 예약 상태 (없으면 None) — 원장에서 기계 판독.
-
-        평가자 주입(_scheduled_repair_note)과 재실행 주입(_scheduled_repair_agent_note)의
-        공통 읽기 — 상태 출처는 수리 세션 원장 하나다."""
-        try:
-            import json as _json
-            from datetime import datetime as _dt
-            from thread_context import get_current_task_id
-            from runtime_utils import get_base_path
-            tid = (get_current_task_id() or "").strip()
-            if not tid:
-                return None
-            # 키 규칙은 repair_staging.task_key 와 동일 — 정본은 그쪽(데이터 계약 복제 1줄).
-            key = re.sub(r"[^A-Za-z0-9_-]", "_", tid)[:48] or "notask"
-            sess_dir = get_base_path() / "data" / "system_ai_state" / "repair_sessions"
-            sess_path = sess_dir / f"{key}.json"
-            if not sess_path.is_file():
-                return None
-            sess = _json.loads(sess_path.read_text(encoding="utf-8"))
-            if sess.get("status") != "apply_scheduled":
-                return None
-            try:
-                age_s = (_dt.now() - _dt.fromisoformat(sess["scheduled_at"])).total_seconds()
-                if age_s > self._SCHEDULED_FRESH_S:
-                    return None   # 좌초된 옛 예약 — 이 턴의 사실이 아니다
-            except Exception:
-                pass
-            rels = sorted(r for r in (rr.get("rel") or ""
-                          for rr in (sess.get("files") or {}).values()) if r)
-            verify_cmd = ""
-            try:
-                job = _json.loads((sess_dir / f"{key}.apply.json").read_text(encoding="utf-8"))
-                verify_cmd = (job.get("verify_cmd") or "").strip()
-            except Exception:
-                pass
-            return {"rels": rels, "worktree": sess.get("worktree") or "",
-                    "verify_cmd": verify_cmd}
-        except Exception:
-            return None
-
-    def _scheduled_repair_agent_note(self) -> str:
-        """재실행 턴에 주입하는 **재작성 금지** 기계 판독 문단 (예약 없으면 "").
-
-        ★왜(2026-08-31 ep2461 실측): 재실행은 새 컨텍스트다 — 자기 세션에 적용 예약분이
-        대기 중인 줄 모르면, file_find·grep·git 에 안 보이는 그 파일을 '없다'고 판단해
-        재작성·직접 커밋하고, 턴 종료 후 지연 적용이 그 나중 판본을 옛 초안으로 덮는다
-        (last-writer-loses). patch status 에 있어도 목록에 파묻힌다 — 앞에서 들이민다."""
-        state = self._scheduled_repair_state()
-        if not state:
-            return ""
-        files_str = ", ".join(f"`{r}`" for r in state["rels"]) or "(파일 목록 미기재)"
-        wt = state["worktree"]
-        read_hint = (f" 내용 확인이 필요하면 격리본을 읽어라(예: `{wt}/{state['rels'][0]}`)."
-                     if wt and state["rels"] else "")
-        return (
-            "\n\n## 자기수리 지연 적용 상태 (기계 판독 — 재작성 금지)\n"
-            f"이 턴의 수리 세션에는 검증 관문을 통과하고 **적용이 예약**된 파일이 대기 중이다: "
-            f"{files_str}. 이 파일들은 이미 작성·검증·예약 완료됐고, 라이브 트리와 git 에는 "
-            "**턴이 닫힌 뒤에야** 나타난다 — file_find·grep·git ls-files 에 안 보이는 것이 "
-            "정상이며 '없어졌다'가 아니다. **같은 경로를 재작성·직접 커밋하지 마라** — "
-            f"턴 종료 후 지연 적용과 충돌해 나중 판본이 덮인다.{read_hint} "
-            "피드백 보완은 예약분을 전제로 부족한 부분만 더하라.")
-
     @classmethod
     def _load_evaluator_prompt(cls) -> str:
         """작은 역할 파일은 매 평가에 읽어 수정·복구를 다음 판정에 반영한다."""
@@ -459,9 +382,11 @@ class CognitiveEvalMixin:
         prompt += "\n\n## 최종 응답\n" + response
         if created_files:
             prompt += "\n\n## 최종 제출물 본문\n" + created_files
+        partial_submissions = False
         if evaluation_context:
             try:
                 context = json.loads(evaluation_context)
+                partial_submissions = bool(context.get("partial_submissions"))
                 errors = {k: context[k] for k in ('artifact_errors', 'visual_errors') if context.get(k)}
                 if errors:
                     prompt += "\n\n## 제출물 읽기 오류\n" + json.dumps(errors, ensure_ascii=False)
@@ -471,7 +396,7 @@ class CognitiveEvalMixin:
         evaluator_system_prompt = self._load_evaluator_prompt() + "\n\n" + POLICY + FINAL_POLICY
         self.evaluation_sources = []
         self.evaluation_metrics = {'scope': 'goal_result', 'chars': len(prompt),
-                                   'submission_chars': len(created_files), 'truncated': False,
+                                   'submission_chars': len(created_files), 'truncated': partial_submissions,
                                    'goal_documents': len(documents)}
         self._log(f"[GoalEval] 목표–결과 비교: prompt={len(prompt)}자, 제출물={len(created_files)}자"
                   + (f", 가리킨 문서={len(documents)}건" if documents else ""))

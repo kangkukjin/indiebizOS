@@ -1,4 +1,4 @@
-"""공유 파일 → 잠든 등록 → 시딩 → 깨움 → 호출 → 다시 잠듦의 실제 경로."""
+"""공유 파일 → 잠든 등록 → 깨움 → 호출 → 다시 잠듦의 실제 경로."""
 import io
 import json
 from pathlib import Path
@@ -50,17 +50,12 @@ def runtime(tmp_path, monkeypatch):
             (data / name).symlink_to(REPO / 'data' / name, target_is_directory=True)
     for name in ('ibl_nodes.yaml', 'vocabulary_policy.yaml', 'api_registry.yaml'):
         shutil.copy(REPO / 'data' / name, data / name)
-    import runtime_utils, vocabulary_import, ibl_registry, ibl_routing, ibl_usage_db, tool_loader
+    import runtime_utils, vocabulary_import, ibl_registry, ibl_routing, tool_loader
     for mod in (runtime_utils, state, vocabulary_import, tool_loader):
         monkeypatch.setattr(mod, 'get_base_path', lambda: tmp_path)
     for name, value in {'_nodes_path': data / 'ibl_nodes.yaml', '_registry_path': data / 'api_registry.yaml',
                         '_nodes': None, '_registry': None, '_nodes_revision': None}.items():
         monkeypatch.setattr(ibl_registry, name, value)
-    monkeypatch.setattr(ibl_usage_db, 'DB_PATH', str(data / 'usage.db'))
-    monkeypatch.setattr(ibl_usage_db.IBLUsageDB, '_instance', None)
-    monkeypatch.setattr(ibl_usage_db.IBLUsageDB, '_index_batch', lambda *a: None)
-    monkeypatch.setattr(ibl_usage_db, '_tree_refresh', lambda *a: None)
-    monkeypatch.setattr(ibl_usage_db, '_tree_refresh_all', lambda: None)
     def reset():
         ibl_registry._nodes = None
         ibl_registry._nodes_revision = None
@@ -73,16 +68,14 @@ def runtime(tmp_path, monkeypatch):
     state.invalidate_inventory()
 
 
-def test_roundtrip_seed_sleep_wake(runtime):
+def test_roundtrip_sleep_wake(runtime):
     from vocabulary_import import import_package
     from vocabulary_lifecycle import set_package_active, HUMAN_AUTHORITY
-    from ibl_usage_db import IBLUsageDB
-    from ibl_registry import code_is_own, code_is_owned
+    from ibl_registry import code_is_own
     import tool_loader
     payload = packet()
     result = import_package(payload)
-    assert result['status'] == 'sleeping' and result['seeded'] == 1
-    assert code_is_owned('[sense:lego_probe]{}')
+    assert result['status'] == 'sleeping' and 'seeded' not in result   # 동봉 용례는 검증만 하고 적재하지 않는다
     assert not code_is_own('[sense:lego_probe]{}')
     from ibl_v2_learning import check_source, _owned_registry
     from ibl_v2_adapters import load_registry
@@ -106,19 +99,22 @@ def test_roundtrip_seed_sleep_wake(runtime):
     assert code_is_own('[sense:lego_probe]{}')
     assert set_package_active('lego-probe', False, authority=HUMAN_AUTHORITY)['success']
     assert path.is_dir() and (runtime / 'data/ibl_nodes.yaml').read_bytes() == before
-    assert IBLUsageDB().get_stats()['total_examples'] == 1
     assert not code_is_own('[sense:lego_probe]{}')
 
 
-def test_failed_seed_restores_catalog_and_selection(runtime, monkeypatch):
+def test_failed_cache_refresh_restores_catalog_and_selection(runtime, monkeypatch):
+    import ibl_routing
     import vocabulary_import as receiver
     before = (runtime / 'data/ibl_nodes.yaml').read_bytes()
     selection = state.read_state()['active'].copy()
-    def fail(*args):
-        raise RuntimeError('seed failure')
-    monkeypatch.setattr(receiver, '_seed_examples', fail)
-    with pytest.raises(RuntimeError, match='seed failure'):
+    calls = []
+    def reset():
+        calls.append(1)
+        return ['시험 캐시'] if len(calls) == 1 else []
+    monkeypatch.setattr(ibl_routing, 'invalidate_runtime_caches', reset)
+    with pytest.raises(RuntimeError, match='캐시 갱신 실패'):
         receiver.import_package(packet())
+    assert len(calls) == 2
     assert (runtime / 'data/ibl_nodes.yaml').read_bytes() == before
     assert state.read_state()['active'] == selection
     assert 'lego-probe' not in state.inventory()['packages']
@@ -203,3 +199,42 @@ def test_invalid_current_example_is_archive_validation_error():
     }]).encode()
     with pytest.raises(ValueError, match='IBL 문장'):
         pack(manifest, files)
+
+def test_standalone_app_import_wake_export_remove(runtime):
+    import api_launcher_web as launcher
+    from package_manager import package_manager
+    from vocabulary_import import import_package
+    from vocabulary_lifecycle import HUMAN_AUTHORITY, set_package_active
+
+    app = {"instrument": "personal-app", "edition": 2, "icon": "★", "name": "개인 앱",
+           "modes": [{"name": "보기", "buttons": [{"label": "보기", "action": "return 1"}]}]}
+    payload = pack({"id": "personal-app", "kind": "app", "version": "1.0"},
+                   {"personal-app.yaml": yaml.safe_dump(app).encode()})
+    assert import_package(payload)["status"] == "sleeping"
+    assert export_package("personal-app") == payload
+    assert "personal-app" not in dict(launcher._load_standalone_instruments())
+    assert set_package_active("personal-app", True, authority=HUMAN_AUTHORITY)["success"]
+    assert "personal-app" in dict(launcher._load_standalone_instruments())
+    assert package_manager.remove_package("personal-app", authority=HUMAN_AUTHORITY)["success"]
+    assert "personal-app" not in dict(launcher._load_standalone_instruments())
+
+def test_previous_import_keeps_selection_and_private_notes(runtime):
+    from part_lifecycle import recover_previous_parts
+    from vocabulary_import import import_package
+    from vocabulary_lifecycle import HUMAN_AUTHORITY, set_package_active
+
+    import_package(packet())
+    assert set_package_active("lego-probe", True, authority=HUMAN_AUTHORITY)["success"]
+    source = state.package_path("lego-probe")
+    legacy = runtime / "data/packages/not_installed/tools/lego-probe"
+    source.rename(legacy)
+    (legacy / ".installed-files.json").unlink()
+    (legacy / "notes.txt").write_text("private")
+    (runtime / "data/parts/.catalog.json").unlink()
+    state.invalidate_inventory()
+    recover_previous_parts()
+    recover_previous_parts()
+    assert state.is_active("lego-probe") and not legacy.exists()
+    held = state.package_path("lego-probe")
+    assert (held / "notes.txt").read_text() == "private"
+    assert "notes.txt" not in json.loads((held / ".installed-files.json").read_text())

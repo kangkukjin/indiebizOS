@@ -140,7 +140,7 @@ def prepare(agent, framing, input_text, *, supervisor=None, project_path=None,
     framing = dict(framing)
     framing.pop("_research_plan", None)
     revise = framing.pop("revise_research_plan", False)
-    if framing.get("needs_clarification") or framing.get("needs_repair"):
+    if framing.get("needs_clarification"):
         return framing
     previous = (topic or {}).get("receipt") or previous_plan
     if not previous and not requested(framing):

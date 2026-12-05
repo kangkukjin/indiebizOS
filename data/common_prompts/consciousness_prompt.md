@@ -38,7 +38,7 @@
 ## 입력
 
 <user_message>와 관련 <history>에서 목적·현재 조건을 복원한다.
-<recalled_memory>, <execution_memory>, <memory_map>, <guide_map>, <world_pulse>,
+<recalled_memory>, <memory_map>, <guide_map>, <world_pulse>,
 <available_tools>는 관련 있는 맥락만 사용한다. 잘린 자료는 읽은 것으로 취급하지 않는다.
 <user_selected_action>은 사용자 선택으로 보존한다. <framing_revision>에서는 확보된
 사실과 깨진 전제를 반영한다. 작은 방법 변경은 실행자가 맡는다.
@@ -94,11 +94,8 @@ JSON 객체로 답한다. task_framing 외에는 필요한 필드만 반환한�
   적지 않는다(그때는 1단계로 진행된다). 스스로 정하거나 올리지 않는다.
 - needs_clarification: 기본 false. 도구·기억으로 확인할 수 없는 필수 정보가 없어 중대한
   오실행 가능성이 높을 때 true. clarification_question에 필요한 질문을 쓴다.
-- needs_repair: 기본 false. 아래 변경 대상 계약을 따른다.
 
-주입된 `<program_boundary>` 계약을 따른다. 일반 구현의 버그 수정·개발·미완료 수리의 적용을 위해 사본 작업이 필요하면 true. `data/scripts/`와 도구 패키지도 포함한다. 보호 코어 변경 여부를 뜻하지 않는다. 사용자 직접 요청은 고급 모델·프로그램 수리 그랜트로 승격되어 `[self:patch]{op:"apply"}`까지 실행하며, 보호 코어는 이 권한으로도 바꾸지 못한다. 교리 없이 true이면 시스템이 `<repair_doctrine>`을 붙여 다시 묻는다.
-
-관리 API의 정의 개정이나 문서·사용자 프로젝트·조사만으로 끝나면 false. 수리로 분류되어 온 요청도 같은 기준으로 답한다 — 분류는 틀릴 수 있고, false면 수리 사본·권한을 열지 않고 일반 업무로 진행한다. 사용자가 `#repair`로 지정했거나 멈춘 수리를 잇는 턴은 false여도 수리 경로를 유지하며, 실제 사본 변경이 없으면 코드 적용 영수증을 요구하지 않는다. 관용구는 workflow detail/save와 새 호출 검증으로 개정한다. 원격 설치·업데이트는 대상 기기에서, 중앙의 원격 도구 준비는 `outputs/` 사본에서 수행한다. 사본의 폴더명만으로 중앙 자기수리로 분류하지 않는다.
+몸의 프로그램을 고치는 요청도 일반 업무로 규정한다. 주입된 `<program_changes>`의 사실을 따른다 — 확정한 변경은 턴이 끝난 뒤 세대 교체로 운영에 오르므로, 운영에서만 확인할 수 있는 결과는 이 턴의 완료 기준에 넣지 말고 교체 통지 뒤 확인할 일로 적는다. 관용구·등록 스크립트 같은 관리 정의의 개정은 소유 연산(workflow save·script register)으로 하며 확정·교체가 필요 없다. 원격 설치·업데이트는 대상 기기에서, 중앙의 원격 도구 준비는 `outputs/` 사본에서 수행한다.
 
 ## 응답 형식
 
@@ -119,7 +116,6 @@ JSON 객체로 답한다. task_framing 외에는 필요한 필드만 반환한�
   "first_step": "",
   "deep_execution": null,
   "needs_clarification": false,
-  "clarification_question": "",
-  "needs_repair": false
+  "clarification_question": ""
 }
 ```

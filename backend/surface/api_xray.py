@@ -830,7 +830,7 @@ def _collect_docs() -> Dict:
 def _collect_mental_health() -> Dict:
     """에피소드 기반 인지 건강 — 추세 비교 + 자동 판정
 
-    - optimal: 해마 적중률 높고, 라운드 수 적고, 평가 달성률 높음
+    - optimal: 라운드 수 적고, 평가 달성률 높음
     - good: 전반적으로 양호
     - poor: 라운드 과다, 실패 빈번
     """
@@ -876,7 +876,7 @@ def _collect_cognition() -> Dict:
     """사고 과정(인지 파이프라인)의 라이브 상태.
 
     3단 인지(분류·반사 → 의식 → 실행 → 평가)가 episode_summary에 남긴
-    지표를 집계한다 — 분류 분포, 의식 지연, 실행 라운드, 평가 달성, 해마 점수.
+    지표를 집계한다 — 분류 분포, 의식 지연, 실행 라운드, 평가 달성.
     """
     out: Dict[str, Any] = {"trends": {}, "distribution": {}}
     try:
@@ -903,7 +903,7 @@ def _collect_cognition() -> Dict:
         conn.row_factory = sqlite3.Row
         rows = conn.execute("""
             SELECT unconscious_decision, evaluation_result, consciousness_ms,
-                   execution_rounds, hippocampus_score
+                   execution_rounds
             FROM episode_summary
             WHERE COALESCE(source, 'usage') NOT IN ('test', 'training')   -- 시험 유래 주행 제외(B18-2)
             ORDER BY id DESC LIMIT 100
@@ -911,7 +911,7 @@ def _collect_cognition() -> Dict:
         conn.close()
         dec: Dict[str, int] = {}
         ev: Dict[str, int] = {}
-        cms, rounds, hippo = [], [], []
+        cms, rounds = [], []
         for r in rows:
             if r["unconscious_decision"]:
                 dec[r["unconscious_decision"]] = dec.get(r["unconscious_decision"], 0) + 1
@@ -921,15 +921,12 @@ def _collect_cognition() -> Dict:
                 cms.append(r["consciousness_ms"])
             if r["execution_rounds"] is not None:
                 rounds.append(r["execution_rounds"])
-            if r["hippocampus_score"] is not None:
-                hippo.append(r["hippocampus_score"])
         out["distribution"] = {
             "sample": len(rows),
             "decision": dec,
             "evaluation": ev,
             "avg_consciousness_ms": round(sum(cms) / len(cms)) if cms else None,
             "avg_execution_rounds": round(sum(rounds) / len(rounds), 2) if rounds else None,
-            "avg_hippocampus_score": round(sum(hippo) / len(hippo), 3) if hippo else None,
         }
     except Exception as e:
         out["distribution_error"] = str(e)
@@ -940,23 +937,19 @@ def _collect_memory() -> Dict:
     """메모리 관리의 라이브 상태 — 7종 기억 + 정리 패스 현황.
 
     의미·작업·일화·절차·관계·자기상태·포식·세계 각 기억의 규모와, 자기학습 기억
-    (해마/심층메모리/포식)의 정리 패스 마커를 집계한다.
+    (심층메모리/포식)의 정리 패스 마커를 집계한다.
     """
     out: Dict[str, Any] = {}
     wp = DATA_PATH / "world_pulse.db"
 
-    # 절차기억 — 해마 (IBL 용례)
+    # 절차기억 — 이름 붙은 함수(관용구) 원장
     try:
-        from ibl_usage_db import IBLUsageDB
-        st = IBLUsageDB().get_stats()
-        djson = DATA_PATH / "training" / "ibl_distilled.json"
-        dcount = len(json.loads(djson.read_text(encoding="utf-8"))) if djson.exists() else 0
-        out["procedural"] = {
-            "total_examples": st.get("total_examples"),
-            "by_source": st.get("by_source", {}),
-            "distilled": st.get("by_source", {}).get("distilled", 0),
-            "distilled_json": dcount,
-        }
+        import function_store
+        import function_exposure
+        states: Dict[str, int] = {}
+        for row in function_store.snapshot()["records"].values():
+            states[row.get("state") or "?"] = states.get(row.get("state") or "?", 0) + 1
+        out["procedural"] = {"functions": states, "introduced": len(function_exposure.names())}
     except Exception as e:
         out["procedural_error"] = str(e)
 
@@ -1036,7 +1029,6 @@ def _collect_memory() -> Dict:
         def _marker(p):
             return p.read_text(encoding="utf-8").strip()[:19] if p.exists() else None
         out["consolidation"] = {
-            "hippocampus": _marker(DATA_PATH / "training" / ".hippocampus_consolidated"),
             "cleanup": _marker(DATA_PATH / ".world_pulse_cleanup"),
         }
     except Exception:

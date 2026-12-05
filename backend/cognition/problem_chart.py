@@ -29,7 +29,6 @@
 - 크기를 넘는 걸음은 자르지 않고 거절한다. 걸음 수에는 상한이 없다. 판단 앞에 놓는 글이 예산을 넘으면
   앞선 기록을 한 줄씩으로 줄여 싣는다. 빼지는 않는다 — 길이 기억이기 때문이다.
 """
-import copy
 import re
 import threading
 import time
@@ -117,7 +116,7 @@ def execute_guide(research=False):
             "빠진 판단이 필요하면 원래 에피소드의 self:body trajectory trace에서 문제공간차트 원문을 연다. "
             "후속 답의 값과 승인은 바로 앞 질문이 지정한 대상과 행동에 적용한다. 이미 마친 일은 이어서 다시 실행하지 않는다. "
             "다른 대상에 새 값을 적용하거나 외부에 알리려면 그 대상에 대한 근거와 요청을 각각 확인한다. "
-            "일부만 확인됐으면 그 일부터 끝내고 나머지는 무엇을 기다리는지 사용자에게 알린다.")
+            "일부가 막혀도 독립적으로 가능한 일은 마친다. 남은 항목은 확인한 근거와 다시 진행하는 데 필요한 입력을 알린다.")
 
 
 def _text(value, name, limit, *, required=True):
@@ -248,7 +247,7 @@ class Chart:
             last = next((r for r in reversed(self.records)
                          if r["kind"] == "step" and r["branch"] == branch["no"]), None)
             same = ("state", "evidence", "judgment", "next", "reopen", "others")
-            if last is not None and not last.get("carried") and all(last[k] == record[k] for k in same):
+            if last is not None and all(last[k] == record[k] for k in same):
                 return last, False   # 같은 걸음을 다시 보냈다. 한 번만 남긴다
             for item in record["others"]:
                 target = self.branches[item["branch"] - 1]
@@ -270,11 +269,10 @@ class Chart:
             self.records.append(record)
             return record
 
-    def add_map(self, row, depth, *, carried=False):
+    def add_map(self, row, depth):
         """의식의 지도 — 되돌아보기 한 번의 원문(알게 된 것·다시 생각한 것·판정). 이루어지지 않은 차례도 남긴다."""
-        row = {k: v for k, v in dict(row).items() if k not in ("answered", "carried")}
-        return self._append({"kind": "map", "row": row, "depth": int(depth or 0),
-                             **({"carried": True} if carried else {})})
+        row = {k: v for k, v in dict(row).items() if k != "answered"}
+        return self._append({"kind": "map", "row": row, "depth": int(depth or 0)})
 
     def add_reframe(self, *, no, trigger, kind, broken, previous, new):
         return self._append({"kind": "reframe", "no": no, "trigger": trigger, "why": kind,
@@ -313,7 +311,7 @@ class Chart:
                 return None
             head = text if len(text) <= ARRIVAL_CHARS else text[:ARRIVAL_CHARS]
             last = self.records[-1] if self.records else None
-            if last is not None and last["kind"] == "arrival" and not last.get("carried"):
+            if last is not None and last["kind"] == "arrival":
                 last.update(text=head, chars=len(text))   # 같은 턴의 답변이 고쳐졌다. 도착은 하나다
                 return last
             return self._append({"kind": "arrival", "text": head, "chars": len(text), "ts": time.time()})
@@ -323,55 +321,6 @@ class Chart:
         with self.lock:
             if record is not None and record.get("kind") == "step":
                 record["round"] = number
-
-    # ── 넘기기(수리 인계) ────────────────────────────────────────────────────────
-
-    def fresh(self):
-        """이 턴에 새로 쌓인 기록이 있는가(이어받은 것만 있으면 거짓)."""
-        with self.lock:
-            return any(not record.get("carried") for record in self.records)
-
-    def export(self):
-        """재기동을 넘길 기록. 지도의 본문은 작업 메모 행이 따로 넘어가므로 차례만 싣는다."""
-        with self.lock:
-            records = []
-            for record in self.records:
-                if record["kind"] == "map":
-                    records.append({"kind": "map", "round": record["row"].get("round"), "depth": record["depth"]})
-                else:
-                    records.append({k: v for k, v in record.items() if k not in ("n", "carried")})
-            return {"start": copy.deepcopy(self.start), "branches": copy.deepcopy(self.branches),
-                    "records": copy.deepcopy(records)}
-
-    def load(self, carried, memo=(), depth=0):
-        """앞선 턴의 기록을 잇는다. 비어 있는 차트에만 싣는다. memo = 함께 넘어온 작업 메모 행(지도의 본문)."""
-        with self.lock:
-            if self.records:
-                return
-            if not isinstance(carried, dict):
-                carried = {}   # 차트 없이 작업 메모만 넘어온 인계(2026-11-26 이전의 기록)는 지도만 잇는다
-            rows = {row.get("round"): row for row in memo or () if isinstance(row, dict)}
-            for record in carried.get("records") or ():
-                if not isinstance(record, dict) or record.get("kind") not in (
-                        "step", "map", "reframe", "receipt", "arrival", "review"):
-                    continue
-                record = copy.deepcopy(record)
-                if record["kind"] == "receipt":
-                    self._receipt_ids.add((record.get("question_id"), record.get("revision_digest")))
-                if record["kind"] == "map":
-                    row = rows.pop(record.get("round"), None)
-                    if row is None:
-                        continue
-                    record = {"kind": "map", "row": {k: v for k, v in row.items() if k not in ("answered", "carried")},
-                              "depth": int(record.get("depth") or 0)}
-                self.records.append({**record, "n": len(self.records) + 1, "carried": True})
-            for row in rows.values():   # 차례를 모르는 지도는 끝에 잇는다. 버리지 않는다
-                self.add_map(row, depth, carried=True)
-            branches = carried.get("branches")
-            if isinstance(branches, list):
-                self.branches = copy.deepcopy([b for b in branches if isinstance(b, dict)])
-            if isinstance(carried.get("start"), dict):
-                self.start = copy.deepcopy(carried["start"])
 
     # ── 그리기 ──────────────────────────────────────────────────────────────────
 
@@ -419,9 +368,8 @@ class Chart:
 
     def _full(self, record, pending_round):
         n, kind = record["n"], record["kind"]
-        earlier = ", 앞선 턴" if record.get("carried") else ""
         if kind == "step":
-            head = f"{n}. [{self._step_head(record)}{earlier}]"
+            head = f"{n}. [{self._step_head(record)}]"
             number = record.get("round")
             if number and number == pending_round:
                 seen = "이번에 적어 낸 '알게 된 것'(아래)"
@@ -444,7 +392,7 @@ class Chart:
             row = record["row"]
             where = f"되돌아보기 {row.get('round')}/{record['depth']}"
             if row.get("failed"):
-                lines = [f"{n}. [{where} · 이루어지지 않음{earlier}] (도구 호출 {row.get('calls')}회 뒤)",
+                lines = [f"{n}. [{where} · 이루어지지 않음] (도구 호출 {row.get('calls')}회 뒤)",
                          "   사유: " + str(row["failed"])]
                 if row.get("learned"):
                     lines += ["   알게 된 것:", _indent(row["learned"])]
@@ -452,7 +400,7 @@ class Chart:
             writer = "실행자가 적음" if row.get("by") == "executor" else "실행자가 돌아오지 않아 하네스가 적음"
             verdict = VERDICTS.get(row.get("verdict"), str(row.get("verdict")))
             return "\n".join([
-                f"{n}. [의식의 지도 · {where} · {verdict}{earlier}] (도구 호출 {row.get('calls')}회 뒤, {writer})",
+                f"{n}. [의식의 지도 · {where} · {verdict}] (도구 호출 {row.get('calls')}회 뒤, {writer})",
                 "   알게 된 것:", _indent(row.get("learned", "")),
                 "   다시 생각한 것:", _indent(row.get("rethink", "")),
                 f"   판정: {row.get('verdict')} — {row.get('reason', '')}",
@@ -460,14 +408,14 @@ class Chart:
                 "   다음 지점: " + (row.get("next") or "(정하지 않음)")])
         if kind == "reframe":
             trigger = TRIGGERS.get(record.get("trigger"), str(record.get("trigger") or ""))
-            lines = [f"{n}. [재규정 {record.get('no')} · {trigger}{earlier}] 깨진 것: {record.get('broken') or '(적지 않음)'}"]
+            lines = [f"{n}. [재규정 {record.get('no')} · {trigger}] 깨진 것: {record.get('broken') or '(적지 않음)'}"]
             if record.get("previous"):
                 lines += ["   앞선 규정:", _indent(record["previous"])]
             lines += ["   새 규정:", _indent(record.get("new", ""))]
             return "\n".join(lines)
         if kind == "review":
             head = (f"{n}. [감독 검토 · {STUCK.get(record.get('trigger'), record.get('trigger'))} · "
-                    f"{DECISIONS.get(record.get('status'), record.get('status'))}{earlier}]")
+                    f"{DECISIONS.get(record.get('status'), record.get('status'))}]")
             lines = [head + " " + (record.get("reason") or "(이유를 적지 않음)")]
             lines += [_indent("교정: " + c) for c in record.get("corrections") or ()]
             return "\n".join(lines)
@@ -475,10 +423,10 @@ class Chart:
             whole = int(record.get("chars") or 0)
             cut = f" (앞 {len(record.get('text', ''))}자. 전문 {whole}자는 이 턴의 최종 답변 문서)" \
                 if whole > len(record.get("text", "")) else ""
-            return f"{n}. [도착 · 최종 답변{earlier}]{cut}\n" + _indent(record.get("text", ""))
+            return f"{n}. [도착 · 최종 답변]{cut}\n" + _indent(record.get("text", ""))
         subjects = " · ".join(record.get("subjects") or [])
         probes = record.get("next_probes") or []
-        line = (f"{n}. [연구 판단 저장 · 질문 {record.get('question_id')} 판본 {record.get('revision')}{earlier}] "
+        line = (f"{n}. [연구 판단 저장 · 질문 {record.get('question_id')} 판본 {record.get('revision')}] "
                 + (f"대상: {subjects} → " if subjects else "") + f"판단: {record.get('answer_excerpt') or ''}"
                 + (f" → 다음: {probes[0]}" if probes else ""))
         gaps = [str(g) for g in record.get("gaps") or () if str(g or "").strip()]

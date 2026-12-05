@@ -18,7 +18,7 @@ class CognitiveRecallMixin:
         """1상 회상. 반환된 Recall 은 반드시 `.route(request_type)` 로 닫은 뒤 `.text()` 로 읽는다.
 
         Args:
-            action_hint: 마법책에서 사용자가 명시적으로 고른 액션 ID — 해마 검색을 건너뛰고 그 액션을 Top-1 로 합성.
+            action_hint: 마법책에서 사용자가 명시적으로 고른 액션 ID — 그 액션의 계약을 <selected_action> 으로 싣는다.
             deep: 심층기억(지도·선택) 자동 주입 — 포식 표면은 False(필터버블 드리프트 방지, 2026-09-18 판정).
         """
         from associative_recall import begin

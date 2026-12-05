@@ -1,24 +1,20 @@
 /* ================= 수동 ================= */
-let mLastIntent='', mLastScore=0;
 function resetManualFrom(stage){
   if(stage<=3) document.getElementById('mAfterValidate').style.display='none';
   if(stage<=4) document.getElementById('mAfterExecute').style.display='none';
 }
 async function mTranslate(){
   const intent=document.getElementById('mIntent').value.trim(); if(!intent) return;
-  mLastIntent=intent;
   const btn=document.getElementById('mTransBtn'); btn.disabled=true; btn.textContent='…';
   resetManualFrom(2); document.getElementById('mAfterTranslate').style.display='none';
   try{
     const r=await jfetch('/ibl/translate',{method:'POST',body:JSON.stringify({intent})});
     const d=await r.json();
     document.getElementById('mCode').value=d.ibl_code||d.raw||'';
-    document.getElementById('mRefs').textContent=d.references||'(참고 용례 없음)';
     document.getElementById('mAfterTranslate').style.display='block';
   }catch(e){ alert('번역 실패: '+e.message); }
   finally{ btn.disabled=false; btn.textContent='번역'; }
 }
-function toggleRefs(){ const b=document.getElementById('mRefs'); b.style.display=b.style.display==='block'?'none':'block'; }
 async function mValidate(){
   const code=document.getElementById('mCode').value.trim(); if(!code) return;
   const btn=document.getElementById('mValBtn'); btn.disabled=true; btn.textContent='검수 중…';
@@ -59,21 +55,10 @@ async function mExecute(){
     const r=await jfetch('/ibl/execute',{method:'POST',body:JSON.stringify({code,project_id:'수동모드',project_path:'.'})});
     const d=await r.json();
     document.getElementById('mResult').textContent=JSON.stringify(d,null,2);
-    document.getElementById('mDistillMsg').textContent='';
-    document.getElementById('mDistillBtn').disabled=false;
     document.getElementById('mAfterExecute').style.display='block';
     document.getElementById('mAfterExecute').scrollIntoView({behavior:'smooth',block:'nearest'});
   }catch(e){ alert('실행 실패: '+e.message); }
   finally{ btn.disabled=false; btn.textContent='실행'; }
-}
-async function mDistill(){
-  const code=document.getElementById('mCode').value.trim();
-  const btn=document.getElementById('mDistillBtn'); btn.disabled=true;
-  try{
-    const r=await jfetch('/ibl/distill',{method:'POST',body:JSON.stringify({intent:mLastIntent,code,top_score:mLastScore})});
-    const d=await r.json();
-    document.getElementById('mDistillMsg').textContent=d.distilled?'✓ 해마에 학습되었습니다':('학습 안 함'+(d.reason?' — '+d.reason:''));
-  }catch(e){ document.getElementById('mDistillMsg').textContent='학습 실패: '+e.message; btn.disabled=false; }
 }
 /* 둘러보기 팔레트 */
 let paletteLoaded=false;
@@ -164,7 +149,6 @@ function jMeta(ep){
   const rel=jRel(ep.started_at); if(rel) m.push(rel);
   if(ep.is_running) m.push('진행 중');
   if(ep.agent) m.push(String(ep.agent));
-  if(ep.hippocampus_score!=null) m.push('확신 '+Math.round(ep.hippocampus_score*100)+'%');
   m.push(ep.execution_rounds!=null?ep.execution_rounds+'라운드':ep.is_running?'라운드 집계 대기':'라운드 미측정');
   m.push(ep.ibl_calls!=null?'IBL '+ep.ibl_calls+'회'+(ep.ibl_actions!=null?' · 액션 '+ep.ibl_actions:''):'IBL 미측정');
   if(ep.total_ms!=null) m.push((ep.total_ms/1000).toFixed(1)+'초');
@@ -323,4 +307,114 @@ async function cpCheckHealth(){
   try{ await cpRequest('/world-pulse/ibl-health-check',{method:'POST'}); message.textContent='점검 완료'; await cpLoad('status'); }
   catch(e){ message.textContent='점검 실패: '+e.message; }
   finally{ button.disabled=false; }
+}
+
+/* 모델 선택은 데스크톱의 티어 설정을 공유한다. 각 폼은 자기 등급만 저장한다. */
+let cpCodexCatalog;
+function cpCodexChoices(){
+  if(!cpCodexCatalog){
+    cpCodexCatalog=cpRequest('/codex/models').then(({families=[],items=[]})=>[
+      ...families.map(item=>({id:item.alias,label:item.alias+' — '+item.display_name,efforts:item.reasoning_efforts})),
+      ...items.map(item=>({id:item.slug,label:item.display_name,efforts:item.reasoning_efforts}))
+    ]).catch(()=>{ cpCodexCatalog=null; return []; });
+  }
+  return cpCodexCatalog;
+}
+
+function cpOpenModelTiers(panel){
+  if(panel.dataset.ready) return;
+  panel.dataset.ready='1';
+  for(const form of panel.querySelectorAll('form')){
+    const fields=form.querySelector('fieldset');
+    fields.append(panel.querySelector('template').content.cloneNode(true));
+    form.append(panel.querySelector('.cp-feedback').content.cloneNode(true));
+    cpBindModelTier(form,fields);
+  }
+}
+function cpBindModelTier(form,fields){
+  const {provider,model,choice,effort}=form.elements;
+  const codex=fields.querySelector('.cp-codex');
+  const message=form.querySelector('[role=status]');
+  const retry=form.querySelector('[type=button]');
+  let config, remembered, currentProvider, choices=[];
+
+  function syncChoice(){
+    const [name,level='']=model.value.trim().split(':');
+    const selected=choices.find(item=>item.id.toLowerCase()===name.toLowerCase() ||
+      item.label.toLowerCase()===name.toLowerCase());
+    choice.value=selected?.id||'';
+    effort.length=1;
+    for(const value of selected?.efforts||[]) effort.add(new Option(value,value));
+    if(selected && level && !selected.efforts.includes(level)) effort.add(new Option(level,level));
+    effort.value=level;
+    effort.disabled=!selected;
+  }
+  async function showProvider(){
+    currentProvider=provider.value;
+    model.value=remembered[currentProvider]||'';
+    codex.hidden=true;
+    if(currentProvider!=='codex') return;
+    choices=await cpCodexChoices();
+    if(provider.value!=='codex') return;
+    choice.length=1;
+    for(const item of choices) choice.add(new Option(item.label,item.id));
+    syncChoice();
+    codex.hidden=!choices.length;
+  }
+  function showConfig(saved){
+    config=saved;
+    remembered={...saved.providerModels,[saved.provider]:saved.model};
+    if(!Array.from(provider.options).some(option=>option.value===saved.provider)){
+      provider.add(new Option(saved.provider,saved.provider));
+    }
+    provider.value=saved.provider;
+    showProvider();
+  }
+  async function load(){
+    retry.hidden=true;
+    message.textContent='불러오는 중…';
+    try{
+      const data=await cpRequest(form.dataset.endpoint);
+      showConfig(data.config);
+      fields.disabled=false;
+      message.textContent='';
+    }catch(error){
+      message.textContent=error.message;
+      retry.hidden=false;
+    }
+  }
+  retry.onclick=load;
+  form.oninput=()=>{ message.textContent=''; };
+  provider.onchange=()=>{
+    remembered[currentProvider]=model.value;
+    showProvider();
+  };
+  model.oninput=()=>{ if(!codex.hidden) syncChoice(); };
+  choice.onchange=()=>{
+    const next=choices.find(item=>item.id===choice.value);
+    if(next){
+      const level=effort.value;
+      model.value=next.id+(level && next.efforts.includes(level)?':'+level:'');
+      syncChoice();
+    }else{ model.focus(); syncChoice(); }
+  };
+  effort.onchange=()=>{ model.value=choice.value+(effort.value?':'+effort.value:''); };
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const name=model.value.trim();
+    if(!name){ model.value=''; model.reportValidity(); return; }
+    if(fields.disabled) return;
+    fields.disabled=true;
+    message.textContent='저장 중…';
+    try{
+      const data=await cpRequest(form.dataset.endpoint,{method:'PUT',
+        body:JSON.stringify({provider:provider.value,model:name,enabled:config.enabled})});
+      showConfig(data.config);
+      message.textContent='저장했습니다.';
+      loadGear();
+    }catch(error){
+      message.textContent=error.message;
+    }finally{ fields.disabled=false; }
+  };
+  load();
 }

@@ -235,18 +235,8 @@ def test_sqlite_denies_mutations_and_column_loss(database, query):
     assert mod.op_query({'path': database, 'query': query})['success'] is False
 
 
-def test_radio_unknown_op_does_not_search(monkeypatch):
-    mod = load('radio')
-    monkeypatch.setattr(mod, 'load_tool_radio', lambda: SimpleNamespace(search_radio=lambda **kw: pytest.fail('unexpected search')))
-    result = mod.execute({'op': 'typo'}, SimpleNamespace(tool_name='radio_op'))
-    assert result['success'] is False
 
 
-@pytest.mark.parametrize('data', ['<html>error</html>', {}, {'success': False}, [1]])
-def test_radio_invalid_response_is_failure(monkeypatch, data):
-    mod = load('radio', 'tool_radio')
-    monkeypatch.setattr(mod, 'api_call_raw', lambda *a, **kw: data)
-    assert json.loads(mod.search_radio(name='test'))['success'] is False
 
 
 def test_sqlite_fts_read_and_pragma_table_function(tmp_path):

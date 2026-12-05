@@ -16,7 +16,7 @@ IndieBiz OS는 사용자의 의도와 판단을 돕는 **인지 외골격**이�
 
 - **작업과 화면**: 자율주행은 AI에게 일을 맡기고, 조종실은 실행·상태를 감독하며, 앱은 익힌 일을 직접 조작한다. 프로젝트는 역할·대화·자료를 나누는 작업 공간이다.
 - **도구와 재사용**: IBL은 검색·파일·기기·서비스의 값 전달과 실행을 조합한다. 활성 어휘와 권한이 실제 능력을 정한다. 필요한 부품은 목록·검색·상세 조회로 찾고, 적합한 셸·Python·네이티브 도구도 사용한다.
-- **기억과 연구**: 대화·주행기록, 실행기억·심층기억·포식기억을 통해 경험과 자료를 찾는다. 연구 프로젝트는 대화별 자료실·원문 판본·질문·근거·계획을 이어 간다.
+- **기억과 연구**: 대화·주행기록, 심층기억·포식기억을 통해 경험과 자료를 찾는다. 연구 프로젝트는 대화별 자료실·원문 판본·질문·근거·계획을 이어 간다.
 - **문서와 제작**: 문서·스프레드시트·코딩 작업 공간과 도구 패키지로 파일·보고서·웹앱·미디어를 만든다. 편집 초안과 원본 저장·공개는 각 기능의 계약에 따라 구분한다.
 - **기기와 연결**: 본체·등록 PC·Android의 파일·셸·화면을 다루고 브라우저·미디어·NAS를 이용한다. 등록 PC가 실행 중인 IndieBiz OS를 신고하면 헬퍼를 통해 그 몸에 IBL 문장을 보낸다. 파일 전송은 헬퍼가 맡고 장기 작업은 접수증으로 추적한다.
 - **자동화와 소통**: 스케줄러·이벤트로 반복 작업을 실행한다. IndieNet·메신저·이메일·공유창고로 소통·공유하고, 다른 몸에는 명함과 자연어 부탁으로 협력한다.
@@ -61,6 +61,8 @@ indiebizOS/
 │   │   ├── thumbnails.py / hls_ladder.py # 썸네일·스트리밍 트랜스코드 · HLS 적응형 사다리
 │   │   ├── desktop_notify.py # OS 네이티브 알림 폴백(의존성 0 — osascript/PowerShell/notify-send)
 │   │   ├── research_context.py # 연구 실행 신원
+│   │   ├── program_boundary.py / write_gate.py # 쓰기 관문 — 술어 하나(보호 목록·주인의 턴)와 그 입구
+│   │   ├── turn_changes.py / derived_outputs.py # 턴이 정본에 남긴 변경의 기록·되돌리기 · 확정 때의 파생물 빌드
 │   │   ├── phone_jobs.py     # 푸시 큐(폰·USB 손발 공용 아웃바운드 큐)
 │   │   ├── limb_keys.py / device_registry.py # 손발 자격 원장 · 몸 등록부(capability)
 │   │   ├── window_requests.py # 창 열기 pending-queue (층 역전 방지용 단일 저장소)
@@ -68,13 +70,12 @@ indiebizOS/
 │   │   └── nip17.py / nip44.py / r2_client.py / korean_utils.py / runtime_utils.py …
 │   │
 │   ├── datastore/       # 원장·DB(층 이름은 'data' 지만 런타임 폴더와 충돌해 디렉토리는 datastore)
-│   │   ├── ibl_usage_db.py   # IBL 해마 DB (벡터 검색 + FTS5)
+│   │   ├── function_store.py / function_exposure.py # 함수 원장(정의의 유일한 주인) · 상시 소개 선정
 │   │   ├── forage_memory.py  # 포식 기억(장소 문서의 색인·탐색 경험)
 │   │   ├── business_manager.py / calendar_manager.py / conversation_db.py / multi_chat_db.py
 │   │   ├── research_store.py / research_questions.py / research_evidence.py / media_store.py # 연구·미디어 원장
 │   │   ├── project_manager.py / agent_registry.py / package 원장 · system_docs.py
 │   │   ├── notify_dispatch.py # 알림 도달 단일 관문(알림함→런처 WS→데스크탑 폴백)
-│   │   ├── red_grant.py / red_report.py / red_watchdog.py # 자기수정(REPAIR) 한도·원장·회수 워치독
 │   │   ├── warehouse_items.py / warehouse_catalog.py / warehouse_directory.py
 │   │   ├── peer_cards.py / body_trust.py # 이웃 몸 명함 캐시 · 몸 신뢰=이웃 등급
 │   │   └── boot_status.py / pulse_db.py / file_index.py / focus_map.py / xray_stream.py …
@@ -112,9 +113,8 @@ indiebizOS/
 │   │   ├── consciousness_agent.py # 의식 에이전트 — 메타 판단(골격 task_framing·assumptions) + achievement_criteria; 수리 교리는 fragments/14 를 repair 턴에만 적재
 │   │   ├── goal_evaluator.py / history_checkpoint.py / prompt_builder.py
 │   │   ├── system_ai_core.py / system_ai_runner.py / system_tools*.py # 시스템 AI 코어·상주·도구
-│   │   ├── ibl_usage_rag.py / ibl_usage_generator.py # 실행기억 생성·경험 증류 · 합성 용례
 │   │   ├── ibl_description_audit.py # 설명 의미 드리프트 점검(주 1회 self-check 합류)
-│   │   ├── vocab_crystallization.py / vocab_overlap_audit.py # 결정화 감지 · 어휘 중복 감사
+│   │   ├── vocab_crystallization.py # 결정화 감지
 │   │   ├── forage_consolidation.py / memory_consolidation.py # 기억 정리 패스
 │   │   ├── body_ask.py       # 자연어 부탁 수신 — 자기 사전으로 컴파일→실행→통화
 │   │   └── world_pulse.py / world_pulse_health.py / world_pulse_collectors.py # 자의식·면역 순찰
@@ -124,17 +124,18 @@ indiebizOS/
 │   │   ├── media_sessions.py / media_signaling.py / session_lease.py # 미디어·기기 세션 공통 임대
 │   │   ├── resident_pcs.py / limb_client.py # 상주 PC·폰 등록 기기
 │   │   ├── scheduler.py / channel_poller.py # 스케줄러 · 채널 폴링(수신 단일 관문)
+│   │   ├── restart_controller.py / restart_candidates.py / swap_notice.py # 재기동 제어자 · 세대 후보 감시 · 확정한 변경의 교체 결과 통지
 │   │   ├── indienet*.py      # IndieNet(Nostr) 코어·발행·릴레이·소셜
 │   │   ├── warehouse_feed.py # 이웃 창고 폴러(30분 diff, seed/new/changed) + 자격 로그인
 │   │   ├── warehouse_adapters.py # 방언 어댑터(native/autoindex/RSS·Atom/Nextcloud/Neocities/page)
 │   │   ├── ingest_engine.py  # 공용 적재 엔진(다형 입력→구조화→원장) — health·finance 소비
-│   │   ├── cdn_provision.py / ffmpeg_provision.py / hippocampus_provision.py # 발급·조달
+│   │   ├── cdn_provision.py / ffmpeg_provision.py / embedding_runtime_provision.py # 발급·조달
 │   │   ├── nas_music.py / nas_subtitle.py / nas_webapp.py # NAS
 │   │   ├── auto_response.py / business_sync.py / calendar_actions.py / report_html.py
 │   │   └── gen_newspaper.py / generate_newspaper.py / nostr_phone_bridge.py …
 │   │
 │   ├── surface/         # 바깥 얼굴(HTTP 라우터·런처·공개면). 프리픽스 api_/launcher_/portal_
-│   │   ├── api_ibl.py           # IBL 전용 API (조종실 translate/validate/execute/distill)
+│   │   ├── api_ibl.py           # IBL 전용 API (조종실 translate/validate/execute)
 │   │   ├── api_system_ai.py / api_websocket.py # 시스템 AI · WebSocket
 │   │   ├── api_agents.py / api_projects.py / api_packages.py / api_models.py / api_config.py
 │   │   ├── api_nodes.py         # 몸 명함·부탁(/nodes/card·/nodes/ask)
@@ -182,14 +183,10 @@ indiebizOS/
 │   │   ├── installed/
 │   │   │   ├── tools/       # 도구 패키지 (수·목록=packages.md 빌드 파생, op 분기=_OP_DISPATCHERS 표준)
 │   │   │   └── extensions/  # 백엔드 코어 모듈 (수=packages.md)
-│   │   ├── not_installed/   # 미설치 패키지
+│   │   ├── not_installed/   # 선반 — 설치할 수 있는 원본 (빌드·실행기가 읽지 않는다)
 │   │   └── dev/             # 개발 중
+│   ├── parts/           # 이 몸에 들인 부품 + 부품 사전 .catalog.json (추적 안 함)
 │   ├── ibl_nodes_src/   # IBL 액션 단일 진실 소스 (편집 위치, 노드별 yaml)
-│   ├── training/        # 해마 학습 데이터
-│   │   ├── ibl_distilled.json                   # 경험 증류 누적 (시딩=add_examples_batch 단일 경로)
-│   │   └── _archive/                            # 옛 학습 데이터
-│   ├── models/          # fine-tuned 임베딩 모델 (768차원)
-│   │   └── ibl_embedding/   # 해마 시맨틱 검색용
 │   ├── ibl_nodes.yaml   # IBL 전체 노드/액션 레지스트리 (빌드 산출물, 직접 편집 금지)
 │   ├── model_gear.json  # 모델 기어 — 현재 기어(절약/균형/최대)·프리셋(축→티어)·에이전트 핀
 │   ├── bodies/          # 몸 프로파일 (android.json 등) → 폰 엔진 번들 파생 소스 (build_body_bundle.py)
@@ -225,4 +222,4 @@ indiebizOS/
 ```
 <!-- CODEBASE_MAP:END -->
 
-<!-- SELF_IMAGE:START -->**현 상태 = 6노드 171 액션(sense 39·self 58·limbs 13·others 20·engines 19·table 22)·51 도구 패키지 + 5 extensions·backend .py 730(test 제외)**<!-- SELF_IMAGE:END -->
+<!-- SELF_IMAGE:START -->**현 상태 = 6노드 170 액션(sense 39·self 58·limbs 13·others 20·engines 18·table 22)·47 도구 패키지 + 5 extensions·backend .py 686(test 제외)**<!-- SELF_IMAGE:END -->

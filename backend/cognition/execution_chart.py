@@ -50,15 +50,6 @@ class TurnChart:
         sync_research(self.chart, self.research_context)
         return self.chart
 
-    def checkpoint(self):
-        chart = self.chart
-        if chart is None:
-            return None
-        with chart.lock:
-            if not chart.records or not chart.fresh():
-                return None
-            return {"chart": chart.export(), "memo": [r["row"] for r in chart.records if r["kind"] == "map"]}
-
     def ensure_store(self):
         if self.store is None:
             from common.spill import spill_dir
@@ -93,15 +84,6 @@ def attach(binding, channel=None, controller=None):
         state = binding.chart
         state.research_context = current()
         state.attach(channel, controller)
-        if first:
-            from repair_continuation import current as current_repair
-            row = current_repair() or {}
-            prior = row.get("chart_checkpoint") if binding.continuation_key else None
-            if not controller and not prior:
-                from deep_execution import handoff_facts
-                prior = handoff_facts()
-            if prior and (prior.get("chart") or prior.get("memo")):
-                state.ensure_chart().load(prior.get("chart"), prior.get("memo"), prior.get("depth"))
         if controller:
             controller.execution_chart = state
         return state

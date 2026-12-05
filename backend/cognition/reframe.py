@@ -68,7 +68,7 @@ class TurnChannel:
     """한 턴의 재규정 통로 — 파이프라인이 열고 닫는다."""
 
     def __init__(self, key: str, runner, message: str, history: list, execution_memory: str,
-                 consciousness_output: dict, repair: bool, registry_key: str):
+                 consciousness_output: dict, registry_key: str):
         self.key = key
         self.task_id = execution_key()[1]
         self.context = snapshot()
@@ -81,7 +81,6 @@ class TurnChannel:
         from consciousness_agent import project_framing
         self.original = project_framing(consciousness_output) or {}
         self.current = project_framing(consciousness_output) or {}
-        self.repair = bool(repair)
         self.registry_key = registry_key or "default"
         self._chart = None
         self._chart_owner = None
@@ -133,7 +132,7 @@ def turn_key_for(runner, fallback: str = "") -> str:
 
 
 def open_turn(key: str, runner, message: str, history: list, execution_memory: str,
-              consciousness_output: dict, repair: bool = False, aliases=(), task_id=None) -> Optional[TurnChannel]:
+              consciousness_output: dict, aliases=(), task_id=None) -> Optional[TurnChannel]:
     """턴 시작 — 의식 산출물이 있을 때만 통로를 연다(규정이 없으면 재규정도 없다)."""
     if not key or not consciousness_output:
         return None
@@ -142,7 +141,7 @@ def open_turn(key: str, runner, message: str, history: list, execution_memory: s
         rk = get_current_registry_key() or "default"
     except Exception:
         rk = "default"
-    ch = TurnChannel(key, runner, message, history, execution_memory, consciousness_output, repair, rk)
+    ch = TurnChannel(key, runner, message, history, execution_memory, consciousness_output, rk)
     ch.task_id = execution_key(key, task_id)[1]
     ch.context.update(agent_id=key, task_id=ch.task_id)
     ch.chart.begin(ch.original)
@@ -225,8 +224,7 @@ def _revise_in_context(ch: TurnChannel, trigger: str, broken: str, evidence: str
         revision["problem_chart"] = ""
     runner = ch.runner
     try:
-        out = runner._run_consciousness(ch.message, ch.history, ch.execution_memory,
-                                        repair=ch.repair, revision=revision)
+        out = runner._run_consciousness(ch.message, ch.history, ch.execution_memory, revision=revision)
     except ConsciousnessCallSkipped as exc:
         return {"revised": False, "model_called": False, "stop_kind": exc.kind,
                 "reason": f"의식 재규정 호출 생략: {exc}",
@@ -289,11 +287,6 @@ def accept_revision(ch, update, revision, prepare=None):
         out = merge_revision(ch.current, update)
         if prepare is not None:
             out = prepare(out)
-        if out.get("needs_repair") and not ch.repair:
-            out["needs_repair"] = False
-            out["_repair_declared_mid_turn"] = True
-        if "_repair_policy" in ch.current:
-            out["_repair_policy"] = ch.current["_repair_policy"]
         out["_revision"] = {"trigger": revision["trigger"], "kind": revision.get("kind", "wrong_problem"),
                             "revision_no": ch.revisions + 1,
                             "broken_assumption": revision.get("broken_assumption", "")}
@@ -353,11 +346,6 @@ def render_for_executor(env: dict, deep_plan: dict = None, research=None) -> str
                      "사실을 짧게 정리한 뒤 다음 질문으로 응답을 마무리하라:\n" + out["clarification_question"].strip())
     from prompt_builder import compile_user_command
     lines.append(compile_user_command(env.get("user_message", ""), out, deep_plan=deep_plan, research=research))
-    if out.get("_repair_declared_mid_turn"):
-        lines.append("재규정은 전역 수리 권한을 발급하지 않는다. 원래 목적을 유지하며 다른 명령·도구·지역 함수·Script로 "
-                     "계속하라. 등록된 순수 변환 부품은 현재 사용자 업무의 파일 수정→self:patch apply로 한정 수리할 수 있다. "
-                     "파서·재시작 제어·일반 패키지 구현은 self:patch propose(path, reason)로 진단부터 맡겨라. 관련 파일은 paths로 명시하라. pending_repair 뒤 턴을 끝내면 원래 업무로 자동 복귀한다. "
-                     "호스트가 범위를 거절하면 그 근거를 보존하고 가능한 다른 방법을 실행하라. 자기 지침·권한은 바꾸지 않는다.")
     return json.dumps({"revised": True, "revision_no": out.get("_revision", {}).get("revision_no", 1),
                        "content": "\n\n".join(lines)}, ensure_ascii=False, indent=2)
 

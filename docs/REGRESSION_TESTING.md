@@ -72,7 +72,7 @@ import 그래프의 전이 소비자와, 변경 경로를 문자열로 가리키
 | IBL 파서·타입·실행·값/와이어·어댑터·스크립트·권한 | `backend/test_python_libraries.py` |
 | 어휘 계약·레지스트리·설치/배포·활성화·시딩·캐시 무효화 | `backend/test_vocabulary_archive.py`, `backend/test_vocabulary_bundle_split.py` |
 | v2 런타임·원장·읽기 재사용·렌더(긴문장 회차 전체 프로그램 재생) | `backend/test_long_sentence_round6_tasks.py`, `backend/test_long_sentence_round15_repairs.py::test_original_round15_full_program_recovers_without_recollecting`, `backend/test_long_sentence_round3_repairs.py::test_full_report_and_six_source_reuse` |
-| 수리 스테이징·apply 수명(실 pytest 자식 배터리) | `backend/test_repair_staging.py` |
+| 쓰기 관문·턴 기록·확정(`self:patch`)·되돌리기 | `backend/test_one_path_writes.py`, `backend/test_turn_changes.py` |
 | async 본문·블로킹 호출·사용자 경로 효과(저장소 전수 스캔 관문) | `backend/test_event_loop_gate.py::test_repo_has_no_blocking_calls_in_async_bodies`, `backend/test_imagination_round74_residual.py::test_user_path_effects_gate_is_clean_on_live_tree` |
 | 관용구 카탈로그·제작자 예시(현행 정의 대조) | `backend/test_corpus_current_idiom_teaching.py::test_current_call_examples_compile_against_current_definitions`, `backend/test_idiom_exposure_levers_2026_09_09.py` |
 
@@ -275,7 +275,7 @@ Python 배포판 메타데이터를 이름 정렬·이름 읽기·버전 읽기�
 - 수리 뒤 재스윕: 추적 파일 쓰기 0, `data/spill` 쓰기 0. 종합 회귀 8,779 통과.
 - 2차 스윕(같은 날)에서 남은 런타임 저장소 쓰기를 전부 시임으로 돌렸다. 시임은 두 종류다.
   **루트 함수**(프로세스 안에서만 쓰는 저장소): 실행 영수증 `ibl_run_journal.runs_root`, 수리 세션
-  잠금·계속 기록 `repair_continuation.state_root`, 워크플로우 `workflow_store._get_workflows_path`,
+  잠금·계속 기록 `repair_continuation.state_root`(2026-12-03에 수리 세션과 함께 없어진 시임), 워크플로우 `workflow_store._get_workflows_path`,
   스크립트 작업공간 `script_workspace.storage_root` — `conftest.py`의 `isolated_runtime_stores`가
   시험마다 `tmp_path`로 바꾸되, 시험이 `get_base_path`를 돌렸으면 그 아래 `data/…`를 따른다.
   **환경변수 `INDIEBIZ_RUNTIME_STATE_DIR`**(프로세스를 넘는 저장소): 완료 대기 채널(CLI 어댑터와 MCP

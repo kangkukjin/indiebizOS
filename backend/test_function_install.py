@@ -1,6 +1,5 @@
 """Cutover is explicit, repeatable and never silently chooses conflicting bodies."""
 import json
-import sqlite3
 import yaml
 import pytest
 
@@ -22,14 +21,6 @@ def source(value):
     return f'#!ibl edition=2\n[def:value](){{return {value}}}'
 
 
-
-
-
-
-
-
-
-
 def test_install_update_does_not_overwrite_user_revision(base):
     idioms = base / 'data/idioms'
     idioms.mkdir()
@@ -48,8 +39,7 @@ def test_install_update_does_not_overwrite_user_revision(base):
     assert json.loads((base / 'data/workflows/install-conflicts.json').read_text())['proposals'][0]['source'] == source(4)
 
 
-def test_fresh_install_with_empty_memory_and_legacy_yaml(base):
-    sqlite3.connect(base / 'data/ibl_usage.db').close()
+def test_fresh_install_with_legacy_yaml(base):
     idioms = base / 'data/idioms'
     idioms.mkdir()
     (idioms / 'installed.json').write_text(json.dumps({'value': 'value.ibl'}))

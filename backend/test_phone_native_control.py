@@ -108,12 +108,9 @@ def test_cancel_during_call_waits_for_return_and_never_replays(setup, monkeypatc
     assert setup[0].released == ['inflight']
 
 
-def test_non_owner_and_repair_cannot_use_direct_path(setup, monkeypatch):
+def test_non_owner_cannot_use_direct_path(setup, monkeypatch):
     with principal._Scope(principal.ANONYMOUS):
         assert native.execute('anon', command(), threading.Event())['error'] == 'phone_execution_owner_required'
-    import repair_context
-    monkeypatch.setattr(repair_context, 'active', lambda: {'task_id': 'repair'})
-    assert native.execute('repair', command(), threading.Event())['error'] == 'phone_execution_has_no_repair_sandbox'
     assert setup[0].entered == [] and setup[1] == []
 
 

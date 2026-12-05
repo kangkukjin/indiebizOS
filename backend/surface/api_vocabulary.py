@@ -49,7 +49,7 @@ def list_vocabulary():
     from vocabulary_state import is_active
     declarations = manifest().get("actions", {})
     for package in packages:
-        package["preparation"] = check_ready(package["id"])
+        package["preparation"] = check_ready(package["id"]) if package["installed"] else []
         package["member_active"] = is_active(package["id"], profile="member")
         package["member_words"] = sorted(k for k, v in declarations.items() if v.get("package") == package["id"])
     return {"packages": packages, "revision": read_state()["revision"]}

@@ -6,7 +6,7 @@ from collections import Counter
 
 import yaml
 
-from vocabulary_state import (LOCK, action_owner, get_base_path, inventory, is_active,
+from vocabulary_state import (LOCK, selection_lock, action_owner, get_base_path, inventory, is_active,
                               package_path, read_state, write_state)
 from vocabulary_policy import required_packages
 from vocabulary_lifecycle import HUMAN_AUTHORITY, set_package_active
@@ -23,14 +23,19 @@ ACTION_GROUPS = {"device": "기기와 도구", "file": "기기와 도구",
 
 
 def _fragment(pid):
-    path = package_path(pid) / "ibl_actions.yaml"
+    from edition_parts import shelf
+    from vocabulary_state import valid_id
+    held = inventory()["packages"].get(valid_id(pid))
+    directory = held["path"] if held else shelf().get(pid)
+    if directory is None:
+        raise ValueError(f"묶음이 없습니다: {pid}")
+    path = directory / "ibl_actions.yaml"
     doc = yaml.safe_load(path.read_text()) if path.exists() else {}
     return (doc or {}).get("nodes") or {(doc or {}).get("node"): {"actions": (doc or {}).get("actions", {})}}
 
 
 def package_words(pid):
     """잠든 묶음도 정의는 볼 수 있다. 실행 카탈로그 필터를 우회해 핸들러를 로드하지 않는다."""
-    package_path(pid)
     nodes = _fragment(pid)
     words = {f"{node}:{name}": cfg for node, meta in nodes.items()
              for name, cfg in (meta or {}).get("actions", {}).items()}
@@ -65,7 +70,7 @@ def _normal(desktop, parent):
 
 
 def get_desktop():
-    with LOCK:
+    with LOCK, selection_lock():
         state = copy.deepcopy(read_state())
         desktop = copy.deepcopy(state.get("desktop"))
         initial = desktop is None
@@ -76,7 +81,10 @@ def get_desktop():
             for i, name in enumerate(dict.fromkeys(GROUPS.values())):
                 desktop["folders"][f"group-{i}"] = {"name": name, "parent": ROOT, **_position(i + 3)}
         required = required_packages()
-        for pid in inventory()["packages"]:
+        from edition_parts import shelf
+        owned = inventory()["packages"]
+        available = set(owned) | set(shelf())
+        for pid in sorted(available):
             pos = desktop["placements"].get(pid)
             if not pos:
                 parent = ROOT
@@ -99,7 +107,7 @@ def get_desktop():
             if parent != pos["parent"]:
                 pos = {"parent": parent, **_slot(desktop, parent)}
             desktop["placements"][pid] = pos
-        desktop["placements"] = {pid: pos for pid, pos in desktop["placements"].items() if pid in inventory()["packages"]}
+        desktop["placements"] = {pid: pos for pid, pos in desktop["placements"].items() if pid in available}
         if desktop != state.get("desktop"):
             state["desktop"] = desktop
             write_state(state)
@@ -151,11 +159,12 @@ def _arrange_nearby(desktop, parent, columns):
 def edit_desktop(op, *, item=None, parent=ROOT, name=None, x=24, y=24, columns=5, authority=None):
     if authority is not HUMAN_AUTHORITY:
         raise ValueError("어휘 배치는 내 어휘 화면에서 변경해 주세요")
-    with LOCK:
+    with LOCK, selection_lock():
         desktop = get_desktop()
         folders, placements = desktop["folders"], desktop["placements"]
         position = _coordinates(x, y)
         previous_active = None
+        newly_installed = False
         if op == "create_folder":
             if not _normal(desktop, parent):
                 raise ValueError("일반 폴더나 바탕에 폴더를 만들어 주세요")
@@ -215,7 +224,12 @@ def edit_desktop(op, *, item=None, parent=ROOT, name=None, x=24, y=24, columns=5
                 previous_active = is_active(item)
                 desired = parent not in (STORE, TRASH)
                 if desired != previous_active:
-                    result = set_package_active(item, desired, authority=authority)
+                    if desired and item not in inventory()["packages"]:
+                        from part_lifecycle import change_part
+                        result = change_part(item, True, authority=authority)
+                        newly_installed = result.get('status') == 'installed'
+                    else:
+                        result = set_package_active(item, desired, authority=authority)
                     if not result["success"]:
                         raise ValueError(result["message"])
                 placement = {"parent": parent, **position}
@@ -231,7 +245,9 @@ def edit_desktop(op, *, item=None, parent=ROOT, name=None, x=24, y=24, columns=5
             state["desktop"] = desktop
             write_state(state)
         except Exception:
-            if previous_active is not None and is_active(item) != previous_active:
+            if newly_installed:
+                change_part(item, False, authority=authority)
+            elif previous_active is not None and is_active(item) != previous_active:
                 set_package_active(item, previous_active, authority=authority)
             raise
         return get_desktop()

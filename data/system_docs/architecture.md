@@ -21,7 +21,7 @@ IndieBiz OS는 AI에게 지능적인 몸을 만들어주는 하네스(harness)�
 | 부품 | 담는 것 | 몸 전체 | 특정한 일 |
 |---|---|---|---|
 | **프롬프트(가이드)** | 언제 쓰는지와 원칙, 부를 수 있는 낱말의 이름, 기억의 모양 | 상시 프롬프트 — 문법의 교재, 상시 어휘의 카탈로그, 기억의 지도(`<memory_map>`·`<guide_map>`, 프로젝트 에이전트는 `<project_memory>`) | 그 일의 가이드·드라이버(얇은 뿌리) |
-| **어휘 = 행동 기억** | 어떻게 하는가. 불러서 쓴다 | IBL 액션, 관용구, 워크플로, 실행기억의 용례 | 가이드가 이름을 대는 등록 스크립트·관용구 |
+| **어휘 = 행동 기억** | 어떻게 하는가. 불러서 쓴다 | IBL 액션, 관용구, 워크플로 | 가이드가 이름을 대는 등록 스크립트·관용구 |
 | **기억 = 사실 기억** | 무엇이 어떠한가. 읽어서 쓴다. 검색할 수 있는 트리다 | 심층기억, 포식 기억 | 업무 기억(`data/task_memory/<업무>/`). 제어 드라이버의 기억도 같은 자리의 트리다(`하드웨어/` — 기기마다, 앱마다 낱장 하나) |
 | **시스템** | 낱말을 문장으로 묶고, 문제를 규정하고 감독하고, 지나온 판단을 되돌아보게 하는 기구. 읽히거나 불리는 내용이 아니라 모델의 출력을 받아 돈다 | IBL 문법과 기능어 코어(파서·컴파일러·실행기), 인식+실행 구조(의식의 문제 규정·감독과 실행자), 심층실행, 문제공간차트 | 따로 갖지 않고 고른다 — 매물찾기 정기 실행이 5단계 심층실행을 주문하듯(2026-11-30) |
 
@@ -40,7 +40,7 @@ IndieBiz OS는 AI에게 지능적인 몸을 만들어주는 하네스(harness)�
 **층마다 다음 층의 구조만 가리킨다.** 상시 프롬프트 → 가이드 목차(파일명) → 가이드 → 업무 기억의 `지도.md` → 낱장. 같은 원리가 크기를 바꿔 되풀이된다. 여기서 두 가지가 따라 나온다.
 
 1. **가리킴이 빠지면 그 아래는 없는 것과 같다.** 등록된 낱말도 그것을 쓰는 일의 가이드가 이름을 대지 않으면 매번 새로 짜이고, 기억도 가이드가 자리를 밝히지 않으면 읽히지 않는다. 낱말을 얼리거나 기억을 만들면 같은 턴에 가이드에 가리킴을 적는다. 2026-08-28 개발 세션 실측에서 같은 등록 스크립트가 덮는 일을, 가이드가 그 이름을 댄 보고서는 셸 0회로, 대지 않은 두 보고서는 5회와 13회로 했다.
-2. **줄어든 프롬프트는 읽으러 가는 왕복으로 치른다.** 한 층 내려갈 때마다 읽기가 한 번 든다. 그래서 고르기 전에 알아야 하는 것(문법과 기능어 코어의 교재, 원칙, 맨 위의 지도)은 프롬프트에 남긴다. 지도도 값을 치르므로 열리지 않는 지도는 내린다(실행기억 지도의 자동 주입 폐지, 2026-09-17 — memory.md).
+2. **줄어든 프롬프트는 읽으러 가는 왕복으로 치른다.** 한 층 내려갈 때마다 읽기가 한 번 든다. 그래서 고르기 전에 알아야 하는 것(문법과 기능어 코어의 교재, 원칙, 맨 위의 지도)은 프롬프트에 남긴다. 지도도 값을 치르므로 열리지 않는 지도는 내린다.
 
 **새 일을 붙일 때.** 가이드에 문단을 보태기 전에 그것이 무엇인지 묻는다. 원칙이면 가이드에, 되풀이되는 실행이면 낱말로(`guides/new_action_checklist.md`, 스크립트 등록), 쌓이는 사실이면 기억으로(`guides/guide_registration.md` 1절 ‘기억이 딸린 가이드’) 간다. 어느 일에서나 필요한 작동이면 시스템으로 가지만, 그것은 언어 개정이나 인지 구조의 변경이라 가장 드물다 — 먼저 앞의 셋으로 될 수 없는지 묻는다. 기억의 종류와 서로의 경계는 memory.md에 있다.
 
@@ -57,7 +57,7 @@ IndieBiz OS는 AI에게 지능적인 몸을 만들어주는 하네스(harness)�
 여기서 세 가지가 따라 나온다.
 
 1. **고장의 자리가 넷이다.** 실패를 보면 낱말이 없었는지, 사실이 없었는지, 가리킴이 없었는지, 아니면 묶거나 감독하거나 되돌아보지 못했는지를 가린다. 2026-11-30 결과 참조에 `.value`를 덧붙여 거절되던 실수는 안내 문장 둘로는 고쳐지지 않았고(예행 8번 중 8번), 결과 접수증의 참조에 `path`를 드러내자 8번 중 0번이 됐다 — 시스템 쪽 수리였다(`22917af9`).
-2. **재는 법이 다르다.** 앞의 셋은 빼 보고 잰다(해마 자동 주입을 켠 판·끈 판, 2026-11-29 — memory.md). 시스템은 빼면 문장이 서지 않으므로 모드끼리 견준다(EXECUTE와 THINK, 심층실행의 단계 수). 시스템 안에서도 문법은 모델이 좋아져도 남는 구조이고, 의식의 문제 규정과 심층실행은 지금 모델의 한계를 가정한 부분이 있어 모델이 바뀔 때 잴 후보다(`docs/HARNESS_COMPONENT_LEDGER_2026_11_30.md` 3절).
+2. **재는 법이 다르다.** 앞의 셋은 빼 보고 잰다(해마기억을 켠 판과 끈 판을 2026-11-29에 견줬고, 끄고 일해도 문제가 없어 2026-12-04에 걷어냈다). 시스템은 빼면 문장이 서지 않으므로 모드끼리 견준다(EXECUTE와 THINK, 심층실행의 단계 수). 시스템 안에서도 문법은 모델이 좋아져도 남는 구조이고, 의식의 문제 규정과 심층실행은 지금 모델의 한계를 가정한 부분이 있어 모델이 바뀔 때 잴 후보다(`docs/HARNESS_COMPONENT_LEDGER_2026_11_30.md` 3절).
 3. **크기의 규율이 반대다.** 앞의 셋은 일하면서 자라야 하고, 시스템은 모든 일이 함께 지고 다니므로 작게 남아야 한다. 특정한 일의 필요가 시스템으로 올라오면 모든 일이 그 값을 치른다. 설계 원칙의 최소주의(핵심 기능만 코어에)가 겨누는 곳이 여기다.
 
 ## 신체 구조 (생명체 메타포)
@@ -72,7 +72,6 @@ IndieBiz OS는 AI에게 지능적인 몸을 만들어주는 하네스(harness)�
 | 자의식/각성 | World Pulse | 매시간 세계/사용자/자기 상태 수집 |
 | 면역계 | 일일 건강 점검 + action_health | 매일 1회 fixture·골든 검사(**AI 0** — 옛 'AI가 assumed 액션을 순찰'하던 배선은 은퇴), 모든 액션 실행을 자동 기록 · **세포 사멸**(`component_lifecycle`, 2026-09-02): 참조도 쓸모 실행도 없는 가이드·워크플로우·스크립트·낱말이 유예 뒤 candidate(보이는 표식)→retired 로 — 가역 층은 기계가 `_retired/` 이동+커밋, 낱말은 판정 큐 · **수면 후반부**(`guide_downscale`): 예산(36KB) 초과 가이드를 주간 압축, 기계 대조(어휘 참조·절 제목·경로 보존)가 관문. 정본 docs/COMPONENT_APOPTOSIS_HANDOFF.md |
 | 자율신경계 | 스케줄러, 이벤트 엔진 | 의식 없이 돌아가는 리듬 |
-| 해마 | 실행기억 (해마 + 실행기억 지도) | 1회 생성, 전 에이전트 공유. fine-tuned 임베딩으로 관련 기억 자동 인출 |
 | 에피소딕 메모리 | episode_log + episode_summary | 에피소드(명령→응답)별 실행 로그 기록, 인지 품질 지표 영구 추적 |
 
 ## 인지 파이프라인 (연상 → 무의식 → 의식 → 실행·확인 → 선택적 독립 검토)
@@ -80,18 +79,17 @@ IndieBiz OS는 AI에게 지능적인 몸을 만들어주는 하네스(harness)�
 ```
 사용자 메시지
     ↓
-[0] 연상 단계 (해마 + 심층메모리, 단일 검색)
-     → (xml, top_score, top_code)
+[0] 연상 단계 (심층메모리·일화·가이드 목차·손발을 한 묶음으로)
     ↓
-[1] 무의식 (경량 AI) → EXECUTE/THINK (해마 점수와 무관)
+[1] 무의식 (경량 AI) → EXECUTE/THINK
      EXECUTE는 단순 요청도 기존 실행 문맥과 세션을 사용
     ↓                                              ↓ THINK ( = framing 수요)
 EXECUTE                          [2] 의식이 이번 요청의 문제와 달성 기준을 새로 규정
-    │                                사용자 요청으로 시작한 자기수리(#repair 포함)도 의식을 거침
+    │                                (#repair 는 옛 태그 — #think 로 읽는다)
     ↓                                              ↓
 [3] 실행 에이전트
     모델은 **모델 기어**가 결정 (model_resolver: 역할→축→기어→티어).
-    실행은 실행 역할, 계획은 의식 역할의 기어를 따른다. 고점수 회상에 따른 모델 전환은 없다.
+    실행은 실행 역할, 계획은 의식 역할의 기어를 따른다.
     (자동 변속기[무의식 분류기]가 작업마다 티어를 고르고, 수동 레버[절약/균형/최대]가 전체를 변속.
      상세: system_structure.md "모델 기어")
     ↓
@@ -101,23 +99,22 @@ EXECUTE                          [2] 의식이 이번 요청의 문제와 달성
 [4b] 실행 AI가 실제 결과를 확인하고 종료. 기준의 존재만으로 별도 평가를 켜지 않음
      independent_review=true로 의식이 선택한 경우에만 독립 검토. 미실행은 NOT_RUN
     ↓
-[5] 통합 증류 (실행·심층·공간 기억의 가치 선별 0/1회 → 종류별 저장)
+[5] 통합 증류 (심층·공간 기억의 가치 선별 0/1회 → 종류별 저장)
 ```
 
-**일반 실행의 문맥 연속성**: 단순 요청도 EXECUTE의 기존 문맥과 세션을 사용한다. 명시 태그는 `#repair > #think > #execute` 순이다. 공통 프롬프트·어휘·회상·모델 기어를 유지하며 별도 단기 세션으로 전환하지 않는다. 과거 별도 실행의 미전달 결과는 같은 대화·행위자의 일반 실행에서 회수하고 정상 응답 뒤 전달 완료를 기록한다. [문맥 정책](../../docs/MODEL_CONTEXT_POLICY.md#일반-실행의-문맥-연속성-2026-11-10-사용자-결정).
+**일반 실행의 문맥 연속성**: 단순 요청도 EXECUTE의 기존 문맥과 세션을 사용한다. 명시 태그는 `#think > #execute` 순이다(옛 태그 `#repair`는 `#think`로 읽는다 — 프로그램을 고치는 일도 평소 턴이다). 공통 프롬프트·어휘·회상·모델 기어를 유지하며 별도 단기 세션으로 전환하지 않는다. 과거 별도 실행의 미전달 결과는 같은 대화·행위자의 일반 실행에서 회수하고 정상 응답 뒤 전달 완료를 기록한다. [문맥 정책](../../docs/MODEL_CONTEXT_POLICY.md#일반-실행의-문맥-연속성-2026-11-10-사용자-결정).
 
-- **연상기억**: 파이프라인 최상단에서 1회 생성 — 공통 흐름 `associative_recall`(2026-09-18)이 정책 표대로 해마(`<execution_memory>`)·심층 지도/선택(`<memory_map>`/`<recalled_memory>`)·가이드 목차·손발·수리 결말·결정 원장을 한 묶음으로 조립하고 분류 뒤 `recall.presented` 로 제시를 기록한다. 네 호출 지점(파이프라인·에이전트 간 통신·조종실 검증창·스위치)은 같은 흐름을 쓴다 해마 용례의 자동 주입은 2026-11-29부터 꺼 두었다(사용자 지시, 시험 기간 — `associative_recall.HIPPOCAMPUS_AUTO`, memory.md).
+- **연상기억**: 파이프라인 최상단에서 1회 생성 — 공통 흐름 `associative_recall`(2026-09-18)이 정책 표대로 고른 액션(`<selected_action>`)·심층 지도/선택(`<memory_map>`/`<recalled_memory>`)·일화·가이드 목차·손발·결정 원장을 한 묶음으로 조립하고 분류 뒤 `recall.presented` 로 제시를 기록한다. 네 호출 지점(파이프라인·에이전트 간 통신·조종실 검증창·스위치)은 같은 흐름을 쓴다.
 - **분류 실패 경계**: 분류 응답은 허용된 단일 토큰만 채택한다. API 오류·빈 응답·잘못된 출력은 실패로 기록하고 기존 기본 경로 `EXECUTE`로 간다. OpenAI SDK 계열 동기 호출은 스트림 오류와 부분 응답을 성공 텍스트로 반환하지 않는다. [ep3796 오류 전달 수리](../../docs/EPISODE_3796_CLASSIFICATION_FAILURE_2026_09_15.md).
-- **단일 검색**: 검색 1회로 top_score까지 확보 (이전 3회 중복 호출 제거, 2026-05-17)
-- **해마**: `ko-sroberta-multitask` 기반 fine-tuning과 저장 용례 회상. 라이브 모델은 2026-10-06 세대이며 10-21 후보는 동일 평가에서 저장 용례 회상이 떨어져 미채택했다. 과거의 약 99% 측정치를 현재 과제 전체의 정확도로 일반화하지 않는다. 세대·비교 지표는 [memory.md](memory.md), 재학습 절차는 `data/guides/hippocampus_retraining.md`를 따른다.
-- **심층메모리**: 재학습하지 않는 기본 `ko-sroberta-multitask` 인코더로 검색한다. 2026-09-17 해마 인코더와 분리했으며, DB의 인코더 표식이 다르면 사용 전에 재색인한다.
-- **점수 정규화**: 모든 검색 경로(시맨틱·하이브리드·FTS5 폴백)에서 0~1 보장
-- **의식 감독 통합(2026-09-10)**: `conscious_supervisor`가 계획·재규정·중간 점검을 책임지고, `supervisor_runtime`이 공통 `AIAgent`의 의식 역할을 호출한다. 실행자의 별도 보고 없이 `supervision_bus`의 실제 도구 경계와 `supervision_watch`의 시계·로그 증분을 읽는다. `agent_id + task_id`로 턴을 격리한다. 에피소드는 시작부터 task를 가지며 HTTP·외부 채널은 시작 전에 발급한다. 공통 인지 진입은 에피소드 신원을 워커에 복원하고, 누락된 호출에는 새 ID를 부여한다. 시스템 AI와 프로젝트 에이전트 모두 의식 초안을 같은 턴 저장소에 인계한다. 최종평가는 `final_evaluator`가 사용자 원래 목표·명시 정정과 최종 응답·제출물 전문만 도구 없는 평가자에게 전달한다(2026-11-07 목표–결과 비교로 축소). 실행 원장·인용 원문·연구계획은 재감사하지 않는다. `supervision_store`의 버전·SHA-256으로 평가 중 응답·파일 변경을 차단하며 모델의 페이지 열람 영수증을 요구하지 않는다. 같은 결과 문자열과 비교 판정을 전송하며 최종 평가에서 실행자를 다시 호출하지 않는다. 자기수리는 저장된 완료 기준을 재기동 뒤에도 유지한다.
-- **심층실행(2026-11-15)**: THINK 턴에서 실행자가 정해진 지점마다 `reframe(kind="checkpoint")`로 돌아오고, 의식이 그때까지 알게 된 것으로 방향을 다시 본다. 단계(되돌아보는 횟수)는 THINK·EXECUTE 분기와 사용자의 주문만 정한다. 자기수리 턴에도 돈다(2026-11-17) — 의식이 새로 규정한 수리가 사본에서 일하는 동안(정본 반영 전)에만이고, 사용자의 말로 이은 수리는 앞선 턴이 남긴 횟수만 잇는다(횟수와 작업 메모는 수리 인계 기록의 `deep` 칸으로 재기동을 넘는다). 하네스가 자동으로 잇는 수리 턴·업무 도중의 한정 수리·정본 반영 뒤에는 없다. 이 턴에 몇 번 도는지는 `turn_plan` 하나가 정해 감독과 실행자 안내가 같은 값을 쓰고, 사용자가 주문한 단계가 돌지 않으면 그 사실을 실행자에게 알리고 사건 `deep.not_applied`를 남긴다. `deep_execution.py`가 단계·되돌아보기·작업 메모를 맡고(끝에서는 의식을 따로 부르지 않는다 — 결과 확인은 선택된 독립 검토의 몫, 2026-11-16), 감독의 감시 주기·도구 경계·`reframe` 분기에 연결된다. 정본 `docs/DEEP_EXECUTION_DESIGN_2026_11_15.md`.
+- **심층메모리**: 기본 `ko-sroberta-multitask` 인코더로 검색한다. DB의 인코더 표식이 다르면 사용 전에 재색인한다.
+- **의식 감독 통합(2026-09-10)**: `conscious_supervisor`가 계획·재규정·중간 점검을 책임지고, `supervisor_runtime`이 공통 `AIAgent`의 의식 역할을 호출한다. 실행자의 별도 보고 없이 `supervision_bus`의 실제 도구 경계와 `supervision_watch`의 시계·로그 증분을 읽는다. `agent_id + task_id`로 턴을 격리한다. 에피소드는 시작부터 task를 가지며 HTTP·외부 채널은 시작 전에 발급한다. 공통 인지 진입은 에피소드 신원을 워커에 복원하고, 누락된 호출에는 새 ID를 부여한다. 시스템 AI와 프로젝트 에이전트 모두 의식 초안을 같은 턴 저장소에 인계한다. 최종평가는 `final_evaluator`가 사용자 원래 목표·명시 정정과 최종 응답·제출물 본문(대용량은 범위를 표시한 발췌)을 도구 없는 평가자에게 전달한다(2026-11-07 목표–결과 비교로 축소). 실행 원장·인용 원문·연구계획은 재감사하지 않는다. `supervision_store`의 버전·SHA-256으로 평가 중 응답·파일 변경을 차단하며 모델의 페이지 열람 영수증을 요구하지 않는다. 같은 결과 문자열과 비교 판정을 전송하며 최종 평가에서 실행자를 다시 호출하지 않는다. 자기수리는 저장된 완료 기준을 재기동 뒤에도 유지한다.
+- **심층실행(2026-11-15)**: THINK 턴에서 실행자가 정해진 지점마다 `reframe(kind="checkpoint")`로 돌아오고, 의식이 그때까지 알게 된 것으로 방향을 다시 본다. 단계(되돌아보는 횟수)는 THINK·EXECUTE 분기와 사용자의 주문만 정한다. 프로그램을 고치는 턴도 평소 턴이므로 같은 규칙을 따른다(2026-12-03 — 수리 턴 전용 횟수 인계·`deep.not_applied`는 없앴다). 이 턴에 몇 번 도는지는 `turn_plan` 하나가 정해 감독과 실행자 안내가 같은 값을 쓴다. `deep_execution.py`가 단계·되돌아보기·작업 메모를 맡고(끝에서는 의식을 따로 부르지 않는다 — 결과 확인은 선택된 독립 검토의 몫, 2026-11-16), 감독의 감시 주기·도구 경계·`reframe` 분기에 연결된다. 정본 `docs/DEEP_EXECUTION_DESIGN_2026_11_15.md`.
 중간 검토의 촉발 조건도 전달 시 다시 확인한다. 실행 전 IBL 검사 실패의 연속이 끝났으면 해당 촉발 지적을 회수하고, 목표 자체에 대한 독립 지적은 현재 근거 재확인 표시와 함께 유지한다. 다른 조회의 성공으로 미해결 원천 오류를 지우지 않으며 과거 실패 원장도 보존한다.
 
 - **문제공간차트**는 한 턴의 길 기록이다(`backend/cognition/problem_chart.py`, 설계 `docs/PROBLEM_SPACE_CHART_REDESIGN_2026_11_26.md`). 활성 EXECUTE와 THINK에서 같은 차트를 쓴다. 규정이 없는 실행은 사용자 요청을 표제로 쓰고 첫 걸음을 적을 때 작업 저장소를 연다. 주행기록에서 걸음 번호를 선택하면 그 판본의 판단과 다음 행동을 읽는다. 사용자가 복사한 답장 참조를 원래 대화에 지정하면, 실행 입력을 조립할 때 완료된 원래 작업·에피소드·문서 판본에서 그 걸음만 복원한다. 짧은 답의 대상은 현재 대화와 원질문으로 확인한다. 과거 차트를 여는 조회(`trace`의 `path`, 차트 원문 페이지)에는 그 글이 당시 판단의 원문이며 찾아 열었다는 사실이 지금의 질문이나 승인을 특정하지 않는다는 `read_context`가 붙는다 — 업무 재생 120턴에서 원질문 없는 동의에 과거 보류 기록을 찾아 읽고 발송한 오류를 고친 것이다(`docs/experiments/chart_adoption_2026_12_01/`). 목적은 셋이다. 지나온 갈림을 순서대로 남기고, 가지 않은 길과 닫은 길을 이유·조건과 함께 간직하고, 막힌 자리에서 그 자료를 판단 앞에 놓는다. 기록은 쌓이고 덮어쓰지 않는다. 쌓이는 것은 실행자의 걸음(`reframe(kind="chart")`의 `chart={branch, judgment, state, reopen, others}`와 `evidence`·`progress`), 의식의 지도(되돌아보기에서 다시 꼽은 길과 판정의 원문), 재규정, 연구 질문에 저장한 판단의 영수증이다. 심층실행의 작업 메모가 곧 이 차트다. 길의 상태(가는 중·닫음·안 감)는 실행자가 칸으로 적은 것만으로 만들고, 의식의 글은 쪼개지 않는다. 크기를 넘는 걸음은 자르지 않고 거절하며 걸음 수에는 상한이 없다. 읽는 자리는 실행자(막혔을 때 차트를 읽는다), 되돌아보기, 실패·반복·정체 때의 감독 검토, 재규정이다. 판단 앞에 놓는 글이 설정값(`deep_execution.chart_chars`, 기본 12,000자)을 넘으면 앞선 기록을 한 줄씩으로 줄이고 빼지는 않는다. 막힌 자리에서 감독이 내린 판정(방아쇠·판정·이유·교정)도 그 자리에 쌓인다. 걸음·읽기·점검 거절은 감독 사건(`chart.step`·`chart.read`·`deep.checkpoint_rejected`)으로 남고, 차트 글은 되돌아볼 때와 턴을 닫을 때 저장돼(`chart.snapshot`) 주행기록의 원문 목록에 "문제공간차트"로 오른다. 턴을 닫을 때 최종 답변이 도착 기록으로 마지막에 실리고(앞 2,000자와 전체 길이), 끝난 턴의 차트는 열려 있던 길을 "끝날 때 가던 길"로 적는다 — 길의 끝은 몸이 아는 사실이라 실행자에게 따로 시키지 않는다. 연구 자료실이 붙은 턴의 길 상태에는 연구 질문에 적어 둔 다음 조사와 확인하지 못한 것(`gaps`)이 실린다. 길 상태는 의식이 마지막으로 다시 꼽은 길(닫힌 길·새로 열린 길)이 어느 기록에 있는지도 가리킨다 — 지도는 산문 그대로 두고 자리만 적는다. 되돌아보기는 막혀서 가지 못한 길도 닫힌 길로 적어 다시 열 조건을 붙이고, 차트에 번호가 붙은 길은 그 번호와 이름으로 가리키며 새로 꼽는 길에는 번호를 붙이지 않는다. 수리 인계 기록에 실려 재기동을 넘는다. 다른 턴으로 자동으로 넘기지는 않는다. 다른 턴은 일화 기억에 실린 실행 번호로 그 턴의 실행 기록을 열어 읽는다: `[self:body]{op:"trajectory",view:"trace",episode_id}` 응답의 첫 칸 `path`에 그 턴의 차트를 줄인 글(닿은 곳과 길의 상태를 먼저, 마지막 지도는 원문, 지나온 걸음은 기록마다 머리 한 줄)이 실린다. 일화 기억 구획은 번호가 무엇을 여는지와 여는 법을 스스로 말하고, 차트가 남은 실행의 줄에는 "길 기록 있음"이 붙는다. 턴 저장소의 다른 파일은 7일 뒤 지워지지만 차트(손잡이와 마지막 판본)는 그 실행의 일화가 남아 있는 동안 남는다(2026-11-27 판정). 손잡이가 자기 일(task_id)을 적어 두어, 사건 파일이 지워진 뒤에는 그것으로 저장소의 주인을 확인한다. 일화가 지워지면 차트도 다음 청소에서 지워진다. 연구에서 다음 턴까지 이어 갈 판단은 해당 대화의 연구 질문 판본에 저장하며, 그 실행에서 커밋된 판본은 차트의 걸음 자리에 영수증 한 줄로 실린다. 실행자가 점검할 때 이번 구간에 적은 걸음(연구 자료실이 붙은 턴은 저장한 연구 판단 판본) 또는 판단을 유지한 이유(`unchanged_reason`)가 있어야 회차를 사용한다. 빠뜨리면 같은 관측으로 보완한다. 연구 턴인지는 자료실이 붙어 있는가 하나로 정하고 안내와 점검이 같은 답을 쓴다. 차트가 막힌 자리의 다음 행동을 실제로 바꾸는지는 재지 않았다(설계 7절의 효과 시험은 2026-11-27 결정으로 하지 않는다). [연구 판단 기록](../guides/research_questions.md)
-- **실행 상황과 복구 판단**: `Situation`은 실제 호출·판본·효과 미확인을 원장 참조로 전달하고, `recovery_projection`은 실패 사실과 소유자 해소 근거·감독의 의미 판단을 구분한다. 무관한 조회 성공은 원래 실패를 닫지 않는다. 복구 방법은 실행자가 같은 도구 루프 안에서 선택하고, 명시적으로 선택된 감독·검수는 목표와 근거를 판단한다. 미해소 사건의 존재만으로 종료 응답을 보류하거나 실행자를 재호출하지 않는다. `task_continuation`은 능력 교정의 추가 실행 소유권을 확인한다. 의식 없는 실행에 감독·최종평가를 새로 만들지 않는다. 수리의 성공과 원래 업무의 완료는 별도로 판정한다. [지원 범위와 검증](../../docs/FAILURE_RECOVERY_REPAIR_DESIGN_2026_11_04.md#13-2026-11-07-관측과-종료-판단의-책임-분리).
+- **실행 상황과 복구 판단**: `Situation`은 실제 호출·판본·효과 미확인을 원장 참조로 전달하고, `recovery_projection`은 실패 사실과 소유자 해소 근거·감독의 의미 판단을 구분한다. 무관한 조회 성공은 원래 실패를 닫지 않는다. 복구 방법은 실행자가 같은 도구 루프 안에서 선택하고, 명시적으로 선택된 감독·검수는 목표와 근거를 판단한다. 미해소 사건의 존재만으로 종료 응답을 보류하거나 실행자를 재호출하지 않는다. `execution_turn.claim_followup`이 능력 교정의 추가 실행 소유권을 확인한다. 의식 없는 실행에 감독·최종평가를 새로 만들지 않는다. [지원 범위와 검증](../../docs/FAILURE_RECOVERY_REPAIR_DESIGN_2026_11_04.md#13-2026-11-07-관측과-종료-판단의-책임-분리).
+- **검수 이후의 후속 요청**은 사용자가 이어 달라는 행동으로 분기한다. 미완료 항목의 계산·수정은 이전 보고와 대화를 참고해 새 실행에서 수행한다. 같은 제출물을 당시 기준으로 다시 판정해 달라고 하면 저장된 검수 입력과 원래 요청을 복원해 지문을 확인한다.
+- **실행자의 종료 판단**: 제출 전에 요청한 결과를 실제 산출물·관측과 대조한다. 현재 자료와 권한으로 할 수 있는 항목은 같은 턴에서 이어간다. 남은 항목마다 외부 입력이 필요하면 확인한 근거와 필요한 자료·승인을 사용자에게 알린다. 심층실행의 WRAP은 현재 탐색을 정리하자는 조언이다. 취소·한도·예약 인계는 각 실행 경계에서 처리한다.
 - **선택한 독립 검토의 입력**: 최종 응답의 로컬 파일과 전달 대기 초안·알림을 실제 바이트로 고정한다. 파일 생성 방식은 수집 조건이 아니며, 보고서 내부 링크는 따라가지 않는다. 전체 입력은 기존 모델·전송 한도를 통과해야 하고 조용히 발췌하지 않는다. 초과·전송 실패·판본 변경은 미완료로 남긴다. `method=goal_result`는 목표 부합성 비교를 뜻하며 외부 사실의 독립 검증이 아니다. 사용자가 요청에서 가리킨 문서(설계서·공고·양식)는 의식이 `goal_documents`로 경로를 적고, 감독이 규정이 선 시점의 원문을 떠 두었다가 목표 쪽 구획 "사용자가 가리킨 문서"로 싣는다(2026-11-20) — 의식의 규정·해석은 여전히 평가에 들어가지 않는다. [현재 책임과 검증](../../docs/FINAL_GOAL_RESULT_COMPARISON_2026_11_07.md).
 
 - **비용과 호환 경로**: 정상 조회에는 의식 호출을 추가하지 않는다. 중간 검토는 기본 최대 2회·최소 240초 간격이다. 계획·중간 검토 몫과 최종 검수 여력을 나누되 소프트 배분 초과로 진행 중 판정을 폐기하지 않는다. 전체 작업의 명시적 한도는 실행·의식·내부 원샷의 공통 원장이 소유한다. 기본 IBL 입력은 짧은 능력 지도이며 상세 계약과 큰 결과는 기존 도구의 읽기 인자로 조회한다. 빈 평가 응답·오류·최종 제출물 읽기 실패·지문 불일치는 미완료로 남긴다. 최종평가는 한 번 비교하고 마치며 UNKNOWN·미달 뒤 증거 회수나 자동 재실행이 없다. GoalEval 호환 경로도 독립 검토가 선택되었을 때 사용자 목표를 비교하며 의식이 별도 완료 기준을 생성해야 한다는 조건은 없다. 기준 없는 자기반성 우회 호출은 없다. 의식 없는 EXECUTE는 실패·쓰기·반복·지연 때문에 감독·평가로 승격하지 않는다. 이 경로의 알림·스크립트 산출물은 검수 대기열 없이 전달하고, 과제 완료는 기존 실행자 원장 경로로 처리한다. 정상 에피소드가 task 누락으로 그 경로에 빠지지 않도록 공통 진입에서 보완한다. 에피소드의 `NULL`은 검수 미실행이며 실패를 뜻하지 않는다.
@@ -140,14 +137,14 @@ EXECUTE                          [2] 의식이 이번 요청의 문제와 달성
 | 모드 | 무엇 | 비용 | 큐레이션 |
 |------|------|------|----------|
 | 자율주행 | 의도 → 플래그십 AI가 다단계 처리 (위 파이프라인). 구 '프로젝트' | 비쌈(Opus급) | AI |
-| 조종실 (구 '수동'→'계기판', 2026-07-03 개명) | 경량 모델이 자연어→IBL 번역(해마 기반) → 효과 dry-run 검수 → 실행 → (승인 시) 해마 증류. 컴파일러 프론트엔드: 모델은 번역만, 지능은 IBL 어휘에 누적. 여기에 시스템 상태·모델 기어 레버·프레즌스·주행기록이 모여 **자율주행을 포함한 전체를 감독·개입하는 조종실**로 승격(내부 탭 키는 `manual` 유지) | 거의 0 | 인간+언어 |
+| 조종실 (구 '수동'→'계기판', 2026-07-03 개명) | 경량 모델이 자연어→IBL 번역 → 효과 dry-run 검수 → 실행. 컴파일러 프론트엔드: 모델은 번역만, 지능은 IBL 어휘에 누적. 여기에 시스템 상태·모델 기어 레버·프레즌스·주행기록이 모여 **자율주행을 포함한 전체를 감독·개입하는 조종실**로 승격(내부 탭 키는 `manual` 유지) | 거의 0 | 인간+언어 |
 | 앱 | 결정화된 sense 호출을 아이콘/GUI로 직접 조작 (부동산 실거래가·상권, 도서검색). 구 '액션' | 0(코드 실행) | 결정화된 워크플로 |
 
 **생애주기**: 새 일은 자율주행이 탐색 → IBL 흔적이 조종실 초안으로 → 검증된 고빈도 워크플로가 앱으로 결정화. *굳히는 건 증명된 것만.*
 
 **결정화는 사용 가능한 연결로 전달해야 한다.** 검증된 함수·스크립트와 현재 반환 계약을 가이드·회상에서 찾기 쉽게 제공한다. 사용률이나 셸 호출 감소를 성과로 삼지 않으며, 같은 품질에서 전체 왕복·시간·토큰이 줄었는지 판단한다. 셸을 막아 사용을 강제하는 대신 도구 사이의 값 전달·실패·재개를 IBL 조합이 줄이게 한다.
 
-- 조종실: `backend/surface/api_ibl.py` (`/ibl/translate`·`/ibl/validate`(dry-run)·`/ibl/execute`·`/ibl/distill`) + `frontend/src/components/ManualMode.tsx`. 부작용 step은 명시적 확인 게이팅, 해마 증류는 사용자 승인 시에만.
+- 조종실: `backend/surface/api_ibl.py` (`/ibl/translate`·`/ibl/validate`(dry-run)·`/ibl/execute`) + `frontend/src/components/ManualMode.tsx`. 부작용 step은 명시적 확인 게이팅.
 - 앱: **선언 기반 단일소스**. 각 계기는 IBL 액션의 `app:` 블록(`data/ibl_nodes_src/`)이고 `/launcher/instruments`로 자동 파생 → **데스크탑(`GenericInstrument.tsx`)·원격 런처·폰이 같은 선언을 같은 어휘로 렌더**(app 블록 1개 = 전 표면 동시 등장). 어휘: modes 탭, view 프리미티브 12종(metric/kv/kv_list/card_list+드릴/image_grid/sparkline/list_action/thread/form/editable_list/map(인터랙티브 leaflet)/calendar), `on:` 뷰-이벤트(지도 moveend→재조회·marker_click→IBL 액션 또는 `{stream:true}`→HLS 영상), filter 필터칩(정적 단일선택 재조회 + 동적 `from_field`=결과-필드 distinct 칩, 클라이언트 측 거르기), 표시 템플릿 `{path|filter}`. 0토큰 IBL 직접 실행. escape hatch 2층: OVERRIDES(photo 풍부창·네이티브 창 등 손제작 풍부판) + STATIC_DOMAINS(부동산 실거래가·길찾기 등 렌더 어휘 밖 — 2026-06-29 상권은 인터랙티브 map+동적필터+드릴로 흡수돼 은퇴). `build_ibl_nodes --check`에 app 블록 정합성 합류.
 - **작업 공간 앱**(2026-10-02~): 계기(`app:` 블록) 어휘 밖의 손제작 독립 창 둘과 선언형 계기 하나 — 문서(2026-10-06부터 선언형 계기 `data/instruments/document.yaml` + 뷰 `engine`; 빈노트와 옛 문서 창을 흡수, 단독 창 `#/documents` 는 같은 계기를 띄우는 `DocumentApp.tsx`, 엔진 I/O 는 `api_documents.py`)·스프레드시트(`SpreadsheetWorkspace.tsx`·`api_spreadsheets.py`)·코딩(`CodingWorkspace.tsx`·`api_coding.py`). 문서·시트는 공통 사무 기반(`datastore/office_store.py`, `services/office_sessions.py`·`office_resources.py`·`resource_links.py`) 위에서 **엔진 초안과 원본 저장을 분리**한다: 편집 엔진(로컬 ONLYOFFICE, HWP/HWPX 는 로컬 RHWP)의 콜백은 초안만 남기고, 원본 파일 교체는 앱의 명시적 저장이 원본 해시·세션 세대·작성 권한을 확인한 뒤 원자적으로 한다. AI 변경안은 모델이 실행 코드를 만들지 않고 공식 플러그인의 고정 명령으로 적용된다(문서=책갈피로 고정한 선택에 변경 추적, 시트=범위 값·수식 변경안과 적용 전후 대조). 코딩 앱은 과제마다 worktree 를 따로 두고 실행자를 교체 가능하게 연결하며(`providers/coding_profile.py`, `services/coding_{workspace,runs,git}.py`), 쓰기 경계는 OS 이음매 `base/coding_process.py` 가 진다 — macOS 밖에서는 경계를 보장할 수 없어 실행을 거절한다. IBL 연결은 `self:document`·`self:sheet` 의 세션 op(어휘 증식 없음). 설계·구현 상태: `docs/{DOCUMENT,SPREADSHEET,CODING}_APP_DESIGN_2026_10_02.md`.
 - **UI 국제화**(2026-10-01~): 한국어 소스가 정본. Vite `uiCatalogPlugin` 이 dev/build 때 React·원격 셸·X-Ray 의 표시 문구를 수집해 카탈로그를 만들고, 번역은 몸의 모델 설정을 따르는 백그라운드 원샷 호출이 **빌드 시점에** 번역 메모리(`frontend/i18n/translations.json`)를 채운다. 런타임은 네트워크 번역을 하지 않는다. 미번역이 하나라도 남으면 빌드가 실패하고 마지막 정상 산출물을 덮지 않으며, 원격 셸은 원문 지문이 맞지 않으면 한국어 셸로 폴백한다. 언어 추가는 `languages.json` 한 줄이다. 계약·검사: `frontend/i18n/README.md`.
@@ -190,7 +187,8 @@ Claude Code는 CLI 기본 정책, API는 모델별 입력 예산을 사용한다
 시스템 AI와 프로젝트 에이전트는 같은 빌더로 조립되며, 프롬프트 캐시 prefix 를 지키기 위해 두 층으로 나뉜다:
 
 - **안정부(system_prompt)** — 현재 날짜(일 단위) → `base_prompt_v7.md` → `<system_structure>` 정체성 코어 → 조건부 프래그먼트(`06_git`·`09_delegation`·`10_system_ai_delegation`) → IBL 환경(`ibl_access.build_environment`: 압축 문법서 + 허용 노드의 액션 카탈로그 + 상시 관용구) → 프로젝트 에이전트만 `<project_memory>`(폴더 포식 문서) → `# Role`(`system_ai_role.txt` / `agent_<이름>_role.txt`) → `# Notes` / `# 시스템 메모`.
-- **가변부(`<turn_context>`, 사용자 메시지 앞)** — 분 단위 시각 → 실행기억(해마 회상 + 심층 지도 + 가이드 목차) → 모델명 → 의식이 고른 주 가이드 본문(첫 항목만)·추가 후보 이름 → 수리 턴 교리(RED 그랜트 때만).
+- **가변부(`<turn_context>`, 사용자 메시지 앞)** — 분 단위 시각 → 연상기억(심층 지도·선택 기억 + 가이드 목차) → 모델명 → 의식이 고른 주 가이드 본문(첫 항목만)·추가 후보 이름.
+  몸의 프로그램을 고칠 때의 사실 넷(`fragments/13_program_changes.md`)은 턴마다 붙이지 않고 고정부에 한 번 실린다(2026-12-03).
 - **현재 실행 요청** — `compile_user_command`가 의식의 `task_framing`을 중심 명령으로, 완료 기준·전제·유용한 방법을 그 아래 전달한다. 사용자 원문은 목적·명시 조건·권한의 근거로 보존하며 `source=consciousness`인 생성 내용을 사용자 직접 발화로 인용하지 않는다. 최초 인계와 재규정이 같은 표현을 사용한다.
 - **전문가의 접근과 심층연구**: 의식은 일반 작업에서도 전문가라면 문제를 어떻게 구성·분해하고 어떤 증거·비교로 판단할지와 이유를 `capability_focus.hint`로 전달한다. 심층연구의 최초·중요 개정에서는 `deep_research.md`와 관련 맥락을 받아 그 접근에 기반한 계획 본문을 한 번 작성한다. 하네스가 저장·확인한 본문·경로·판본을 실행자에게 전달한다. 유효한 기존 계획은 작성 호출 없이 재사용하고, 실행자는 조사·세부 방법 조정·진행 갱신을 맡는다. 계획 재심사·JSON 정정 반복·keep/patch/revise 프로토콜·가이드 접근 금지는 없다. 문서 경계·활성 실행·판본 검사는 유지한다.
 
@@ -230,7 +228,7 @@ Claude Code는 CLI 기본 정책, API는 모델별 입력 예산을 사용한다
 - **6개 노드** — 총 액션 수·노드별 내역은 아래 '시스템 통계'(빌드 파생) 참조
   - **어휘는 작아지면서 세졌다** — 2026-08-05~17 개념중복 압축으로 163→144. 표준 수술 세 가지:
     ①**복합어를 지우고 보편어를 세운다**(`sense:pew_research`→`[sense:feed]{url}` — 사전은 −1+1 인데 차원은 늘고 중복 파서도 수렴)
-    ②**같은 개념의 낱말을 축으로 접는다**(검색 5액션→`[sense:search]{source}` · 사업 4형제→`[self:ledger]{store, op}` · 연락처→`[others:neighbor]{op:"contact_*"}` · 라디오 재생제어→`[limbs:radio]{op}`)
+    ②**같은 개념의 낱말을 축으로 접는다**(검색 5액션→`[sense:search]{source}` · 사업 4형제→`[self:ledger]{store, op}` · 연락처→`[others:neighbor]{op:"contact_*"}` · 영상 재생제어→`[limbs:youtube]{op}`)
     ③**절차는 낱말이 아니라 문장이다** — 오케스트레이션뿐인 것은 `[self:script]`(등록 스크립트)나 앱 인스턴스로 얼린다. "새 낱말 만들까?"의 기본 답이 "스크립트로 등록"인 것이 **반-어휘-증식 장치**다.
   - ★**계수만으로 생사를 판정하지 말 것**(2026-08-15 실측): `sense:search_local` 은 호출 계수 19였지만 결과를 낸 적이 없었다(후계 3건 vs 은퇴어 0건). 계수는 "호출됐다"이지 "쓸모 있었다"가 아니다 — **판별법은 핸들러를 열어 대체 경로를 실측하는 것**.
 - **현재 작성 언어는 명시 값·함수 문법 한 벌**(2026-09-23 전환 완료)이다. 새 저장 원문은 `#!ibl edition=2`로 의미를 고정하고, 모델 도구는 별도 판본 선택 없이 이 문법을 기본으로 쓴다. 옛 저장본은 호환 어댑터가 원래 실행 의미를 보존한다.
@@ -241,10 +239,10 @@ Claude Code는 CLI 기본 정책, API는 모델별 입력 예산을 사용한다
   - 값·`source_complete`·증거는 분리한다. `value_wire`가 컨테이너 타입을 보존하고, `result_ref`로 큰 결과를 다시 읽으며, 중단 뒤에는 `resume:{run_id}`와 같은 code·inputs로 이어 완료한 외부 작업을 재실행하지 않는다.
   - 명세는 **ibl.md**, 주 작성 교재는 `data/guides/ibl_composition.md`, 상시 실행기 교재는 `data/common_prompts/fragments/12_ibl_only.md`, 과거 문법은 `docs/compatibility/`다.
 - **액션 해석**: 직접 매칭만 사용 (verb 런타임 해석 제거)
-- **구문과 실행의 단일 경로**: 현행 `ibl_v2_parser`·컴파일러·실행기를 사용한다. 표현식 파싱과 값 의미론은 `backend/common/`이 소유한다. 저장된 함수와 실행 용례도 같은 컴파일러로 검사하며, 이전 형식의 구현은 실행 번들에 포함하지 않는다.
+- **구문과 실행의 단일 경로**: 현행 `ibl_v2_parser`·컴파일러·실행기를 사용한다. 표현식 파싱과 값 의미론은 `backend/common/`이 소유한다. 저장된 함수도 같은 컴파일러로 검사하며, 이전 형식의 구현은 실행 번들에 포함하지 않는다.
 - **값 의미론 단일 코어**(2026-08-25): `common/value_semantics.py`가 값 분류(null/bool/number/**datetime**/text/structure/other — datetime 은 2026-08-27 신설), JSON 구조 순회(dict=무순서 쌍·list=순서 열), 조건 동등성, 4상태 순서(작음/같음/큼/판정불능), 숫자 관측, 정렬 버킷(숫자→날짜→문자열→결측), groupby 엄격 식별자와 join/merge/dedup 관계 식별자를 한 벌로 소유한다. `table:filter/sort`·`[if]/[case]/repeat`·선언형 `response.sort`·집계·관계 연산은 의미를 재구현하지 않고 공통 결과를 자기 오류 봉투로 번역만 한다. `test_value_semantics_single_owner.py`가 대칭·추이·동등/순서/정렬 일치와 사적 정책 함수 재도입 금지를 지킨다.
 - **프롬프트 가독성**: 액션에 category 태그 부여 → `<action-categories>`로 그룹 표시 (순수 표시용)
-- **액션 라우팅**<!-- ROUTERS:START -->(액션 단위 실측, 합 171): handler 134 · system 27 · channel_engine 7 · driver 1 · workflow_engine 1 · trigger_engine 1<!-- ROUTERS:END -->
+- **액션 라우팅**<!-- ROUTERS:START -->(액션 단위 실측, 합 170): handler 133 · system 27 · channel_engine 7 · driver 1 · workflow_engine 1 · trigger_engine 1<!-- ROUTERS:END -->
   - handler: 패키지 `handler.py` / system: 백엔드 내부 함수 직접 / channel_engine·driver: 채널·프로토콜 추상화 / workflow·trigger: 오케스트레이션 엔진
   - (`api_engine` 은 `api_registry.yaml` 실행 엔진 — 라우터 축이 아니라 별도 경로다.)
   - API 등록 여부·설정 조회·리로드는 `ibl_registry`가 소유한다. `system_tools`의 직접 등록 도구 호출과 `api_pipeline`의 YAML 선언 실행은 살아 있으며 `api_engine`이 실행한다.
@@ -289,17 +287,16 @@ IBL 파서 밖에서 코드나 긴 텍스트를 전달하기 위한 메커니즘
 액션 출력을 경량 AI로 압축해 컨텍스트 폭발을 막는 층. `data/ibl_nodes_src/<node>.yaml`의 `postprocess` 블록으로 액션별 선언한다 — 다만 **2026-06-27 이후 이 블록을 선언한 액션은 0개**다. 압축이 `records[]` 통화를 문자열로 파괴하던 결함이 드러나, 검색·여행계가 전부 **구조화 통화(`records`/`items`) + 사람용 `message`** 로 옮겨가면서 압축 자체가 필요 없어졌다(당시 은퇴한 액션명 `search_ddg`·`search_gnews`는 지금 `[sense:search]{source}` 로 접혔다).
 엔진의 기계는 남아 있다(`ibl_engine.py`의 `_postprocess()`, 우회 플래그 `_raw`) — 되살릴 자리는 "통화가 아니라 산문을 내는 액션"뿐이다. 컨텍스트 폭발의 현행 대책은 압축이 아니라 **봉투 다이어트 + 스필**(위 감각 피드백 절).
 
-### 연상기억 (해마 + 심층메모리)
-fine-tuned 임베딩(768d)으로 과거 IBL 사례(해마)와 사용자 사실(심층메모리)을 단계 0에서 1회 검색해 모든 에이전트에 self-describing XML로 주입.
-- 해마: 로컬 M4 Pro 재학습(라이브 세대·비교 지표 정본=memory.md). 성공 경험을 증류하되 학습 후보 채택은 동일 자료의 저장 용례 회상·경계 프로브를 비교해 결정한다.
-- 심층메모리: 같은 모델 공유로 시맨틱 검색 (2026-05-16 도입)
+### 연상기억 (심층메모리)
+사용자 사실(심층메모리)·과거 일화·가이드 목차를 단계 0에서 1회 모아 모든 에이전트에 self-describing XML로 주입.
+- 심층메모리: 기본 인코더(`ko-sroberta-multitask`, 768d)로 시맨틱 검색 (2026-05-16 도입)
 - **장기 기억의 쓰기 입구는 하나**(2026-09-12): 최종 응답이 전달된 뒤 `distill_queue` → `cognitive_distill._after_response` 가 **사용자 원문**만 선별해 저장한다(이번 대화 밖의 지속 용도 `future_use` 를 대지 못하면 제외, 0건 저장이 정상, 출처에 최종 응답 SHA-256). `[self:memory]{op:"save"}` 는 저장도 대기열 적재도 하지 않고 `success:true, saved:false` 정책 안내(대화 중 `automatic_selection`)를 돌려주며, 사전에서 `side_effect:false` 라 이 호출만으로 최종 평가가 발동하지 않는다. 정본 `docs/MEMORY_FINAL_RETENTION_2026_09_12.md`.
-- 상세 (단계별 흐름·증류 조건·DB 스키마·학습 절차): **memory.md**
+- 상세 (단계별 흐름·증류 조건·DB 스키마): **memory.md**
 
 ### 몸 원장 (Body Ledger, 2026-08-21)
 "몸이 언제 어떻게 바뀌었나"를 몸 스스로 회상하는 네 기둥. 계기는 `[self:grep]` 사건이었다 — 2026-08-05 층 분리 같은 **몸 개조가 회상 불가능**해서 낡은 가정이 6주간 잠복했다. 몸이 바뀌면 몸에 대한 가정이 깨지므로, 변화 자체가 연상 가능한 기억이어야 한다.
 1. **소유 선언 레지스트리**(`backend/cognition/data_ownership.py`) — 데이터 가족마다 주인·수명·백업 계급을 선언. 새 데이터 가족을 만들면 `DECLARATIONS` 등재가 의무다.
-   - **주간 감사 여섯**(`backend/cognition/weekly_audits.py`, 2026-09-07 넷·2026-11-14 둘 추가): 데이터 소유·문서 드리프트·**저장소 낭비**·어휘 개념중복·증류 고리의 생사(`distill_health`)·되풀이 실행 실패(`recurring_failure`). 정형(카덴스·self_checks 기록·개별 격리)을 이 모듈이 소유해 호출부가 감사 수만큼 자라지 않는다. 저장소 낭비 감사(`backend/datastore/store_waste_audit.py`, CLI `scripts/check_db_waste.py`)는 **살아있는 내용보다 껍데기가 큰 DB** 를 깃발한다 — 빈 vec0 청크(옛 sqlite-vec 이 회수 안 한 잔재)·미회수 프리페이지. 계기: `ibl_usage.db` 791MB 중 내용은 2.5MB, 698MB 가 유효 비트 전부 0인 빈 청크였다(같은 부류가 blog_insight.db 133MB). 청크 1개짜리는 **할당 단위**라 깃발하지 않는다(재구성해도 안 줄어든다). 보고만, 고치지 않음 — VACUUM·재구성은 백업이 앞서는 파괴적 작업.
+   - **주간 감사**(`backend/cognition/weekly_audits.py`, 목록 = `audit_lifecycle.AUDITS`): 데이터 소유·문서 드리프트·**저장소 낭비**·되풀이 실행 실패(`recurring_failure`) 들이 같은 정형으로 돈다. 정형(카덴스·self_checks 기록·개별 격리)을 이 모듈이 소유해 호출부가 감사 수만큼 자라지 않는다. 저장소 낭비 감사(`backend/datastore/store_waste_audit.py`, CLI `scripts/check_db_waste.py`)는 **살아있는 내용보다 껍데기가 큰 DB** 를 깃발한다 — 빈 vec0 청크(옛 sqlite-vec 이 회수 안 한 잔재)·미회수 프리페이지. 계기: 벡터 DB 하나가 791MB 중 내용은 2.5MB, 698MB 가 유효 비트 전부 0인 빈 청크였다(같은 부류가 blog_insight.db 133MB). 청크 1개짜리는 **할당 단위**라 깃발하지 않는다(재구성해도 안 줄어든다). 보고만, 고치지 않음 — VACUUM·재구성은 백업이 앞서는 파괴적 작업.
 2. **어휘**(`[self:body]{op}`) — 읽기 여섯: `changes`(최근 파일 변화, 미커밋 포함) / `log`(커밋) / `file`(한 파일의 일생, 이름변경·이동 관통) / `diff`(실제 바뀐 줄) / `writes`(관문 통과 쓰기) / `trajectory`(한 실행의 핵심 사건 순서 — hash·ref, 원문 아님). **쓰기 하나: `commit`(각인, 2026-08-27)** — 지정한 `paths` 만 원장에 기록한다(`message`·`paths` 필수, 관문 통과 필요). 명명 헌법 2조대로 `[self:commit]` 신조어가 아니라 몸 원장 낱말의 **굴절**로 들어왔고, 공유 인덱스 계약을 지킨다(남의 스테이징 생존 + 각인 후 인덱스 동기화). 부작용 op 라 fixture 를 두지 않는다(건강검진이 실행해 버린다) — 용례는 `data/guides/body.md`. 가드 `test_body_commit.py` C1~C8. 정본 = `docs/SELF_EVOLUTION_AUTOMATION_HANDOFF.md`.
 3. **쓰기 관문 원장**(`backend/base/write_ledger.py`) — git 이 못 보는 런타임 쓰기(`data/`·`outputs/`)를 관문 통과 시 append-only 로 한 줄. 행위자(agent·task·origin)가 실려 episode·tasks 와 조인된다. ★**전수 감시 데몬은 두지 않는다**(관문 훅만) — 그래서 관문 밖 직접 쓰기는 원리적으로 미기록이고, `writes` op 는 그 **부분성을 정직하게 광고**한다. 폴링류(심장박동 가족)의 행위자 없는 쓰기는 6시간당 1건으로 압축.
 4. **정본 서열** — git 커밋(사건) > `docs/`(설계) > `data/system_docs/`(장기기억). 하네스 뷰(`CLAUDE.md`)는 시스템 *바깥*이라, 바깥 뷰에만 있는 사실은 누출로 친다.
@@ -307,11 +304,11 @@ fine-tuned 임베딩(768d)으로 과거 IBL 사례(해마)와 사용자 사실(�
 ### 도구 패키지 시스템 (노드 구현체)
 도구 패키지들이 IBL 노드의 실제 구현체로 동작(수는 아래 '시스템 통계'·목록은 packages.md — 둘 다 빌드 파생). 폴더 기반 탐지 + 동적 로딩. op 분기 패키지는 `_OP_DISPATCHERS` 표준 채택(2026-05-28~) — `build_ibl_nodes.py --check`가 AST 정확 비교로 src↔tool.json↔handler 일치 검증. 패키지 구조·설치·생성 절차는 **packages.md** 참조.
 
-**보유 전체 사전집 vs 몸별 활성 원장 (어휘 레고박스, 2026-09-13)** — 사전집(`ibl_nodes.yaml`)은 `installed`·`not_installed` 양쪽 폴더의 **보유 전체**에서 빌드되고, 어느 묶음이 이 몸에서 깨어 있는지는 몸별 로컬 원장 `data/vocabulary/activation.json`(`backend/datastore/vocabulary_state.py`)이 유일한 정본이다 — 최초 이관 때 installed=활성·not_installed=잠듦으로 한 번 기록되고, 그 뒤 폴더 이름은 활성 의미를 갖지 않는다(PC·폰 선택은 동기화하지 않는다).
-- **스위치는 빌드가 아니다**: 깨우기/잠재우기(`vocabulary_lifecycle.set_package_active` 하나)는 폴더를 옮기지도 파생물을 쓰지도 않고 원장 `revision` + 런타임 캐시(`ibl_routing.invalidate_runtime_caches`)만 바꾼다. 잠재우기는 파일·설정·용례·벡터를 **보존**한다 — 회상(`ibl_usage_rag`)·관용구·카탈로그 캐시가 `revision` 으로 활성 집합만 거른다. 새 묶음 등록·정의 변경은 보유 집합 변경이라 빌드가 따르며(가져오기 절차가 자동 수행) 둘을 구분한다.
+**보유 전체 사전집 vs 몸별 활성 원장 (어휘 레고박스, 2026-09-13)** — 추적 사전집(`ibl_nodes.yaml`)은 기본 자리(`installed/`)에서만 빌드되고, 이 몸에 들인 부품(`data/parts/`)의 낱말은 부품 사전(`data/parts/.catalog.json`)으로 실행 때 합쳐진다. `not_installed/`는 설치할 수 있는 원본을 두는 선반이라 빌드도 실행기도 읽지 않는다(2026-12-04). 보유(기본 + 들인 부품) 가운데 어느 묶음이 이 몸에서 깨어 있는지는 몸별 로컬 원장 `data/vocabulary/activation.json`(`backend/datastore/vocabulary_state.py`)이 유일한 정본이다 — 최초 이관 때 installed=활성·not_installed=잠듦으로 한 번 기록되고, 그 뒤 폴더 이름은 활성 의미를 갖지 않는다(PC·폰 선택은 동기화하지 않는다).
+- **스위치는 빌드가 아니다**: 깨우기/잠재우기(`vocabulary_lifecycle.set_package_active` 하나)는 폴더를 옮기지도 파생물을 쓰지도 않고 원장 `revision` + 런타임 캐시(`ibl_routing.invalidate_runtime_caches`)만 바꾼다. 잠재우기는 파일·설정을 **보존**한다 — 관용구·카탈로그 캐시가 `revision` 으로 활성 집합만 거른다. 새 묶음 등록·정의 변경은 보유 집합 변경이라 빌드가 따르며(가져오기 절차가 자동 수행) 둘을 구분한다.
 - **호출 관문 두 층**: 잠든 묶음의 낱말은 로드 시 prune 되어 카탈로그·회상에서 빠지고(`ibl_registry` 의 `action_reason`), 직접 도구 호출도 `vocabulary_state.require_tool_active` 가 `tool_loader`·`api_engine`·`system_tools` 에서 거절한다("잠들어 있습니다 — 내 어휘에서 깨워 주세요").
 - **필수어휘 보호는 선언 한 곳**: `data/vocabulary_policy.yaml`(`standard_nodes` + `required_packages`)을 잠재우기·제거·파일 가져오기·데스크톱 이동·`apply_edition`·빌드 검증이 전부 같은 곳에서 읽는다. 기능어 노드의 `always_on` 과 그 아래 사용자 묶음의 보호를 혼동하지 않는다. 사람 권한 게이트(`api_vocabulary.human_authority`) 밖의 AI 호출(`[self:package]{op}`)은 제안만 한다.
-- **교환 단위 `.iblpack`**(ZIP: `manifest.json`+`ibl_actions.yaml`+`handler.py`+`examples.json`, `vocabulary_archive`/`vocabulary_import`): 가져온 묶음은 잠든 채 등록되고 용례는 해마에 시딩되며(`source=iblpack:<id>:<지문>`), 가져오기 중 핸들러를 import 하지 않는다 — 깨우기가 곧 코드 실행 허용이다. 옛 `===PACKAGE_START===` 텍스트 형식은 변환 입구로만 남았다. 정본 `docs/IBLPACK_FORMAT.md`.
+- **교환 단위 `.iblpack`**(ZIP: `manifest.json`+`ibl_actions.yaml`+`handler.py`+`examples.json`, `vocabulary_archive`/`vocabulary_import`): 가져온 묶음은 잠든 채 등록되고 동봉 용례는 형식 검증만 거치며, 가져오기 중 핸들러를 import 하지 않는다 — 깨우기가 곧 코드 실행 허용이다. 옛 `===PACKAGE_START===` 텍스트 형식은 변환 입구로만 남았다. 정본 `docs/IBLPACK_FORMAT.md`.
 - **저장고가 바뀌면 상주 AI 도 안다**(`18a5a1bc`): `agent_pipeline._refresh_execution_prompt` 가 매 턴 활성 사전으로 안정부를 다시 조립하고(같은 활성 집합이면 같은 prefix), 의식·순찰 경로도 `revision` 을 대조한다.
 - **묶음 경계 = 실제 배포·활성 선택 단위**: 넓은 분류(학술·문화·쇼핑) 안에 함께 있던 독립 기능을 갈랐고(`docs/VOCAB_BUNDLE_SPLIT_2026_09_13.md`), 분리된 묶음은 정책의 `bundle_splits` 로 원본의 선택·배치를 한 번만 계승한다. 설계·구현 기록 `docs/VOCAB_LEGO_PLAN_2026_09_13.md`.
 
@@ -330,14 +327,14 @@ fine-tuned 임베딩(768d)으로 과거 IBL 사례(해마)와 사용자 사실(�
 - **의식 에이전트 (본격 AI)** — `backend/cognition/consciousness_agent.py`
   - 직접 문제를 풀지 않고 "지금 어떤 문제를 풀어야 하는가"를 자기 한계 인식 기반으로 정의
   - 핵심 철학: 문제는 **나의 한계** × **환경의 제약**이 만나는 곳에서 생긴다
-  - 출력: task_framing, 필요한 history_summary·assumptions·criteria·capability_focus.hint·guide_files, needs_clarification·clarification_question·needs_repair·deep_research·independent_review·goal_documents(사용자가 요청에서 가리킨 문서의 경로 — 최종 평가자가 목표의 일부로 읽는다). hint에는 전문가의 접근과 이유를 담는다. 기존 연구계획의 전체 접근 재설계가 필요할 때만 일회성 revise_research_plan을 표시한다. 심층연구 계획은 의식이, 세부 실행과 검산은 실행자가 맡는다.
+  - 출력: task_framing, 필요한 history_summary·assumptions·criteria·capability_focus.hint·guide_files, needs_clarification·clarification_question·deep_research·independent_review·goal_documents(사용자가 요청에서 가리킨 문서의 경로 — 최종 평가자가 목표의 일부로 읽는다). hint에는 전문가의 접근과 이유를 담는다. 기존 연구계획의 전체 접근 재설계가 필요할 때만 일회성 revise_research_plan을 표시한다. 심층연구 계획은 의식이, 세부 실행과 검산은 실행자가 맡는다.
   - 프롬프트: `data/common_prompts/consciousness_prompt.md`
   - 현재 지시를 해석할 때 필요한 과거만 채택한 뒤 규정한다. 명시적 빈 history_summary는
     실행 히스토리를 비우고, 비어 있지 않은 선별 요약도 CLI 세션 재개로 우회하지 않는다.
     의식 미실행·누락·잘못된 타입은 빈 결정과 구분한다. 계약: `docs/HISTORY_RELEVANCE_REPAIR_2026_09_14.md`.
   - 베이스 프롬프트(`base_prompt_v7.md`)와 함께 내부 계획·실제 관측을 구분하고, 계획의 전제가 깨지면 접근을 수정한다.
 - **현재 문제 규정과 실행 신원** — 일반 과제 원장 제거(2026-10-29)
-  - THINK/REPAIR의 현재 문제·기준은 기존 의식 경로가 맡는다(THINK 는 매번 의식이 새로 규정한다).
+  - THINK의 현재 문제·기준은 기존 의식 경로가 맡는다(THINK 는 매번 의식이 새로 규정한다).
   - `execution_turn`은 현재 task의 MCP 재진입 문맥을 유지하고 종료 때 폐기한다.
   - `execution_identity`는 주행기록 소유자·task·episode의 명시 연결만 저장한다. 과거 과제 원문은 `pursuit_history`로 읽는다.
   - 대화 이력·할일·연구 계획·자기수리 인계는 유지한다. [제거 기록](../../docs/PURSUIT_REMOVAL_PLAN_2026_10_29.md).
@@ -380,17 +377,17 @@ fine-tuned 임베딩(768d)으로 과거 IBL 사례(해마)와 사용자 사실(�
 
 **정적 정합성 검증 합류 (2026-05-28 신설, 현행 배관은 2026-06-27 단순화)**: `build_ibl_nodes.py`의 삼각 검증(src ↔ tool.json ↔ handler.py `_OP_DISPATCHERS`)을 self-check 사이클이 실행 — 현행은 `world_pulse_health.run_ibl_health_check()`가 `scripts/ibl_health_check.py`를 subprocess로 돌려 §1A 결과를 `self_checks` 테이블에 `__static__:ibl_consistency` 식별자로 기록(옛 `run_static_ibl_check()`는 2026-06-27 은퇴). 정적 부채(누락된 등록, op 키 drift)와 런타임 부채(액션 실패)가 같은 사이클에서 잡힘. pre-commit 훅(commit 시점)과 일일 건강 점검(하루 1회)의 이중 검증 채널.
 
-**의식 에이전트 메타 인지 가드 (2026-05-28, 2026-09-06 수리 턴 전용 조각으로 분리)**: 관리되는 정의·데이터와 실행 구현을 구분하고, 격리 편집·검사와 라이브 적용·재기동 인계를 분리한다. 첫 호출 성공 시 의심을 갱신하고, timeout/실패 후 환경 확인 없이 같은 코드를 즉시 재시도하지 않는다. 원래 consciousness_prompt 본문에 있었으나 수리 안전수칙과 함께 `fragments/14_consciousness_repair.md` 로 옮겨, REPAIR 분류·늦은 승격 턴에만 의식 입력의 `<repair_doctrine>` 블록으로 실린다(시스템 프롬프트 캐시 prefix 불변). 본문의 `task_framing`은 실행자에게 그대로 맡길 구체적인 요청이며 고정된 항목별 골격을 채우지 않는다. `assumptions`는 확인할 전제, `capability_focus.hint`는 필요한 참고 사항을 맡는다. 세부 방법은 실행자가 정한다.
+**의식의 규정 본문 (2026-05-28, 2026-12-03 수리 전용 조각 제거)**: 수리 턴에만 실리던 의식 교리(`fragments/14_consciousness_repair.md`, `<repair_doctrine>`)는 없앴다 — 프로그램을 고치는 일도 평소 규정을 받고, 알아 둘 사실은 `fragments/13_program_changes.md` 한 장이 의식과 실행자에게 같이 실린다. 본문의 `task_framing`은 실행자에게 그대로 맡길 구체적인 요청이며 고정된 항목별 골격을 채우지 않는다. `assumptions`는 확인할 전제, `capability_focus.hint`는 필요한 참고 사항을 맡는다. 세부 방법은 실행자가 정한다.
 
 **문제 재구성과 중간감사**: 의식은 사용자 요청·정정을 명료화하고 전문가의 접근을 검토한다. 심층연구 계획의 최초·중요 개정은 의식이, 세부 방법·검산·제작·진행 갱신은 실행자가 맡는다. 중간감사의 방향 수정은 `TurnChannel.current`를 통해 다음 실행 경계에서 채택한다. 실행 메모 `criteria`는 한 표현이며 사용자 조건으로 인증하지 않는다. 관측·규정·계획 판본이 달라진 늦은 판단과 종료 후 판단은 적용하지 않는다. [책임 분담과 검증](../../docs/CONSCIOUSNESS_EXECUTION_ROLES_2026_11_07.md).
 
 **턴 안 재규정 (`cognition/reframe.py`, 감독 통합 2026-09-10)**: 실행자가 `reframe`으로 실제 반증을 제시하면 해당 agent+task의 감독이 같은 의식 역할·중간 검토 예산으로 규정을 바꾼다. 새 규정은 도구 결과로 실행자에게 돌아오며 이미 만든 산출물을 유지한다. 권한은 재규정으로 늘어나지 않는다. 감독 없는 실행도 `open_turn`의 명시 재규정을 사용한다. 검수 실패 횟수·심각도로 기준을 자동 교체하던 경로는 제거했다.
 
-**THINK 는 의식이 새로 규정한다 — 규정 계승은 없앴다 (2026-11-17, 사용자 판정)**: 2026-10-07부터 같은 문장의 정기 실행(직전 목표 달성)이나 "같은 과제의 후속"으로 판정된 THINK 턴은 의식을 깨우지 않고, 직전 규정을 경량 모델이 고쳐 써서 실행자에게 넘겼다(의식 호출을 아끼려는 것). 에피소드 6192 에서 시제품 제작 요청이 직전 조사의 후속으로 판정돼 92분짜리 과제의 규정을 경량 모델이 새로 썼고, 사용자가 주문한 심층실행 10단계는 옮겨 적을 칸이 없어 1단계로 돌았다. 그래서 후속·정기 계승을 둘 다 걷어냈다 — 판정 `data/decisions.yaml` `think-always-fresh-framing`. 남은 세 가지는 2026-11-17 에 맡은 곳으로 나눴다(옛 모듈 `framing_inheritance` 는 없어졌다): ① 직전 규정의 기록 — `cognition/framing_record.py`, 저장소 `data/system_ai_state/framing_inherit/<자아>.json`(폴더 이름은 옛 이름 그대로. 턴 종료에 유효 규정을 적음 — 의식의 계획 작성이 같은 대화의 최근 연구계획을 후보로 읽고, 수리 재개가 미완료 작업을 찾는 데 읽는다. 권한·심층실행 단계·첫 걸음은 적지 않는다) ② 수리 재개 판정(`repair_resume.judge_resume`, 한 단어 CONTINUE/NEW, `data/common_prompts/repair_resume_relation_prompt.md`) — 수리 재개(`repair_resume.user_resume`)만 쓰고 규정을 고치지 않는다. 의식 축의 모델이 답한다(같은 날 사용자 판정 — CONTINUE 한 단어가 옛 완료 기준과 수리 권한을 되살리는데 그때까지는 분류 축의 경량 모델이 답했다) ③ 위임 완료 통지(`[task:…] 완료.`)를 분류기 앞 결정론 단서로 CONTEXT_UPDATE 로 보내는 판별(`cognitive_consciousness.is_delegation_report`). 계승을 알리던 사건 두 가지와 규정 출처의 계승 표식은 더 생기지 않는다(옛 운영 기록에는 남아 있다). 수리 턴은 `repair_continuation` 의 계승 경로 그대로.
+**THINK 는 의식이 새로 규정한다 — 규정 계승은 없앴다 (2026-11-17, 사용자 판정)**: 2026-10-07부터 같은 문장의 정기 실행(직전 목표 달성)이나 "같은 과제의 후속"으로 판정된 THINK 턴은 의식을 깨우지 않고, 직전 규정을 경량 모델이 고쳐 써서 실행자에게 넘겼다(의식 호출을 아끼려는 것). 에피소드 6192 에서 시제품 제작 요청이 직전 조사의 후속으로 판정돼 92분짜리 과제의 규정을 경량 모델이 새로 썼고, 사용자가 주문한 심층실행 10단계는 옮겨 적을 칸이 없어 1단계로 돌았다. 그래서 후속·정기 계승을 둘 다 걷어냈다 — 판정 `data/decisions.yaml` `think-always-fresh-framing`. 남은 것은 2026-11-17 에 맡은 곳으로 나눴다(옛 모듈 `framing_inheritance` 는 없어졌다): ① 직전 규정의 기록 — `cognition/framing_record.py`, 저장소 `data/system_ai_state/framing_inherit/<자아>.json`(폴더 이름은 옛 이름 그대로. 턴 종료에 유효 규정을 적음 — 의식의 계획 작성이 같은 대화의 최근 연구계획을 후보로 읽는다. 권한·심층실행 단계·첫 걸음은 적지 않는다) ② 위임 완료 통지(`[task:…] 완료.`)를 분류기 앞 결정론 단서로 CONTEXT_UPDATE 로 보내는 판별(`cognitive_consciousness.is_delegation_report`). 계승을 알리던 사건 두 가지와 규정 출처의 계승 표식은 더 생기지 않는다(옛 운영 기록에는 남아 있다). 수리 재개 판정(`repair_resume`)과 수리 인계는 2026-12-03 한 길 개정으로 없어졌다.
 
 **에피소딕 메모리**: 에피소드(사용자 명령→최종 응답)별 실행 로그 기록
 - `episode_log` 테이블: 전체 로그 (최근 100개 보존)
-- `episode_summary` 테이블: 인지 품질 지표 영구 보존 (해마 점수, 무의식 판정, 의식 소요시간, 실행 라운드, 평가 결과)
+- `episode_summary` 테이블: 인지 품질 지표 영구 보존 (무의식 판정, 의식 소요시간, 실행 라운드, 평가 결과)
 - 파일: `backend/base/episode_logger.py`, DB: `data/world_pulse.db`
 - API: `/xray/episodes`, `/xray/episodes/{id}`, `/xray/episode-summaries`
 - **실행 통합 조회**(2026-09-11, L0→L2 `e24e4ab4`·`ed59d00b`·`b927e2d7`): 흩어진 원장(episode/trajectory·쓰기 관문 JSONL·프로젝트/시스템 대화 DB·과제 원장·검수 작업대·런타임 관측)을 **물리 통합하지 않고** 읽기 시점에 합성한다. 각 원장의 주인이 strict 읽기 함수를 소유하고(`base/episode_trace_reader.py`·`write_ledger.read_trace_page`·`conversation_db`·`pursuit_history`·`supervision_store`, 공통 원시 연산 `base/trace_read.py` — SQLite `mode=ro`/`query_only`·예산·페이지), `services/execution_trace.py` 가 신원 범위(`execution_trace_scope`)·HMAC 커서·부분성(`missing`/`ambiguous`/`partial`)·비용(`model.usage` 중 `billable_usage` 만 합산)을 조합한다. ★신원 지도가 먼저였다(L0): `episode_log.owner` 는 자아가 아니라 프로세스 신원, `agent`·`delegated_to` 는 표시 이름, 메시지에는 task FK 가 없다 — 그래서 시간·이름으로 추정 조인하지 않고 `execution_identity`의 agent_key/task_id/episode_id 연결과 과거 `pursuit_turn.episode_id`·`pursuit.agent_key` 같은 명시 연결만 쓴다. 소비처는 조종실 주행기록의 행 펼치기(`ExecutionTraceDetail.tsx`), 원문은 명시적으로 여는 별도 페이지. 라우트·인증은 technical.md, 정본 `docs/EXECUTION_TRACE_VIEW_DESIGN_2026_09_11.md`.
@@ -422,8 +419,8 @@ fine-tuned 임베딩(768d)으로 과거 IBL 사례(해마)와 사용자 사실(�
 여러 몸(맥·폰·낯선 PC)이 서로를 부리는 방식을, **공유 사전 RPC**(내 어휘로 남의 몸을 원격 호출)에서 **명함 + 자연어 부탁**으로 바꿨다.
 
 - **명함** `GET /nodes/card` — 레지스트리에서 파생한 desc-프로젝션(표준 코어 제외·params 미포함·몸 인식 필터). 등록 시 상호 자동 교환·캐시(`peer_cards.py`), 프롬프트 냄새 ~70토큰/몸.
-- **부탁** `POST /nodes/ask` (어휘 `[others:ask]`) — 받는 몸이 **자기 사전으로** 컴파일→실행→통화로 회신(1회 자가교정, 어휘 밖이면 정직한 거절). 컴파일러 능력 축은 *해마 유무*(용례 있으면 조종실 경로, 없으면 사전-동봉 경량 모델).
-- **사전 물리 분리**: 배포물=전체 사전집, 설치=자기 어휘만(로더 필터 + 폰 번들 물리 필터). 카탈로그·해마 회상이 **소유-필터**를 지나 "남의 어휘를 학습하지 않는다".
+- **부탁** `POST /nodes/ask` (어휘 `[others:ask]`) — 받는 몸이 **자기 사전으로** 컴파일→실행→통화로 회신(1회 자가교정, 어휘 밖이면 정직한 거절). 컴파일러는 사전-동봉 경량 모델이고, 그 수단이 없으면 조종실 번역기로 넘긴다.
+- **사전 물리 분리**: 배포물=전체 사전집, 설치=자기 어휘만(로더 필터 + 폰 번들 물리 필터). 카탈로그가 **소유-필터**를 지나 남의 어휘를 싣지 않는다.
 - **사전 이음매 — 로더가 둘인 이유**(2026-08-24 계약화): 같은 `ibl_nodes.yaml` 을 읽는 로더가 둘인데 중복이 아니라 **의미가 다르다**. `ibl_access.load_nodes_raw` = *원본 사전집*(생 yaml, 배포물 전체), `ibl_registry.load_nodes_installed` = *이 몸의 설치본*(원본 + `detect_body` 기반 타몸 어휘 prune + 패키지 활성 필터). 설치는 몸의 의미론이라 언어(ibl 층)가 아니라 datastore 층에 산다 — "몸의 명사=코드"의 자리다. ibl 층이 소비하는 공개 표면은 `load_nodes_installed`·`invalidate_nodes`·`pruned_reason`·`self_can_run`·`foreign_actions`·`code_is_own` 이고, 그 밖의 언더스코어 심볼은 계약이 아니다(층-밖에서 찌르지 말 것). 두 로더 다 **부재≠파손** — 없는 파일은 조용한 빈 값, 깨진 파일은 재생성 안내를 단 오류다.
 - **신뢰 = 이웃 등급**(`body_trust.py`): 특별함은 배관이 아니라 레벨. 낯선 몸의 부탁은 거절되고, 폰-맥도 "최고 레벨 이웃"일 뿐이다 — **몸 사이 특권 배관을 두지 않는다**가 설계 원칙.
 - **표면 분리**: 원격 런처(PC의 일부)와 폰 네이티브(=독립 시스템, 3탭)를 조립 모듈로 가름(`backend/surface/launcher_surface_remote.py`·`backend/surface/launcher_surface_phone.py`). 폰 조종실은 로컬 완결(translate/validate/distill/catalog).
@@ -546,51 +543,33 @@ Cloudflare Tunnel을 통해 외부에서 IndieBiz OS를 제어합니다:
 - **통신**: Gmail, Nostr (DM은 NIP-17 gift-wrap, 구 NIP-04 호환 수신), Telegram
 - **NAS**: 음악 스트리밍, 자막 관리, 웹앱 호스팅
 - **안드로이드 (양방향)**: 제어=ADB 기반 `[limbs:android]{op}` (snapshot→요소 탭) / 감각=폰 컴패니언 앱(NotificationListener)이 알림·위치·걸음을 NIP-17 한방향 피드로 전송 → `[sense:phone]{op}` + `/phone/*` API.
-- **폰 네이티브 (두 번째 독립 자아)**: phone-companion/ (Kotlin+Chaquopy) 네이티브 앱이 **폰에서 온디바이스 Python 백엔드**를 띄워 앱모드 슈퍼앱을 서빙하고 **실제 IBL 엔진**이 폰 안전 패키지(`build_ibl_nodes.PHONE_VERIFIED_PACKAGES`)를 로컬 실행한다. **두뇌도 폰-로컬**: 빌린 맥 두뇌(claude_code 원격 렌트)에서 **폰 인-프로세스 Gemini**(경량 3.1-flash-lite / 본격 3.5-flash)로 전환 — 빌린 두뇌는 자기 몸(맥)을 데려오지만 Gemini API는 폰서 직접 호출하므로, away-case 역방향 장치(WS/remote_turn)를 통째 은퇴하고 outbound(/embed·_forward_to_mac)만 유지. 모델은 `runtime_utils.detect_body()`로 **자기 하드웨어를 감지**(맥=sysctl 칩명, 폰=Build jclass)해 자신을 맥 아닌 "폰"으로 인식 → 두 HW = 두 정체성(정체성은 하네스=프롬프트+기억에 있지 모델 위치 무관). 빌드가 정본 트리(엔진+패키지+`ibl_nodes.yaml`)+하네스(prompt_builder/agent)를 `indiebiz_base.zip` 에셋으로 번들→filesDir 추출(BaseBundle은 APK 업그레이드 때만 wipe). `runs_on` 능력 태그(`anywhere`/`pc_only`/`phone_only`)와 `data/phone_manifest.json`이 폰 못 도는 계기/액션을 숨기거나 허브(데스크톱)에 단건 위임. 온디맨드 감각=`sense:here`(위치)·`sense:listen`(마이크)·`sense:see`(카메라)·`sense:phone`(알림), 조작=네이티브 AccessibilityService(`limbs:android`, USB 불필요). 폰서 Python 인-프로세스 실행(`execute_python`)도 가능 — 기기 프로그래밍 에이전트. 라디오는 stream URL을 WebView(hls.js)로 돌려 **폰 스피커** 재생. **기억 두 부류**: 사용자 세계-데이터(연락처·비즈니스·일정·의료기록)=공유·CRDT 동기화 / 각 자아의 주관적 기억(대화·해마·자기상태)=자아별 사적·비동기화. 폰=리모컨 아닌 두 번째 독립 자아.
+- **폰 네이티브 (두 번째 독립 자아)**: phone-companion/ (Kotlin+Chaquopy) 네이티브 앱이 **폰에서 온디바이스 Python 백엔드**를 띄워 앱모드 슈퍼앱을 서빙하고 **실제 IBL 엔진**이 폰 안전 패키지(`build_ibl_nodes.PHONE_VERIFIED_PACKAGES`)를 로컬 실행한다. **두뇌도 폰-로컬**: 빌린 맥 두뇌(claude_code 원격 렌트)에서 **폰 인-프로세스 Gemini**(경량 3.1-flash-lite / 본격 3.5-flash)로 전환 — 빌린 두뇌는 자기 몸(맥)을 데려오지만 Gemini API는 폰서 직접 호출하므로, away-case 역방향 장치(WS/remote_turn)를 통째 은퇴하고 outbound(`_forward_to_mac`)만 유지. 모델은 `runtime_utils.detect_body()`로 **자기 하드웨어를 감지**(맥=sysctl 칩명, 폰=Build jclass)해 자신을 맥 아닌 "폰"으로 인식 → 두 HW = 두 정체성(정체성은 하네스=프롬프트+기억에 있지 모델 위치 무관). 빌드가 정본 트리(엔진+패키지+`ibl_nodes.yaml`)+하네스(prompt_builder/agent)를 `indiebiz_base.zip` 에셋으로 번들→filesDir 추출(BaseBundle은 APK 업그레이드 때만 wipe). `runs_on` 능력 태그(`anywhere`/`pc_only`/`phone_only`)와 `data/phone_manifest.json`이 폰 못 도는 계기/액션을 숨기거나 허브(데스크톱)에 단건 위임. 온디맨드 감각=`sense:here`(위치)·`sense:listen`(마이크)·`sense:see`(카메라)·`sense:phone`(알림), 조작=네이티브 AccessibilityService(`limbs:android`, USB 불필요). 폰서 Python 인-프로세스 실행(`execute_python`)도 가능 — 기기 프로그래밍 에이전트. 라디오는 stream URL을 WebView(hls.js)로 돌려 **폰 스피커** 재생. **기억 두 부류**: 사용자 세계-데이터(연락처·비즈니스·일정·의료기록)=공유·CRDT 동기화 / 각 자아의 주관적 기억(대화·심층기억·자기상태)=자아별 사적·비동기화. 폰=리모컨 아닌 두 번째 독립 자아.
 - **원격**: Cloudflare Tunnel (Finder + 런처). 원격 런처=집 PC 리모컨 의미론(라디오 재생은 집 PC 스피커).
 - **브라우저**: Playwright 기반 자동화
 
-## 자기수정 — REPAIR 경로 (2026-08-05 헌법 개정)
+## 자기수정 — 한 길 (2026-12-03 개정)
 
-시스템이 **자기 코드(RED 구역: `backend/`·`data/packages/`)를 직접 고치는** 경로. 옛 설계의 '사람 승인 게이트'는 폐기됐다 — *"어차피 AI가 하는 걸 사람이 일일이 승인할 거라면 사람이 하는 것과 다름없다"*. 대신 **한도 3 + 기계 안전판**:
+시스템이 **자기 프로그램을 직접 고치는** 길은 평소 실행 경로 하나다. 수리 분류(REPAIR)·수리 사본(`.worktrees/repair-*`)·적용 서비스·수리 영수증·자동 이어 돌기·수리 전용 최고 모델·의식 강제는 없앴다(2026-08-05 헌법의 조건 가운데 "사람이 명령했는가" 하나만 남는다). 에이전트는 평소 파일 도구와 셸로 정본을 고치고, 몸은 세 가지만 한다. 정본: `docs/SELF_REPAIR_ONE_PATH_DESIGN_2026_12_03.md`.
 
-- **한도 ①사람 명령**: `thread_context.task_origin == 'user'` 인 태스크에서만(WS 채팅·`/system-ai/chat`·에이전트 명령 HTTP 4곳만 세팅). `/system-ai/chat`에 `origin:"training"`을 실은 리허설 턴은 'user'가 아니므로 그랜트를 받지 못한다. 스케줄러·자가점검·위임 사슬·외부 채널은 **미세팅 = fail-closed** → 자율 태스크는 종전대로 `[self:patch]` 제안만. ★자격은 *채팅창을 탔다*가 아니라 **누가 말했는가**다(2026-09-18): 예약 주입문은 WS 채팅 핸들러를 그대로 타므로(`calendar_actions._inject_message_via_ws`, `utterance_author:"schedule"`) 핸들러가 무조건 `'user'` 를 찍으면 예약 턴이 그랜트 자격을 얻는다 — WS 세 자리는 `set_task_origin_for_author(utterance_author)` 로 출처를 **파생**한다(owner 만 `'user'`, 그 밖은 미세팅·옛 값 소거). 회귀 `test_schedule_origin_fail_closed_2026_09_18`. **새 진입점을 만들면 `set_task_origin("user")` 를 붙일 것** — 그리고 그 표면이 `cognitive_stream` 에 닿는지는 관문(`backend/test_user_surface_pipeline.py`)이 묻는다. 묻는 것은 **누가 명령했나** 하나뿐이다. 시스템 AI 냐 프로젝트 에이전트냐(=누가 실행하나)는 한도가 아니다.
-- **한도 ②최고 모델 고정**: 기어가 절약이어도 REPAIR 실행 모델은 고급으로 승격(`model_resolver`).
-- **한도 ③의식 각성**: 의식 토글 OFF 여도 REPAIR 는 THINK(의식 framing) 경로를 강제.
-- **실행 소유권(2026-10-04 사용자 개정)**: 그랜트 발급·조회는 실행 ID(`task_id`)에 묶인다. 공통 인지 진입점이 ID를 확보하고 MCP·HTTP 경계가 전달·복원한다. ID 없는 발급은 오류, 누락·다른 실행의 조회는 거부한다. agent 이름만으로 권한을 공유하는 슬롯·폴백은 없다. 사용자 자격·모델·의식 조건과 재기동 인계는 유지하며, 사용자의 추가 승인이나 ID 입력은 요구하지 않는다.
-- **사본에서 끝내고 묶음으로 반영(2026-10-03)**: 실행 구현의 코드 수리는 같은 작업 사본(`.worktrees/repair-*`)에서 편집·검사한다. 관리 연산으로 개정하는 정의·데이터는 해당 원장의 판본·충돌 검사와 새 호출로 확인하며 코드 사본으로 옮기지 않는다. 실행자가 그 사본에서 조사·수정·관련 검사를 끝내면 신뢰된 적용 서비스가 **검사한 그 바이트 묶음만** 정본에 반영하고, 활성 확인·커밋·각인으로 닫는다. 격리·예약이 실패했을 때 정본에 직접 쓰는 폴백은 없다. 모든 수리에 붙던 의무 AI 계획·포괄 적용 심사는 없앴다 — 기계로 확인되는 조건은 실제 pytest/Node 보고서와 후보·환경 지문으로 판정하고, 의미 판단이 필요한 조건만 기존 평가자가 본다. 사본은 *실행 중인 자신을 고치는 수명 문제*를 푸는 작업 대상일 뿐이라 모델·인증·외부 네트워크·일반 IBL 능력은 그대로 이어 쓰고(`repair_execution_scope`·`repair_process.prepare`), 정본 코드·Git·적용 원장에 대한 자식 프로세스 쓰기만 막는다. 패키지·어휘 소스의 구현 변경도 해당 코드 적용 계약을 따른다. 등록 순수 부품은 지원되는 부분 게시로, 워커 구현은 세대 교체로 활성화한다. 정의 개정과 구현 교체의 구분은 [변경 대상과 자기수리 경계](../../docs/SELF_REPAIR_BOUNDARIES_2026_10_31.md)를 따른다. 정본: `docs/SELF_REPAIR_WORKSPACE_COMPLETION_DESIGN_2026_10_03.md`.
-- **기계 안전판**: 사전 구문검증(`compile` — 깨진 `.py` 는 라이브에 닿기 전 거부) → 원본 백업(파일당 최초 1회) → backend `.py` 면 **분리 워치독**(`red_watchdog.py`, `start_new_session` — 서버가 죽어도 생존)이 리로드 후 `/health` 확인, 죽어 있으면 백업 복원 + 재기동 + OS 알림으로 **자동 롤백**. **2026-09-11 R1 이후 재기동 자체는 재기동 제어자의 몫**이다 — 분리 수행자 `red_apply` 는 예약 턴의 종료·증류를 기다린 뒤 `restart_controller` 에 `red_apply` 요청을 넘길 뿐 스스로 게이트·drain·적용을 하지 않고, 제어자가 접수 차단→종료 대기→종료 뒤 `restart_red`(적용·부팅 후 검증·실패 시 검증된 백업 복원·재부팅)를 돌린다. 워치독은 백업·헬스 확인·안전 셀프테스트를, `red_report` 는 결말 회수를 그대로 맡는다(아래 원칙 1·3 의 2026-09-11 주석).
+- **쓰기 관문은 술어 하나**(`program_boundary.write_decision`, 입구 `write_gate`). 거절은 둘뿐이다. ①보호 목록 — 망가지면 되돌리기·교체·권한 판정 자체가 안 되는 것(신원·권한, 쓰기 관문, 턴 기록, 세대 교체, 기본 지침, 빌드·합격 스크립트, 표준 기능어 원천). 에이전트 턴은 누구의 명령이어도 못 고치고 바깥 개발 세션의 몫이다. ②봉인 세대의 원천(`backend`·`scripts`·`data/packages/installed`·`data/ibl_nodes_src`와 봉인 파일)과 화면 소스(`frontend`)는 **주인이 직접 시킨 턴**만 고친다(`write_gate.user_origin` = 주인의 턴 + 주인 주체 + `task_origin == 'user'`). 그 밖의 턴(예약·위임·자가점검·리허설)은 `[self:patch]{op:"propose"}`로 제안을 남긴다. 그 밖의 파일(문서·업무 원장·프로젝트·`data/scripts`)은 평소 파일이다.
+  ★자격은 *채팅창을 탔다*가 아니라 **누가 말했는가**다(2026-09-18): 예약 주입문도 WS 채팅 핸들러를 타므로 핸들러는 `set_task_origin_for_author(utterance_author)`로 출처를 파생한다(owner 만 `'user'`). 새 진입점을 만들면 `set_task_origin("user")`를 붙이고, 그 표면이 `cognitive_stream`에 닿는지는 관문 `backend/test_user_surface_pipeline.py`가 묻는다.
+- **턴 기록과 되돌리기**(`turn_changes`, 상태 `data/system_ai_state/turn_changes/`). 몸이 경로를 아는 쓰기(파일 도구·Claude Code 네이티브 편집 훅 `supervision_hook`→`/ibl/turn/write`·Codex `apply_patch`의 사후 판정 `write_gate.native_change`)는 앞·뒤 내용을 그림자 객체 폴더에 남긴다(정본 `.git`은 건드리지 않는다). 셸이 바꾼 것은 주인을 모르는 변경(other)으로만 보이고, `paths`로 고를 때만 확정·되돌리기에 든다. `[self:patch]`의 연산은 넷이다: `status`(이 턴이 바꾼 것) · `apply`(확정) · `discard`(턴 전 내용으로) · `propose`(제안).
+- **확정과 세대 교체**. 운영 워커는 봉인 세대에서 돌므로 정본을 고쳐도 지금 도는 프로그램은 바뀌지 않는다. 봉인 세대의 원천은 턴 안에서 `apply` 해야 남는다 — 몸이 파생물 빌더를 돌리고(`derived_outputs`, 각인에 실릴 경로를 얹은 임시 색인으로), 남의 변경이 깔리지 않은 경로만 각인(`body_ops.op_commit`, 커밋 훅 통과)하고, "교체를 기다린다"를 턴 기록에 적는다. 확정하지 않고 닫힌 턴의 봉인 경로 변경은 턴 전 내용으로 돌아가고 시도본만 보관된다(`apply`에 `key`로 다시 꺼낸다). 감시는 열린 턴이 미확정 변경을 쥔 동안 후보 준비를 미루고(`turn_changes.holding`), 워커가 죽은 턴은 쓸어 되돌린다(`sweep_dead`).
+- **결과는 통지 한 번**(`swap_notice`). 교체가 올랐으면 그 대화에 늦은 결과로 알린다. 봉인 전 검사나 교체 뒤 부팅이 실패했고 현역과 정본의 차이가 그 턴들의 확정 변경뿐이면 워커가 정본을 턴 전 내용으로 되돌려 각인한다(바깥 변경이 섞였으면 건드리지 않고 사실만 알린다). 자동으로 이어 도는 턴은 없다 — 운영에서의 확인과 재시도는 다음 턴의 일이다.
+- **기계 안전판**은 평소 것 그대로다: 깨진 파이썬 파일은 쓰이기 전에 거절(`write_gate.content_refusal`), 세대 봉인 때 구문 검사, 교체 뒤 부팅 실패는 직전 세대 자동 복구(technical.md '재기동 조율'), 주간 미커밋 순찰(`scripts/check_red_drift.py`).
 
-### ★일반 원칙 둘 (이 경로가 가르쳐 준 것)
+### ★일반 원칙 (이 경로가 가르쳐 준 것)
 
 1. **자기 죽음 이후에 실행돼야 하는 단계는, 죽음을 넘는 프로세스가 소유한다.**
-   옛 keeper 규약("작업 전 표식 세우고, 작업 후 지운다")은 자기수리에서 **원리적으로 완주 불가**였다 — backend 를 고치는 시스템 AI 는 그 backend 안에서 살아서, 편집이 부른 리로드가 회수 단계를 실행할 턴을 죽인다(실측: 표식이 남아 감시가 몇 시간 멎음). 2026-08-17 개정에서 표식은 **기계 소유**가 됐다: 쓰기 직전 자동으로 서고(내용이 소유자 표시이자 심장박동), 회수는 워치독이 어느 결말에서든 하고, 놓쳐도 keeper 가 `PAUSE_TTL` 900초 만료로 감시를 재개한다. → 평범한 `backend/*.py` 편집엔 **이제 아무 의례도 필요 없다**.
-   **2026-09-11 R0/R1(`6c07cdbc`·`b32e563a`) — 죽음을 넘는 프로세스가 하나로 모였다.** keeper 의 감시 루프·부팅 유예·`PAUSE_TTL` 은 은퇴했고(`scripts/backend_keeper.sh` 는 `api.py serve` 를 exec 하는 호환 입구일 뿐 아무것도 이를 띄우지 않는다), uvicorn 자동 리로드도 껐다(`reload=False`). 접수 차단·종료 대기·preflight·재기동·RED 복구를 **한 현역 제어자**(`backend/services/restart_controller.py`)가 소유하고, 진입점(`backend/api.py` CLI `start|serve|restart|shutdown|status|wait` · `start.sh` · Electron `backend-process.js` · keeper 셸)은 전부 같은 계약으로 합류한다. 실제 일의 접수·해제는 `runtime_work.WorkRegistry` 한 RLock 안에서 이루어지고(파일 표식 TTL 이 차단을 풀지 않는다), 사망 판정은 `restart_process` 의 **PID+출생 신원**으로만 한다 — macOS 는 NTP 보정 전 커널 출생값을 써야 한다, `psutil` 표시값으로 판정하면 시계 보정 뒤 살아 있는 워커가 종료 대상에서 빠진다(`8bdab5b2`, `docs/RESTART_CLOCK_IDENTITY_2026_09_12.md`). 상주 서비스(AnyIO 풀·tqdm 모니터·Playwright 드라이버·자동 종료 타이머의 대기)는 미완료 작업으로 세지 않되 프로세스 영수증은 남긴다(`dc23d304`, `docs/RUNTIME_SERVICE_LIFETIME_2026_09_12.md`). 제어 상태는 `data/restart_control/`(원자 교체+fsync·커널 파일 잠금·비밀 포함이라 git 제외). 정본 `docs/RESTART_COORDINATION_DESIGN_2026_09_11.md` §9, 진입점 지도·운영 명령은 technical.md.
-   **2026-10-27 세대 전환(docs/SELF_REPAIR_SYSTEM_REDESIGN_2026_10_27.md) — 죽음을 넘는 프로세스가 *불변 판본*을 띄운다.** 워커는 가변 checkout 이 아니라 봉인 세대(`generation_store`)에서 돌고, 편집은 현역 바이트를 바꾸지 못한 채 다음 후보가 된다. 교체 전 실패는 현역 유지, 교체 후 실패는 직전 세대 복구, 자기수리 반영은 현역을 살려 둔 채 정본 반영·각인 뒤 그 정본의 세대로 교체(`PUBLISHING`). 제어자도 검증된 기반 사본(`control_base`)에서 돌아 자기 갱신에 복구 경로가 남고, 수리 한 건의 단계·소유자·다음 행동은 root 원장(`repair_root`) 하나가 쓴다.
-2. **죽음을 넘긴 판정은 다음 턴의 입이 닫는다.**
-   수리의 성패는 자기 턴이 죽은 뒤에 난다 — 워치독이 `result.json` 에 적지만 읽는 쪽이 없어서 "성공한 수리"와 "그냥 멎은 수리"가 사용자 자리에서 구별되지 않았다. `red_report.py` 가 미보고 판정을 회수해 다음 턴 0단계 연상에 `<repair_outcome>` 으로 얹는다(없으면 0토큰·한 번만). **누구의 입이 닫는가 = 수리한 그 에이전트**(2026-08-25 사용자 확정) — 주인 열쇠(`red_report.owner_key`, 시스템 AI 는 예약 id 하나로 접는다)를 쓰기 시점에 원장(manifest·session)에 박고 회상이 자기 것만 줍는다. 회수는 한 번뿐이라, 남이 먼저 주우면 표식만 찍히고 명령한 창에서는 영영 안 보인다.
-3. **'누가 도는가'는 원장 한 벌에만 묻지 않는다 — 그 한 벌은 지워질 수 있다.**
-   지연 적용은 "열린 주행기록(`ended_at IS NULL`)이 곧 도는 턴"이라는 표식 하나에 기대고 있었다. 그런데 그 표식을 세우는 고아 회수가 *시간 순서*로 판정했다 — "나보다 먼저 시작된 미종료 행은 죽은 턴". 그 전제는 서버 진입점에서만 참이라, 살아 있는 몸 곁에서 뜬 임시 프로세스(라이브 데이터 경로를 물려받은 프로브·스크립트)가 같은 배선을 부르자 **도는 턴의 표식을 지웠고**, 적용은 "열린 턴 없음"으로 읽고 그 턴 위에 썼다 — 리로드가 그 턴을 끊었다.
-   ⇒ ①회수 판정을 추정(시간)에서 실측(**행의 주인이 살아 있는가**, `episode_log.owner`=pid:시작시각)으로 옮기고, ②적용은 원장이 침묵할 때 **몸에게 직접 묻는다**(`/health` 의 `live_turns` — 그 워커가 지금 열어 둔 턴). ③되돌릴 수 없는 부팅 부작용(완료 task 정리)은 **부팅 주체만** 한다(이미 도는 백엔드가 있으면 건너뛰고, 건너뛴 사실을 말한다).
-   판정 불능은 어느 층에서도 '없음'으로 뭉개지 않는다 — 도장을 못 읽으면 살아 있다고 보고, 몸이 `live_turns` 를 모르면 다시 묻는다. **틀린 대기가 틀린 쓰기보다 언제나 싸다.**
-   R0(`6c07cdbc`)가 여기에 **관측 불능**을 값으로 새겼다: `/health` 의 `live_turns` 곁에 `live_turns_observation=known|unknown` 을 더해, 관측 예외로 비어 버린 목록을 '턴 없음'으로 못 읽게 했다(리로드·RED 프로브는 unknown 을 UNKNOWN 으로 읽고 보류). R1 의 `/runtime/status` 는 원장에 활성 에피소드가 있는데 등록된 실행 소유자가 없으면 UNKNOWN 이고, 관측 실패로 산 프로세스를 죽이지 않으며 강제 정책은 명시 요청에만 있다 — 이 원칙의 기계 집행.
-
-4. **선언에 없는 조건은 조건이 아니다 — 그리고 표면이 하나 갈라지면 선언 전체가 그 표면에서 무효다.**
-   헌법은 한도를 셋으로 선언했는데(사람 명령·최고 모델·의식 각성) 같은 커밋의 코드는 넷을 걸었다 — `is_system_ai and origin == 'user'`. 넷째는 어디에도 선언된 적이 없고, 하필 헌법이 **정당한 진입점으로 이름 붙인** "에이전트 명령 HTTP"(폰 원격런처 → 프로젝트 에이전트)를 배제했다. 사람이 명령했느냐(`origin`)와 누가 실행하느냐(`is_system_ai`)는 다른 축인데 코드만 축을 하나 더 갖고 있었다.
-   그 위에 표면 하나가 파이프라인을 우회했다: `api_agents._run_agent_command` 만 `cognitive_stream` 을 건너뛰고 AI 를 직접 불러, **분류·의식·모델 승격·그랜트가 통째로 없는 턴**을 만들었다. 실측(ep1915, 2026-08-24): 사용자가 `#repair` 를 붙였는데 그 턴의 로그에 `[무의식] 분류` 가 0줄이고 RED 가 "REPAIR 경로로 발급된 적이 없습니다"로 거절했다 — 사용자는 태그를 붙였고, 그 표면에는 태그를 읽는 코드가 없었다.
-   ⇒ 조건은 정본(커밋·이 문서)으로 되돌리고, 표면 포크는 **관문**으로 잠갔다(`test_user_surface_pipeline`: `set_task_origin("user")` 를 세우는 함수는 자기 호출 그래프 안에서 `cognitive_stream` 에 닿아야 한다). 사람이 고른 grep 은 반드시 샌다 — 부류는 관문이 지킨다.
-
-5. **보호 구역의 판정은 판정자의 집이 아니라 과녁의 뿌리에서 유도한다.**
-   RED 판정(`backend/`·`data/packages/`)이 *로드된 게이트 사본의 집*에 고정돼 있어서, 라이브 게이트에게 `.worktrees/…/frontend/` 는 RED 가 아니었다 — 회귀 시험이 워크트리의 `frontend/index.html` 을 실제로 덮어썼다. 격리 사본은 apply 로 라이브가 될 원본이라, **여기가 오염되면 검증을 통과한 척하는 코드가 라이브로 간다**. 거울상도 같이 나왔다: 워크트리 게이트에게는 본체 `backend/` 가 RED 가 아니어서 격리 안 코드가 절대경로로 기질을 그랜트 없이 쓸 수 있었다.
-   ⇒ `red_zone_family.py` 가 기준 루트를 **과녁 경로에서** 유도한다. 본체와 그 git 워크트리(`.git` 파일 → 본체 `.git/worktrees`)는 **한 가족**이고, `backend/`·`frontend/` 이름만 같은 남의 저장소는 종전대로 허용이다. 게이트 자신은 가족 판정 *이전에* 항상 보호된다. 가드 `test_red_zone_body_family.py` F1~F6(네 방향 종단).
-
-6. **부류를 이름 열거로 막으면 반드시 샌다 — 자연 작명을 부류로 덮어라.**
-   2026-08-23 에 `test_*.py` 신규 생성의 리로드 절단을 이름 열거로 봉했는데, 08-27 에 같은 부류가 **다른 이름으로 재발**했다: 수리 턴이 만든 실측 사본(선행 밑줄 하나로 시작하는 스크래치 이름)이 리로드를 불러 그 턴 자신을 apply 전에 절단하고 좌초시켰다. 열거 대신 스크래치의 자연 작명(선행 밑줄 하나)을 부류로 덮었다 — `_[!_]*.py`(`[!_]` 가 `__init__.py` 같은 산 배관을 지킨다). ★**제외 목록은 uvicorn 부팅 때 읽힌다** — 재기동 전의 몸은 옛 목록으로 판단한다. 그리고 가드는 선언(fnmatch)이 아니라 **실판정자**(설치본 uvicorn FileFilter, `pathlib.match`)로 종단 실측해야 한다. 둘의 의미론이 업그레이드로 갈리면 선언만 초록인 채 샌다.
-
-7. **수리 교리는 소비처에 둔다 — 경계는 범위가 아니라 원인 사슬(2026-09-02).**
-   실행자가 받는 것은 의식의 task_framing 뿐이라, 의식 프롬프트에만 적힌 교리는 병목을 지나며 접히고 실행자 base 프롬프트의 "요청 밖 개선 금지"만 온전히 도달했다 — 결과가 "뿌리는 범위 밖이라 안 고침 + 고칠까요?". 그랜트가 살아 있는 턴에는 `fragments/13_repair.md` 가 turn_context 로 실행자에 직접 실린다: 수리 단위=원인(사슬 위면 명령 안, 값 보정·예외 삼키기·특례 분기=미룸) · '명령 밖'=사슬 밖 · 되묻기=정책 변경·파괴적 변경 둘뿐 · 보고 형식 [증상→원인 사슬→고친 자리→손대지 않은 것→적용 상태]. 필요한 수리 결과는 실행 메모 criteria로 전달하며 최종 평가자는 사용자 원래 목표와 최종 결과를 비교한다. 보고 형식을 별도 합격 조건으로 만들지 않는다.
-
-상세: `docs/SELF_MODIFICATION_SAFETY_DESIGN.md`
+   backend 를 고치는 에이전트는 그 backend 안에서 산다 — 편집이 부른 재기동이 뒷단계를 실행할 턴을 죽인다. 그래서 접수 차단·종료 대기·세대 봉인·교체·복구는 한 현역 제어자(`backend/services/restart_controller.py`)가 소유하고, 워커는 가변 checkout 이 아니라 **봉인 세대**(`generation_store`)에서 돈다(2026-10-27). 편집은 현역 바이트를 바꾸지 못한 채 다음 후보가 될 뿐이고, 교체 전 실패는 현역 유지, 교체 후 실패는 직전 세대 복구다. 제어자도 검증된 기반 사본(`control_base`)에서 돈다. 한 길 설계는 이 위에 선다 — 턴은 교체 전에 끝나고, 교체 결과는 죽음을 넘은 쪽(새 워커)이 알린다.
+2. **'누가 도는가'는 원장 한 벌에만 묻지 않는다 — 그 한 벌은 지워질 수 있다.**
+   회수 판정은 추정(시간)이 아니라 실측(**행의 주인이 살아 있는가**, pid+출생 신원)으로 하고, 원장이 침묵하면 몸에게 직접 묻는다(`/health`의 `live_turns`, 관측 불능은 `unknown`). 판정 불능은 어느 층에서도 '없음'으로 뭉개지 않는다. **틀린 대기가 틀린 쓰기보다 언제나 싸다.**
+3. **선언에 없는 조건은 조건이 아니다 — 그리고 표면이 하나 갈라지면 선언 전체가 그 표면에서 무효다.**
+   사람이 명령했느냐(`origin`)와 누가 실행하느냐는 다른 축이다. 조건은 정본에 선언된 것만 걸고, 표면 포크는 관문으로 잠근다(`test_user_surface_pipeline`). 사람이 고른 grep 은 반드시 샌다 — 부류는 관문이 지킨다.
+4. **보호 구역의 판정은 판정자의 집이 아니라 과녁의 뿌리에서 유도한다.**
+   쓰기 관문은 호출자의 위치가 아니라 과녁이 속한 몸에서 판정한다(`write_gate.locate`). 본체와 그 git 워크트리는 한 가족이고, 이름만 같은 남의 저장소는 가족이 아니다.
+5. **규칙을 쌓아 사고를 막지 않는다(2026-12-03).**
+   수리 경로의 실패는 사본·영수증·적용 예약·이어 돌기 같은 층이 서로의 예외를 낳으며 쌓인 데서 나왔다. 자기수리 사고에는 관문·원장을 더하지 않고, 경로를 평소 길에 합쳐 층 자체를 없앤다.
 
 ## 표준 코어 vs 사용자 경계 (설치·업데이트 이음매)
 
@@ -626,21 +605,20 @@ IndieBiz OS는 **표준 코어**(IBL 문법 + 기능어 노드 + 백엔드/프�
 
 ## 시스템 통계
 
-> 아래 마커 구간은 `scripts/build_ibl_nodes.py`가 레지스트리 실측과 `docs/generated_templates/`의 편집 원문으로 통째 재생성한다(손 수정 금지). 설명을 바꾸려면 템플릿·설명 원문을 편집한 뒤 빌드한다. 마커 밖 항목(프로젝트·해마 등 런타임 수치)은 날짜를 달아 손으로 갱신.
+> 아래 마커 구간은 `scripts/build_ibl_nodes.py`가 레지스트리 실측과 `docs/generated_templates/`의 편집 원문으로 통째 재생성한다(손 수정 금지). 설명을 바꾸려면 템플릿·설명 원문을 편집한 뒤 빌드한다. 마커 밖 항목(프로젝트 등 런타임 수치)은 날짜를 달아 손으로 갱신.
 
 <!-- IBL_STATS:START -->
-- 도구 패키지: **51개** (+ 백엔드 extensions **5개**), IBL: **6노드 171 액션** (sense 39·self 58·limbs 13·others 20·engines 19·table 22)
-- backend **.py 730개**(test 제외, git 추적 기준) — 층 디렉토리 `base 123 · datastore 102 · ibl 100 · cognition 104 · services 116 · surface 106`(+ common 33·providers 16·channels 4·drivers 3). 가이드 **112개**(guide_db 등록 **105**)
-- op 분기 액션 **86개** — 핸들러 구현은 전부 `_OP_DISPATCHERS` 표준(**34개 패키지**, 나머지는 패키지 밖 backend-native), `--check` 가 src↔tool.json↔handler 를 AST 정확 비교. 부작용 여부는 통화(`returns`)에서 분리된 `side_effect:` 선언(true 59·false 23·미선언 89)
+- 도구 패키지: **47개** (+ 백엔드 extensions **5개**), IBL: **6노드 170 액션** (sense 39·self 58·limbs 13·others 20·engines 18·table 22)
+- backend **.py 686개**(test 제외, git 추적 기준) — 층 디렉토리 `base 117 · datastore 91 · ibl 101 · cognition 90 · services 116 · surface 104`(+ common 33·providers 16·channels 4·drivers 3). 가이드 **110개**(guide_db 등록 **104**)
+- op 분기 액션 **86개** — 핸들러 구현은 전부 `_OP_DISPATCHERS` 표준(**33개 패키지**, 나머지는 패키지 밖 backend-native), `--check` 가 src↔tool.json↔handler 를 AST 정확 비교. 부작용 여부는 통화(`returns`)에서 분리된 `side_effect:` 선언(true 59·false 23·미선언 88)
 <!-- IBL_STATS:END -->
 - 활성 프로젝트: 24개 (시스템 프로젝트 수동모드·앱모드 포함), 에이전트 33개 (2026-10-04 실측)
-- 해마 코퍼스 **3,746 용례** (2026-10-04 실측 — 라이브 수치는 조종실·memory.md)
 - 등록 스크립트 `data/scripts/`(`registry.yaml` + .py) — 어휘가 아닌 절차의 거처. 개수는 레지스트리가 정본이다.
 
 ## 참조
 
 - IBL 명세: `data/system_docs/ibl.md`
-- 실행기억 & 해마: `data/system_docs/memory.md`
+- 기억 체계: `data/system_docs/memory.md`
 - 패키지 가이드: `data/system_docs/packages.md`
 - 설계 철학 (백서): `WHITEPAPER.md`
 

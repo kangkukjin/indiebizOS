@@ -1,6 +1,7 @@
 {
   "_comment": "표준 코어 경계의 단일 진실. build_core_manifest.py 가 git 추적 집합에서 파생. 손으로 편집 금지.",
   "generated_from": "git ls-files",
+  "edition_locations": 1,
   "core": {
     "packages": {
       "tools": [
@@ -35,17 +36,13 @@
         "media_producer",
         "memory",
         "music-player",
-        "nodejs",
         "notebook",
         "pc-manager",
         "photo-manager",
         "public-files",
-        "publishing",
-        "python-exec",
         "radio",
         "real-estate",
         "record-ops",
-        "remotion-video",
         "shopping-assistant",
         "startup",
         "study",
@@ -126,7 +123,6 @@
       "보고서HTML.py",
       "빌드검증.py",
       "샘플_폴더용량.py",
-      "수리적용상태.py",
       "슬라이드틀적용.py",
       "시험.py",
       "압축.py",
@@ -180,7 +176,11 @@
   },
   "retired": {
     "packages.tools": [
-      "python-runtime"
+      "nodejs",
+      "publishing",
+      "python-exec",
+      "python-runtime",
+      "remotion-video"
     ],
     "packages.extensions": [],
     "instruments": [
@@ -194,6 +194,7 @@
       "judgment_idioms.py",
       "test_judgment_idioms.py",
       "world_map_lookup.py",
+      "수리적용상태.py",
       "폴더조사.py"
     ],
     "vocab_fragments": []

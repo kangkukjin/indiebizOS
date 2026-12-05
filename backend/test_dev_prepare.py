@@ -1,4 +1,4 @@
-"""개발준비의 실제 사본 신원, 변경 감지 및 실패 입력 계약."""
+"""개발준비의 저장소 신원, 변경 감지 및 실패 입력 계약."""
 import boot_paths  # noqa: F401
 import hashlib
 import importlib.util
@@ -13,18 +13,18 @@ prepare = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(prepare)
 
 
-def test_prepare_observes_actual_candidate_and_existing_owners():
+def test_prepare_observes_actual_files_and_their_write_boundary():
     path = 'data/scripts/dev_prepare.py'
     result = prepare.prepare({'files': [path]})
     assert Path(prepare.__file__).resolve() == ROOT / path
     assert result['identity']['workspace'] == str(ROOT)
     assert result['identity']['files'][path]['sha256'] == hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
-    assert result['items'][0]['owner'] == prepare.describe(path)
+    assert result['items'][0]['boundary'] == {'protected': None, 'sealed': False, 'owner_only': False}
+    sealed = prepare.prepare({'files': ['backend/base/program_boundary.py']})['items'][0]['boundary']
+    assert sealed['sealed'] and sealed['owner_only'] and sealed['protected'] == 'write gate'
     assert result['tests']['owner'] == 'scripts/select_tests.py'
     assert result['tests']['pytest_args']
     assert result['stable']
-    assert any('SOURCE_ROOTS' in row['reason'] for row in result['unknown'])
-    assert not result['source_complete']
 
 
 @pytest.mark.parametrize('files', [None, [], ['../outside.py'], ['/tmp/outside.py'], [42]])
@@ -49,7 +49,7 @@ def test_outside_symlink_is_rejected(tmp_path):
     outside = tmp_path / 'outside.py'
     outside.write_text('VALUE = 1\n')
     (workspace / 'linked.py').symlink_to(outside)
-    with pytest.raises(ValueError, match='사본 밖'):
+    with pytest.raises(ValueError, match='저장소 밖'):
         prepare.prepare({'files': ['linked.py']}, root=workspace)
 
 

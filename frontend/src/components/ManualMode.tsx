@@ -5,7 +5,7 @@
  * 감독·개입하는 주권 기관이라는 승격을 반영한다(내부 탭 키는 'manual' 유지).
  *
  * 트릴레마에서 표현력+주권을 갖고 속도를 지불하는 면. 인간이 에이전트 루프를 대체한다:
- *   1) 의도 입력  → 2) 경량 모델이 해마에 기대 IBL로 번역  → 3) 효과(dry-run)로 검수·편집
+ *   1) 의도 입력  → 2) 경량 모델이 IBL로 번역  → 3) 효과(dry-run)로 검수·편집
  *   → 4) 되돌릴 수 있음을 믿고 실행.
  *
  * 모델은 선장이 아니라 컴파일러다. 번역만 하고, 지능은 언어(IBL)에 쌓인다.
@@ -76,30 +76,6 @@ function SafetyBadge({ safety }: { safety: IblSafety }) {
   );
 }
 
-interface ParsedRef {
-  intent: string;
-  code: string;
-  score: string;
-  successRate: string;
-}
-
-/** 해마 참조 XML(<ibl_references><ref .../></ibl_references>)을 가볍게 파싱. */
-function parseReferences(xml: string): ParsedRef[] {
-  if (!xml) return [];
-  try {
-    const doc = new DOMParser().parseFromString(xml, 'text/xml');
-    return Array.from(doc.querySelectorAll('ref')).map((el) => ({
-      intent: el.getAttribute('intent') || '',
-      // 코드는 CDATA 본문(2026-08-22) — 속성 code= 는 옛 형식 호환용 폴백.
-      code: el.getAttribute('code') || (el.textContent || '').trim(),
-      score: el.getAttribute('score') || '',
-      successRate: el.getAttribute('success_rate') || '',
-    }));
-  } catch {
-    return [];
-  }
-}
-
 /** 복사 버튼 — Electron에서 <pre> 등 비입력 영역은 Cmd/Ctrl+C가 안 먹으므로 clipboard API로 직접 복사 */
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -155,15 +131,10 @@ export default function ManualMode() {
 
   const [intent, setIntent] = useState('');
   const [iblCode, setIblCode] = useState('');
-  const [refs, setRefs] = useState<ParsedRef[]>([]);
-  const [showRefs, setShowRefs] = useState(false);
   const [validation, setValidation] = useState<IblValidateResult | null>(null);
   const [execResult, setExecResult] = useState<string | null>(null);
-  const [learnableRun, setLearnableRun] = useState<{code: string; taskRef: Record<string, unknown>} | null>(null);
   const [confirmSideEffect, setConfirmSideEffect] = useState(false);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
-  const [learned, setLearned] = useState(false);          // 사용자가 이 결과를 학습시켰음
-  const [distilling, setDistilling] = useState(false);    // 학습(증류) 진행 중
 
   const [translating, setTranslating] = useState(false);
   const [validating, setValidating] = useState(false);
@@ -282,12 +253,11 @@ export default function ManualMode() {
     }
   }, []);
 
-  // IBL 코드가 바뀌면 자동으로 효과를 다시 미리보고, 부작용 확인·학습 표시는 리셋한다
+  // IBL 코드가 바뀌면 자동으로 효과를 다시 미리보고, 부작용 확인은 리셋한다
   useEffect(() => {
     ++validationGeneration.current;
     setValidation(null);
     setConfirmSideEffect(false);
-    setLearned(false);
     if (validateTimer.current) clearTimeout(validateTimer.current);
     if (!iblCode.trim()) {
       setValidation(null);
@@ -308,9 +278,6 @@ export default function ManualMode() {
     try {
       const res = await api.translateToIBL(intent);
       setIblCode(res.ibl_code);
-      const parsed = parseReferences(res.references);
-      setRefs(parsed);
-      setShowRefs(false);
     } catch (e) {
       setErr(e instanceof Error ? e.message : '번역 실패');
     } finally {
@@ -322,8 +289,6 @@ export default function ManualMode() {
   const handleClear = () => {
     setIntent('');
     setIblCode('');
-    setRefs([]);
-    setShowRefs(false);
     setValidation(null);
     setExecResult(null);
     setErr(null);
@@ -334,22 +299,15 @@ export default function ManualMode() {
     if (!iblCode.trim()) return;
     setErr(null);
     setExecResult(null);
-    setLearnableRun(null);
-    setLearned(false);
     setExecuting(true);
     try {
       const res = await api.executeIBL(iblCode, MANUAL_PROJECT_ID, ".", true);
       setExecResult(typeof res === 'string' ? res : JSON.stringify(res, null, 2));
-      const outcome = res as {success?: boolean; error?: string; executed?: boolean; source_complete?: boolean; task_ref?: Record<string, unknown>} | null;
+      const outcome = res as {success?: boolean; error?: string; executed?: boolean; source_complete?: boolean} | null;
       const outcomeError = iblOutcomeError(outcome);
       const ok = outcomeError === null;
       if (outcomeError) setErr(outcomeError);
-      if (outcome?.success === true && outcome.executed === true && ok && outcome.task_ref) {
-        setLearnableRun({code: iblCode, taskRef: outcome.task_ref});
-      }
       setHistory((h) => [{ intent, code: iblCode, ok }, ...h].slice(0, 8));
-      // 자동 학습하지 않는다 — '실행 성공'은 '결과가 좋다'가 아니다.
-      // 사용자가 결과를 보고 만족하면 '학습' 버튼으로 직접 증류한다(handleLearn).
     } catch (e) {
       setErr(e instanceof Error ? e.message : '실행 실패');
       setHistory((h) => [{ intent, code: iblCode, ok: false }, ...h].slice(0, 8));
@@ -405,26 +363,6 @@ export default function ManualMode() {
       setErr(e instanceof Error ? e.message : '설명 감사 실행 실패');
     } finally {
       setDescAuditing(false);
-    }
-  };
-
-  // 학습(증류) — 사용자가 결과를 인정했을 때만 명시적으로 호출. intent가 있어야 함.
-  const handleLearn = async () => {
-    if (!intent.trim() || !iblCode.trim() || distilling || learned) return;
-    if (!learnableRun || learnableRun.code !== iblCode) {
-      setErr('현재 원문을 실행하고 완료된 결과를 확인한 뒤 학습하세요.');
-      return;
-    }
-    setDistilling(true);
-    try {
-      // 사용자가 직접 인정한 예시이므로 임계값에 막히지 않게 강제 학습(top_score=0)
-      const d = await api.distillIBL(intent.trim(), iblCode, learnableRun.taskRef, 0);
-      if (d.distilled) setLearned(true);
-      else setErr(d.reason || '학습할 수 없습니다.');
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : '학습 실패');
-    } finally {
-      setDistilling(false);
     }
   };
 
@@ -827,29 +765,6 @@ export default function ManualMode() {
               spellCheck={false}
               className="w-full px-3 py-2.5 rounded-xl border border-stone-300 bg-stone-900 text-emerald-200 font-mono text-[13px] leading-relaxed focus:outline-none focus:ring-2 focus:ring-stone-500 resize-none"
             />
-
-            {/* 번역 근거 (해마 용례) — 펼쳐서 학습 */}
-            {refs.length > 0 && (
-              <div>
-                <button
-                  onClick={() => setShowRefs((v) => !v)}
-                  className="text-xs text-stone-400 hover:text-stone-600 flex items-center gap-1"
-                >
-                  <BookOpen size={12} />
-                  번역 근거 {refs.length}개 {showRefs ? '접기' : '보기'}
-                </button>
-                {showRefs && (
-                  <div className="mt-1.5 space-y-1">
-                    {refs.map((r, i) => (
-                      <div key={i} className="px-3 py-2 rounded-lg bg-white/70 border border-stone-200 text-xs">
-                        <div className="text-stone-500">{r.intent}</div>
-                        <code className="text-stone-700 break-all">{r.code}</code>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
           </div>
         )}
 
@@ -947,31 +862,11 @@ export default function ManualMode() {
           <div className="space-y-1.5">
             <div className="flex items-center gap-2">
               <span className="text-xs text-stone-400">실행 결과</span>
-              {learned && (
-                <span className="inline-flex items-center gap-1 text-[11px] text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded">
-                  <BookOpen size={11} /> 해마에 학습됨
-                </span>
-              )}
               <div className="ml-auto"><CopyButton text={execResult} /></div>
             </div>
             <pre className="px-3 py-2.5 rounded-xl bg-white border border-stone-200 text-stone-700 text-xs whitespace-pre-wrap break-words max-h-80 overflow-y-auto">
               {execResult}
             </pre>
-
-            {/* 학습은 자동이 아니다 — 결과가 만족스러울 때만 사용자가 직접 가르친다 */}
-            {!learned && intent.trim() && (
-              <div className="flex items-center gap-2 pt-0.5">
-                <button
-                  onClick={handleLearn}
-                  disabled={distilling || executing || !learnableRun || learnableRun.code !== iblCode}
-                  className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs flex items-center gap-1.5 disabled:opacity-40 hover:bg-indigo-500 transition"
-                >
-                  {distilling ? <Loader2 size={13} className="animate-spin" /> : <BookOpen size={13} />}
-                  이 결과가 좋으면 학습
-                </button>
-                <span className="text-[11px] text-stone-400">"{intent.trim()}" → 이 IBL을 해마에 가르칩니다</span>
-              </div>
-            )}
           </div>
         )}
 
@@ -997,7 +892,7 @@ export default function ManualMode() {
           </div>
         )}
 
-        {/* 기억 회상 검증 — 에이전트 0단계(연상)가 주입할 기억(실행기억·심층·포식·디스크골격)을
+        {/* 기억 회상 검증 — 에이전트 0단계(연상)가 주입할 기억(심층·일화·가이드 목차·디스크골격)을
             실행 없이 미리 본다. 번역기와 같은 형식: 입력 → [회상] → 채널별 원문 표시(가공 없음). */}
         <div className="space-y-3 pt-3 border-t border-stone-200">
           <div className="flex items-center gap-2 text-stone-500">
@@ -1027,16 +922,8 @@ export default function ManualMode() {
 
           {recallResult && (
             <div className="space-y-2">
-              {/* 요약 칩 — 해마 최고점수와 top 용례, 총 주입량 */}
+              {/* 요약 칩 — 총 주입량 */}
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-500">
-                <span className={`px-2 py-0.5 rounded ${
-                  recallResult.top_score >= 0.85 ? 'bg-emerald-50 text-emerald-700' : 'bg-stone-100 text-stone-600'
-                }`}>
-                  해마 최고점수 {(recallResult.top_score * 100).toFixed(1)}%
-                </span>
-                {recallResult.top_code && (
-                  <code className="text-stone-400 truncate max-w-[50%]">{recallResult.top_code}</code>
-                )}
                 <span>주입 {recallResult.total_chars.toLocaleString()}자</span>
               </div>
               {recallResult.sections.map((sec) => (

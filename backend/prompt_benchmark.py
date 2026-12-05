@@ -98,11 +98,6 @@ def get_agent_definitions() -> Dict[str, dict]:
             "system_prompt": load_prompt_file(PROMPTS_DIR / "evaluator_prompt.md"),
             "description": "달성 기준 평가",
         },
-        "경험증류": {
-            "config_name": "lightweight_ai_config",
-            "system_prompt": load_prompt_file(PROMPTS_DIR / "reflection_prompt.md"),
-            "description": "IBL 용례 증류",
-        },
     }
 
 

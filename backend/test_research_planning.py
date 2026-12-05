@@ -130,9 +130,8 @@ def test_revision_keeps_plan_and_rejects_stale_observation(workspace):
     assert Path(first['_research_plan']['path']).read_text() == '실행자의 새 관측'
 
 
-@pytest.mark.parametrize('field', ['needs_clarification', 'needs_repair'])
-def test_clarification_and_repair_do_not_open_plan(workspace, field):
-    out = rp.prepare(None, draft(**{field: True}), '', project_path=workspace)
+def test_clarification_does_not_open_plan(workspace):
+    out = rp.prepare(None, draft(needs_clarification=True), '', project_path=workspace)
     assert '_research_plan' not in out and not (workspace / 'outputs').exists()
 
 

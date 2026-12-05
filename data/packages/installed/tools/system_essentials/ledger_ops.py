@@ -23,8 +23,7 @@ from common.field_path import MISSING, parse_path, walk_path  # 점 경로 해�
 
 
 def _target_path(raw):
-    from thread_context import get_repair_workspace
-    root = Path(get_repair_workspace() or get_base_path()).resolve()
+    root = Path(get_base_path()).resolve()
     s = expand_body_path(str(raw or ""))
     path = Path(s)
     if not path.is_absolute():

@@ -36,7 +36,7 @@ def test_image_cannot_be_locked_by_text_only_context_classification(monkeypatch,
     runner = CognitiveConsciousnessMixin()
     runner._log = lambda *a: None
     history = [{"role": "assistant", "content": "수치를 알려주시면 기록하겠습니다."}]
-    assert runner._decide_request_type("오늘 측정 결과야", 0, "", history, images) == (expected, None)
+    assert runner._decide_request_type("오늘 측정 결과야", history, images) == (expected, None)
     assert len(seen) == 1
     assert json.loads(seen[0])["recent_dialogue"] == history
 

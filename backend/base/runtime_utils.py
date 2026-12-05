@@ -46,8 +46,7 @@ def expand_body_path(raw) -> str:
         return expand(s)
     if s == WORKSPACE_TOKEN or s.startswith(WORKSPACE_TOKEN + "/") or s.startswith(WORKSPACE_TOKEN + "\\"):
         rest = s[len(WORKSPACE_TOKEN):].lstrip("/\\")
-        from thread_context import get_repair_workspace
-        base = Path(get_repair_workspace() or get_base_path())
+        base = Path(get_base_path())
         return str(base / rest) if rest else str(base)
     return os.path.expanduser(s)  # path-ok: 단일 해소점 자신
 
@@ -62,6 +61,13 @@ def get_base_path() -> Path:
     if env_path:
         return Path(env_path)
     return Path(__file__).parent.parent.parent
+
+
+def system_ai_state_root() -> Path:
+    """시스템 AI 상태 루트(data/system_ai_state) 시임. 런타임 상태 루트 환경변수
+    INDIEBIZ_RUNTIME_STATE_DIR 가 있으면 그 아래(회귀 격리, 자식 상속). 시험은 conftest 가 바꾼다."""
+    state = os.environ.get("INDIEBIZ_RUNTIME_STATE_DIR")
+    return Path(state) / "system_ai_state" if state else get_base_path() / "data" / "system_ai_state"
 
 
 def file_resource_identity(path, base=".") -> str:
@@ -115,13 +121,7 @@ def live_state_path(path) -> Path:
 
 def get_code_data_root(root=None) -> Path:
     """Frozen vocabulary/packages, separate from the Windows live-data junction."""
-    if root is None:
-        from program_modules import pinned_root
-        from program_publication import selected
-        root = pinned_root()
-        if root is None:
-            root, _ = selected(get_source_root(), get_code_root())
-    root = Path(root)
+    root = Path(root) if root is not None else get_code_root()
     alternate = root / "_code_data"
     return alternate if alternate.is_dir() else root / "data"
 
@@ -130,23 +130,16 @@ def in_generation() -> bool:
     return bool(os.environ.get("INDIEBIZ_CODE_ROOT"))
 
 
-def uses_program_view() -> bool:
-    # An explicitly selected independent body must not inherit this repository's
-    # publication catalog. A generation keeps its declared code/data split.
-    return in_generation() or (get_base_path().resolve() == get_source_root().resolve()
-        and (get_source_root() / "data/restart_control/programs/modules.json").is_file())
-
-
 def get_installed_packages_root() -> Path:
     """실행이 읽는 설치 패키지 root(data/packages/installed). 세대에서는 봉인 사본, 아니면 데이터 root."""
-    if uses_program_view():
+    if in_generation():
         return get_code_data_root() / "packages" / "installed"
     return get_base_path() / "data" / "packages" / "installed"
 
 
 def get_vocabulary_path() -> Path:
     """실행이 읽는 어휘 사전(data/ibl_nodes.yaml). 쓰기(빌드)는 get_source_root() 아래로 간다."""
-    if uses_program_view():
+    if in_generation():
         return get_code_data_root() / "ibl_nodes.yaml"
     return get_base_path() / "data" / "ibl_nodes.yaml"
 

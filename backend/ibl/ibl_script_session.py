@@ -4,7 +4,7 @@ The registry selects a protocol, never a special script ID or library name.
 Ordinary stdin/stdout scripts keep their existing execution path.
 """
 from pathlib import Path
-from yaml_content import load_yaml
+from script_mutation import registry_view
 from ibl_v2_ir import Fault
 
 PROTOCOL = 'ibl-script-session/1'
@@ -14,11 +14,9 @@ def registration(args):
     from runtime_utils import get_base_path
     if args.get('op', 'run' if args.get('id') else 'list') != 'run':
         return None
-    from thread_context import get_repair_workspace
-    root = Path(get_repair_workspace() or get_base_path()) / 'data/scripts'
+    root = Path(get_base_path()) / 'data/scripts'
     registry_path = root / 'registry.yaml'
-    registry = load_yaml(registry_path.read_text()) if registry_path.exists() else {}
-    registry = registry or {}
+    registry = registry_view(registry_path)
     sid = args.get('id')
     entry = registry.get(sid) if isinstance(sid, str) else None
     if not entry or (entry.get('callable_contract') or {}).get('adapter', {}).get('protocol') != PROTOCOL:
@@ -62,8 +60,6 @@ def invoke(runtime, args, registration, project_path, agent_id, config, node, ac
     if required and required not in local_capabilities():
         raise Fault('SCRIPT_CAPABILITY', '이 몸은 등록 세션 스크립트를 로컬에서 실행할 수 없습니다. 원격 전송하지 않았습니다.', kind='protocol')
     sid, entry, path = registration
-    from thread_context import get_repair_workspace
-    project_path = get_repair_workspace() or project_path
     if args.get('background') or args.get('args_file') or args.get('target'):
         raise Fault('SCRIPT_CAPABILITY', '세션 스크립트는 현재 로컬 IBL의 동기 실행과 명시 args를 사용합니다.', kind='protocol')
     from common.value_semantics import compare_order, order_matches

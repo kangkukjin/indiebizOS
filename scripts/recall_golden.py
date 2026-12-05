@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""연상 회상 고정물 — 정해진 입력 묶음의 회상 산출(블록·반사 신호)을 녹화하고, 구조를 바꾼 뒤 같은 입력으로 대조한다.
+"""연상 회상 고정물 — 정해진 입력 묶음의 회상 산출(블록)을 녹화하고, 구조를 바꾼 뒤 같은 입력으로 대조한다.
 
-왜: 네 기억(실행·심층·포식·세계)의 호출·조립·기록을 공통 흐름으로 옮기는 일은 **동작을 바꾸지 않는 구조 통합**이
-먼저다(2026-09-18 판정). "같은 입력에 같은 후보·같은 순서·같은 주입·같은 반사 판단"을 사람 눈이 아니라 이 파일이
+왜: 기억들(심층·포식·세계)의 호출·조립·기록을 공통 흐름으로 옮기는 일은 **동작을 바꾸지 않는 구조 통합**이
+먼저다(2026-09-18 판정). "같은 입력에 같은 후보·같은 순서·같은 주입"을 사람 눈이 아니라 이 파일이
 증명한다. 녹화는 손대기 *전에* 한다 — 첫 편집이 들어간 뒤의 녹화는 아무것도 증명하지 못한다.
 
     .venv/bin/python3 scripts/recall_golden.py record --label before     # 녹화
@@ -10,7 +10,7 @@
 
 고정물은 심층기억 본문을 담으므로 git 밖(`data/recall_index/golden/`)에 둔다. 인코더·색인은 미리 데워
 백그라운드 적재 창(unavailable/indexing)이 결과를 흔들지 않게 한다. 지연·글자 수는 보고만 하고 판정하지 않는다
-(같은 기계에서도 흔들리는 값) — 판정은 블록 본문과 반사 신호다.
+(같은 기계에서도 흔들리는 값) — 판정은 블록 본문이다.
 """
 import argparse
 import json
@@ -23,12 +23,11 @@ from typing import Any, Dict, List
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend"))
 import boot_paths  # noqa: E402,F401
 
-REFLEX_THRESHOLD = 0.85
 TAG_RE = re.compile(r"<([a-z_]+)\b[^>]*>.*?</\1>", re.DOTALL)
 
 _LONG_DOC = ("도로교통법 개정안에 관한 에세이. " * 60)[:1300]
 
-# 입력 묶음 — 여러 과제와 기억 단서를 담는다(실행·심층·포식 단서·후속·수리 단서·긴 문서·잡담).
+# 입력 묶음 — 여러 과제와 기억 단서를 담는다(심층·세계·포식 단서·후속·수리 단서·긴 문서·잡담).
 CASES: List[Dict[str, Any]] = [
     {"id": "ibl_schedule", "message": "오늘 일정 알려줘", "history": []},
     {"id": "ibl_report", "message": "AI 동향 보고서 만들어줘", "history": []},
@@ -72,8 +71,6 @@ def _runner():
 def _warm(runner) -> Dict[str, str]:
     """인코더·색인을 그 자리에서 올린다. 회상 경로는 백그라운드 적재라 첫 호출이 빈손일 수 있다."""
     status = {}
-    from ibl_usage_db import IBLUsageDB
-    status["hippocampus"] = "ready" if IBLUsageDB._load_model_sync() else "absent"
     import tree_recall
     status["encoder"] = "ready" if tree_recall.ensure_model(block=True) else "absent"
     try:
@@ -100,16 +97,13 @@ def _blocks(text: str) -> Dict[str, str]:
 
 
 def collect(runner, message: str, history: list) -> Dict[str, Any]:
-    """한 입력의 회상 산출. 파이프라인이 실제로 밟는 순서 그대로: 1상(반사 전) → 2상(request_type 뒤, 여기선 THINK 고정)."""
+    """한 입력의 회상 산출. 파이프라인이 실제로 밟는 순서 그대로: 연상 → request_type 뒤 배치(여기선 THINK 고정)."""
     t0 = time.monotonic()
     recall = runner._associate(message, history=history, channel="pipeline")
-    reflex = {"score": round(float(recall.reflex.score or 0.0), 4), "code": recall.reflex.code or ""}
     recall.route(request_type="THINK")
     text = recall.text()
     ms = round((time.monotonic() - t0) * 1000)
     return {
-        "reflex": reflex,
-        "reflex_fires": bool(reflex["score"] >= REFLEX_THRESHOLD and reflex["code"]),
         "text": text,
         "blocks": _blocks(text),
         "chars": len(text),
@@ -125,8 +119,7 @@ def record(label: str) -> str:
     for c in CASES:
         r = collect(runner, c["message"], c["history"])
         out["cases"][c["id"]] = r
-        print(f"  {c['id']:<14} reflex={r['reflex']['score']:.3f}{'★' if r['reflex_fires'] else ' '} "
-              f"blocks={','.join(r['blocks'].keys()) or '-'} chars={r['chars']} ms={r['ms']}")
+        print(f"  {c['id']:<14} blocks={','.join(r['blocks'].keys()) or '-'} chars={r['chars']} ms={r['ms']}")
     path = os.path.join(_golden_dir(), f"{label}.json")
     with open(path, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=1)
@@ -142,7 +135,7 @@ def check(label: str) -> int:
     warm = _warm(runner)
     print("데우기:", json.dumps(warm, ensure_ascii=False))
     failures = 0
-    print(f"{'case':<14} {'reflex':>8} {'chars(전→후)':>16} {'ms(전→후)':>14}  판정")
+    print(f"{'case':<14} {'chars(전→후)':>16} {'ms(전→후)':>14}  판정")
     for c in CASES:
         g = golden["cases"].get(c["id"])
         if g is None:
@@ -151,8 +144,6 @@ def check(label: str) -> int:
             continue
         r = collect(runner, c["message"], c["history"])
         problems = []
-        if r["reflex"] != g["reflex"]:
-            problems.append(f"반사 {g['reflex']} → {r['reflex']}")
         if r["text"] != g["text"]:
             gb, rb = g["blocks"], r["blocks"]
             for tag in sorted(set(gb) | set(rb)):
@@ -164,7 +155,7 @@ def check(label: str) -> int:
                 problems.append("태그 밖 텍스트 변경")
         verdict = "OK" if not problems else "✗ " + "; ".join(problems)
         failures += bool(problems)
-        print(f"{c['id']:<14} {r['reflex']['score']:>8.3f} {g['chars']:>7}→{r['chars']:<8} {g['ms']:>6}→{r['ms']:<7} {verdict}")
+        print(f"{c['id']:<14} {g['chars']:>7}→{r['chars']:<8} {g['ms']:>6}→{r['ms']:<7} {verdict}")
     print("결과:", "동일" if not failures else f"불일치 {failures}건")
     return 1 if failures else 0
 

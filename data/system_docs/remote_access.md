@@ -279,7 +279,7 @@ Cloudflare 발급(`cdn_provision`)은 터널뿐 아니라 R2 캐시 Worker 까�
 | `/launcher/auth/session` | GET | - | 이 요청이 외부인지·세션이 유효한지 판정만 반환 |
 | `/launcher/lite` | GET | - | 구형 기기용 경량 셸(ES5+XHR) — 데이터 API 는 세션 뒤 |
 | `/launcher/ui/{path}` | GET | - | React 번들 정적 자산(허용 형식만) — 기본 런처는 쓰지 않음 |
-| `/ibl/translate`·`/ibl/validate`·`/ibl/execute`·`/ibl/distill` | POST | ✓(외부만) | 조종실 — 자연어→IBL 번역·dry-run 검수·실행·증류 |
+| `/ibl/translate`·`/ibl/validate`·`/ibl/execute` | POST | ✓(외부만) | 조종실 — 자연어→IBL 번역·dry-run 검수·실행 |
 | `/warehouse-feed/*` | GET/POST | ✓ | 공유창고 이웃 탭(피드·검색·리트윗) |
 | `/launcher/instruments` | GET | ✓(외부만) | 앱 계기 매니페스트 — ibl_nodes.yaml의 `app:` 블록에서 자동 파생. 데스크탑(localhost)은 무인증, 터널 경유는 launcher 세션 필요 |
 

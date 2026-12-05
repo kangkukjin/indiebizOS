@@ -95,7 +95,7 @@ def test_concurrent_edits_keep_both_changes(files, monkeypatch):
             assert second_lock_attempt.wait(5)
 
     monkeypatch.setattr(h._file_io, 'file_lock', lock)
-    monkeypatch.setattr(h, '_red_write_prepare', prepare)
+    monkeypatch.setattr(h, '_content_refusal', prepare)   # 잠금 안에서 불리는 쓰기 전 검사 자리
     with concurrent.futures.ThreadPoolExecutor(2) as executor:
         first = executor.submit(call, 'edit_file', old_string='alpha=old', new_string='alpha=new')
         assert first_prepared.wait(5)

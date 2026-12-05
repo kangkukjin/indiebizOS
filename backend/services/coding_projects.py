@@ -167,14 +167,14 @@ class CodingProjects:
         return "coding_" + fingerprint(str(path))[:24]
 
     def _refuse_self(self, target: Path):
-        """자기 몸(indiebizOS 저장소 루트·RED 구역·사전)은 프로젝트가 아니다 — 자기수리는 REPAIR 경로. outputs·projects/*/outputs 는 프로젝트 자리."""
+        """자기 몸(indiebizOS 저장소 루트·RED 구역·사전)은 프로젝트가 아니다 — 몸의 프로그램은 평소 턴이 정본에서 직접 고친다. outputs·projects/*/outputs 는 프로젝트 자리."""
         base = Path(get_base_path()).resolve()
         if target == base:
-            raise ValueError("indiebizOS 자기 저장소는 코딩 프로젝트로 열 수 없습니다 — 자기수리는 시스템 AI 의 REPAIR 경로로")
+            raise ValueError("indiebizOS 자기 저장소는 코딩 프로젝트로 열 수 없습니다 — 몸의 프로그램은 시스템 AI 의 평소 턴이 고칩니다")
         if base in target.parents:
             head = target.relative_to(base).parts[0]
             if head in {"backend", "frontend", "scripts", "data", "docs", ".git", ".venv", "node_modules"}:
-                raise ValueError(f"indiebizOS 의 {head}/ 는 몸의 코드·사전이라 코딩 프로젝트로 열 수 없습니다 — 자기수리는 REPAIR 경로로")
+                raise ValueError(f"indiebizOS 의 {head}/ 는 몸의 코드·사전이라 코딩 프로젝트로 열 수 없습니다 — 몸의 프로그램은 시스템 AI 의 평소 턴이 고칩니다")
 
     @staticmethod
     def _ensure_git(target: Path):

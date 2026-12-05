@@ -112,14 +112,6 @@ def test_local_execution_does_not_need_registration(bridge, phone_env):
     assert bridge.seen[0][0].startswith('local_')
 
 
-def test_native_execution_does_not_escape_repair_scope(bridge, monkeypatch):
-    import repair_context
-    monkeypatch.setattr(repair_context, 'active', lambda: {'task_id': 'repair'})
-    result = runtime.run_local({'runtime': 'python', 'command': 'result = 1'})
-    assert result['error'] == 'phone_execution_has_no_repair_sandbox'
-    assert not bridge.seen
-
-
 def test_permission_failure_is_http_403(hub, phone_env, bridge, monkeypatch):
     rec = _enroll_phone()
     c = _client(hub, rec, lambda *args: {})

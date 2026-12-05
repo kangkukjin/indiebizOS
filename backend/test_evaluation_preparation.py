@@ -103,7 +103,7 @@ def test_evaluation_records_wait_and_preparation_separately(supervisor, monkeypa
     assert result[-1]["content"] == "완성 답변"
     events = [json.loads(l) for l in (supervisor.store.directory / "events.jsonl").read_text().splitlines()]
     stages = [e for e in events if e["kind"] == "evaluation.stage_finished"]
-    assert [e["stage"] for e in stages] == ["wait", "visual", "prepare", "checkpoint"]
+    assert [e["stage"] for e in stages] == ["wait", "visual", "prepare"]
     assert all(e["completed"] and e["elapsed_s"] >= 0 for e in stages)
     cost = supervisor.store.cost_summary(1)
     assert cost["evaluation_wait_s"] > 0

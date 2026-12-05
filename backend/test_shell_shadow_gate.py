@@ -64,21 +64,6 @@ def test_run_command_preserves_inverted_filter_pipeline(tmp_path):
     assert out.startswith("__REQUIRES_APPROVAL__"), out
 
 
-def test_run_command_keeps_reload_and_repair_owner(monkeypatch, tmp_path):
-    handler = _ess("handler")
-    context = SimpleNamespace(tool_name="run_command", project_path=str(tmp_path), agent_id="probe")
-    monkeypatch.setattr(handler, "_staging_mod", lambda: SimpleNamespace(reload_forcing_violation=lambda *a: "reload denied"))
-    assert json.loads(handler._execute({"command": "touch backend/api.py"}, context))["error"] == "reload denied"
-    calls = []
-    monkeypatch.setattr(handler, "_red_grant_active", lambda: True)
-    scope = SimpleNamespace(prepare=lambda **kw: (kw["payload"], kw["project"]),
-                            run_shell=lambda *a: calls.append(a[1:]) or {"success": True, "isolated": True})
-    monkeypatch.setattr(handler, "_staging_mod", lambda: SimpleNamespace(reload_forcing_violation=lambda *a: None))
-    monkeypatch.setattr(handler, "_load_sibling", lambda name: scope)
-    out = handler._execute({"command": "grep -v x source.txt"}, context)
-    assert json.loads(out)["isolated"] is True and calls == [("grep -v x source.txt", 60)]
-
-
 def test_s8_truncated_marker_carries_next_step():
     from ibl_honesty import describe_promoted, TRUNCATED_NEXT_STEP
     assert TRUNCATED_NEXT_STEP in describe_promoted(["truncated"])

@@ -85,15 +85,15 @@ def candidates(query, limit=3):
     import principal
     if not principal.is_owner():
         return []
-    import yaml
+    from script_mutation import registry_view
     from runtime_utils import get_base_path
-    from thread_context import get_allowed_nodes, get_repair_workspace
+    from thread_context import get_allowed_nodes
     allowed = get_allowed_nodes()
     if allowed is not None and 'self' not in allowed:
         return []
-    root = Path(get_repair_workspace() or get_base_path()) / 'data/scripts'
+    root = Path(get_base_path()) / 'data/scripts'
     file = root / 'registry.yaml'
-    registry = yaml.safe_load(file.read_text()) if file.is_file() else {}
+    registry = registry_view(file)
     rows = []
     for sid, entry in (registry or {}).items():
         if not (root / entry.get('file', '')).is_file():

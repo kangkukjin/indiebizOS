@@ -43,15 +43,15 @@ def get(store, sid, rid):
 
 
 def _journal(store, sid, point, db, candidate=None):
-    """복구점 이후 이 대화가 적용한 추적 변경. 수리 사본의 변경은 candidate 에 따로 모은다."""
+    """복구점 이후 이 대화가 적용한 추적 변경. 옛 수리 사본의 변경 기록(2026-12-03 이전, scope=candidate)은 candidate 에 따로 모은다."""
     changes = []
     for p in db.list('workspace_proposal'):
         owner = p.get('attribution') or {}
         if owner.get('session_id') != sid or str(Path(owner.get('db_path', '')).resolve()) != str(Path(store.path).resolve()):
             continue
         if p.get('scope') == 'candidate':
-            # 수리 사본은 승인된 수리 턴만 바꾸고 반영·폐기 절차로 끝난다. 파일 복구가 되돌리지 않으며,
-            # 반영 뒤 사라진 사본이 나머지 파일의 복구까지 충돌로 막지 않게 한다.
+            # 수리 사본이 있던 시절의 기록이다. 사본은 이미 없으므로 파일 복구가 되돌리지 않으며,
+            # 사라진 사본이 나머지 파일의 복구까지 충돌로 막지 않게 한다.
             if candidate is not None and p.get('state') == 'applied' and p.get('created_at', 0) >= point['created_at']:
                 candidate.append(p)
             continue
@@ -101,7 +101,7 @@ def preview(store, sid, checkpoint, mode='both', db=None):
             'revision': rev, 'message_head': head, 'changes': [p['id'] for p in changes],
             'edits': edits, 'conflicts': conflicts, 'coverage': 'tracked_changes',
             'external_effects': '네트워크·DB·관리되지 않은 셸 쓰기는 되돌리지 않습니다' + (
-                f'. 수리 사본의 변경 {len(kept)}개 파일도 되돌리지 않습니다(수리 반영·폐기 절차를 따릅니다)' if kept else ''),
+                f'. 옛 수리 사본의 변경 기록 {len(kept)}개 파일도 되돌리지 않습니다' if kept else ''),
             'candidate_files': kept,
             'proposals': [], 'files': [{'path': str(Path(e['root']) / e['path']),
                                       'current': fingerprint(file_changes.decoded(e['after']['bytes'])),

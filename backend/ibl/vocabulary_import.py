@@ -1,8 +1,8 @@
-"""단일 파일 등록: 후보 컴파일 → 잠든 보유 등록 → 용례 시딩. 실패하면 해당 변경만 회수."""
-import copy
+"""단일 파일 등록: 후보 컴파일 → 잠든 보유 등록. 실패하면 해당 변경만 회수.
+
+동봉 용례(examples.json)는 형식·판본만 검증한다 — 묶음 폴더에 문서로 남고 어디에도 적재하지 않는다."""
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -10,7 +10,7 @@ from pathlib import Path
 
 from runtime_utils import get_base_path
 from vocabulary_archive import unpack, digest
-from vocabulary_state import (LOCK, inventory, invalidate_inventory, read_state, write_state)
+from vocabulary_state import (LOCK, inventory, read_state)
 
 
 def _atomic_write(path: Path, content: bytes):
@@ -27,48 +27,26 @@ def _atomic_write(path: Path, content: bytes):
             os.unlink(temp)
 
 
-def _seed_examples(examples: list, source: str) -> int:
-    from ibl_usage_db import IBLUsageDB
-    db = IBLUsageDB()
-    with db._get_connection() as conn:
-        previous = {row[0] for row in conn.execute('SELECT ibl_code FROM ibl_current_examples WHERE source=?', (source,))}
-    batch = [{k: ex[k] for k in ('intent', 'ibl_code', 'nodes', 'category', 'difficulty', 'tags') if k in ex}
-             for ex in examples if ex['ibl_code'] not in previous]
-    for ex in batch:
-        ex['source'] = source
-    count = db.add_examples_batch(batch, owned_vocabulary=True)
-    if count != len(batch):
-        raise ValueError('동봉 용례 일부가 시딩 관문에서 거절됐습니다')
-    return count
-
-
-def _undo_seed(source: str):
-    from ibl_usage_db import IBLUsageDB
-    db = IBLUsageDB()
-    with db._get_connection() as conn:
-        ids = [row[0] for row in conn.execute('SELECT id FROM ibl_current_examples WHERE source=?', (source,))]
-    db._delete_examples(ids)
-
-
 def import_package(content: bytes) -> dict:
     manifest, files, examples = unpack(content)
-    from ibl_edition import require_current, source_edition, explicit_source
+    from ibl_edition import require_current, source_edition
     for example in examples:
         edition = source_edition(example['ibl_code'], example.get('edition'))
         require_current(example['ibl_code'], edition)
-    examples = [{**ex, 'ibl_code': explicit_source(ex['ibl_code'], ex.get('edition'))} for ex in examples]
     pid = manifest['id']
     root = Path(get_base_path())
     fingerprint = digest(json.dumps(manifest, sort_keys=True, ensure_ascii=False).encode())
     from vocabulary_policy import required_packages
     if pid in required_packages():
         raise ValueError('외부 파일로 필수 묶음을 교체할 수 없습니다')
-    with LOCK:
-        state = read_state()
+    from part_lifecycle import change_lock, transact
+    from edition_parts import source_parts
+    with LOCK, source_parts(), change_lock(root):
+        read_state()
         existing = inventory()['packages'].get(pid)
         if existing:
             if existing['manifest'].get('content_sha256') == fingerprint:
-                return {'success': True, 'status': 'already_owned', 'package_id': pid, 'seeded': 0}
+                return {'success': True, 'status': 'already_owned', 'package_id': pid}
             raise ValueError('이미 보유한 ID입니다. 다른 내용/버전을 자동으로 덮어쓰지 않습니다')
         with tempfile.TemporaryDirectory(prefix='iblpack-import-') as work:
             incoming, output = Path(work) / 'incoming', Path(work) / 'catalog'
@@ -80,55 +58,18 @@ def import_package(content: bytes) -> dict:
             manifest['content_sha256'] = fingerprint
             (incoming / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2))
             script = Path(__file__).resolve().parents[2] / 'scripts/iblbuild_catalog.py'
-            proc = subprocess.run([sys.executable, str(script), '--root', str(root),
+            from edition_parts import shelf
+            from part_references import install_sources
+            available = {**shelf(root), pid: incoming}
+            sources = install_sources(pid, available, inventory(root)['packages'], root)
+            dependencies = [arg for dep in sources if dep != pid for arg in ('--dependency', dep)]
+            proc = subprocess.run([sys.executable, str(script), *dependencies, '--root', str(root),
                                    '--incoming', str(incoming), '--output', str(output)],
                                   capture_output=True, text=True, timeout=120)
             if proc.returncode:
                 raise ValueError('어휘 검증 실패: ' + (proc.stderr or proc.stdout)[-4000:])
-            dest = root / 'data/packages/not_installed/tools' / pid
-            artifacts = {root / 'data' / p.name: p.read_bytes() for p in output.iterdir() if p.name != 'tool.json'}
-            saved = {p: p.read_bytes() if p.exists() else None for p in artifacts}
-            source = 'iblpack:' + pid + ':' + fingerprint
-            seeded = False
-            from ibl_routing import invalidate_runtime_caches
-            try:
-                shutil.copytree(incoming, dest)
-                (dest / 'tool.json').write_bytes((output / 'tool.json').read_bytes())
-                selection = copy.deepcopy(state)
-                selection['active'][pid] = False
-                selection['revision'] += 1
-                write_state(selection)
-                for path, data in artifacts.items():
-                    _atomic_write(path, data)
-                invalidate_inventory()
-                failures = invalidate_runtime_caches()
-                if failures:
-                    raise RuntimeError('캐시 갱신 실패: ' + ', '.join(failures))
-                seeded = True
-                count = _seed_examples(examples, source)
-            except Exception as original:
-                undo_error = None
-                if seeded:
-                    try:
-                        _undo_seed(source)
-                    except Exception as exc:
-                        undo_error = exc
-                if dest.exists():
-                    shutil.rmtree(dest)
-                for path, data in saved.items():
-                    if data is None:
-                        path.unlink(missing_ok=True)
-                    else:
-                        _atomic_write(path, data)
-                restored = copy.deepcopy(state)
-                restored['revision'] += 2
-                write_state(restored)
-                invalidate_inventory()
-                failures = invalidate_runtime_caches()
-                if failures:
-                    raise RuntimeError('가져오기를 취소했으나 캐시 복구 실패: ' + ', '.join(failures))
-                if undo_error:
-                    raise RuntimeError(f'등록은 취소했으나 용례 회수 실패: {undo_error}') from original
-                raise
+            if manifest.get('kind') != 'app':
+                (incoming / 'tool.json').write_bytes((output / 'tool.json').read_bytes())
+            transact(root, sources, active={pid: False})
             return {'success': True, 'status': 'sleeping', 'package_id': pid, 'active': False,
-                    'seeded': count, 'message': '레고박스에 넣었습니다. 사용할 때 깨워 주세요.'}
+                    'message': '레고박스에 넣었습니다. 사용할 때 깨워 주세요.'}

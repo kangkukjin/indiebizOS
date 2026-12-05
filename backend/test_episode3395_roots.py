@@ -85,8 +85,8 @@ def test_write_receipt_counts_utf8_bytes(tmp_path):
     module = load_sibling(str(path), "sink_ops")
     target = tmp_path/"report.md"
     text = "한글 🙂\n"
-    receipt = json.loads(module.write_sink({"content":text}, str(target), str(target), False,
-        _red_write_prepare=lambda *a:None, _red_write_finalize=lambda *a:None, _vocab_enforce=lambda *a:None))
+    receipt = json.loads(module.write_sink({"content":text}, str(target), False,
+        content_refusal=lambda *a: None, effect_note=lambda *a: ''))
     assert receipt["size"] == target.stat().st_size == len(text.encode())
     assert receipt["chars"] == len(text)
 

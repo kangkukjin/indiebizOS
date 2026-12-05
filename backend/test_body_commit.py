@@ -214,7 +214,7 @@ def test_long_gate_output_preserves_fatal_tail_and_full_log():
         detail = 'successful check\n' * 1000 + 'FATAL: missing test entrypoint'
         result = mod._commit_diagnostic(root, detail)
         assert 'FATAL: missing test entrypoint' in result
-        logs = list((Path(root) / 'data/system_ai_state/repair_check_outputs').glob('commit-*.log'))
+        logs = list((Path(root) / 'data/system_ai_state/commit_outputs').glob('commit-*.log'))
         assert len(logs) == 1 and logs[0].read_text() == detail
         assert str(logs[0]) in result
     finally:

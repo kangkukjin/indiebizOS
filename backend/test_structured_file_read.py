@@ -9,9 +9,7 @@ import pytest
 from ibl_v2_adapters import load_registry
 from system_tools_ibl import _execute_ibl_unified_impl
 from test_ibl_general_capabilities import boundary  # noqa: F401
-from test_repair_capability_parity import repair_handler, setup  # noqa: F401
-from test_repair_workspace_completion import module
-from thread_context import repair_workspace_scope
+from test_essentials_support import module
 
 
 @pytest.fixture
@@ -104,21 +102,6 @@ def test_member_plain_text_preserves_mixed_line_endings(tmp_path):
         return {'success': True, 'content': base64.b64encode(body).decode()}
     result = member.read_document({'path': 'device.txt', 'format': 'text'}, None, exchange, tmp_path)
     assert result == body.decode()
-
-
-def test_large_json_uses_repair_candidate(repair_handler, setup):
-    root, candidate, _, _ = setup
-    name = 'data/scripts/rows.json'   # 프로그램 구역 — 사본이 작업 대상이다
-    data = {'padding': '수리' * 510_000, 'source': 'candidate'}
-    for base, text in ((root, '{"source":"live"}'), (candidate, json.dumps(data, ensure_ascii=False))):
-        (base / name).parent.mkdir(parents=True, exist_ok=True)
-        (base / name).write_text(text)
-    with repair_workspace_scope(str(candidate)):
-        raw = repair_handler.execute({'path': str(root / name), 'blocks': True},
-                                     SimpleNamespace(tool_name='read_op', project_path=str(root), agent_id='owner'))
-    result = json.loads(raw)
-    assert result['structured_data'] == data
-    assert json.loads((root / name).read_text()) == {'source': 'live'}
 
 
 def test_member_structured_read_uses_complete_source_and_keeps_receive_budget(tmp_path, monkeypatch):

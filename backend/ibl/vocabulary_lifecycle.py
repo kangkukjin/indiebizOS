@@ -7,7 +7,7 @@ from packaging.specifiers import SpecifierSet
 from packaging.version import Version
 
 from vocabulary_policy import require_optional
-from vocabulary_state import (LOCK, inventory, is_active, package_path,
+from vocabulary_state import (LOCK, selection_lock, inventory, is_active, package_path,
                               profile_selection, read_state, write_state)
 
 # IBL 파라미터로 위조할 수 없는 프로세스 내부 권한. surface의 사용자 요청 검사만 전달한다.
@@ -20,11 +20,14 @@ def check_ready(package_id: str) -> list:
         return [f"보유하지 않은 묶음: {package_id}"]
     path, manifest = pkg["path"], pkg["manifest"]
     issues = []
-    if not (path / "handler.py").exists():
+    if (path / "tool.json").exists() and not (path / "handler.py").exists():
         issues.append("handler.py가 없습니다")
     # import하지 않고 명시된 요구사항만 검사한다.
     for module in manifest.get("requires_modules", []):
-        if not isinstance(module, str) or "." in module or importlib.util.find_spec(module) is None:
+        from importlib.machinery import PathFinder
+        if (not isinstance(module, str) or "." in module
+                or (importlib.util.find_spec(module) is None
+                    and PathFinder.find_spec(module, [str(path / ".libraries")]) is None)):
             issues.append(f"라이브러리 준비 필요: {module}")
     import os
     for key in manifest.get("requires_env", []):
@@ -57,7 +60,7 @@ def set_package_active(package_id: str, active: bool, *, authority=None, profile
     if type(active) is not bool:
         raise ValueError("active는 참/거짓이어야 합니다")
     if profile and profile != "owner":
-        with LOCK:
+        with LOCK, selection_lock():
             package_path(package_id)
             if active and not is_active(package_id):
                 raise ValueError(f"'{package_id}' 은(는) 주인 선택에서 잠들어 있어 {profile} 프로파일에 열 수 없습니다")
@@ -71,7 +74,7 @@ def set_package_active(package_id: str, active: bool, *, authority=None, profile
             _commit_selection(before, after)
             return {"success": True, "status": "active" if active else "sleeping", "package_id": package_id,
                     "profile": profile, "active": active, "changed": True, "revision": after["revision"]}
-    with LOCK:
+    with LOCK, selection_lock():
         package_path(package_id)
         if not active:
             require_optional(package_id)

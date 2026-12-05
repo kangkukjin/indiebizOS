@@ -104,11 +104,8 @@ def _send_to_running_agent(target_runner, message: str, project_path: str,
     if ibl_request is not None:
         from dataclasses import asdict
         import principal
-        from thread_context import get_repair_workspace
         db = ConversationDB(str(Path(project_path) / "conversations.db"))
-        workspace = get_repair_workspace()
-        execution = {"ibl_request": ibl_request, "principal": asdict(principal.current()),
-                     "repair_workspace": str(workspace) if workspace is not None else None}
+        execution = {"ibl_request": ibl_request, "principal": asdict(principal.current())}
         db.update_task_delegation(new_task_id, json.dumps(execution, ensure_ascii=False),
                                   increment_pending=False)
 

@@ -195,7 +195,7 @@ def _months_ago(d: date, n: int) -> date:
 def _resolve_period(ti: dict):
     """상대 기간 period → start_date/end_date 자동 계산 (내부 해소).
     명시된 start_date가 있으면 건드리지 않음(우선). period 형식: 1mo/3mo/6mo/1y/5d/2w/ytd/max.
-    절대 타임스탬프 대신 상대 표현을 쓰면 같은 의도→같은 IBL(해마 결정성) + 저장 IBL 불변.
+    절대 타임스탬프 대신 상대 표현을 쓰면 같은 의도→같은 IBL + 저장 IBL 불변.
     """
     if ti.get("start_date"):
         return

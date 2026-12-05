@@ -21,7 +21,7 @@ class SchemaMigrationError(RuntimeError):
     pass
 
 
-# ── ibl_usage.db v1: storage/folder/cctv 액션명 통합 (옛 스크립트 2개의 usage_db 부분) ──
+# ── world_pulse.db v1: storage/folder/cctv 액션명 통합 ──
 
 _ACTION_RENAMES = [
     # (node, old, new, op) — 긴 이름 먼저(prefix 충돌 방지: folder_annotations → folder_annotate)
@@ -63,7 +63,6 @@ def _world_pulse_v2(conn: sqlite3.Connection) -> None:
 
 
 MIGRATIONS: Dict[str, List[Tuple[int, str, Callable[[sqlite3.Connection], None]]]] = {
-    "ibl_usage": [],
     "world_pulse": [
         (1, "storage/folder/cctv 옛 액션명 행 삭제 — action_health/self_checks", _world_pulse_v1),
         (2, "궤적 사건 JSON 객체 INSERT/UPDATE 검증", _world_pulse_v2),

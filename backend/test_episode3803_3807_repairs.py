@@ -13,60 +13,12 @@ from test_conscious_supervisor import supervisor  # noqa: F401
 from test_conscious_supervisor import verdict
 
 
-@pytest.mark.parametrize("repair,tag,origin,expected", [
-    (False, None, "user", False),  # 분류의 추측은 의식이 바로잡는다(2026-11-18, 에피소드 6230)
-    (False, "REPAIR", "user", True),  # 사용자가 #repair 로 정한 길은 false 여도 유지
-    (True, None, "user", True), (None, None, "user", True),  # 필드 없음은 정정이 아니다
-    ("false", None, "user", True), (True, None, "scheduler", False),
-])
-def test_consciousness_corrects_only_a_classified_repair(supervisor, monkeypatch,
-                                                         repair, tag, origin, expected):
-    from agent_pipeline import CognitivePipelineMixin
-    import thread_context as tc
-    grants, switches, traces = [], [], []
-    framing = {"task_framing": "사이트 정책 변경", "achievement_criteria": "4자 허용"}
-    if repair is not None:
-        framing["needs_repair"] = repair
-
-    class Runner(CognitivePipelineMixin):
-        config = {"name": "worker"}
-        project_path = Path(supervisor.project_path)
-        _associate = associative_recall.stub()
-        _decide_request_type = lambda *a: ("REPAIR", None)
-        _tag_override = lambda *a: tag
-        _run_consciousness_or_reuse = lambda *a, **kw: framing
-        _consciousness_clarification = lambda *a: None
-        _extract_achievement_criteria = lambda *a: ""
-        _load_role = lambda self: ""
-        _build_system_prompt_split = lambda *a: ("stable", "")
-        _apply_consciousness_to_history = lambda self, history, co: history
-        _after_response_async = lambda *a, **kw: None
-
-    runner = Runner()
-    runner.ai = supervisor.runner.ai
-    runner.ai._provider = None
-    runner.ai.process_message_stream = lambda **kw: iter([{"type": "final", "content": "완료"}])
-    supervisor.runner, supervisor.enabled = runner, False
-    monkeypatch.setattr("red_grant.issue_grant", lambda **kw: grants.append(kw) or kw)
-    monkeypatch.setattr("system_ai_core._switch_to_role", lambda r, role: switches.append(role))
-    monkeypatch.setattr("episode_logger.record_trajectory_event", lambda k, d: traces.append((k, d)))
-    monkeypatch.setattr("final_evaluator.invoke", lambda c, *a, **kw: verdict(c))
-    with tc.actor_context(origin=origin):
-        events = list(runner._cognitive_stream_body("비밀번호를 4자로 바꿔", []))
-    assert not [e for e in events if e["type"] == "error"], events
-    assert bool(grants) is expected
-    assert ("system_repair" in switches) is expected
-    corrected = [d for k, d in traces if d.get('reason') == 'consciousness_corrected_classification']
-    assert bool(corrected) is (repair is False and tag is None)
-    assert all(d["request_type"] == "THINK" and d["previous_request_type"] == "REPAIR" for d in corrected)
-
-
-def test_repair_rounds_include_unique_responses_but_not_supervision():
+def test_execution_rounds_include_unique_responses_but_not_supervision():
     from model_call_context import count_execution_rounds
     rows = [{"event": "round", "role": role, "call_id": role, "round_index": n}
-            for role in ("system_repair", "execution", "system_ai", "consciousness", "oneshot:evaluate")
+            for role in ("execution", "system_ai", "consciousness", "oneshot:evaluate")
             for n in (1, 2)]
-    assert count_execution_rounds(rows + rows) == 6
+    assert count_execution_rounds(rows + rows) == 4
 
 
 def test_distinct_missing_reads_do_not_wake_supervisor_but_repetition_does(supervisor):

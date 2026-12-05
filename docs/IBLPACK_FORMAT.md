@@ -36,12 +36,12 @@ ZIP 안에 `manifest.json`, `ibl_actions.yaml`, `handler.py`, `examples.json`이
 `files`에는 manifest 자신을 제외한 모든 파일을 선언한다. 제작 시
 `vocabulary_archive.pack(manifest, files)`가 목록과 지문을 생성한다. ID는 영숫자·밑줄·
 하이픈이며 버전과 의존 버전 조건은 Python packaging의 Version/SpecifierSet 형식이다.
-선언된 직접 의존성만 검사한다. 의존 묶음·라이브러리를 자동 설치하거나 깨우지 않는다.
+함께 필요한 선반 부품은 같은 변경으로 설치한다. 이미 잠든 의존 묶음은 먼저 켜야 한다. Python 의존성은 해당 부품의 전용 경로에 설치한다.
 공유 액션은 `router: handler`로 동봉 구현에 연결한다. 새 PC 묶음은 `runs_on: pc_only`를
 선언한다. 폰 지원은 기존 몸 검증 규약을 따른다. `execute(tool_input, context)`가
 핸들러 진입점이다. 어휘 fragment의 자세한 형식은 `data/system_docs/packages.md` 참조.
 
-`examples.json`은 설명 문서가 아니라 실제 시딩 데이터다.
+`examples.json`은 등록 시 문법과 어휘 소유권을 확인하는 배포 용례다.
 
 ```json
 [
@@ -56,9 +56,7 @@ ZIP 안에 `manifest.json`, `ibl_actions.yaml`, `handler.py`, `examples.json`이
 ]
 ```
 
-배포자가 선정한 용례를 `add_examples_batch(..., owned_vocabulary=True)`로 넣는다.
-소유 판정은 잠든 보유 어휘를 허용하며, 실행용 회상은 활성 사전으로 별도 필터한다.
-시딩 출처는 묶음 ID와 내용 지문으로 기록한다. 같은 파일은 중복 등록·시딩하지 않고,
+용례는 묶음 파일로 보존한다. 같은 파일은 지문으로 식별해 한 번만 등록하고,
 같은 ID의 다른 내용/버전은 덮어쓰지 않고 충돌을 알린다. 자동 업그레이드는 1판 밖이다.
 
 ## 기존 묶음과 공유 경로
@@ -69,8 +67,7 @@ manifest가 없는 기존 묶음은 Python 소스·루트 README/requirements/pa
 manifest의 파일 목록에 명시해야 한다. 개인 코퍼스·키·계정 설정을 자동 수집하지 않는다.
 
 새 파일은 최대 20MB, 해제 총량 100MB, 파일 512개다. 경로 탈출·링크·중복 경로·
-파일 손상·정의 충돌을 거절한다. 등록 실패 시 이번 파일·사전집·선택·시딩만 회수한다.
-프로세스 강제 종료/전원 장애를 넘는 다중 파일 트랜잭션 복구는 구현하지 않았다.
+파일 손상·정의 충돌을 거절한다. 등록 실패 시 이번 파일과 사전 및 활성 선택을 되돌린다. 도중에 중단된 변경은 부품 변경 잠금을 다시 획득할 때 기록에서 복구한다.
 
 옛 `===PACKAGE_START===` 텍스트는 메모리에서 변환한 뒤 같은 등록 경로로 보낸다.
 어휘 정의나 시딩 용례가 부족하면 제작자 보완을 요구한다. 옛 텍스트를 새로 생성하거나
@@ -80,9 +77,9 @@ ZIP을 운반한다. 현재 게시 API의 50,000자 한도를 넘으면 파일 �
 
 ## 구현 경계
 
-보유 정본은 기존 두 폴더의 합집합이다. 사전집은 보유 전체를 담고 활성 선택은
-`data/vocabulary/activation.json` 하나다. 최초 이관에서만 폴더 위치를 읽는다.
-필수 보호는 `data/vocabulary_policy.yaml`이다. `core_manifest.json`은 배포 출처다.
+기본 묶음과 설치한 `data/parts/<id>/`가 이 몸의 사전을 구성한다. 선반은 설치 원본이다. 가져온 부품은 잠든 상태로 시작하며 선택은 `data/vocabulary/activation.json`에 기록한다. 필수 보호는 `data/vocabulary_policy.yaml`이다.
+
+독립 앱의 manifest에는 `"kind": "app"`을 지정하고 `<id>.yaml` 선언 한 장을 담는다. 선언의 `instrument`는 manifest의 ID와 같아야 한다. 앱에도 가져오기·깨우기·내보내기·제거가 적용된다.
 
 스위치는 빌드 없이 공통 캐시를 갱신한다. 새 파일 등록은 `scripts/iblbuild_catalog.py`가
 기존 빌더의 수집·병합·파생·검증 함수를 재사용한다. Electron 배포에도 이 스크립트들을

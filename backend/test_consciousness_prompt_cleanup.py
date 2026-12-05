@@ -24,18 +24,6 @@ def _agent():
     return ConsciousnessAgent.__new__(ConsciousnessAgent)
 
 
-
-def test_doctrine_block_only_when_repair():
-    a = _agent()
-    doctrine = a._load_repair_doctrine()
-    assert doctrine and doctrine == _read("fragments/14_consciousness_repair.md").strip()
-    base = a._build_input("고쳐줘", [], "", "", "sys", "", "", None)
-    assert "<repair_doctrine" not in base and doctrine not in base
-    rep = a._build_input("고쳐줘", [], "", "", "sys", "", "", None, repair_doctrine=doctrine)
-    assert "<repair_doctrine" in rep and doctrine in rep
-    assert rep.index("<repair_doctrine") < rep.index("<user_message>")   # 사용자 메시지가 마지막
-
-
 def test_parse_fence_inside_string_value_does_not_truncate():
     a = _agent()
     inner = "hint 안의 코드 펜스 ```python print(1)``` 가 있어도"
@@ -80,7 +68,6 @@ def test_guide_delivery_handles_missing_empty_and_duplicate_files(tmp_path, monk
     monkeypatch.setattr(pb, "get_base_path", lambda: tmp_path)
     builder = pb.PromptBuilder(tmp_path)
     monkeypatch.setattr(pb, "get_prompt_builder", lambda: builder)
-    monkeypatch.setattr(pb, "_repair_turn_block", lambda _: "")
     injected = []
     monkeypatch.setattr(guide_registry, "freshness_note", lambda _: "")
     monkeypatch.setattr(guide_registry, "record_use", lambda *a: None)

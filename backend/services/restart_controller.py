@@ -5,8 +5,12 @@ UNKNOWN이며 느린 현역을 죽이지 않는다. 두 현역의 동시 사용�
 
 2026-10-27 세대 전환(docs/SELF_REPAIR_SYSTEM_REDESIGN_2026_10_27.md): 워커는 가변 checkout 이 아니라
 봉인된 세대 폴더(generation_store)에서 돈다. 정본 편집은 현역의 바이트를 바꾸지 않고 다음 후보가
-된다. 교체 전 실패는 현역 유지, 교체 후 실패는 직전 정상 세대 복구다. 자기수리의 정본 반영(red_apply)은
-PUBLISHING 에서 현역을 살려 둔 채 수행·커밋한 뒤 그 정본으로 후보를 만들어 교체한다.
+된다. 교체 전 실패는 현역 유지, 교체 후 실패는 직전 정상 세대 복구다.
+
+2026-12-03 한길(docs/SELF_REPAIR_ONE_PATH_DESIGN_2026_12_03.md): 정본에 닿는 길은 하나다. 에이전트 턴도 바깥 개발
+세션처럼 정본을 직접 고치고 확정(각인)하며, 제어자는 그 정본을 평소대로 봉인·교체한다. 사본에서 정본으로 옮겨
+싣는 별도 단계(PUBLISHING)·수행자·수리 원장은 없다. 후보를 봉인하기 직전에 주인이 죽은 턴의 확정하지 않은 변경을
+되돌린다(restart_candidates.sweep_dead_turns).
 """
 import argparse
 import os
@@ -27,9 +31,17 @@ from restart_protocol import (STATE_VERSION, OwnerLock, atomic_json, code_manife
 from restart_process import ProcessAdapter, alive, controller_presence, identity, signal_owned
 
 LOG_LIMIT = 2 * 1024 * 1024
-PUBLISH_TIMEOUT_S = 1800
 CONTROL_WATCH_S = 10
 HANDOVER_WAIT_S = 30
+
+
+def record_interrupted(base, snapshot, reason):
+    """강제 정지로 끊긴 에피소드를 닫는다."""
+    ids = snapshot.get("live_episode_ids") or []
+    if not ids:
+        return
+    from episode_logger import close_cut_episodes
+    close_cut_episodes(ids, reason, db_path=str(Path(base) / "data/world_pulse.db"))
 
 
 def log(home, message):
@@ -114,27 +126,12 @@ class Controller:
         return value
 
     def finish(self, outcome, phase="ACTIVE", **details):
-        request = self.state.get("request") or {}
         result = self.result(outcome, **details)
         # ACTIVE의 첫 조치는 activate 재전달이다. 이 저장 직후 죽어도 관문이 남지 않는다.
-        self.save(phase=phase, request=None, red_job_path=None, last_result=result, resume_pending=False,
+        self.save(phase=phase, request=None, last_result=result, resume_pending=False,
                   preparing_start=False,
                   recovery_reason=None if phase == "ACTIVE" else self.state.get("recovery_reason"),
                   candidate=None if phase in {"ACTIVE", "FAILED", "STOPPED"} else self.state.get("candidate"))
-        self._notify_repair_root(result, request)
-
-    def _notify_repair_root(self, result, request):
-        """red_apply 요청의 결말을 수리 root 원장에 전이한다(활성 단계의 소유자는 제어자다)."""
-        if request.get("operation") != "red_apply":
-            return
-        job_path = (request.get("payload") or {}).get("job_path")
-        if not job_path:
-            return
-        try:
-            import repair_root
-            repair_root.note_controller_result(self.base, job_path, result, self.state)
-        except Exception as exc:
-            log(self.home, f"수리 root 전이 실패(무시): {type(exc).__name__}: {exc}")
 
     def record_failed_source(self, source_digest, outcome, note=""):
         failed = dict(self.state.get("failed_sources") or {})
@@ -169,6 +166,10 @@ class Controller:
         return restart_candidates
 
     def prepare_candidate(self, reason, extra=None):
+        try:   # 주인이 죽은 턴의 확정하지 않은 변경은 후보에 넣지 않는다. 청소 실패가 기동·복구를 막지는 않는다.
+            self.candidates().sweep_dead_turns(self)
+        except Exception as exc:
+            self.log_line(f"죽은 턴 변경 청소 실패(후보 준비는 진행): {type(exc).__name__}: {exc}")
         return self.candidates().prepare(self.base, self.code_root, reason=reason, extra=extra)
 
     def start_generation(self, candidate, *, rollback=False):
@@ -227,7 +228,7 @@ class Controller:
     def begin_stop(self, *, intentional=False, force=False):
         members = self.adapter.tree(self.state.get("worker"))
         # 관측했던 자식도 남긴다. 부모 사망 뒤 고아가 된 도구를 잊지 않는다.
-        old = self.state.get("process_tree", []) + self.state.get("helper_tree", [])
+        old = list(self.state.get("process_tree", []))
         for path in (self.home / "processes").glob(str(self.state.get("generation")) + "-*.json"):
             receipt = read_json(path)
             if receipt and receipt.get("generation") == self.state.get("generation"):
@@ -239,19 +240,6 @@ class Controller:
     def defer(self, note):
         self.save(resume_pending=True, defer_note=note)
 
-    def red_reservation_current(self):
-        req = self.state.get("request") or {}
-        if req.get("operation") != "red_apply":
-            return True
-        payload = req["payload"]
-        try:
-            from restart_red import inspect_job
-            inspect_job(self.base, payload["job_path"], payload.get("reservation"))
-            return True
-        except (ValueError, OSError) as exc:
-            self.defer("repair_reservation_changed: " + str(exc))
-            return False
-
     # ── tick ────────────────────────────────────────────────────────────────
     def tick(self):
         s = self.state
@@ -262,7 +250,7 @@ class Controller:
             return
         if phase == "STOPPED":
             return
-        handler = {"FAILED": self._tick_failed, "ACTIVE": self._tick_active, "PUBLISHING": self._tick_publishing,
+        handler = {"FAILED": self._tick_failed, "ACTIVE": self._tick_active,
                    "CHECKING": self._tick_checking, "DRAINING": self._tick_draining,
                    "STOPPING": self._tick_stopping, "STARTING": self._tick_starting,
                    "RECOVERING": self._tick_recovering}.get(phase)
@@ -339,7 +327,7 @@ class Controller:
             req = pending[0]
             self.save(request=req, phase="CHECKING", rollback_attempted=False,
                       drain_return_phase="ACTIVE",
-                      recovery_stopping=False, red_outcome=None, force=False, intentional=False,
+                      recovery_stopping=False, force=False, intentional=False,
                       recovery_reason=None, publish_attempts=0,
                       interrupted_owners=[], effect_unknown=False, previous_digest=s["code_digest"])
             return
@@ -395,17 +383,6 @@ class Controller:
         if req["operation"] == "cancel":
             self.finish("nothing_to_cancel")
             return
-        if req["operation"] == "red_apply":
-            try:
-                from restart_red import inspect_job
-                inspect_job(self.base, req["payload"]["job_path"], req["payload"].get("reservation"))
-            except Exception as exc:
-                self.finish("check_failed", error=str(exc))
-                return
-            # 현역을 살려 둔 채 정본 반영·각인부터 한다. 교체는 그 뒤 후보로.
-            self.save(phase="PUBLISHING", apply_started=False, publish_attempts=0,
-                      red_job_path=req["payload"]["job_path"], deadline=self.clock() + PUBLISH_TIMEOUT_S)
-            return
         try:
             candidate = self._candidate_for(req)
         except Exception as exc:
@@ -415,68 +392,6 @@ class Controller:
             return
         self.save(phase="DRAINING", candidate=candidate,
                   deadline=self.clock() + float(req["policy"].get("drain_timeout_s", 600)))
-
-    def _tick_publishing(self):
-        """현역은 계속 서비스한다. 정본 반영·커밋이 끝나면 그 정본에서 후보를 봉인해 교체로 넘긴다."""
-        if not self._serve_tick():
-            return
-        s = self.state
-        import generation_store as gens
-        if not s.get("red_outcome"):
-            done, members = self.adapter.helper("apply", s)
-            self.save(helper_tree=members, apply_started=True)
-            if done is None:
-                if self.clock() >= s["deadline"]:
-                    for member in members:
-                        signal_owned(member, force=True)
-                    self.finish("apply_timeout", error="정본 반영 수행자가 상한을 넘겼습니다")
-                return
-            if not done.get("ok"):
-                from restart_red import recover_code
-                recovered = recover_code(self.base, s)
-                self.finish("apply_interrupted_recovered" if recovered else "apply_interrupted_manual_recovery",
-                            error=done.get("error"), recovered=recovered)
-                return
-            result = done.get("result") or {}
-            self.save(red_outcome=result)
-            if not result.get("applied"):
-                try:
-                    from restart_red import close_rejected_job
-                    close_rejected_job(self.base, s["request"]["payload"], self.state)
-                except Exception as exc:
-                    log(self.home, f"거절 잡 종결 표식 실패(무시): {type(exc).__name__}: {exc}")
-                self.finish("apply_rejected")
-                return
-            s = self.state
-        result = s["red_outcome"]
-        if not (result.get("commit") or {}).get("success"):
-            error = (result.get("commit") or {}).get("error") or "정본 반영 후 커밋 영수증이 없습니다"
-            # 파일 감시가 같은 미각인 변경을 일반 개발 후보로 우회 배포하지 않게 한다.
-            self.record_failed_source(gens.execution_inventory(self.code_root)["digest"], "publish_commit_failed", error)
-            self.finish("publish_commit_failed", error=error)
-            return
-        try:
-            candidate = self.prepare_candidate("red_apply", extra={"request_id": s["request"]["request_id"],
-                                                                   "commit": (result.get("commit") or {}).get("commit")})
-        except gens.CandidateChanged as exc:
-            attempts = s.get("publish_attempts", 0) + 1
-            self.save(publish_attempts=attempts)
-            log(self.home, f"수리 후보 준비 재시도({attempts}): {exc}")
-            if attempts >= self.candidates().MAX_SNAPSHOT_RETRIES:
-                self.finish("candidate_unstable", error=str(exc))
-            return
-        except Exception as exc:
-            self.finish("publish_check_failed", error=f"{type(exc).__name__}: {exc}")
-            return
-        mismatch = gens.publication_conflicts(candidate["generation_dir"], result.get("published_files") or {},
-                                             result.get("deleted_files") or [])
-        if mismatch:
-            self.record_failed_source(candidate["source_digest"], "publish_conflict", ", ".join(mismatch))
-            self.finish("publish_conflict", changed_files=mismatch,
-                        error="정본 반영 뒤 같은 경로가 다시 바뀌어 후보가 수리 커밋과 다릅니다")
-            return
-        self.save(phase="DRAINING", candidate={**candidate, "kind": "repair"},
-                  deadline=self.clock() + float(s["request"]["policy"].get("drain_timeout_s", 600)))
 
     def _tick_draining(self):
         s = self.state
@@ -497,8 +412,6 @@ class Controller:
             if response.get("accepting") is True:
                 self.finish("deferred", note=self.state.get("defer_note"))
             return
-        if not self.red_reservation_current():
-            return
         if not self.adapter.alive(s.get("worker")):
             if s["request"]["operation"] == "shutdown":
                 atomic_json(self.base / "data/.intentional_shutdown", {"request_id": s["request"]["request_id"]})
@@ -513,10 +426,6 @@ class Controller:
             snap = None
         if snap is not None and snap.get("accepting") is False and all(snap[k] == 0 for k in
                 ("active_roots", "active_children", "pending_finalizers")):
-            # 마지막 턴이 drain 응답 사이에 예약을 교체할 수 있다. 모든 작업이
-            # 닫힌 뒤 다시 대조해야 옛 요청 때문에 현역을 멈추지 않는다.
-            if not self.red_reservation_current():
-                return
             shutting_down = s["request"]["operation"] == "shutdown"
             if shutting_down:
                 atomic_json(self.base / "data/.intentional_shutdown", {"request_id": s["request"]["request_id"]})
@@ -534,7 +443,6 @@ class Controller:
         if not self.adapter.stopped(s):
             return
         if s.get("force"):
-            from restart_red import record_interrupted
             snapshot = s.get("last_owners") or {}
             record_interrupted(self.base, snapshot, "intentional_shutdown" if intentional else "forced_restart")
             self.save(interrupted_owners=snapshot.get("owners", []),
@@ -601,18 +509,6 @@ class Controller:
         self.adapter.permit(self.state)
         snap = self.observe()
         if snap is not None and snap.get("readiness") in {"ready", "degraded"}:
-            if (s.get("request") or {}).get("operation") in {"red_apply", "red_verify"}:
-                done, members = self.adapter.helper("verify", self.state)
-                self.save(helper_tree=members)
-                if done is None:
-                    return
-                verified = bool(done.get("ok") and done.get("result", {}).get("verified"))
-                if not verified and not s.get("rollback_attempted"):
-                    self.save(phase="RECOVERING", recovery_reason="red_verification_failed")
-                    return
-                if not verified:
-                    # 직전 세대로 복구한 뒤의 검증 영수증은 기록용이다 — 복구 세대를 다시 복구하지 않는다.
-                    log(self.home, f"복구 세대 검증 영수증 미확인(기록만): {done}")
             if (self.base / "data/.intentional_shutdown").exists():
                 return
             self.adapter.command(self.state, "activate")
@@ -630,8 +526,7 @@ class Controller:
             self.begin_stop(force=True)
             return
         if not s.get("recovery_stopping"):
-            members = (self.adapter.tree(s.get("worker")) + s.get("process_tree", [])
-                       + s.get("helper_tree", []))
+            members = self.adapter.tree(s.get("worker")) + s.get("process_tree", [])
             self.save(recovery_stopping=True, stop_tree=members, deadline=self.clock() + 30)
             return
         self.adapter.stop(s, force=self.clock() >= s["deadline"])
@@ -653,15 +548,8 @@ class Controller:
             return
         if s.get("source_digest"):
             self.record_failed_source(s["source_digest"], reason, "교체 후 실패 — 직전 세대로 복구")
-        # 커밋되지 않은 직접 RED 쓰기(red_verify)는 백업에서 정본 바이트도 되돌린다(해시가 맞을 때만).
-        # 각인된 수리(red_apply)는 되감지 않는다 — 정본 취소는 타인 변경을 보존하는 후속 커밋의 몫이다.
-        canonical_recovered = None
-        req = s.get("request") or {}
-        committed = ((s.get("red_outcome") or {}).get("commit") or {}).get("success")
-        if req.get("operation") == "red_verify" or (req.get("operation") == "red_apply" and not committed):
-            from restart_red import recover_code
-            canonical_recovered = recover_code(self.base, s)
-        self.save(recovery_stopping=False, failed_candidate=failed, canonical_recovered=canonical_recovered)
+        # 정본은 여기서 되감지 않는다. 확정한 턴의 변경을 되돌릴지는 복구된 워커가 턴 기록으로 판정한다(swap_notice).
+        self.save(recovery_stopping=False, failed_candidate=failed)
         self.start_generation({"generation": previous["code_digest"], "generation_dir": previous["generation_dir"],
                                "source_digest": previous.get("source_digest"), "reason": "rollback"}, rollback=True)
 

@@ -62,7 +62,6 @@ def test_installed_and_catalog_cannot_resurrect_api_actions(tmp_path, monkeypatc
     catalog = asyncio.run(api_ibl.get_actions_catalog())
     assert set(catalog['nodes']['sense']['actions']) == {'paper'}
     assert not registry.code_is_own('[sense:ghost]{}')
-    assert not registry.code_is_owned('[sense:ghost]{}')
     assert registry.get_tool_config('hidden')['action_name'] == 'ghost'
     # 같은 소유·활성 관문을 통과해야 하며 API 이름으로 재등장할 수 없다.
     monkeypatch.setattr(vocabulary_state, 'action_reason', lambda *args: '잠들어 있음')

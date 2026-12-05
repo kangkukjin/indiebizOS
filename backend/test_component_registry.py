@@ -1,8 +1,6 @@
-"""순수 부품 교체와 권한 코드 감사의 서로 다른 판본 경계."""
+"""순수 부품의 등록 경계와 권한 코드 지문."""
 import json
 from pathlib import Path
-from concurrent.futures import ThreadPoolExecutor
-from threading import Event
 
 import boot_paths  # noqa: F401
 import component_registry as c
@@ -43,31 +41,6 @@ def test_registration_cannot_exclude_host_or_another_package(tmp_path, source):
         {'protocol': 'pure-json/1', 'source': source}]))
     with pytest.raises(ValueError):
         c.handler_fingerprint(pkg)
-
-
-def test_inflight_snapshot_and_independent_task_survive_publication(tmp_path):
-    pkg, source = fixture_package(tmp_path)
-    spec = c.registry(tmp_path)['example.response']
-    before = source.read_bytes()
-    selected, release = Event(), Event()
-
-    def in_flight():
-        snapshot = c.active_source(tmp_path, tmp_path, spec)
-        selected.set()
-        assert release.wait(5)
-        return snapshot
-
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        running = pool.submit(in_flight)
-        assert selected.wait(5)
-        after = b'def transform(x): return [x]\n'
-        version = c.store_object(tmp_path, after)
-        c.publish(tmp_path, spec, version, receipt={'commit': 'fixture'})
-        source.write_bytes(after)
-        assert pool.submit(lambda: 2 + 3).result(timeout=5) == 5
-        assert c.active_source(tmp_path, tmp_path, spec) == after
-        release.set()
-        assert running.result(timeout=5) == before
 
 
 if __name__ == "__main__":

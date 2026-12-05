@@ -2,73 +2,33 @@
 import boot_paths  # noqa: F401
 import hashlib
 import json
-import sqlite3
 from pathlib import Path
 
 import pytest
 import ibl_access
 from test_ibl_v2_assets import memory  # noqa: F401 — isolated DB/FTS/vector fixture
-from ibl_v2_adapters import Adapter
 from ibl_v2_compile import compile_program
-from ibl_v2_runtime import Runtime
 
 ROOT = Path(__file__).resolve().parents[1]
 LESSONS = json.loads((ROOT / 'data/idioms/current_call_lessons.json').read_text())['idioms']
 
 
-def test_cached_search_observes_new_revision_and_retirement(memory, monkeypatch):
-    from function_library import register, retire
-    from ibl_usage_db import IBLUsageDB
-    db = IBLUsageDB()
-    monkeypatch.setattr(db, 'hippo_disabled', lambda: False)
-    monkeypatch.setattr(db, '_rented_mode', lambda: False)
-    monkeypatch.setattr(db, 'is_semantic_available', lambda: False)
-    query = lambda: db.search_hybrid('calibration', aliased_only=True, alpha=0)
-    assert not query()
-    first = register('calibration', '#!ibl edition=2\n[def:calibration]($x){return $x*2}')
-    assert query()[0].alias == 'calibration'
-    second = register('calibration', '#!ibl edition=2\n[def:calibration]($x){return $x*3}',
-                      expected_revision=first['revision'])
-    assert json.loads(query()[0].provenance)['function_ref']['revision'] == second['revision']
-    retire('calibration')
-    assert not query()
-
-
-def db():
-    conn = sqlite3.connect(':memory:')
-    conn.execute('CREATE TABLE ibl_examples(intent,ibl_code,success_count,fail_count,topic,alias,returns,signature,always_on,updated_at)')
-    return conn
-
-
-def test_same_name_native_contract_does_not_inherit_legacy_success():
-    with db() as conn:
-        old = ('옛 뜻', '$return=$목록', 99, 1, '목록', 'f', 'items', '목록', 1, '2026-01')
-        native = ('현재 뜻', '#!ibl edition=2\n[def:f]($목록){return $목록}', 0, 0, '목록', 'f', 'List', '목록', 0, '2026-02')
-        conn.executemany('INSERT INTO ibl_examples VALUES (?,?,?,?,?,?,?,?,?,?)', [old, native])
-        from function_library import register
-        register('f', native[1])
-        result = ibl_access._current_idiom_rows(conn, [old[:8]], 'returns', 'signature')
-        assert result[0][1] == native[1] and result[0][2:4] == (0, 0)
-        assert conn.execute('SELECT success_count FROM ibl_examples WHERE always_on=1').fetchone()[0] == 99
-
-
-def test_only_selected_names_are_exposed_and_legacy_has_no_current_pipe_slot():
-    with db() as conn:
-        old=('뜻','$return=$목록',3,0,'목록','f','items','목록',1,'2026-01')
-        conn.execute('INSERT INTO ibl_examples VALUES (?,?,?,?,?,?,?,?,?,?)',old)
-        assert ibl_access._current_idiom_rows(conn,[old[:8]],'returns','signature')==[]
-        assert conn.execute('SELECT returns FROM ibl_examples').fetchone()[0]=='items'
-
-
-
-def test_latest_legacy_body_keeps_history_without_current_exposure():
-    with db() as conn:
-        old=('옛 뜻','$return=$목록',99,0,'목록','f','items','목록',1,'2026-01')
-        latest=('새 뜻','$return=$새목록',0,0,'목록','f','items','새목록',0,'2026-02')
-        conn.executemany('INSERT INTO ibl_examples VALUES (?,?,?,?,?,?,?,?,?,?)',[old,latest])
-        assert ibl_access._current_idiom_rows(conn,[old[:8]],'returns','signature')==[]
-        assert conn.execute('SELECT success_count FROM ibl_examples ORDER BY updated_at').fetchall()==[(99,),(0,)]
-
+def test_revised_definition_does_not_inherit_earlier_success():
+    """실적은 판본마다 따로 쌓인다 — 개정한 본문에 옛 본문의 성공을 옮기지 않는다."""
+    import function_exposure
+    from capability_history import record_function_call
+    from function_library import register
+    from function_store import reference, resolve
+    first = '#!ibl edition=2\n[def:f]($목록){return $목록}'
+    register('f', first, '옛 뜻')
+    record_function_call(reference(resolve('f')), 'earlier-success', 'call', success=True,
+                         dependency_revision='fixture', source_complete=True)
+    function_exposure.introduce('f', topic='목록')
+    assert ibl_access._current_idiom_rows(function_exposure.load())[0][2:4] == (1, 0)
+    second = '#!ibl edition=2\n[def:f]($목록){return [$목록]}'
+    register('f', second, '현재 뜻', expected_revision=resolve('f')['revision'], reason='시험 개정')
+    row = ibl_access._current_idiom_rows(function_exposure.load())[0]
+    assert row[0] == '현재 뜻' and row[1] == second and row[2:4] == (0, 0)
 
 
 def test_current_pipe_slot_disallows_duplicate_argument():
@@ -106,7 +66,6 @@ def test_current_call_examples_compile_against_current_definitions(lesson):
     assert not plan.issues,plan.report()
 
 
-
 def test_native_body_returns_matches_and_separates_execution_evidence(memory,tmp_path):
     from ibl_v2_entry import handle_request
     from test_function_support import current_source
@@ -123,21 +82,7 @@ def test_native_body_returns_matches_and_separates_execution_evidence(memory,tmp
     assert any(e['kind']=='invoke' and e.get('action')=='self:script' for e in result['evidence'])
 
 
-
 if __name__ == '__main__':
     raise SystemExit(pytest.main([__file__]))
 
 
-def test_current_catalog_is_discoverable_without_rewriting_old_corpus(memory):
-    from function_library import register
-    from function_memory import catalog_search_rows
-    from ibl_name_search import search_aliased
-    ref=register('퇴출검색검증','#!ibl edition=2\n[def:퇴출검색검증](){return 42}','퇴출검색검증')
-    with memory._get_connection() as conn:
-        before=[tuple(row) for row in conn.execute('SELECT * FROM ibl_examples')]
-    rows=search_aliased(memory,'퇴출검색검증')
-    own=next(row for row in rows if row.alias=='퇴출검색검증')
-    assert own.success_rate==-1 and own.source=='function_catalog'
-    assert json.loads(own.provenance)['function_ref']==ref
-    with memory._get_connection() as conn:
-        assert [tuple(row) for row in conn.execute('SELECT * FROM ibl_examples')]==before

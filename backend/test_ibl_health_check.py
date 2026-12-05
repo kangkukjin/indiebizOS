@@ -263,19 +263,20 @@ def test_success_is_not_confused_with_business_record(health):
 def test_all_current_live_probes_compile_and_assert_their_values(health):
     programs = importlib.import_module("ibl_health_programs")
     registry = load_registry(".", "__self_check__")
-    # Keep real contracts, substitute only external effects.
-    for key in ("sense:search", "sense:world_bank", "sense:paper", "sense:legal", "sense:kosis"):
-        registry[key] = Adapter(registry[key].contract, lambda rt, args: {"items": [{"title": "x"}]})
+    # Golden pipes use only local table tools. Stub file creation in this test.
+    tools = {key: registry[key] for key in (
+        "table:filter", "table:take", "table:dedup", "table:chart", "table:document",
+    )}
     for key in ("table:chart", "table:document"):
-        registry[key] = Adapter(registry[key].contract, lambda rt, args: {"success": True, "path": "test-output"})
+        tools[key] = Adapter(tools[key].contract, lambda rt, args: {"success": True, "path": "test-output"})
 
     def missing(rt, args):
         raise Fault("NOT_FOUND", "missing file", kind="runtime")
 
     registry["self:read"] = Adapter(registry["self:read"].contract, missing)
-    for name, source, kind in programs.PIPES:
-        result = Runtime(compile_program(source, registry)).run()
-        assert programs.pipe_ok(health.final_of(result), kind), (name, result)
+    for name, source, expected in programs.PIPES:
+        result = Runtime(compile_program(source, tools)).run()
+        assert programs.pipe_ok(health.final_of(result), expected), (name, result)
     for name, source, expected in programs.OPERATORS:
         result = Runtime(compile_program(source, registry)).run()
         assert programs.operator_result(result, expected)[0], (name, result)

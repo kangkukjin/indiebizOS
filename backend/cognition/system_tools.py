@@ -890,10 +890,6 @@ def _execute_tool_with_cancel(tool_name, tool_input, project_path, agent_id, can
     return result_holder[0]
 
 
-from repair_execution_scope import scoped as repair_scoped
-
-
-@repair_scoped
 def _execute_tool_inner(tool_name: str, tool_input: dict, project_path: str, agent_id: str = None, cancel_check=None) -> str:
     """도구 실행 내부 구현 (시스템 도구 + 동적 로딩). project_path는 필수."""
     # 호출 통로 기록 (action_health.channel) — 에이전트 도구 루프. set-if-unset:
@@ -913,8 +909,8 @@ def _execute_tool_inner(tool_name: str, tool_input: dict, project_path: str, age
         # 턴 안 재규정 — 실행자가 깨진 전제를 들고 의식에게 되묻는다 (reframe.py, 두-경로 대칭:
         # Claude Code 는 mcp_server.reframe → /ibl/reframe 로 같은 함수에 닿는다)
         if tool_name == "reframe":
-            from reframe import execute_reframe
-            return execute_reframe(tool_input, agent_id)
+            from executor_self_tools import execute as execute_self_tool
+            return execute_self_tool(tool_name, tool_input, agent_id)
 
         # 가이드 검색 (독립 도구 — IBL/Python 어디서든 사용 가능)
         if tool_name == "read_guide":

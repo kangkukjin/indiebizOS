@@ -27,15 +27,11 @@ FLOW = "backend/cognition/associative_recall.py"
 
 # 진입 함수 → 정의 모듈(자기 모듈 안의 호출은 허용). 자동 주입 공급원의 턴 단위 입구들이다.
 SOURCE_ENTRIES: Dict[str, str] = {
-    "build_execution_memory": "ibl_usage_rag",
-    "build_execution_memory_detail": "ibl_usage_rag",
-    "build_execution_memory_from_hint": "ibl_usage_rag",
     "scent_xml": "decision_ledger",
-    "pending_scent": "red_report",
-    "guide_map_text": "hippo_tree",
+    "topic_map_text": "guide_registry",
 }
 TREE_RECALL_ALLOWED = {"associative_recall"}
-SELF = {"scripts/check_recall_assembly.py", "scripts/recall_golden.py"}
+SELF = {"scripts/check_recall_assembly.py"}
 # 평가 하네스는 회상 함수를 직접 재어야 한다 — 자동 주입 경로가 아니다.
 EXEMPT = {"scripts/evaluate_tree_recall.py"}
 
@@ -143,9 +139,9 @@ def run() -> int:
 
 
 def self_test() -> int:
-    bad_a = "from ibl_usage_rag import build_execution_memory\ndef f(m):\n    return build_execution_memory(m)\n"
+    bad_a = "from decision_ledger import scent_xml\ndef f(m):\n    return scent_xml(m)\n"
     assert any("공급원" in v for v in violations_in("backend/cognition/x.py", bad_a))
-    assert not violations_in("backend/cognition/ibl_usage_rag.py", "def g(m):\n    return build_execution_memory(m)\n")
+    assert not violations_in("backend/datastore/decision_ledger.py", "def g(m):\n    return scent_xml(m)\n")
     bad_tr = "import tree_recall\ndef f(s, q):\n    return tree_recall.recall(s, q)\n"
     assert any("tree_recall" in v for v in violations_in("backend/datastore/y.py", bad_tr))
     assert not violations_in("backend/datastore/y.py", "import tree_recall\ndef f(s, q):\n    return tree_recall.search(s, q)\n")

@@ -11,8 +11,7 @@ import pytest
 
 def test_감사_넷이_전부_배선돼_있다():
     keys = [k for k, _, _ in WA.AUDITS]
-    assert keys == ["data_ownership", "doc_drift", "store_waste", "vocab_overlap", "distill_health",
-                    "recurring_failure"], keys
+    assert keys == ["data_ownership", "doc_drift", "store_waste", "recurring_failure"], keys
     for _, module, func in WA.AUDITS:
         mod = __import__(module, fromlist=[func])
         assert callable(getattr(mod, func)), f"{module}.{func} 없음"
@@ -116,47 +115,6 @@ def test_cadence_requires_complete_repeated_same_input_and_resets_on_change(tmp_
     state.update(last_run=now.isoformat(), error="measurement failed")
     path.write_text(json.dumps(state))
     assert due(path, fingerprint="one", now=now)
-
-
-def test_overlap_finds_cross_action_neighbor_hidden_by_closer_same_action():
-    import numpy as np
-    from vocab_overlap_audit import _measure_overlaps
-    def row(i, action, values):
-        return (i, str(i), f"[{action}]{{}}", np.array(values, dtype=np.float32).tobytes())
-    # 각 행의 가장 가까운 이웃은 같은 액션이다. 교차 액션들도 0.95 이상이다.
-    rows = [row(1, "sense:search", [1, 0]), row(2, "sense:search", [1, 0]),
-            row(3, "sense:find", [.99, .1]), row(4, "sense:find", [.99, .1])]
-    flags = _measure_overlaps(rows)
-    assert len(flags) == 1 and set(flags[0]["actions"]) == {"sense:search", "sense:find"}
-    assert flags[0]["count"] == 4
-    with pytest.raises(ValueError):
-        _measure_overlaps([row(1, "sense:search", [0, 0])])
-
-
-def test_overlap_cadence_uses_actual_corpus_and_failure_resets_it(tmp_path, monkeypatch):
-    import numpy as np
-    import vocab_overlap_audit as audit
-    state_path = tmp_path / "state.json"
-    monkeypatch.setattr(audit, "_STATE_PATH", state_path)
-    monkeypatch.setattr(audit, "_FLAGS_PATH", tmp_path / "flags.json")
-    rows = [(1, "one", "[sense:search]{}", np.array([1, 0], dtype=np.float32).tobytes()),
-            (2, "two", "[sense:find]{}", np.array([0, 1], dtype=np.float32).tobytes())]
-    monkeypatch.setattr(audit, "_load_corpus", lambda: rows)
-    for _ in range(3):
-        assert audit.run_vocab_overlap_check(force=True)["success"]
-    state = json.loads(state_path.read_text())
-    assert state["clean_streak"] == 3 and state["cadence_hours"] == 336
-    assert audit.run_vocab_overlap_check()["skipped"] == "cadence"
-    rows[1] = (2, "changed intent", rows[1][2], rows[1][3])
-    assert audit.run_vocab_overlap_check()["success"]
-    assert json.loads(state_path.read_text())["clean_streak"] == 1
-    def broken():
-        raise RuntimeError("corpus unavailable")
-    monkeypatch.setattr(audit, "_load_corpus", broken)
-    failed = audit.run_vocab_overlap_check()
-    assert not failed["success"] and failed["error"]
-    state = json.loads(state_path.read_text())
-    assert state["clean_streak"] == 0 and state["cadence_hours"] == 168
 
 
 if __name__ == "__main__":

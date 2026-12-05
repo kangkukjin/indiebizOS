@@ -29,10 +29,10 @@ def test_turn_observation_needs_no_response_or_distiller(monkeypatch, completed)
     events = []
     monkeypatch.setattr('episode_logger.record_trajectory_event', lambda k, d: events.append((k, d)))
     recall = ar.Recall(ar.RecallRequest(None, 'request', []))
-    recall.blocks.append(ar.Block('hippocampus', 'execution_memory', 'x', ids=['1'],
-        join={'items': [{'id': '1', 'alias': '재사용', 'code': '$return = $목록'}]}))
+    recall.blocks.append(ar.Block('recalled_memory', 'recalled_memory', 'x', ids=['1'],
+        join={'paths': {'1': '여행/속초'}}))
     recall.finish(tool_calls=[{'tool_name': 'execute_ibl', 'input': {'edition': 2,
-        'code': '[fn:재사용]{목록:[]}'}}], completed=completed)
+        'code': '[self:memory]{op: "recall", node: "여행"}'}}], completed=completed)
     kind, data = events[-1]
     assert kind == 'recall.used' and data['phase'] == 'turn'
     assert data['completed'] is completed
@@ -58,8 +58,8 @@ def test_report_separates_missing_and_merges_late_confirmation():
 
 
 def test_legacy_report_and_interpreter_error_do_not_mean_unused():
-    p = {'source': 'hippocampus', 'ids': ['1']}
-    u = {'source': 'hippocampus', 'presented': ['1'], 'used': []}
+    p = {'source': 'recalled_memory', 'ids': ['1']}
+    u = {'source': 'recalled_memory', 'presented': ['1'], 'used': []}
     rows = [event('presented', [p]), event('used', [{**u, 'evidence': 'error'}]),
             event('presented', [p]), event('used', [u])]
     groups = report_module().summarize(rows)

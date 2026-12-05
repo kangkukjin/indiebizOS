@@ -12,8 +12,6 @@ from test_conscious_supervisor import supervisor, finish  # noqa: F401
 from test_supervision_delivery import prepare as stage
 
 
-
-
 def test_only_explicit_submissions_receive_submission_priority(supervisor, tmp_path):
     from final_evaluator import prepare
     report, source = tmp_path / 'report.md', tmp_path / 'source.json'
@@ -53,10 +51,6 @@ def test_prior_user_limit_can_ground_authority_stop(supervisor, monkeypatch):
     monkeypatch.setattr('final_evaluator.Evaluator._evaluate_achievement', lambda *a, **kw: (None, feedback, None))
     result = json.loads(invoke(supervisor))
     assert result['status'] == 'UNKNOWN' and not result.get('recoverable')
-
-
-
-
 
 
 def test_unicode_execution_source_is_not_final_result(supervisor, monkeypatch):
@@ -137,8 +131,6 @@ def test_background_compaction_keeps_small_repair_targets_inline(supervisor):
     assert len(json.dumps(packet, ensure_ascii=False)) <= supervisor.config["repair_context_chars"]
 
 
-
-
 def test_real_oneshot_cannot_call_tools_or_resume_executor(supervisor, monkeypatch):
     calls = []
 
@@ -178,8 +170,6 @@ def test_repeated_calls_and_changed_results_survive_trace_merge(supervisor):
                                          "result": "축약"}])
     assert len(calls) == 2
     assert [c["result"] for c in calls] == ["실패", "복구된 원문"]
-
-
 
 
 def test_staged_body_and_notice_are_supplied_before_publication(supervisor, tmp_path, monkeypatch):
@@ -242,9 +232,6 @@ def test_tool_capable_supervisor_rejects_final_phase(supervisor):
     from supervisor_runtime import invoke
     with pytest.raises(ValueError, match="도구 없는"):
         invoke(supervisor, "평가", phase="final")
-
-
-
 
 
 def test_eval_input_does_not_promote_planning_advice_to_requirements(supervisor, monkeypatch):
@@ -312,7 +299,6 @@ def test_tool_metadata_cannot_supply_missing_consciousness_criteria():
     from cognitive_eval import CognitiveEvalMixin
     marker = "[ACHIEVEMENT_CRITERIA:self:write]내용 검수[/ACHIEVEMENT_CRITERIA]"
     assert CognitiveEvalMixin()._extract_achievement_criteria({}, marker) is None
-
 
 
 @pytest.mark.parametrize('goal', ['ACHIEVED', 'NOT_ACHIEVED'])
@@ -511,37 +497,14 @@ def test_final_evaluation_rejects_missing_documentation(supervisor, monkeypatch)
     assert '필수 설치 안내 누락' in decision['reason'] and not decision['instruction']
 
 
-def test_saved_completion_review_cannot_take_receipt_shortcut(supervisor, monkeypatch):
-    from repair_continuation import resuming
-    row = {"completion_review_required": True,
-           "criteria_contract": {"criteria": [{"id": "C1", "text": "보존된 전체 기준"}]}}
-    with resuming(row):
-        supervisor.configure({"task_framing": "재개", "achievement_criteria": "보존된 전체 기준",
-                              "_framing_source": "repair_continuation"}, repair=True)
-    assert supervisor.completion_review_required
-    monkeypatch.setattr("repair_policy.enabled", lambda _: True)
-    monkeypatch.setattr("repair_policy.finalize", lambda *a: pytest.fail("전체 검수 생략"))
-    monkeypatch.setattr("repair_readiness.completion_error", lambda _: None)
-    seen = []
-    def evaluate(prompt, **kwargs):
-        seen.append(prompt)
-        return "ACHIEVED"
-    monkeypatch.setattr("consciousness_agent.system_ai_call", evaluate)
-    finish(supervisor, "검증한 결과")
-    assert len(seen) == 1 and "보존된 전체 기준" not in seen[0] and supervisor.message in seen[0]
-
-
 @pytest.mark.parametrize('outcome', ['ACHIEVED', 'UNKNOWN'])
 @pytest.mark.parametrize('independent_review', [False, True])
-def test_definition_only_repair_leaves_review_to_ai_choice(supervisor, monkeypatch, outcome, independent_review):
+def test_definition_only_change_leaves_review_to_ai_choice(supervisor, monkeypatch, outcome, independent_review):
     from function_library import register
-    from thread_context import repair_workspace_scope
-    supervisor.configure({'_repair_policy': 2, 'task_framing': '관용구 개정',
+    supervisor.configure({'task_framing': '관용구 개정',
                           'independent_review': independent_review,
-                          'achievement_criteria': '등록된 함수가 새 결과를 반환한다'}, repair=True)
-    monkeypatch.setattr('repair_policy.finalize', lambda *a: pytest.fail('코드 없는 변경에 적용 영수증 요구'))
-    with repair_workspace_scope(str(supervisor.store.directory / 'unused-code-workspace')):
-        register('revised', '#!ibl edition=2\n[def:revised](){return 2}')
+                          'achievement_criteria': '등록된 함수가 새 결과를 반환한다'})
+    register('revised', '#!ibl edition=2\n[def:revised](){return 2}')
     seen = []
     def evaluate(prompt, **kwargs):
         seen.append(prompt)
@@ -557,8 +520,6 @@ def test_definition_only_repair_leaves_review_to_ai_choice(supervisor, monkeypat
         assert tc.get_goal_eval_outcome()['review_status'] == 'NOT_RUN'
 
 
-
-
 def test_explicit_final_paths_submit_existing_files_without_creation_receipt(supervisor, tmp_path):
     from final_evaluator import prepare
     plan, report = tmp_path / 'plan.md', tmp_path / 'report.md'
@@ -569,8 +530,6 @@ def test_explicit_final_paths_submit_existing_files_without_creation_receipt(sup
     assert plan.read_text() in packet['files']
     assert report.read_text() in packet['files']
     assert str(plan) in supervisor._evaluation_snapshot['files']
-
-
 
 
 def test_unused_question_and_read_additions_do_not_invalidate_selected_inputs(supervisor, tmp_path):
@@ -597,8 +556,6 @@ def test_unused_question_and_read_additions_do_not_invalidate_selected_inputs(su
         used = next(q for q in rows if q['question_id'] in deps['questions'])
         questions.apply([{'question_id': used['question_id'], 'expected_revision': 1, 'scope': '관련 수정'}])
         assert review_state(deps) != result['state_revision']
-
-
 
 
 @pytest.mark.parametrize('status', ['ACHIEVED', 'NOT_ACHIEVED', 'UNKNOWN'])
@@ -636,7 +593,7 @@ def test_final_comparison_uses_user_goal_and_corrections_not_internal_plan(super
     assert json.loads(invoke(supervisor))['status'] == 'APPROVED'
 
 
-def test_complete_final_result_overflow_stops_before_model_without_truncation(supervisor, tmp_path, monkeypatch):
+def test_overflow_after_submission_excerpts_still_stops_before_model(supervisor, tmp_path, monkeypatch):
     import consciousness_agent as ca
     from final_evaluator import prepare, invoke
     from test_evaluation_input import provider
@@ -648,7 +605,8 @@ def test_complete_final_result_overflow_stops_before_model_without_truncation(su
     monkeypatch.setattr(ca, '_resolve_oneshot_provider', lambda role: p)
     monkeypatch.setattr(ca, 'system_ai_call', real_system_ai_call)
     packet = prepare(supervisor)
-    assert report.read_text() in packet['files']
+    assert report.read_text() not in packet['files'] and '마지막 한계' in packet['files']
+    assert packet['context']['partial_submissions']
     result = json.loads(invoke(supervisor))
     assert result['status'] == 'UNKNOWN' and result['failure']['kind'] == 'input_too_large'
     assert not result.get('recoverable')

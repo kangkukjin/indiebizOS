@@ -174,6 +174,8 @@ export interface Tool {
 
 // 통합 이벤트 (캘린더 + 스케줄러)
 export interface SchedulerTask {
+  paused?: boolean;
+  missing_actions?: string[];
   id: string;
   title?: string;        // 통합 이벤트 제목
   name?: string;         // 하위 호환 (title과 동일)

@@ -248,15 +248,12 @@ class Workspace:
     def read(self, resource=None, selector=None, snapshot=None, kind=None, root=None):
         selector = selector or {}
         if resource is None and kind == 'code' and selector.get('analysis') and root:
-            from thread_context import get_repair_workspace
-            from repair_context import active
-            candidate = get_repair_workspace(create=False)
             from code_analysis_scope import current_scope
             scope = current_scope() or {}
             if str(scope.get('generation', '')).startswith('coding_'):
                 row = self.code().project(scope['generation'])
             else:
-                row = self.code().open(candidate, mode='inspect') if candidate and active() else self.code().analysis.inspect(root)
+                row = self.code().analysis.inspect(root)
             return self.head('code', row, **self.code().read(row, selector))
         if resource is None:
             # 자료 없는 읽기는 하나뿐 — 코딩 프로젝트 목록(kind:"code" + selector{projects:true}). root = 기본 폴더의 기준.
@@ -504,8 +501,6 @@ class CodeAdapter(AnalysisWorkspace):
 
     def save(self, row, message, verify=None):
         self.writable(row)
-        if row.get("mode") == "repair":
-            raise PermissionError("수리 후보의 검증·반영은 기존 수리 적용 경로를 사용하세요")
         if verify:
             raise ValueError("코딩 프로젝트의 save 는 기록(커밋)만 한다 — 검증·실행은 실행 탭(엔진 I/O)의 몫이다")
         return self.projects_api.save(row, message)

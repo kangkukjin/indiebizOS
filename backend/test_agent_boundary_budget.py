@@ -209,10 +209,8 @@ def test_b6_every_branch_drops_setting_sources_and_auto_memory(monkeypatch):
     assert "--settings" not in oneshot
     assert inst._build_env()["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
     # 옛 resume 세션(CLAUDE.md attachment·Memory 절을 트랜스크립트에 품음)은 지문 변경으로 폐기된다
-    assert "setting-sources:none" in (
-        "|".join(P.EAGER_TOOLS) + "||" + "|".join(P.DISALLOWED_TOOLS) + "||" + P.TOOL_POLICY
-        + "||hook:supervision||repair-owner-only:" + P.REPAIR_COMMAND_TOOL
-        + "||setting-sources:none;auto-memory:off")
+    import inspect
+    assert "setting-sources:none;auto-memory:off" in inspect.getsource(P.tool_policy_fingerprint)
     assert len(P.tool_policy_fingerprint()) == 8
 
 

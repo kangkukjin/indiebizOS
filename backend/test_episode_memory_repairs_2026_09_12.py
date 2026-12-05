@@ -9,8 +9,6 @@ import boot_paths  # noqa: F401 — 직접 실행에서도 층 경로를 등록�
 from cognitive_trace import ibl_call_cost
 from memory_evidence import durable_source_units, grounded_fact
 from memory_provenance import source_summary
-import hippo_tree
-from ibl_usage_rag import IBLUsageRAG, _top_for_execution
 
 
 def test_call_metrics_ignore_sql_report_comments_and_deferred_strings():
@@ -41,23 +39,6 @@ def test_quote_fence_and_explicit_user_adoption():
     own = durable_source_units('나는 앞으로도 중고 제품은 사지 않을 거야.')
     assert own[0]["eligible"]
     assert source_summary({"evidence": [{"role": "user", "attribution": "quoted"}]})["status"] == 'external_record'
-
-
-def test_long_single_artifact_is_hidden_but_source_is_preserved():
-    code = '[self:write]{path:"report.md",content:' + json.dumps('과거 결론 ' * 400, ensure_ascii=False) + '}'
-    ex = SimpleNamespace(id=123, intent='보고서 작성', score=.99, ibl_code=code,
-                         success_rate=-1, topic='연구', alias='')
-    rag = IBLUsageRAG.__new__(IBLUsageRAG)
-    xml = rag._format_references([ex])
-    assert '과거 결론' not in xml and 'expand: "#123"' in xml and 'node: "연구"' in xml
-    assert 'body_omitted="true"' in xml
-    assert _top_for_execution([ex]) == (.8, '')
-    assert ex.ibl_code == code  # 명시 expand를 위한 원본은 그대로
-    hidden = hippo_tree._hide_body({"id": 123, "ibl_code": code})
-    assert '과거 결론' not in hidden['ibl_code']
-    ex.ibl_code = '#!ibl edition=2\n[table:take]{items:[1],n:3}'
-    assert ex.ibl_code in rag._format_references([ex])
-    assert _top_for_execution([ex]) == (.99, ex.ibl_code)
 
 
 def _ops():

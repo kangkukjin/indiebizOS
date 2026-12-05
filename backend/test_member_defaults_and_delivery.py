@@ -17,6 +17,7 @@ def test_default_open_still_hides_owner_functions_and_unsupported_hardware(monke
     import limb_keys
     monkeypatch.setattr(vs, 'read_state', lambda root=None: {'active': {'pkg': True}})
     monkeypatch.setattr(vs, 'action_owner', lambda *args: 'pkg')
+    monkeypatch.setattr(vs, 'inventory', lambda root=None: {'packages': {'pkg': {}}})
     monkeypatch.setattr(member_bridge, 'connected', lambda d: True)
     monkeypatch.setattr(limb_keys, 'get_by_device', lambda d: {'env': {'client': 'web'}})
     monkeypatch.setattr(mp, 'manifest', lambda root=None: {'actions': {

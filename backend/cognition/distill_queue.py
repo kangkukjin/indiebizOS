@@ -1,6 +1,6 @@
 """증류 영속 큐 — 턴 종료 후 기억 쓰기(_after_response)의 유실 없는 배달 (2026-09-02).
 
-왜: 증류(해마·심층·포식·가이드 되먹임)는 응답 뒤 데몬 스레드 하나로 돌았다. 스레드는
+왜: 증류(심층·포식·가이드 되먹임)는 응답 뒤 데몬 스레드 하나로 돌았다. 스레드는
 프로세스와 함께 죽고(리로드·창 닫힘=백엔드 종료), 실패는 print 한 줄로 끝났다 — 영속
 큐도, 재시도 원장도, 종료 drain 도 없어 "그 턴의 경험이 기억이 됐는가"를 아무도 보증하지
 못했다(기억관리 감사 2026-09-02, 증류 항목).
@@ -217,8 +217,7 @@ class DistillQueue:
                 # 옛 패킷의 은퇴한 과제 단계는 실행하지 않는다. 일반 증류 영수증은 유지한다.
                 job.runner._after_response(
                     p.get("user_message", ""), p.get("response", ""),
-                    tool_calls=p.get("tool_calls"), hippo_score=p.get("hippo_score"),
-                    top_code=p.get("top_code"), guides_used=p.get("guides_used"),
+                    tool_calls=p.get("tool_calls"), guides_used=p.get("guides_used"),
                     turn_tokens=p.get("turn_tokens"),
                     write_deep=p.get("write_deep", True),   # 옛 행(키 없음)은 종전 의미로 재개
                     presented=p.get("presented"),

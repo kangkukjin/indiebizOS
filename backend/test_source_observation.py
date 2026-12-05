@@ -7,7 +7,7 @@ import pytest
 from test_forage_evidence import env, row  # noqa: F401
 from test_ibl_general_capabilities import boundary  # noqa: F401
 from test_structured_file_read import reader  # noqa: F401
-from test_repair_workspace_completion import module
+from test_essentials_support import module
 import source_observation as so
 import forage_evidence as fe
 from distill_memory_adapters import prepare_forage, apply_forage

@@ -404,14 +404,6 @@ def resolve(role: str, agent_id: Optional[str] = None) -> dict:
                     "source": f"override:{key}(custom)",
                 }
 
-    # 시스템 수리(system_repair)는 기어와 무관하게 *언제나 고급* — 자기 몸(RED) 수정은
-    # 최고 모델만 한다(헌법 2026-08-05). 기어가 절약이어도
-    # REPAIR 태스크의 실행 모델은 여기서 고급으로 승격된다.
-    if role == "system_repair":
-        d = _load_tier_config("고급", gear)
-        d.update(axis="(system_repair)", source="system_repair→고급(고정)")
-        return d
-
     # 포식(forage) 에이전트는 기본 *경량* — 빈도 높은 가벼운 검색이라 최저 티어로 충분.
     # 계기판 설정의 overrides["forage"] 핀으로 변경(위 override 루프가 먼저 처리하므로 핀이 이긴다).
     if role == "forage":
@@ -447,7 +439,7 @@ REASONING_MODES = ("off", "default")
 
 
 def reasoning_for_lane(lane: str) -> str:
-    """차선(EXECUTE/THINK/REPAIR) → 추론 예산 모드("off"|"default"). 정본=model_gear.json lane_reasoning.
+    """차선(EXECUTE/THINK) → 추론 예산 모드("off"|"default"). 정본=model_gear.json lane_reasoning.
 
     모델·티어가 아니라 작업의 모양(무의식 관문의 판정)에 걸린 규칙이라 모델을 바꿔도 남는다.
     미설정·미지 값이면 "default"(프로바이더 기본) — 부재가 동작을 바꾸지 않는다."""
@@ -524,7 +516,7 @@ def consciousness_enabled() -> bool:
     """의식(THINK 경로) 토글 — model_gear.json 의 consciousness_enabled (기본 True, 핫리로드).
 
     False 면 인지 파이프라인이 무의식 분류(THINK 판정)를 건너뛰고 바로 EXECUTE 로 간다.
-    해마 기억은 토글과 무관하게 유지된다 — OFF 는 THINK 분류를 생략한다."""
+    기억과 회상은 토글과 무관하게 유지된다 — OFF 는 THINK 분류를 생략한다."""
     v = _load_gear().get("consciousness_enabled", True)
     return bool(v) if isinstance(v, bool) else True
 

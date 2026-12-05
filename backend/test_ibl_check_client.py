@@ -70,22 +70,6 @@ def test_honesty_main_executes_current_fixtures_and_parallel_probes(monkeypatch,
     assert sweep.main(['--strict']) == 1
 
 
-def test_current_business_records_are_not_unwrapped_or_judged_as_execution(tmp_path, monkeypatch):
-    import model_result_view as view
-    from cognitive_trace import _unwrap_payload
-    from ibl_distill_gates import empty_final_items
-    from client_workflows import _value
-    value = {'success': False, 'result': {'message': 'Error: quoted'}, 'items': []}
-    original = packet(value)
-    monkeypatch.setattr(view, 'evidence_store', lambda: TurnStore(tmp_path / 'evidence'))
-    shown = view.project_result(original)
-    assert _value(original) == value and _unwrap_payload(original) == original
-    assert empty_final_items(original)
-    resolved, _ = view.resolve_input_refs({'data': {'$ref': shown['result_ref']['id']}})
-    assert resolved['data'] == value
-    assert not empty_final_items({'edition': 2, 'success': False, 'value': value})
-
-
 def test_weekly_summary_cannot_certify_zero_measurements(monkeypatch, tmp_path):
     import fixture_sweeps
     import world_pulse_health
@@ -111,7 +95,6 @@ def test_weekly_summary_cannot_certify_zero_measurements(monkeypatch, tmp_path):
     assert len(events) == 2 and all(e['success'] is False and e['error_message'] for e in events)
 
 
-
 def test_shape_checkers_measure_values_without_reinterpreting_business_status():
     import returns_drift_sweep as returns
     import ibl_shape_sweep as shape
@@ -122,7 +105,6 @@ def test_shape_checkers_measure_values_without_reinterpreting_business_status():
     assert returns._actual_shape({'items': [1]}) == 'invalid_items'
     assert returns._is_drift('items', 'invalid_items') == 'under'
     assert currency._dict_list_keys(value) == [('results', 1)]
-
 
 
 @pytest.mark.parametrize('module', ['ibl_shape_sweep', 'currency_items_sweep'])
@@ -141,7 +123,6 @@ def test_sweep_main_does_not_certify_failed_measurements(module, monkeypatch, tm
     assert sweep.main() == 1
     monkeypatch.setattr(sweep, '_execute', lambda code: packet({'items': [{'title': '자료'}]}))
     assert sweep.main() == 0
-
 
 
 def test_native_record_list_is_current_currency():

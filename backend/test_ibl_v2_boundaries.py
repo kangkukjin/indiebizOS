@@ -136,26 +136,6 @@ def test_script_v2_rejects_missing_or_wrong_contract(tmp_path,monkeypatch):
         assert error
 
 
-def test_workflow_save_load_and_legacy_id_guard(tmp_path,monkeypatch):
-    import ibl_usage_db
-    monkeypatch.setattr(ibl_usage_db, 'DB_PATH', str(tmp_path/'usage.db'))
-    monkeypatch.setattr(ibl_usage_db.IBLUsageDB, '_instance', None)
-    import workflow_store
-    from ibl_v2_store import action,definitions
-    monkeypatch.setattr('ibl_v2_store.installed_definitions', lambda: {})
-    from workflow_engine import execute_workflow
-    monkeypatch.setattr(workflow_store,'_get_workflows_path',lambda:tmp_path)
-    saved=action('save',{'edition':2,'code':'[def:double]($x){return $x*2}'},'.')
-    assert saved['success'],saved
-    assert definitions()=={'double':'[def:double]($x){return $x*2}'}
-    assert action('run',{'edition':2,'name':'double','params':{'x':4}},'.')['value']==8
-    assert not execute_workflow('double')['success']
-    import pytest
-    with pytest.raises(ValueError, match='SOURCE_TYPE'):
-        workflow_store.save_workflow({'id':'old','name':'old','steps':['[self:time]{}']})
-    assert workflow_store.get_workflow('old') is None
-
-
 def test_member_and_remote_script_protocol_rejected_before_exchange(monkeypatch):
     s=script_module()
     assert not s.member_script({'_ibl_edition':2},{},lambda *a:{'items':[]},None)['success']

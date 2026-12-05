@@ -1,6 +1,5 @@
 """정의 관측·버전 검증·기존 날짜 이관·상태 격리의 통합 계약."""
 import json
-import sqlite3
 
 import boot_paths  # noqa: F401
 import pytest
@@ -23,11 +22,6 @@ def body(tmp_path, monkeypatch):
     write('data/scripts/registry.yaml', yaml.safe_dump({'legacy': {'file': 'legacy.py', 'registered_at': '2026-01-02'}}))
     write('data/scripts/legacy.py', 'print(1)\n')
     write('backend/base/core.py', 'VALUE = 1\n')
-    conn = sqlite3.connect(tmp_path / 'data/ibl_usage.db')
-    conn.execute('CREATE TABLE ibl_examples (id INTEGER,alias TEXT,ibl_code TEXT,intent TEXT,signature TEXT,returns TEXT,created_at TEXT,updated_at TEXT)')
-    conn.execute('INSERT INTO ibl_examples VALUES (1,?,?,?,?,?,?,?)',
-                 ('fn', '[sense:sample]{}', 'example', '[]', 'items', '2026-01-01', '2026-10-01'))
-    conn.commit(); conn.close()
     import workflow_store
     from function_library import register
     monkeypatch.setattr(workflow_store, '_get_workflows_path', lambda: tmp_path / 'data/workflows')
@@ -68,9 +62,6 @@ def test_package_backend_helper_and_nested_definition_changes_stale(body):
 
 def test_execution_and_registration_timestamps_do_not_change_revision(body):
     before = collect(body)
-    conn = sqlite3.connect(body / 'data/ibl_usage.db')
-    conn.execute("UPDATE ibl_examples SET updated_at='2026-10-20'")
-    conn.commit(); conn.close()
     p = body / 'data/scripts/registry.yaml'
     registry = yaml.safe_load(p.read_text())
     registry['legacy']['registered_at'] = '2026-10-20'
@@ -122,7 +113,6 @@ def test_runtime_state_directory_does_not_write_canonical_ledger(body, tmp_path,
     state = tmp_path / 'isolated'
     monkeypatch.setenv('INDIEBIZ_RUNTIME_STATE_DIR', str(state))
     monkeypatch.setattr(age, 'get_base_path', lambda: body)
-    monkeypatch.setattr('thread_context.get_repair_workspace', lambda **kw: None)
     assert age.operate({})['success']
     assert (state / 'capability_history.db').is_file()
     assert not (body / 'data/capability_history.db').exists()
@@ -132,27 +122,6 @@ def test_member_cannot_read_owner_inventory(body, monkeypatch):
     monkeypatch.setattr('principal.is_owner', lambda: False)
     assert age.operate({}, root=body)['success'] is False
     assert not (body / 'data/capability_history.db').exists()
-
-
-def test_repair_observations_and_default_inventory_keep_process_owner(body, monkeypatch):
-    from thread_context import repair_workspace_scope
-    from ibl_v2_entry import handle_request
-    import function_store
-    monkeypatch.delenv('INDIEBIZ_RUNTIME_STATE_DIR', raising=False)
-    monkeypatch.setattr(age, 'get_base_path', lambda: body)
-    monkeypatch.setattr(history, 'get_base_path', lambda: body)
-    ref = function_store.reference(function_store.resolve('value'))
-    candidate = body / 'candidate'
-    candidate.mkdir()
-    age.operate({})
-    with repair_workspace_scope(str(candidate)):
-        result = handle_request({'edition': 2, 'code': '[fn:value]{}'})
-        assert result['success'] and result['value'] == 1
-        assert age.operate({'key': idiom_key(body)})['items'][0]['last_execution']['success'] == 1
-        assert age._locations()[0] == body
-        assert age._locations(candidate) == (candidate, history.storage_path(candidate))
-    assert history.function_statistics(ref)['success_count'] == 1
-    assert not (candidate / 'data/capability_history.db').exists()
 
 
 if __name__ == '__main__':

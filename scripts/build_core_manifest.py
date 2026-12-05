@@ -26,6 +26,7 @@ import subprocess
 import sys
 from pathlib import Path
 from iblbuild_common import atomic_write_text
+from script_distribution import user_script_dirs, user_script_files
 
 # ★Windows CI 등 비-UTF-8 로케일(cp1252/cp949)에서 ✓·한글 출력이 UnicodeEncodeError 로
 # 죽지 않도록 stdout/stderr 를 UTF-8 로 고정한다(audit_bundle_secrets.py 와 같은 처방 —
@@ -111,67 +112,27 @@ def _yaml_opted_out(rel_file: str) -> bool:
     return False
 
 
-def _registry_user_scripts(registry: Path | None = None) -> set[str]:
-    """data/scripts/registry.yaml 에서 `origin: user` 를 선언한 항목의 file 이름 집합.
-
-    계기 yaml 의 `origin: user` 와 같은 규약(2026-09-02 개통). 의존성 없이 라인 스캔 —
-    최상위 키(들여쓰기 0, 콜론 종료)가 항목, 그 아래 `file:` 과 `origin:` 을 읽는다.
-    """
-    path = registry or (REPO_ROOT / "data" / "scripts" / "registry.yaml")
-    if not path.is_file():
-        return set()
-    out, cur_file, cur_user = set(), None, False
-
-    def _flush():
-        if cur_file and cur_user:
-            out.add(cur_file)
-
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        if raw and raw[:1] not in (" ", "\t", "#") and raw.rstrip().endswith(":"):
-            _flush()
-            cur_file, cur_user = None, False
-            continue
-        s = raw.strip()
-        if s.startswith("file:"):
-            import unicodedata
-            cur_file = unicodedata.normalize("NFC", s.split(":", 1)[1].strip().strip("'\""))
-        elif s.startswith("origin:"):
-            cur_user = s.split(":", 1)[1].strip().strip("'\"").lower() == "user"
-    _flush()
-    return out
-
-
 def _core_script_files() -> list[str]:
     """data/scripts/ 의 git 추적 스크립트 파일(registry.yaml 제외) 중 opt-out 안 한 것."""
-    user = _registry_user_scripts()
+    user = user_script_files(REPO_ROOT / "data/scripts/registry.yaml")
+    tracked = [Path(f).relative_to("data/scripts") for f in _git_tracked("data/scripts")]
+    private = user_script_dirs(REPO_ROOT / "data/scripts", tracked)
     return sorted(
-        Path(f).name
-        for f in _git_tracked("data/scripts")
-        if Path(f).name != "registry.yaml" and not Path(f).name.startswith(".")
-        and Path(f).name not in user
+        path.name for path in tracked
+        if path.name != "registry.yaml" and not path.name.startswith(".")
+        and path.as_posix() not in user and private.isdisjoint(path.parents)
     )
 
 
 def _core_package_names(kind: str) -> list[str]:
-    """installed + not_installed 양쪽의 git 추적 패키지 이름 합집합.
-
-    핵심: 패키지는 *설치 상태와 무관하게* 배포에 딸려오면 코어다.
-    not_installed 에 있어도 git 추적이면 배포판에 실려 나가므로 코어(비활성일 뿐).
-    진짜 사용자 패키지 = 런타임에 추가돼 git 미추적인 것 → 어느 목록에도 안 잡힘.
-    커밋했더라도 <dir>/.origin=user 로 opt-out 하면 코어에서 제외.
-    """
-    names = set()
-    for state in ("installed", "not_installed"):
-        prefix = f"data/packages/{state}/{kind}/"
-        for name in _top_level_dirs(_git_tracked(f"data/packages/{state}/{kind}"), prefix):
-            if _dir_opted_out(f"{prefix}{name}"):
-                continue
-            names.add(name)
-    return sorted(names)
+    """기본 폴더의 추적 묶음만 기본판에 속한다."""
+    directory = f"data/packages/installed/{kind}"
+    return sorted(name for name in _top_level_dirs(_git_tracked(directory), directory + "/")
+                  if not _dir_opted_out(f"{directory}/{name}"))
 
 
 def _installed_idiom_files():
-    """배포 함수의 원문·목록만 강제 갱신한다. 개인 해마는 동기화하지 않는다."""
+    """배포 함수의 원문·목록만 강제 갱신한다. 개인 함수 원장은 동기화하지 않는다."""
     manifest = REPO_ROOT / "data/idioms/installed.json"
     if not manifest.is_file():
         return []
@@ -220,6 +181,7 @@ def build_manifest() -> dict:
     return {
         "_comment": "표준 코어 경계의 단일 진실. build_core_manifest.py 가 git 추적 집합에서 파생. 손으로 편집 금지.",
         "generated_from": "git ls-files",
+        "edition_locations": 1,
         "core": core,
         "retired": _retired(core),
     }

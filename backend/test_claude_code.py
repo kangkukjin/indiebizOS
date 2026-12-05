@@ -31,19 +31,21 @@ def test_image_instruction_matches_execution_and_oneshot_tools(no_tools):
     assert ('[engines:image_read]' in prompt) != no_tools
 
 
-@pytest.mark.parametrize('repair', [False, True])
 @pytest.mark.parametrize('mode', ['supervisor', 'response', 'library', 'normal'])
-def test_repair_command_is_not_exposed_to_other_roles(monkeypatch, repair, mode):
-    monkeypatch.setattr('repair_context.active', lambda: repair)
+def test_body_shell_is_not_exposed_to_other_roles(monkeypatch, mode):
+    """몸의 셸은 평소 실행자의 도구다 — 감독·응답 보완·자료실 전용 조사에는 주지 않는다."""
     monkeypatch.setattr('research_context.library_only', lambda: mode == 'library')
+    monkeypatch.setattr('supervision_bus.current', lambda *a, **kw: object())
+    monkeypatch.setattr(ClaudeCodeProvider, 'shell_door', classmethod(lambda cls: 'body'))
     provider = ClaudeCodeProvider(api_key='', model='test', system_prompt='test')
     provider._binary_path = 'claude'
     provider.agent_role = 'consciousness' if mode == 'supervisor' else 'execution'
+    provider.agent_id = 'worker'
     provider.restricted_response_repair = mode == 'response'
     cmd = provider._build_command(mcp_config_path='/tmp/example.json')
     allowed = cmd[cmd.index('--allowed-tools') + 1].split(',')
     denied = cmd[cmd.index('--disallowed-tools') + 1].split(',')
-    if repair and mode == 'normal':
+    if mode == 'normal':
         assert COMMAND in allowed and COMMAND not in denied
     else:
         assert COMMAND not in allowed and COMMAND in denied
@@ -137,7 +139,6 @@ def test_process_message_stream_records_turn_message_before_build(monkeypatch):
 
 
 def _normal_command(monkeypatch, *, door, supervised):
-    monkeypatch.setattr('repair_context.active', lambda: False)
     monkeypatch.setattr('research_context.library_only', lambda: False)
     monkeypatch.setattr('supervision_bus.current', lambda *a, **kw: object() if supervised else None)
     monkeypatch.setattr(ClaudeCodeProvider, 'shell_door', classmethod(lambda cls: door))

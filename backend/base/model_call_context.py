@@ -251,15 +251,19 @@ def trace_provider_method(method):
     return call
 
 
+_EXECUTION_ROLES = ("execution", "system_ai", "system_repair")
+
+
 def count_execution_rounds(rows):
-    """사용자 실행(execution·system_ai·system_repair)의 왕복. 배경·평가는 제외한다.
+    """사용자 실행(execution·system_ai)의 왕복. 배경·평가는 제외한다.
 
     새 원장은 호출 내 사건 번호, 옛 원장은 라운드 리셋별 최댓값을 합산한다.
     system_ai는 시스템 AI 진입점이 실행 모델을 선택할 때 붙이는 역할이다.
+    system_repair 는 2026-12-03 이전 기록에만 남은 역할이다 — 옛 에피소드의 왕복을 세려고 읽기만 한다.
     """
     observed, legacy_total, previous = set(), 0, 0
     for row in rows:
-        if row.get("event") != "round" or (row.get("role") or "execution") not in ("execution", "system_ai", "system_repair"):
+        if row.get("event") != "round" or (row.get("role") or "execution") not in _EXECUTION_ROLES:
             continue
         n = int(row.get("round") or 0)
         if row.get("call_id") and row.get("round_index"):

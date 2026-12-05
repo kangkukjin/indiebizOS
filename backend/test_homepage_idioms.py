@@ -4,7 +4,6 @@ import importlib.util
 import json
 import os
 import subprocess
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -144,33 +143,6 @@ def test_seeds_match_sources_and_do_not_promote():
         assert not seed.get('always_on', False)
         if seed.get('alias'):
             assert seed['ibl_code'] == (ROOT / 'data/idioms' / names[seed['alias']]).read_text().strip()
-
-
-def test_registration_commits_dependencies_before_dependents(tmp_path):
-    spec = importlib.util.spec_from_file_location('homepage_registration_test', ROOT / 'scripts/register_webapp_idioms.py')
-    registration = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(registration)
-    database = tmp_path / 'memory.db'
-    with sqlite3.connect(database) as conn:
-        conn.execute('CREATE TABLE ibl_examples(intent TEXT, ibl_code TEXT)')
-
-    class Memory:
-        def _get_connection(self):
-            return sqlite3.connect(database)
-
-        def add_examples_batch(self, rows):
-            # 기존 저장 입구처럼 배치 시작 때 DB에서 의존성을 읽는다.
-            with self._get_connection() as conn:
-                known = {r[0] for r in conn.execute('SELECT ibl_code FROM ibl_examples')}
-                assert all(row.get('dependency') in known for row in rows if row.get('dependency'))
-                conn.executemany('INSERT INTO ibl_examples VALUES (?,?)', [(r['intent'], r['ibl_code']) for r in rows])
-            return len(rows)
-
-    seeds = [{'intent': 'base', 'ibl_code': 'base'},
-             {'intent': 'composed', 'ibl_code': 'composed', 'dependency': 'base'},
-             {'intent': 'call', 'ibl_code': 'call', 'dependency': 'composed'}]
-    assert registration.insert_seeds(Memory(), seeds, tmp_path) == 3
-    assert registration.insert_seeds(Memory(), seeds, tmp_path) == 0
 
 
 if __name__ == '__main__':

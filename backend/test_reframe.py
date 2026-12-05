@@ -3,10 +3,9 @@
 1) 통로: 의식 규정이 있는 턴에만 열리고, 도구가 깨진 전제를 보내면 의식이 revision 을 받아 다시 규정한다.
 2) 새 규정은 도구 결과(명령 어조)로 돌아오고, 통로의 current 가 갱신된다(평가는 갱신 기준).
 3) 상한(MAX_REVISIONS) 뒤에는 재규정하지 않고 정직한 봉투를 준다.
-4) 권한은 재규정으로 늘지 않는다(needs_repair 는 수리 턴이 아니면 벗긴다).
-5) needs_clarification 이면 멈춤 지시가 실린다.
-6) 기계 방아쇠: severity 3 또는 2라운드 미달에만 발화한다.
-7) 의식 입력에 <framing_revision> 블록이 실린다.
+4) needs_clarification 이면 멈춤 지시가 실린다.
+5) 기계 방아쇠: severity 3 또는 2라운드 미달에만 발화한다.
+6) 의식 입력에 <framing_revision> 블록이 실린다.
 """
 import boot_paths  # noqa: F401
 import json
@@ -23,8 +22,8 @@ class _Runner:
         self.calls = []
         self.ai = type("AI", (), {"_provider": type("P", (), {"agent_id": "agent_x"})()})()
 
-    def _run_consciousness(self, message, history, execution_memory="", repair=False, revision=None):
-        self.calls.append({"message": message, "repair": repair, "revision": revision})
+    def _run_consciousness(self, message, history, execution_memory="", revision=None):
+        self.calls.append({"message": message, "revision": revision})
         return self.outputs.pop(0) if self.outputs else None
 
 
@@ -104,7 +103,7 @@ def test_reentry_charges_the_target_task_and_restores_worker_ledger():
 def test_executor_reframe_revises_and_updates_channel():
     r = _Runner([_NEW])
     ch = reframe.open_turn("agent_x", r, "보고서 써줘", [{"role": "user", "content": "이전"}], "mem", _BASE,
-                           repair=False, aliases=["시스템 AI"])
+                           aliases=["시스템 AI"])
     assert reframe.current("시스템 AI") is ch          # 별칭으로도 닿는다
     raw = reframe.execute_reframe({"broken_assumption": "원장 파일이 있다",
                                    "evidence": "[self:read] → 파일 없음", "progress": "검색 12건 확보",
@@ -133,20 +132,6 @@ def test_cap_then_honest_envelope():
     out = json.loads(reframe.execute_reframe({"broken_assumption": "a", "evidence": "b"}, "agent_x"))
     assert out["revised"] is False and "상한" in out["reason"] and "최종 보고" in out["directive"]
     assert len(r.calls) == reframe.MAX_REVISIONS
-
-
-def test_privilege_does_not_grow_mid_turn():
-    r = _Runner([dict(_NEW, needs_repair=True)])
-    ch = reframe.open_turn("agent_x", r, "m", [], "", _BASE, repair=False)
-    out = json.loads(reframe.execute_reframe({"broken_assumption": "a", "evidence": "b"}, "agent_x"))
-    assert out["revised"] and "전역 수리 권한을 발급하지 않는다" in out["content"]
-    assert "등록된 순수 변환 부품" in out["content"] and "다른 방법을 실행" in out["content"]
-    assert ch.current["needs_repair"] is False and ch.current["_repair_declared_mid_turn"]
-    # 수리 턴이면 그대로 둔다
-    r2 = _Runner([dict(_NEW, needs_repair=True)])
-    ch2 = reframe.open_turn("agent_y", r2, "m", [], "", _BASE, repair=True)
-    reframe.execute_reframe({"broken_assumption": "a", "evidence": "b"}, "agent_y")
-    assert ch2.current["needs_repair"] is True and r2.calls[0]["repair"] is True
 
 
 def test_clarification_becomes_stop_directive():

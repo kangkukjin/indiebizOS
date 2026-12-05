@@ -26,6 +26,8 @@ export interface VocabularyPackage {
   version?: string;
   installed: boolean;
   required?: boolean;
+  active: boolean;
+  location: 'installed' | 'part' | 'shelf';
   preparation: string[];
   tools?: Array<{ name: string; description: string }>;
 }
@@ -35,7 +37,6 @@ export interface VocabularyResult {
   status: string;
   message?: string;
   package_id: string;
-  seeded?: number;
 }
 
 export function applyPackagesMethods<T extends APIClientCore>(client: T) {
@@ -133,14 +134,19 @@ export function applyPackagesMethods<T extends APIClientCore>(client: T) {
       );
     },
 
-    async uninstallPackage(packageId: string) {
+    async partImpact(id: string) {
+      return client.request<{ dependents: string[]; base_dependents: string[]; impact: Record<string, Record<string, string[]>> }>(`/packages/${encodeURIComponent(id)}/impact`);
+    },
+
+    async uninstallPackage(packageId: string, cascade = false) {
       return client.request<{
         status: string;
         package_id: string;
         message: string;
+        success: boolean;
       }>(`/packages/${packageId}/uninstall`, {
         method: 'POST',
-        body: JSON.stringify({}),
+        body: JSON.stringify({ cascade }),
       });
     },
 

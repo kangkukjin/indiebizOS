@@ -322,25 +322,16 @@ async def lifespan(app: FastAPI):
         print(f"[공유창고] 폴더 보장 실패 (무시): {e}")
         boot_status.record("공유창고", False, e)
 
-    # IBL 용례 임베딩 모델 백그라운드 로딩 (서버 블로킹 없음)
+    # 첫 실행 임베딩 런타임 공급 — 심층기억·노트북·블로그 검색이 쓰는 런타임(sentence-transformers·sqlite-vec)이
+    # 없으면(주로 설치 파일로 깐 윈도우) userData 에 설치한다(백그라운드·멱등, 이미 있으면 즉시 통과).
+    # INDIEBIZ_EMBEDDING_RUNTIME_AUTO=0 으로 끌 수 있다. 데스크탑 진입점 전용.
     try:
-        from ibl_usage_db import IBLUsageDB
-        IBLUsageDB._start_background_model_load()
-        boot_status.record("IBL", True)
+        from embedding_runtime_provision import provision_async
+        provision_async(enabled=os.environ.get("INDIEBIZ_EMBEDDING_RUNTIME_AUTO", "1") != "0")
+        boot_status.record("임베딩런타임", True)
     except Exception as e:
-        print(f"[IBL] 모델 로딩 시작 실패 (무시): {e}")
-        boot_status.record("IBL", False, e)
-
-    # 첫 실행 해마 공급 — 모델·용례·런타임이 없으면(주로 fresh 윈도우 설치) GitHub Release 에셋에서
-    # userData 로 내려받고 임베딩 런타임을 설치한다(백그라운드·멱등, 이미 있으면 즉시 통과).
-    # INDIEBIZ_HIPPOCAMPUS_AUTO=0 으로 끌 수 있다. 데스크탑 진입점 전용(폰-자아는 렌트 모드).
-    try:
-        from hippocampus_provision import provision_async
-        provision_async(enabled=os.environ.get("INDIEBIZ_HIPPOCAMPUS_AUTO", "1") != "0")
-        boot_status.record("해마공급", True)
-    except Exception as e:
-        print(f"[해마공급] 시작 실패 (무시): {e}")
-        boot_status.record("해마공급", False, e)
+        print(f"[임베딩런타임] 시작 실패 (무시): {e}")
+        boot_status.record("임베딩런타임", False, e)
 
     # 첫 실행 ffmpeg 공급 — 라디오(ffplay)·유튜브 재생용 ffmpeg 가 없으면(주로 fresh 윈도우)
     # 정적 빌드를 userData/bin 에 내려받는다(백그라운드·멱등, 시스템 ffmpeg 있으면 즉시 통과).
@@ -477,9 +468,6 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan
 )
-
-from program_modules import bind_app
-bind_app(app)
 
 # IBL MCP over HTTP — warm 엔드포인트 /mcp (additive, stdio 병행). 세션 매니저는 lifespan 에서 켠다.
 if _ibl_mcp_app is not None:
@@ -758,7 +746,7 @@ async def root():
 @app.get("/health")
 async def health_check():
     # live_turns — 이 워커가 **지금** 열어 두고 있는 에피소드 id (2026-08-23, ep1689).
-    # ★왜 여기에: red_apply(다른 프로세스)는 라이브에 쓰기 전 "도는 턴이 있나"를 원장
+    # ★왜 여기에: 옛 적용 수행자(다른 프로세스)는 라이브에 쓰기 전 "도는 턴이 있나"를 원장
     #   (episode_log.ended_at) 한 벌로만 물었다. 그 한 벌이 틀리자(살아 있는 행이 고아로
     #   잘못 닫힘) 물어볼 곳이 없어 10초 뒤 써버렸고 리로드가 그 턴을 끊었다.
     #   기록이 아니라 **프로세스 자신**에게 묻는 두 번째 출처다. id 만 싣는다(내용 없음).

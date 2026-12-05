@@ -34,13 +34,17 @@ def manifest(root: Path = None) -> dict:
         st = p.stat()
     except FileNotFoundError:
         return {"version": 1, "actions": {}}
-    if _cache["path"] == str(p) and _cache["mtime"] == st.st_mtime_ns:
+    from part_manifest import part_surfaces
+    body_members, _ = part_surfaces(root)
+    stamp = (st.st_mtime_ns, id(body_members))
+    if _cache["path"] == str(p) and _cache["mtime"] == stamp:
         return _cache["data"]
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
     except Exception:
         data = {"version": 1, "actions": {}}
-    _cache.update(path=str(p), mtime=st.st_mtime_ns, data=data)
+    data.setdefault("actions", {}).update(body_members)
+    _cache.update(path=str(p), mtime=stamp, data=data)
     return data
 
 

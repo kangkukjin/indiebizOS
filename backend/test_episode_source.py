@@ -239,27 +239,6 @@ def _ids(EL):
     return rows
 
 
-def test_open_episode_resolution_skips_test_rows(tmp_path):
-    """②의 핵심 — 무필터 폴백은 살리되(ep1282), 죽은 시험 고아는 후보가 아니다."""
-    import episode_logger as EL
-    import red_apply
-    path, orig = _tmp_db(tmp_path)
-    try:
-        conn = EL._get_db()
-        live = _row(conn, "episode_log", "usage", "system_ai", ended=False)
-        ghost = _row(conn, "episode_log", "test", "test_role_tags", ended=False)
-        assert ghost > live, "시험 고아가 더 최신이어야 재현이 된다"
-        conn.commit()
-        conn.close()
-
-        # agent 필터 0건 → 무필터 2차 폴백. 옛 코드는 여기서 ghost 를 집었다.
-        assert red_apply._resolve_open_episode(path, "agent_001") == live
-        assert red_apply._resolve_open_episode(path, None) == live
-        print("OK 열린 턴 재해소가 시험 고아를 건너뛴다")
-    finally:
-        EL._get_db = orig
-
-
 def test_analysis_readers_exclude_test(tmp_path):
     """결정화 감지기·조합 지표는 *사람이 겪은 마찰*만 센다 (질의문 가드)."""
     import vocab_crystallization as VC

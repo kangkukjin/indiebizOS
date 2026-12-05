@@ -1133,7 +1133,7 @@ async def switch_execute(switch_id: str, request: Request):
 def _run_local_harness(message: str, images: list, cancel_check=None):
     """폰-자아 로컬 하네스 추론 (process_system_ai_message). 폰이 자기 정체성(world_pulse
     폴백=detect_body)으로 추론하고, 모델은 3티어(경량 gemini_http 직접 / 중급·본격 claude_code_remote
-    맥 렌트)로 빌리며, IBL 실행은 폰 로컬(빌린 액션만 맥 위임), 해마는 렌트 인덱스. 실패 시 None."""
+    맥 렌트)로 빌리며, IBL 실행은 폰 로컬(빌린 액션만 맥 위임). 실패 시 None."""
     from system_ai_core import process_system_ai_message
     from system_ai_memory import save_conversation, get_history_for_ai
     # 에피소드 기록 — 이 1턴(명령→응답)을 world_pulse.db 에 회고용으로 남긴다. 맥

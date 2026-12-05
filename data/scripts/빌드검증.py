@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]          # indiebizOS/
 PY = sys.executable
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from development_checks import identity, save_output, mode
+from development_checks import identity, save_output
 GATES = {
     "build": [PY, "scripts/build_ibl_nodes.py", "--check"],
     "layers": [PY, "scripts/check_backend_layers.py"],
@@ -41,15 +41,6 @@ def main():
     a = _args()
     names = a.get("gates") or list(GATES)
     timeout = float(a.get("timeout") or 240)
-    commands = [shlex.join(GATES[g]) for g in names if g in GATES]
-    if any(g not in GATES for g in names) and a.get('op', 'run') != 'run':
-        raise ValueError('알 수 없는 관문: ' + ', '.join(g for g in names if g not in GATES))
-    managed = mode(a, commands)
-    if managed is not None:
-        for name, row in zip(names, managed['items']):
-            row.update(gate=name, ok=row.get('ok', False), summary=row.get('state', 'unknown'))
-        print(json.dumps(managed, ensure_ascii=False))
-        return 0
     items = []
     for g in names:
         cmd = GATES.get(g)
@@ -80,7 +71,7 @@ def main():
     ok = bool(items) and all(i["ok"] for i in items)
     failed = [i["gate"] for i in items if not i["ok"]]
     print(json.dumps({"items": items, "ok": ok, "planned": names,
-                      "official_receipt": False, "evidence_kind": "independent_build",
+                      "evidence_kind": "independent_build",
                       "operation_outcome": {"status": "passed" if ok else "failed",
                                             "message": "관문 전부 통과" if ok else f"관문 실패: {', '.join(failed)}"},
                       "message": "관문 전부 통과" if ok else f"관문 실패: {', '.join(failed)}"}, ensure_ascii=False))

@@ -144,7 +144,6 @@ def test_native_results_preserved_without_double_capturing_ibl(monkeypatch):
 @pytest.mark.parametrize('provider_name', ['codex', 'claude_code'])
 def test_cli_library_mode_keeps_local_only_tools(provider_name, monkeypatch):
     from providers import get_provider
-    monkeypatch.setattr('repair_context.active', lambda: False)
     provider = get_provider(provider_name, api_key='', model='test', system_prompt='')
     provider._binary_path = '/tmp/fake-cli'
     provider._completion_channel = ''
@@ -182,7 +181,7 @@ def test_research_reuses_forage_distillation_queue_with_topic_identity(tmp_path,
             run, _ = store.begin_run(tid, title, title)
             list(research_runner.stream(store, tid, run, title, threading.Event()))
         assert len(queued) == 2
-        assert all(payload['write_forage'] and payload['write_experience'] for payload, ident in queued)
+        assert all(payload['write_forage'] for payload, ident in queued)
         assert queued[0][1]['agent_id'] != queued[1][1]['agent_id']
     finally:
         thread_context.clear_all_context()
@@ -300,11 +299,11 @@ def test_research_plan_routing_ignores_initial_toggle_but_keeps_explicit_tags(mo
     import model_resolver
     monkeypatch.setattr(model_resolver, 'consciousness_enabled', lambda: False)
     runner = research_runner.ResearchRunner.__new__(research_runner.ResearchRunner)
-    assert runner._decide_request_type('한국에서도 가능할까?', 0, '') == ('THINK', None)
-    assert runner._decide_request_type('#execute 용어만 설명', 0, '') == ('EXECUTE', None)
-    assert runner._decide_request_type('#repair 고쳐줘', 0, '') == ('REPAIR', None)
+    assert runner._decide_request_type('한국에서도 가능할까?') == ('THINK', None)
+    assert runner._decide_request_type('#execute 용어만 설명') == ('EXECUTE', None)
+    assert runner._decide_request_type('#repair 고쳐줘') == ('THINK', None)
     ordinary = AgentRunner.__new__(AgentRunner)
-    assert ordinary._decide_request_type('한국에서도 가능할까?', 0, '') == ('EXECUTE', None)
+    assert ordinary._decide_request_type('한국에서도 가능할까?') == ('EXECUTE', None)
 
 
 def test_research_never_uses_24_hour_framing_cache_or_silent_fallback(monkeypatch):

@@ -13,7 +13,6 @@ IBL에서는 `run_command`(셸)로 부르고, 자주 쓰는 잡은 `[self:script
 
 | 상황 | 도구 |
 |------|------|
-| 해마 임베딩 재학습 (정기) | 기존 Modal 파이프라인 (`cloud_training/` make_bundle→modal_train) — 정본 유지 |
 | 일회성 GPU 실험·프로토타입 | **콜랩** (`colab run --gpu T4`) |
 | CUDA 필수 라이브러리 검증 | **콜랩** |
 | 긴 학습(수십 분~시간) + 중간 상태 확인 | **콜랩** 세션 방식 (`new` → `exec` 반복 → `stop`) |

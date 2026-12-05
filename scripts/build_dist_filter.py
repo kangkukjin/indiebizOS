@@ -10,8 +10,9 @@ electron-builder 파일 필터의 *매니페스트 주도* 생성기.
 
 해결: 경계를 core_manifest.json 하나로 몰기. 이 스크립트는 package.json 의 data
 필터에서 두 sentinel(`!__GEN_START__` … `!__GEN_END__`) 사이 구간을 재생성한다:
-  - 매니페스트에 없는 on-disk 패키지 → 제외 (installed·not_installed 양쪽, opt-out 포함)
-  - 매니페스트에 없는 계기(instruments/*.yaml) → 제외
+  - 매니페스트에 없는 추적 패키지 → 제외 (installed·not_installed 양쪽, opt-out 포함)
+  - 매니페스트에 없는 추적 계기(instruments/*.yaml) → 제외
+  (목록은 git 추적 집합에서 뽑는다 — 같은 커밋이면 어느 체크아웃에서나 같은 결과. 2026-12-02)
   - 개인 크러프트 패턴 → 제외
 기존 secret/런타임 제외(그 hard-won 손목록)는 **건드리지 않는다** — 순수 추가라
 어떤 코어 파일도 떨어뜨리지 않는다(비-코어만 뺌). 크러프트도 안전한 패턴만.
@@ -28,6 +29,12 @@ electron-builder 파일 필터의 *매니페스트 주도* 생성기.
 import json
 import sys
 from pathlib import Path
+
+# importlib로 개별 빌더를 불러 쓰는 검사에서도 형제 모듈을 찾는다.
+_scripts_dir = str(Path(__file__).resolve().parent)
+if _scripts_dir not in sys.path:
+    sys.path.insert(0, _scripts_dir)
+from script_distribution import user_script_dirs, user_script_files
 
 # ★Windows CI 등 비-UTF-8 로케일(cp1252/cp949)에서 ✓·한글 출력이 UnicodeEncodeError 로
 # 죽지 않도록 stdout/stderr 를 UTF-8 로 고정한다(audit_bundle_secrets.py 와 같은 처방).
@@ -117,56 +124,105 @@ def _load_manifest_core() -> dict:
     }
 
 
+def _nfc(s: str) -> str:
+    import unicodedata
+    return unicodedata.normalize("NFC", s)
+
+
+def _tracked_files(rel: str) -> list[str] | None:
+    """`data/<rel>` 아래 파일 경로 — git 이 추적하는 것만(2026-12-02).
+
+    설치 파일의 원천은 git 추적 스테이지라 미추적 파일은 이 필터에 오기 전에 이미 빠진다.
+    디스크를 훑으면 git 이 제외한 개인 파일
+    이름까지 추적 파생물 package.json 에 구워져, 그 파일이 없는 수리 사본·클론에서 --check 가
+    stale 을 냈다 — 수리 적용 관문이 이것으로 교착했다(에피소드 7090~7098). 같은 커밋이면 어느
+    체크아웃에서도 같은 결과가 나와야 한다. git 저장소가 아니면(None) 호출부가 디스크를 본다.
+    """
+    import subprocess
+    try:
+        out = subprocess.run(["git", "-C", str(REPO_ROOT), "ls-files", "-z", "--", f"data/{rel}"],
+                             capture_output=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    prefix = f"data/{rel}/"
+    paths = (_nfc(raw.decode("utf-8", "surrogateescape")) for raw in out.split(b"\0"))
+    return [path[len(prefix):] for path in paths if path.startswith(prefix)]
+
+
+def _children(rel: str, *, dirs: bool) -> list[str] | None:
+    paths = _tracked_files(rel)
+    if paths is None:
+        return None
+    return sorted({path.split("/", 1)[0] for path in paths if ("/" in path) == dirs})
+
+
+def _disk_children(rel: str, *, dirs: bool) -> list[str]:
+    d = REPO_ROOT / "data" / rel
+    if not d.is_dir():
+        return []
+    return sorted(_nfc(c.name) for c in d.iterdir() if (c.is_dir() if dirs else c.is_file()))
+
+
+def _listing(rel: str, *, dirs: bool) -> list[str]:
+    names = _children(rel, dirs=dirs)
+    return _disk_children(rel, dirs=dirs) if names is None else names
+
+
 def _noncore_package_excludes(core: dict) -> list[str]:
-    """on-disk 패키지 중 매니페스트에 없는 것 → 제외 글롭 (배포 from=../data 기준 상대)."""
+    """추적 패키지 중 매니페스트에 없는 것 → 제외 글롭 (배포 from=../data 기준 상대)."""
     out = []
     for state in ("installed", "not_installed"):
         for kind in ("tools", "extensions"):
-            d = REPO_ROOT / "data" / "packages" / state / kind
-            if not d.is_dir():
-                continue
-            for child in sorted(d.iterdir()):
-                if not child.is_dir() or child.name.startswith("."):
+            for name in _listing(f"packages/{state}/{kind}", dirs=True):
+                if name.startswith("."):
                     continue
-                if child.name not in core[kind]:
-                    out.append(f"!packages/{state}/{kind}/{child.name}/**")
+                marker = REPO_ROOT / "data/packages" / state / kind / name / ".origin"
+                if state == "not_installed" and not (marker.is_file() and marker.read_text().strip() == "user"):
+                    continue
+                if name not in core[kind]:
+                    out.append(f"!packages/{state}/{kind}/{name}/**")
     return out
 
 
 def _noncore_instrument_excludes(core: dict) -> list[str]:
     out = []
-    d = REPO_ROOT / "data" / "instruments"
-    if d.is_dir():
-        for f in sorted(d.glob("*.yaml")):
-            if f.name.endswith(".local.yaml"):
-                continue  # 개인 계기 — PERSONAL_STATE_PATTERNS 의 패턴 한 줄이 맡는다
-            if f.stem not in core["instruments"]:
-                out.append(f"!instruments/{f.name}")
+    for name in _listing("instruments", dirs=False):
+        if not name.endswith(".yaml"):
+            continue
+        if name.endswith(".local.yaml"):
+            continue  # 개인 계기 — PERSONAL_STATE_PATTERNS 의 패턴 한 줄이 맡는다
+        if name[:-len(".yaml")] not in core["instruments"]:
+            out.append(f"!instruments/{name}")
     return out
 
 
 def _noncore_script_excludes(core: dict) -> list[str]:
-    """data/scripts/ 의 on-disk 스크립트 중 매니페스트 core.scripts 에 없는 것 → 제외 (2026-09-02).
+    """data/scripts/ 의 추적 스크립트 중 매니페스트 core.scripts 에 없는 것 → 제외 (2026-09-02).
 
     registry.yaml 은 항상 실린다(항목 단위로 쪼갤 수 없는 원장) — 빠진 파일의 항목은
     실행기가 '파일 없음'으로 정직하게 거절한다.
     """
     if core.get("scripts") is None:
         return []
-    import unicodedata
-    nfc = lambda s: unicodedata.normalize("NFC", s)
     # ★한글 파일명: 맥 파일시스템은 NFD 로 돌려주고 git(매니페스트)은 NFC 다 — 정규화 없이
     #   비교하면 전부 불일치해 코어 스크립트 10개를 통째로 제외했다(2026-09-02 실측).
-    core_scripts = {nfc(x) for x in core["scripts"]}
+    core_scripts = {_nfc(x) for x in core["scripts"]}
+    root = REPO_ROOT / "data/scripts"
+    tracked = _tracked_files("scripts")
+    paths = ([Path(_nfc(p.relative_to(root).as_posix())) for p in root.rglob("*") if p.is_file()]
+             if tracked is None else list(map(Path, tracked)))
+    folders = user_script_dirs(root, paths)
+    user = user_script_files(root / "registry.yaml")
     out = []
-    d = REPO_ROOT / "data" / "scripts"
-    if d.is_dir():
-        for f in sorted(d.iterdir(), key=lambda x: nfc(x.name)):
-            if (not f.is_file() or f.name.startswith(".") or f.name == "registry.yaml"
-                    or f.name.endswith(".lock")):
-                continue
-            if nfc(f.name) not in core_scripts:
-                out.append(f"!scripts/{nfc(f.name)}")
+    for path in sorted(paths):
+        if not folders.isdisjoint(path.parents):
+            continue
+        name = path.as_posix()
+        if name.startswith(".") or name == "registry.yaml" or name.endswith(".lock"):
+            continue
+        if name in user or (len(path.parts) == 1 and name not in core_scripts):
+            out.append(f"!scripts/{name}")
+    out.extend(f"!scripts/{folder.as_posix()}/**" for folder in sorted(folders))
     return out
 
 

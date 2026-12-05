@@ -195,7 +195,6 @@ data/warehouse_media_web/
 # 계약 대조 표본(§1B-2) — ibl_health_check.py 가 런타임에 읽는 저술물. 없으면 대조가 '실행 실패'로 떨어진다.
 !data/ibl_contract_samples.json
 # 계약 검토 지문은 CI 입력이다(개인 용례 본문은 포함하지 않는다).
-!data/ibl_example_review.json
 !data/phone_manifest.json
 !data/member_manifest.json
 !data/package_meta.json
@@ -209,6 +208,7 @@ data/warehouse_media_web/
 # 패키지 자기완결 소스 — tool.json 과 같은 자격이다(data/**/*.json 광역 규칙의 예외).
 !data/packages/**/package.json
 !data/packages/**/manifest.json
+!data/packages/**/phone_verified.json
 !data/packages/**/tsconfig.json
 # 몸 프로파일(사람 저술)과 그 빌드 파생 — build.gradle 이 engine.json 을 읽는다.
 !data/bodies/*.json
@@ -328,13 +328,9 @@ data/training/.hippocampus_consolidated
 *.bak
 *.bak.*
 
-# --- 해마 클라우드 학습 산출물 (대용량, 추적 제외) ---
-cloud_training/*
-# Training input policy is source; private exports, models and bundles stay local.
-!cloud_training/compare_models.py
-!cloud_training/ibl_embedding_trainer_cloud.py
-!cloud_training/make_bundle.sh
-!cloud_training/runtime_ab.py
+# --- 은퇴한 실행기억(용례 DB·학습 산출물)이 옛 설치에 남아 있을 때 가린다 (2026-12-04) ---
+cloud_training/
+data/ibl_history/
 
 # --- DB 백업 덤프 (개인정보 포함) ---
 data/*.sql
@@ -445,6 +441,7 @@ data/task_memory/
 !data/idioms/web_collection_seeds.json
 !data/idioms/ibl_v2_seeds.json
 !data/idioms/current_call_lessons.json
+!data/idioms/introduced.json
 # 노트북 원장·소스 카드 — 개인 자료(2026-09-04)
 data/notebook/
 
@@ -508,6 +505,10 @@ data/resident_files/
 # Local Electron bridge connection metadata (never commit tokens).
 data/runtime/embedded-browser.json*
 
+/data/vocabulary/.selection.lock
+/data/parts/
+/data/part_state/
+
 # Private TURN deployment and authentication secret
 data/media_turn_private/
 
@@ -541,3 +542,9 @@ data/conversation_state/**/rewind.lock
 # Managed language-server versions are source; installed node_modules remain ignored.
 !data/code_analysis/package.json
 !data/code_analysis/package-lock.json
+
+# Machine-local registrations and project activity
+/data/scripts/registry.local.yaml
+/data/guide_db.local.json
+/data/system_docs/*.local.md
+/data/system_docs/*.local.log

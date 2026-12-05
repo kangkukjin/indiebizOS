@@ -48,7 +48,8 @@ def validate_payload(manifest: dict, files: dict) -> list:
     valid_id(manifest.get("id"))
     from packaging.version import Version
     Version(manifest.get("version", ""))
-    if not REQUIRED_FILES <= files.keys():
+    app = manifest.get('kind') == 'app'
+    if not app and not REQUIRED_FILES <= files.keys():
         raise ValueError("필수 파일 누락: " + ", ".join(sorted(REQUIRED_FILES - files.keys())))
     declared = manifest.get("files")
     if not isinstance(declared, dict) or set(declared) != set(files):
@@ -77,6 +78,14 @@ def validate_payload(manifest: dict, files: dict) -> list:
                 ast.parse(content.decode('utf-8'), filename=name)
             except SyntaxError as exc:
                 raise ValueError(f'{name} 구문 오류: {exc.msg}') from exc
+    if app:
+        name = manifest["id"] + ".yaml"
+        if set(files) != {name}:
+            raise ValueError("앱 부품은 ID와 같은 이름의 YAML 선언 한 장을 담습니다")
+        declaration = yaml.safe_load(files[name])
+        if not isinstance(declaration, dict) or declaration.get("instrument") != manifest["id"]:
+            raise ValueError("앱 선언과 부품 ID가 다릅니다")
+        return []
     handler = ast.parse(files['handler.py'].decode('utf-8'))
     entries = [n for n in handler.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == 'execute']
     if not entries or len(entries[0].args.args) != 2:
@@ -171,6 +180,9 @@ def export_directory(path: Path, package_id: str) -> bytes:
     manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
     if manifest.get('format') == 'iblpack':
         names = list(manifest.get('files', {}))
+    elif (path / (package_id + '.yaml')).is_file() and not (path / 'tool.json').exists():
+        manifest = {'id': package_id, 'version': '1.0.0', 'kind': 'app'}
+        names = [package_id + '.yaml']
     else:
         td = json.loads((path / 'tool.json').read_text())
         manifest = {'id': package_id, 'version': td.get('version', '1.0.0'),

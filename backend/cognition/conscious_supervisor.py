@@ -49,8 +49,6 @@ class Supervisor:
         self.cancel_check = cancel_check
         self.project_path = getattr(runner.ai, "project_path", ".")
         self.context = snapshot()
-        from repair_continuation import current as repair_current
-        self.repair_continuation = repair_current()
         from episode_logger import EpisodeLogger
         self.episode_id = getattr(EpisodeLogger.current(), "episode_id", None)
         from member_runtime import is_member, private_path
@@ -100,12 +98,9 @@ class Supervisor:
         self.request_intent = "task"
         self.call_deadline = 0
         self.finalizing = False
-        self.completion_review_required = False
         self.repair_kept = False
         self.exec_revision = 0
         self.review_cursor = 0
-        self.repair_granted = False
-        self.apply_scheduled = None   # 적용 예약 접수증 뒤의 도구 호출은 실행하지 않는다(G3: 하네스가 턴을 닫는다)
         self.usage = {"input": 0, "output": 0}
         self.final_usage = {"input": 0, "output": 0}
         self.phase_usage = {}
@@ -132,6 +127,8 @@ class Supervisor:
         self._native = {}
         self._delivered = deque(maxlen=8)  # 실행 경계에서 방금 전한 지시의 id — 그 지시로 선 호출을 알아본다
         self._bridge_pending = {}
+        # 이 턴에서 사용자 승인을 요구받은 명령. 승인은 사용자의 다음 말로만 온다.
+        self.approval_requests = []
         self._execute = getattr(runner.ai, "_custom_execute_tool", None)
         if self._execute is None:
             from system_tools import execute_tool
@@ -335,7 +332,7 @@ class Supervisor:
         from consciousness_agent import project_framing
         if self._framing_channel is None:
             self._framing_channel = TurnChannel(self.owner, self.runner, self.message,
-                self.history, "", value, False, self.owner)
+                self.history, "", value, self.owner)
             self._framing_channel.task_id = self.task
             self._framing_channel.context = self.context
             self._framing_channel.lock = self.lock
@@ -357,7 +354,7 @@ class Supervisor:
         self._framing_channel.request_intent = self.request_intent
         return changed
 
-    def configure(self, framing, repair=False, channel=None):
+    def configure(self, framing, channel=None):
         from consciousness_agent import project_framing
         framing = project_framing(framing)
         if channel is not None:
@@ -371,7 +368,6 @@ class Supervisor:
         binding = current_execution()
         if binding and binding.task == self.task and self.owner in binding.aliases:
             attach_chart(binding, self._framing_channel, self)
-        self._framing_channel.repair = repair
         self._framing_channel.request_intent = self.request_intent
         self._framing_channel.cancel_check = self.cancelled
         self._final_criteria_contract = None
@@ -380,20 +376,13 @@ class Supervisor:
         self.phase = "execute"
         self.executor_paused = False
         self.context = __import__("thread_context").snapshot()
-        self.repair_granted = repair
-        if (framing or {}).get("_framing_source") == "repair_continuation":
-            from repair_continuation import current as repair_current
-            prior = repair_current() or {}
-            self.verifications.records = list(prior.get("verification_records", []))
-            self._final_criteria_contract = prior.get("criteria_contract")
-            self.completion_review_required = bool(prior.get("completion_review_required"))
         self.log("framing", role="consciousness" if self.enabled else "harness",
                  evaluation_enabled=self.evaluation_enabled,
                  framing_source=(framing or {}).get("_framing_source", "unobserved"),
                  evidence=self.store.evidence(framing or {}))
         self._capture_goal_documents(framing)
         from deep_execution import prepare as deep_prepare
-        deep_prepare(self)  # 심층실행: 이 턴에 몇 번 되돌아볼지 이 스레드에서 정해 둔다(인계 기록이 여기 있다)
+        deep_prepare(self)  # 심층실행: 이 턴에 몇 번 되돌아볼지 이 스레드에서 정해 둔다
 
     def _capture_goal_documents(self, framing):
         """사용자가 가리킨 문서를 규정이 선 지금 떠 둔다 — 실행이 손대기 전의 판본이 평가의 목표가 된다."""
@@ -407,20 +396,9 @@ class Supervisor:
                 {k: v for k, v in row.items() if k in ("path", "chars", "hash", "error")}
                 for row in kept.values()])
 
-    def deep_record(self):
-        """수리 인계 기록에 실을 심층실행의 횟수와 작업 메모(repair_continuation 이 부른다)."""
-        from deep_execution import record
-        return record(self)
-
-    def prepare_repair(self, repo, session, verify, candidate):
-        from repair_readiness import prepare
-        return prepare(self, repo, session, verify, candidate)
-
     @property
     def evaluation_enabled(self):
-        requested = ((self.framing or {}).get("independent_review") is True
-                     or getattr(self, "_resume_evaluation", False)
-                     or self.completion_review_required)
+        requested = (self.framing or {}).get("independent_review") is True
         return self.enabled and requested and bool(self.message.strip())
 
     def reframe(self, payload):
@@ -548,6 +526,11 @@ class Supervisor:
             self.trigger = ""
 
     def _finish(self, key, result, error=False, unknown=False, images=None):
+        command = _approval_command(result)
+        if command is not None:
+            with self.lock:
+                self.approval_requests.append({"call": key, "command": command})
+            self.log("approval.requested", role="harness", id=key, command=command)
         from execution_situation import current as current_situation, active_call_id
         situation = current_situation()
         recovery_key = active_call_id() or key
@@ -653,16 +636,6 @@ class Supervisor:
         if identity()[0] == self.supervisor_id:
             return json.dumps({"success": False, "not_executed": True,
                                "error": "의식의 직접 도구는 supervision execute 작업대를 통해 호출하세요"}, ensure_ascii=False)
-        if self.apply_scheduled and name != "supervision":
-            # 접수 결과는 하네스의 턴 종료 사건이다. 기다리는 대상이 곧 이 턴이므로 더 실행하지 않는다.
-            if self.apply_scheduled.get("awaiting_user"):
-                return json.dumps({"success": False, "not_executed": True,
-                                   "supervisor_instruction": "수리 예산이 끝났습니다. 현재 진행을 보고하고 사용자의 응답을 기다리세요."},
-                                  ensure_ascii=False)
-            return json.dumps({"success": False, "not_executed": True, "apply_scheduled": self.apply_scheduled,
-                               "supervisor_instruction": "적용이 예약됐습니다. 이 턴에서는 더 실행하지 않습니다 — 지금 응답을 "
-                               "마치고 실행 구간을 닫으세요. 적용·활성·완료는 인계 원장이 재기동 뒤 이어서 확인합니다."},
-                              ensure_ascii=False)
         from deep_execution import hold as deep_hold
         deep_hold(self, name)  # 심층실행: 하네스가 대신 되돌아보는 동안만 잠깐 기다린다
         notice = self.boundary()
@@ -913,9 +886,6 @@ class Supervisor:
 
     def review(self, reason, paused=False):
         from supervisor_runtime import invoke, parse_decision
-        from repair_policy import enabled
-        if enabled(self) and (self.framing or {}).get("_framing_source") == "repair_execution":
-            return  # 직접 수리의 도구 실패는 같은 실행자가 받는다. 의식은 reframe으로 요청한다.
         if not self.enabled:
             return
         if not self.review_lock.acquire(blocking=False):
@@ -1106,26 +1076,7 @@ class Supervisor:
         from episode_logger import record_trajectory_event
         from supervisor_runtime import parse_decision
         from final_evaluator import invoke, prepare, snapshot_error
-        from repair_continuation import defer
         from thread_context import set_goal_eval_outcome
-        pending = defer(self, response)
-        if pending:
-            self.store.put_response(response)
-            reason = "적용·재기동 후 원래 작업을 자동으로 이어서 검증합니다. 현재는 적용 대기 상태입니다."
-            set_goal_eval_outcome(False, 0, status="PENDING_APPLY", reason=reason)
-            print("[GoalEval] 최종 판정: PENDING_APPLY")
-            self.log("repair.deferred", role="harness", task_id=self.task,
-                     continuation=pending["task_id"])
-            final = response + "\n\n[적용 대기] " + reason
-            yield {"type": "text", "content": final}
-            yield {"type": "final", "content": final}
-            return final
-        from repair_policy import receipt_completion, finalize as finish_repair
-        if receipt_completion(self):
-            final = finish_repair(self, response)
-            yield {"type": "text", "content": final}
-            yield {"type": "final", "content": final}
-            return final
         if not self.evaluation_enabled:
             # 실행자가 확인한 결과를 전달한다. 독립 검토 미실행을 승인으로 기록하지 않는다.
             self.store.put_response(response)
@@ -1150,8 +1101,7 @@ class Supervisor:
         set_goal_eval_outcome(False, 0, status="UNKNOWN", reason="검수 진행 중")
         self.finalizing = True
         self.review_cursor = 0  # 증거는 턴 전체에서 수집하되 평가는 의식이 정한 기준으로 한정한다.
-        if not getattr(self, "_resume_evaluation", False):
-            self.store.put_response(response)
+        self.store.put_response(response)
         decision = {"status": "UNKNOWN", "reason": "검수가 완료되지 않았습니다"}
         wait_started = time.monotonic()
         self.log("evaluation.stage_started", role="harness", stage="wait")
@@ -1159,7 +1109,6 @@ class Supervisor:
             self.log("evaluation.stage_finished", role="harness", stage="wait",
                      elapsed_s=round(time.monotonic() - wait_started, 6), completed=True)
             self.executor_paused = True
-            repairs_used, evidence_reads = 0, 0
             attempt = 0
             while True:
                 if self.cancelled():
@@ -1173,20 +1122,8 @@ class Supervisor:
                 self.call_stop = None
                 yield {"type": "thinking", "content": "사용자 목표와 최종 결과를 비교하고 있습니다."}
                 try:
-                    resuming = getattr(self, "_resume_evaluation", False)
-                    self._resume_evaluation = False
-                    if resuming and (changed := snapshot_error(self)):
-                        decision = {"status": "UNKNOWN", "reason": changed}
-                        break
-                    # Reuse frozen final results, including ephemeral image bytes.
-                    # Legacy audit packets are rebuilt after their snapshot check.
-                    if not resuming or self._evaluation_packet.get('scope') != 'goal_result':
-                        with self.evaluation_stage("prepare"):
-                            prepare(self, tool_calls)
-                    from repair_continuation import review_checkpoint
-                    self._final_repair_counts = [repairs_used, evidence_reads]
-                    with self.evaluation_stage("checkpoint"):
-                        review_checkpoint(self, self._evaluation_packet, self._evaluation_snapshot)
+                    with self.evaluation_stage("prepare"):
+                        prepare(self, tool_calls)
                     raw = invoke(self, "", phase="final")
                     decision = ({"status": "UNKNOWN", **self.call_stop} if self.call_stop
                                 else parse_decision(raw))
@@ -1221,12 +1158,6 @@ class Supervisor:
                 # evidence recovery, or another execution of the user's task.
                 break
         approved = decision["status"] == "APPROVED"
-        if approved and self.repair_granted:
-            from repair_readiness import completion_error
-            error = completion_error(self)
-            if error:
-                approved = False
-                decision = {"status": "UNKNOWN", "reason": error}
         delivery_result = None
         if approved:
             try:
@@ -1238,18 +1169,15 @@ class Supervisor:
                     "validator": "goal_eval", "status": "UNKNOWN", "achieved": False,
                     "feedback_text": str(exc), "stage": "delivery"})
         status = "ACHIEVED" if approved else "NOT_ACHIEVED" if decision["status"] == "REWORK" else "UNKNOWN"
-        from repair_continuation import finish_review
         completion = decision
         if delivery_result:
             status = "UNKNOWN"
             completion = {**decision, 'status': 'UNKNOWN', 'goal_status': 'UNKNOWN',
                           'reason': delivery_result['reason'], 'repair_scope': 'blocked'}
-        if finish_review(self, completion):
-            status = "PENDING_EXECUTION" if self._review_row.get("phase") == "execution" else "PENDING_REVIEW"
         set_goal_eval_outcome(approved, 2 if status == "NOT_ACHIEVED" else 0,
                               method="goal_result",
                               status=status, reason=decision.get("reason", ""), review_status=decision["status"],
-                              goal_status=completion.get("goal_status", "UNKNOWN") if not status.startswith("PENDING_") else "UNKNOWN",
+                              goal_status=completion.get("goal_status", "UNKNOWN"),
                               goal_reason=delivery_result['reason'] if delivery_result else decision.get("goal_reason", ""),
                               goal_evidence=decision.get("goal_evidence", []), remaining=decision.get("remaining", []),
                               response_hash=self.store.manifest()["hash"],
@@ -1292,6 +1220,22 @@ def _repeated_tool_cycle(observations):
         if count > best:
             best, period = count, width
     return best, period
+
+
+def _approval_command(value):
+    """도구 결과가 사용자 승인을 요구했으면 그 명령(없으면 빈 문자열), 아니면 None."""
+    for _ in range(3):
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                return None
+        if not isinstance(value, dict):
+            return None
+        if value.get("requires_approval") is True:
+            return str(value.get("command") or "")
+        value = value.get("result")
+    return None
 
 
 def _failed(value):

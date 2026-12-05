@@ -20,24 +20,19 @@ see_also: [architecture.md, ibl.md]
 - **도구 패키지 (tools)**: 에이전트가 `tool.json` + `handler.py`를 통해 동적으로 로딩하여 사용하는 기능 단위. IBL 액션으로 노출 가능.
 - **백엔드 코어 모듈 (extensions/)**: 에이전트가 호출하는 도구가 아니라 백엔드 시스템 내부에서 사용되는 코어 모듈 (에이전트 실행, 대화 관리, Gmail, 스케줄러 등). `tool.json`/`handler.py` 없이 백엔드에서 직접 import.
 
-### 폴더 구조
-- **not_installed/tools/**: 보유 묶음 보관 위치. 최초 이관 시 잠듦으로 시작
-- **installed/tools/**: 보유 묶음 보관 위치. 최초 이관 시 활성으로 시작
-- **installed/extensions/**: 백엔드 코어 모듈
-- **dev/tools/**: 개발 중인 패키지
+### 기본판과 몸에 들인 부품
 
-### 보유와 활성 (어휘 레고박스 1판)
+기본 묶음은 `data/packages/installed/{tools,extensions}/`, 기본 앱은 `data/instruments/`에 있다. 기본 빌드는 여기서 추적 사전을 만든다. `data/packages/not_installed/`는 설치할 수 있는 원본을 보관하는 선반이다. **내 어휘**에서 선반의 묶음을 바탕으로 꺼내면 이 몸의 `data/parts/<id>/`에 설치된다. 실행기는 기본 사전과 `data/parts/.catalog.json`을 함께 읽는다.
 
-보유는 installed/tools와 not_installed/tools의 합집합이다. 두 폴더는 보관 위치이며
-최초 이관 이후 켜짐/꺼짐을 뜻하지 않는다. 사전집은 보유 전체, 실행 사전은 몸별
-`data/vocabulary/activation.json`으로 로드 시 거른다. 필수 공급자는
-`data/vocabulary_policy.yaml` 한 선언으로 보호한다.
+단위는 낱말·도구·앱을 선언하는 폴더다. 아무것도 선언하지 않는 폴더(커널이 경로로 쓰는 확장)는 기본판의 일부이고 **내 어휘**에 스위치가 없다. 같은 id가 기본과 `data/parts/`에 함께 있으면 기본이 이긴다. 그 부품은 읽히지 않고 다음 부팅 때 물러난다. 쓰면서 생긴 파일은 `data/part_state/<id>/files/`에 남고 켜짐 선택은 기본 묶음이 이어받는다. 기본 묶음 폴더의 `tests/`는 `backend/test_package_tests.py`가 묶음마다 따로 돌린다.
 
-HTTP·런처 **내 어휘**·self:package는 `vocabulary_lifecycle.set_package_active` 한 함수를 쓴다.
-사람이 깨우거나 잠재우면 원장과 캐시만 바뀐다. 폴더 이동·전체 빌드·코퍼스 삭제는 없다.
-저장고 이동은 다음 AI 요청의 프롬프트에서 묶음의 자동 소개와 관련 관용구를 빼서 모델 입력을 줄인다. 상주 시스템 AI·프로젝트 에이전트도 기억 없는 요청까지 현재 활성 집합으로 다시 조립한다. 과거 대화와 코퍼스는 보존하며, 실행 차단만으로 잠재우기 완료로 보지 않는다.
-IBL 호출은 사람에게 변경을 제안하며 직접 활성 선택을 바꿀 수 없다. 과거 삭제 진입점도
-기억과 파일을 보존하는 잠재우기로 수렴한다.
+**끄기·켜기**는 `data/vocabulary/activation.json`에 저장한다. 앱저장소에서도 앱을 다시 켤 수 있다. 필수 묶음은 `data/vocabulary_policy.yaml`이 보호한다. 꺼진 묶음의 낱말은 실행과 프롬프트 소개에서 빠진다. 소개에서는 그 낱말을 호출한 예시뿐 아니라 이름으로 가리킨 문장(`limbs:browser`)도 함께 빠진다. 그 묶음에 기대는 앱과 관용구가 가려지고, 가이드에 나오는 낱말이 전부 사라지면 목차에서 가려진다. 해당 예약은 멈춤으로 표시되며 다시 켜면 풀린다.
+
+**부품 제거**는 내 어휘에서 설치한 부품을 우클릭해 고른다. 영향 미리 보기에서 앱·관용구·가이드·스크립트·예약과 함께 제거해야 할 부품을 확인한다. 기본에 남은 의존 대상이 있으면 제거가 막힌다. 부품의 배포 파일과 전용 라이브러리가 제거되고 개인 자료는 `data/part_state/<id>/`에 보존된다. 제거를 확정하기 전에 새 몸의 사전·소개·앱 목록·관용구 지도·가이드 목차를 읽는다. 잔여가 있으면 항목을 보고하고 부품과 원장을 되돌린다. 봉인된 워커는 세대 교체를 요청하고 진행 중인 호출을 마친다.
+
+기본판 변경 전에는 `python3 scripts/build_ibl_nodes.py --parts-report`로 참조를 확인한다. `scripts/check_base_edition.py`의 `--candidate <id>`, `--surfaces`, `--roundtrip`, `--standalone`은 각각 잔여 참조, 비활성 표면, 설치 왕복, 선반 없는 부팅을 검사한다. 여러 묶음과 앱을 함께 내릴 때는 `--candidate`를 ID마다 반복한다. 커밋 관문은 스테이징된 파일에서 같은 판정을 한다.
+
+여러 묶음이 쓰는 파이썬 배포판은 `backend/requirements-core.txt` 또는 `backend/requirements-tools-shared.txt` 한 곳에서 버전·플랫폼 조건을 정한다. 한 묶음만 쓰는 배포판은 그 묶음의 `requirements.txt`에 둔다. 부품 설치기는 전이 의존성까지 풀고 공용 배포판은 기본 환경에서 읽는다. 전용 배포판은 부품의 `.libraries/`에 설치한다.
 
 회원 프로파일의 저장 선택은 미설정일 때 true이고, 실제 이용 가능 범위는 **주인 활성 ∩ 프로파일 선택**이다. 주인이 잠재운 묶음이라도 회원이 끄기를 선택하면 명시 false를 보존해 나중에 주인이 켜도 거부가 유지된다. 저장 선택과 유효 권한을 혼동하지 않는다. 선택 저장·캐시 갱신 실패는 주인과 회원 모두 같은 복구 경로를 따른다.
 
@@ -46,7 +41,7 @@ IBL 호출은 사람에게 변경을 제안하며 직접 활성 선택을 바꿀
 ### 파일로 주고받기
 
 런처 안경 메뉴 → 설정 아래 **내 어휘**에서 **단어묶음 저장고**를 우클릭 → **파일 가져오기**로 `.iblpack`을 넣는다. 받은 묶음은
-검증·용례 시딩 후 잠든 상태로 보관하며 사람이 깨운다. **내보내기**는 공개 소스와
+검증 후 잠든 상태로 보관하며 사람이 깨운다. 동봉된 용례는 형식 검증만 거친다. **내보내기**는 공개 소스와
 배포 용례를 한 파일로 만든다. manifest가 없는 옛 묶음은 공개 fixture를 용례로 쓰며,
 추가 자원은 제작자의 manifest 선언이 필요하다. 개인 기억·설정을 자동 동봉하지 않는다.
 형식·변환·등록 경계의 정본은 `docs/IBLPACK_FORMAT.md`다.
@@ -110,7 +105,7 @@ description에 모든 내용을 넣지 않고, 필요할 때만 가이드를 주
 
 동작 흐름:
 ```
-`<guide_map>`(가지별 가이드 파일명 목차) → 의식이 guide_files 로 지목 (2026-09-03 옛 get_guide_list 키워드 매칭 폐지 · 2026-09-17 실행기억 지도 `<execution_map>` 자동 주입 폐지, 목차만 남김)
+`<guide_map>`(가지별 가이드 파일명 목차) → 의식이 guide_files 로 지목 (목차의 가지 = 가이드 등록부 `guide_db.json` 의 `topic`)
     → consciousness_agent.process() (가이드 선택)
     → JSON 출력: { "guide_files": ["investment.md", ...] }
     → prompt_builder가 data/guides/에서 읽어 프롬프트에 주입
@@ -234,8 +229,8 @@ search:
 런처 안경 메뉴 → 설정 아래 **내 어휘**(아이콘 데스크톱 — 필수 단어묶음·단어묶음 저장고는 고정 폴더, 쓰레기통은 위치를 옮길 수 있는 보호 폴더, 나머지는 일반 폴더로 자유 분류; 바탕과 각 폴더는 독립 OS 창)에서 묶음을 **저장고에 넣기**(잠재우기)·**바탕으로 꺼내기**(깨우기)로 고른다(`POST /vocabulary/{id}/activation`). 준비된 묶음의 선택에는 빌드·재시작이 없다. 창 구조의 정본은 `docs/VOCABULARY_WINDOWS_2026_09_13.md`.
 새 묶음 등록이나 정의 변경은 보유 사전집 갱신이 필요한 별개의 동작이다.
 
-### 수동 설치 (패키지 폴더를 직접 생성한 경우)
-패키지 폴더를 `installed/tools/`에 직접 만들면 된다.
+### 묶음 제작과 기본판 편입
+새 묶음은 선반에서 제작한다. 기본판으로 채택할 때 폴더를 `installed/tools/`로 옮겨 아래 빌드를 실행한다.
 
 **필수 파일 구조:**
 ```
@@ -251,9 +246,8 @@ installed/tools/{package_id}/
 1. `ibl_actions.yaml`에 액션/op 설명·통화·부작용·fixture와 `tool_json` 원본을 쓴다.
 2. `handler.py` 구현과 `_OP_DISPATCHERS`를 맞춘다.
 3. 빌드로 중앙 레지스트리·tool.json·fixture·문서 마커를 파생한다.
-4. 첫 등록은 `add_examples_batch`로 자연어→IBL 용례를 시드하고 재학습용 데이터에도 남긴다. 설명은 존재를 알릴 뿐 자연어 선택과 인자 모양을 대신하지 않는다.
-5. `scripts/ibl_param_sweep.py`로 관측 인자 표면을 갱신하고 실제 해마 연상 프로브와 fixture 종단을 확인한다.
-6. `build_ibl_nodes.py --check`와 패키지 건강검사를 통과시킨다.
+4. 실제 호출과 fixture 종단을 확인한다. 인자 표면은 실행 뒤 `scripts/ibl_param_sweep.py`가 관측한다.
+5. `build_ibl_nodes.py --check`와 패키지 건강검사를 통과시킨다.
 
 ```bash
 # <패키지>/ibl_actions.yaml (또는 코어면 data/ibl_nodes_src/<node>.yaml) 편집 후
@@ -270,20 +264,20 @@ python3 scripts/build_ibl_nodes.py --check  # 삼각 검증 + 파생물 신선�
 ### 잠재우기
 
 POST /packages/{id}/uninstall은 사람의 요청임(`api_vocabulary.human_authority` — 브라우저 출처, 원격은 런처 세션 인증; 로컬 무인 HTTP·IBL 은 사람 선택으로 보지 않는다)을 검사한 뒤 공통 생명주기로
-활성 선택을 해제한다. 소개·실행용 회상·호출을 차단하고 파일·설정·용례·벡터를 보존한다.
+활성 선택을 해제한다. 소개·호출을 차단하고 파일·설정을 보존한다.
 코드 업데이트 후 형제 모듈을 교체하는 경우의 기존 재시작 제약은 그대로다.
 
 ### 주의사항
 - **노드 추가 금지**: 기존 6개 노드(sense, self, limbs, others, engines, table)만 사용. 새 노드는 `data/ibl_nodes_src/meta.yaml`/`scripts/build_ibl_nodes.py`(NODE_ORDER) 변경 + 라우팅 코드 합의 후 별건 작업.
-- **액션 이름 충돌**: 같은 노드에 같은 이름의 액션이 이미 있으면 src 빌드가 후행 정의로 덮어쓰니, 접두사를 붙여 구분할 것 (예: `radio_play`, `radio_search`).
+- **액션 이름 충돌**: 같은 노드에 같은 이름의 액션이 이미 있으면 src 빌드가 후행 정의로 덮어쓰니, 접두사를 붙여 구분할 것 (예: `book_search`).
 - **빌드 산출물 직접 편집 금지**: `data/ibl_nodes.yaml` 첫 줄의 `# GENERATED` 헤더 확인. 수정 시 다음 빌드에서 원복된다.
 
 ---
 
 <!-- IBL_STATS:START -->
-## 현재 보유한 도구 패키지 (51개 — 빌드 파생)
+## 현재 보유한 도구 패키지 (47개 — 빌드 파생)
 
-**op 분기 34 패키지** (2026-05-28 dispatcher 표준화 — 모두 모듈 레벨 `_OP_DISPATCHERS` dict 노출, `build_ibl_nodes.py --check` 가 AST 정확 비교): android · blog · books · browser-action · bulletin · business · cctv · community-portal · computer-use · context7 · culture · entity-lookup · family-news · finance-record · guest-helper · health-record · investment · lecture_workspace · location-services · media_producer · memory · music-player · notebook · pc-manager · public-files · radio · real-estate · record-ops · study · system_essentials · web · web-builder · youtube · publishing. (전체 op 분기 액션은 **86개** — 그중 일부는 backend-native 라우팅이라 패키지 밖: `others:board/feed/follow/nostr` · `self:goal/manage_events/output/package/switch/trigger/workflow` · `sense:world`.)
+**op 분기 33 패키지** (2026-05-28 dispatcher 표준화 — 모두 모듈 레벨 `_OP_DISPATCHERS` dict 노출, `build_ibl_nodes.py --check` 가 AST 정확 비교): android · blog · books · browser-action · bulletin · business · cctv · community-portal · computer-use · context7 · culture · entity-lookup · family-news · finance-record · guest-helper · health-record · investment · lecture_workspace · location-services · media_producer · memory · music-player · notebook · pc-manager · public-files · radio · real-estate · record-ops · study · system_essentials · web · web-builder · youtube. (전체 op 분기 액션은 **86개** — 그중 일부는 backend-native 라우팅이라 패키지 밖: `others:board/feed/follow/nostr` · `self:goal/manage_events/output/package/switch/trigger/workflow` · `sense:world`.)
 
 > 목록은 현재 `_OP_DISPATCHERS`를 가진 보유 패키지에서 파생한다. 새 op를 추가하거나 은퇴시키면 빌드가 목록과 수를 함께 갱신한다.
 <!-- IBL_STATS:END -->
@@ -340,10 +334,6 @@ POST /packages/{id}/uninstall은 사람의 요청임(`api_vocabulary.human_autho
 | web-builder | Web Builder | 홈페이지 제작/관리/배포 통합 도구 |
 | world-statistics | 세계은행 통계 | 세계은행의 국가별 경제·사회 지표 시계열을 조회합니다. |
 | youtube | Youtube | YouTube 영상 정보, 자막 추출, 다운로드 |
-| nodejs | Node.js Executor | Node.js/JavaScript 코드 실행 환경. JSON 처리, 비동기 작업, npm 패키지 활용, 프론트엔드 로직 검증에 사용합니다. fs, path, crypto 등 내장 모듈과 설치된 npm 패키지 사용 가능. |
-| publishing | Publishing Project Manager | 출판 프로젝트(책) 관리 도구. 원고 관리, 구조 기획, 조각글 수집 등.  사용 가이드: data/guides/book_publishing.md 참조 |
-| python-exec | Python Executor | Python 코드 실행 환경. 수학 계산, 데이터 처리, 파일 파싱(JSON/CSV/XML), 날짜 계산, 차트 생성(matplotlib) 등에 사용합니다. pandas, numpy, requests 등 주요 라이브러리 사용 가능. |
-| remotion-video | Remotion Video | React 기반 프로그래밍 방식의 동영상 생성 도구. Remotion 프레임워크를 사용하여 React/TSX 컴포넌트를 MP4 동영상으로 렌더링합니다. |
 <!-- PACKAGES_TABLE:END -->
 
 현재 잠든 목록은 폴더명에서 추측하지 않고 런처 **내 어휘** 또는 `self:package` 목록에서 확인한다.
@@ -369,7 +359,7 @@ POST /packages/{id}/uninstall은 사람의 요청임(`api_vocabulary.human_autho
 | 미디어 세션 | backend 세션 서비스 + 기존 `self:script`의 `미디어세션` | [미디어](../guides/media_session.md) |
 | PC·Android OS 제어 | 기존 `self:script`의 제어 부품 + `PC제어`·`Android제어` 저장 함수 | [PC](../guides/pc_control.md) · [Android](../guides/android_control.md) |
 | Safari·Chrome 창·탭 | `Safari제어`·`Chrome제어`, Windows는 `PC제어`의 `chrome_*` | [Safari](../guides/safari_control.md) · [Chrome](../guides/chrome_control.md) |
-| 미디어 대상별 통합 | `limbs:youtube`·`limbs:radio`·`limbs:cctv`의 op 분기 | [어휘 경계](ibl.md#조작-대상과-지각의-경계) |
+| 미디어 대상별 통합 | `limbs:youtube`·`limbs:cctv`의 op 분기 | [어휘 경계](ibl.md#조작-대상과-지각의-경계) |
 | 폰 단독 유튜브·음악 | `limbs:youtube`의 검색·재생·큐와 `self:music`의 Android 경로 | [폰 재생](../guides/youtube_relay.md) |
 
 이 기능 목록은 새 패키지 수나 새 액션 수가 아니다. 실제 어휘·op·몸별 사용 가능성은
@@ -413,7 +403,7 @@ POST /packages/{id}/uninstall은 사람의 요청임(`api_vocabulary.human_autho
 ### 다른 사용자의 패키지 검색/설치
 1. **내 어휘** 바탕 우클릭 → **공유 어휘 찾기**
 2. Nostr 네트워크에서 공개된 패키지 검색
-3. 받으면 `POST /packages/install-from-text` 가 옛 텍스트도 변환해 같은 `.iblpack` 등록 관문(`vocabulary_import.import_package`)으로 보낸다 — 검증·용례 시딩 뒤 **잠든 상태**로 보관되며 필수 묶음은 외부 파일로 교체할 수 없다
+3. 받으면 `POST /packages/install-from-text` 가 옛 텍스트도 변환해 같은 `.iblpack` 등록 관문(`vocabulary_import.import_package`)으로 보낸다 — 검증 뒤 **잠든 상태**로 보관되며 필수 묶음은 외부 파일로 교체할 수 없다
 4. 시스템 AI 가 검토·설치하는 단계는 없다 — 깨우기는 코드 실행을 허용하는 사람의 선택이다
 
 ---
@@ -445,7 +435,7 @@ POST /packages/{id}/uninstall은 사람의 요청임(`api_vocabulary.human_autho
 
 - **필수 단어묶음**: 보호된 보라색 묶음들을 표시. 필수 묶음은 잠재우거나 쓰레기통으로 보낼 수 없다.
 - **단어묶음 저장고**: 큰 고정 아이콘. 묶음을 넣으면 잠들고 바탕·일반 폴더로 꺼내면 깨어난다. 활성 변경이 실패하면 이동도 적용하지 않는다.
-- **쓰레기통**: 바탕 안에서 위치를 옮길 수 있는 삭제 대기 보관함. 위치는 저장되며 정렬해도 유지된다. 이름 변경·삭제·다른 폴더 안으로 이동은 금지한다. 넣으면 잠들며 파일·기억을 보존한다. 복원은 이전 사용 상태와 분류를 되돌린다. 현재 화면은 영구 삭제를 수행하지 않는다.
+- **쓰레기통**: 바탕 안에서 위치를 옮길 수 있는 삭제 대기 보관함. 위치는 저장되며 정렬해도 유지된다. 이름 변경·삭제·다른 폴더 안으로 이동은 금지한다. 넣으면 잠들며 파일·기억을 보존한다. 복원은 이전 사용 상태와 분류를 되돌린다. 설치한 부품은 우클릭 메뉴에서 영향을 확인한 뒤 제거할 수 있다.
 
 묶음 우클릭은 기본설명·단어소개·내보내기·상태에 따른 이동·정렬을 제공한다. 단어소개는 잠든 묶음도 선언에서 읽으며 핸들러를 실행하지 않는다.
 저장고 우클릭에는 파일 가져오기·공유 어휘 찾기·제작 및 라이브러리 관리를 둔다. 바탕과 일반 폴더의 빈 공간 우클릭은 새 폴더·정렬이다.

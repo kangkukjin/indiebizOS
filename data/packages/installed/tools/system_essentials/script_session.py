@@ -50,10 +50,6 @@ class Session:
         try:
             command = [interpreter, '-I', str(worker), str(Path(boot_paths.__file__).parent), str(get_base_path() / "pylibs")]
             environment = None
-            from thread_context import get_repair_workspace
-            if get_repair_workspace():
-                from repair_process import prepare
-                command, environment = prepare(command, get_repair_workspace())
             self.proc = subprocess.Popen(command, env=environment, stdin=subprocess.PIPE,
                                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
                                          cwd=self.project, start_new_session=True, bufsize=1)
@@ -145,10 +141,7 @@ class Session:
         resolved = context.resolve_output_path(path, guard=handler._validate_path_in_scope)
         if resolved.get('error'):
             raise Fault('PY_EXPORT_PERMISSION', str(resolved['error']), kind='permission')
-        target = handler._red_stage(resolved['path'], for_write=True)
-        refusal = handler._red_write_prepare(target)
-        if refusal:
-            raise Fault('PY_EXPORT_PERMISSION', str(refusal), kind='permission')
+        target = resolved['path']
         data = base64.b64decode(payload['base64'], validate=True)
         from supervision_bus import current
         from supervision_delivery import _atomic, stage_artifact
@@ -159,8 +152,7 @@ class Session:
                                         directory=controller.delivery.directory)
             return {'path': record['staged'], 'target': target, 'bytes': len(data), 'staged': True}
         _atomic(Path(target), data)
-        handler._red_write_finalize(target)
-        handler._vocab_enforce(target)
+        __import__('write_gate').after([target])
         from write_ledger import log_write
         log_write(target, event='write', gate='script_export', size=len(data))
         return {'path': target, 'bytes': len(data), 'saved': True}

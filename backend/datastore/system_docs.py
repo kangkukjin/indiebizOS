@@ -297,27 +297,9 @@ def init_all_docs():
 # ============ 문서 업데이트 함수들 ============
 
 def update_inventory_projects(projects: List[Dict[str, Any]]):
-    """프로젝트 목록 업데이트.
-
-    ★2026-08-21 수리: 옛 정규식이 `## 프로젝트\\n`(꼬리 없는 헤딩)만 잡아 실제 문서의
-    `## 프로젝트 (활성) - N개 …` 헤딩에 매치되지 않았다 — 즉 이 함수는 타임스탬프만
-    바꾸는 무동작이었다. 헤딩 꼬리를 허용하고, 출력도 옛 불릿이 아니라 현재 문서의
-    표 형식으로 재생성한다. 헤딩 직후의 `>` 인용 주석(시스템 프로젝트 안내)은 보존.
-    """
-    content = read_doc("inventory")
-    import re
-
-    # 기존 섹션에서 `>` 인용 주석 보존
-    m = re.search(r'## 프로젝트[^\n]*\n(.*?)(?=\n## |\n---)', content, flags=re.DOTALL)
-    notes = []
-    if m:
-        for line in m.group(1).split('\n'):
-            if line.startswith('>'):
-                notes.append(line)
-
+    """이 기기의 활성 프로젝트만 로컬 현황 파일로 갱신한다."""
+    ensure_docs_dir()
     project_section = f"## 프로젝트 (활성) - {len(projects)}개\n"
-    if notes:
-        project_section += "\n" + "\n".join(notes) + "\n"
     if projects:
         project_section += "\n| ID | 이름 | 설명 |\n|----|------|------|\n"
         for p in sorted(projects, key=lambda x: str(x.get('id', ''))):
@@ -326,22 +308,7 @@ def update_inventory_projects(projects: List[Dict[str, Any]]):
     else:
         project_section += "(아직 프로젝트가 없습니다)\n"
 
-    # 기존 프로젝트 섹션 교체 (헤딩 꼬리 허용)
-    content = re.sub(
-        r'## 프로젝트[^\n]*\n.*?(?=\n## |\n---)',
-        project_section,
-        content,
-        flags=re.DOTALL
-    )
-
-    # 타임스탬프 업데이트
-    content = re.sub(
-        r'\*마지막 업데이트:.*\*',
-        f'*마지막 업데이트: {datetime.now().strftime("%Y-%m-%d %H:%M")}*',
-        content
-    )
-
-    write_doc("inventory", content)
+    (docs_root() / "projects.local.md").write_text(project_section, encoding="utf-8")
 
 
 def update_inventory_agents(project_id: str, agents: List[Dict[str, Any]]):
@@ -349,45 +316,6 @@ def update_inventory_agents(project_id: str, agents: List[Dict[str, Any]]):
     # 기술적으로는 프로젝트별로 에이전트를 기록해야 함
     # 간단히 전체 에이전트 수만 개요에 업데이트
     pass
-
-
-def update_inventory_packages(installed_tools: List[Dict], installed_extensions: List[Dict]):
-    """인벤토리 문서의 패키지 설치 상태만 빠르게 업데이트"""
-    content = read_doc("inventory")
-    if not content:
-        return
-
-    import re
-
-    # 도구 패키지 섹션에서 상태만 업데이트
-    installed_tool_ids = {pkg['id'] for pkg in installed_tools}
-    installed_ext_ids = {pkg['id'] for pkg in installed_extensions}
-
-    # 테이블 행의 상태 업데이트 (미설치 -> 설치됨 또는 그 반대)
-    def update_status(match):
-        row = match.group(0)
-        # ID 추출 (첫 번째 | 뒤의 값)
-        parts = row.split('|')
-        if len(parts) >= 2:
-            pkg_id = parts[1].strip()
-            # 도구 섹션인지 확장 섹션인지 확인하고 상태 변경
-            if pkg_id in installed_tool_ids or pkg_id in installed_ext_ids:
-                return row.replace('미설치', '설치됨')
-            else:
-                return row.replace('설치됨', '미설치')
-        return row
-
-    # 각 테이블 행 업데이트
-    content = re.sub(r'\|[^|]+\|[^|]+\|[^|]+\| (미설치|설치됨) \|', update_status, content)
-
-    # 타임스탬프 업데이트
-    content = re.sub(
-        r'\*마지막 업데이트:.*\*',
-        f'*마지막 업데이트: {datetime.now().strftime("%Y-%m-%d %H:%M")}*',
-        content
-    )
-
-    write_doc("inventory", content)
 
 
 def update_overview_stats(project_count: int = None, agent_count: int = None, tool_count: int = None):
@@ -430,7 +358,7 @@ def update_overview_stats(project_count: int = None, agent_count: int = None, to
 
 def log_change(action: str, details: str):
     """변경 이력 로그"""
-    log_path = docs_root() / "changelog.log"
+    log_path = docs_root() / ("activity.local.log" if action.startswith(("PROJECT_", "AGENT_")) else "changelog.log")
     ensure_docs_dir()
 
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")

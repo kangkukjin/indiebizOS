@@ -57,11 +57,12 @@ python scripts/consciousness_schema_check.py   # 의식 출력 스키마 이름 
 프로그램과 단언의 정본은 `scripts/ibl_health_programs.py`다. 예:
 ```ibl
 #!ibl edition=2
-$result = [sense:search]{source:"naver",query:"AI"}
-return $result.items >> [table:filter]{where:($row)=>$row.title != ""} >> [table:take]{n:3}
+$rows = [{title:""},{title:"A"},{title:"B"},{title:"C"}]
+return $rows >> [table:filter]{where:($row)=>$row.title != ""} >> [table:take]{n:2}
 ```
-World Bank 차트는 조회 연도 범위를 명시해 기본 페이지 제한으로 잘린 원천을
-완전한 자료로 오인하지 않는다. 논문 검색→목록 선택→문서 생성도 실제 파일 경로를 확인한다.
+다섯 파이프는 고정 예제 행을 입력으로 한 번씩 실행한다. 필터·중복 제거·앞부분 선택은
+반환 행의 내용과 순서를 기대값과 대조한다. 선그래프와 HTML 문서는 생성 성공과 반환된 파일 경로를 확인한다.
+외부 조회 어휘의 실행 결과는 §1B 통화 검사에서 점검한다.
 순수 연산자 검사는 `;`와 `>>`의 실패 중단, 명시적 복구, `??`의 정상 빈 값 보존,
 `&`의 가지별 값 보존을 단언한다. 실패가 정답인 검사도 실제 실행 단계에 도달했는지 확인한다.
 

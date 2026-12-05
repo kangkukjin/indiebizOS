@@ -1,3 +1,4 @@
+import contextvars
 import os
 import sys
 import glob
@@ -15,10 +16,13 @@ from source_observation import observed_tool
 
 _CURRENT_DIR = Path(__file__).parent
 
+_SIBLINGS = {}
+
+
 def _load_sibling(module_name):
-    """Protected gates stay fixed; ordinary siblings share a stable call boundary."""
-    from program_modules import load_sibling
-    return load_sibling(module_name, _CURRENT_DIR)
+    """같은 폴더의 형제 모듈 — 이 핸들러 인스턴스가 한 번 적재해 쥔다(세대가 바뀌면 핸들러째 새로 뜬다)."""
+    from common.pkg_utils import load_sibling
+    return load_sibling(__file__, module_name, cache=_SIBLINGS)
 
 _file_io = _load_sibling("essentials_file_io")
 _command = _load_sibling("essentials_command")
@@ -62,11 +66,10 @@ DANGEROUS_PATTERNS_RE = [
 _DANGEROUS_RE = re.compile('|'.join(DANGEROUS_PATTERNS_RE), re.IGNORECASE)
 
 
-# ── 자기개조 안전장치 Floor #1: RED 구역(살아있는 기질) 직접 쓰기 차단 ──
-# docs/SELF_MODIFICATION_SAFETY_DESIGN.md. 이 핸들러가 돌고 있는 코어 코드(backend/·
-# frontend/·scripts/)를 IBL 매개 쓰기가 직접 덮어쓰면 자해(uvicorn reload 가 개조 중인
-# 호출 자체를 절단)·관찰자 오염(자기채점 ACHIEVED)이 난다(에피소드 551 실측). 규칙:
-# 개조는 data/ 차원(어휘·yaml·상태)에서 끝내거나, 코어가 정말 필요하면 사람에게 제안.
+# ── 쓰기 관문 (docs/SELF_REPAIR_ONE_PATH_DESIGN_2026_12_03.md) ──
+# 에이전트는 정본을 직접 고친다. 관문은 술어 하나(program_boundary.write_decision)이고, 몸은 통과한 쓰기의
+# 앞·뒤 내용을 턴 기록(turn_changes)에 남겨 그 턴의 변경만 되돌릴 수 있게 한다. 운영 워커는 봉인 세대에서
+# 도므로 정본 쓰기는 도는 시스템에 닿지 않는다 — 운영에 올리는 문은 [self:patch]{op:"apply"} 뒤의 세대 교체 하나다.
 # repo 루트는 backend+frontend 동시 존재로 독립 탐지 — 설치 위치·경로 깊이에 안 흔들림.
 def _find_repo_root():
     env = os.environ.get("INDIEBIZ_SOURCE_ROOT")  # 세대 사본에서 돌 때 편집·git 의 정본(2026-10-27 G1)
@@ -76,477 +79,77 @@ def _find_repo_root():
     for anc in p.parents:
         if (anc / "backend").is_dir() and (anc / "frontend").is_dir():
             return anc
-    return None  # 미탐지 시 RED 가드 fail-open(정상 쓰기를 막지 않음 > 안전 과잉)
+    return None  # 미탐지 시 관문 fail-open(정상 쓰기를 막지 않음 > 안전 과잉)
 
 _REPO_ROOT = _find_repo_root()
-from program_boundary import LIVE_CODE_ROOTS as _RED_ZONE_DIRS
-# 사람 전용 승인 상태 파일 — 에이전트가 IBL 파일 쓰기로 자가승인하면 게이트가 무의미해진다.
-# ([self:install_lib] 공급망 방어 게이트. 승인 채널은 HTTP /install-approvals/* 뿐.)
-_PROTECTED_STATE_FILES = ("data/system_ai_state/install_approvals.json",)
-
-
-# 게이트 자신 — RED 밖(data/)에 살지만 안전장치의 집이라 그랜트 없이는 못 쓴다
-# (③검증자 없는 영역 보강, 2026-08-05: 게이트를 지키는 게이트).
 _SELF_FILE = os.path.realpath(__file__)
-# 몸-가족 판정(과녁 기준 루트) — 로직과 왜(48회차 별건 실측)는 형제 모듈 docstring 에.
-_red_family = _load_sibling("red_zone_family")
-# 게이트를 이루는 파일들(루트 상대) — 어느 사본(격리 워크트리 포함)이든 그랜트 없이 못 쓴다.
-_GATE_RELS = ("data/packages/installed/tools/system_essentials/handler.py",
-              "data/packages/installed/tools/system_essentials/red_zone_family.py")
+# 한 도구 호출이 관문을 지나 쓴 경로들 — 호출이 끝날 때 뒤 내용을 턴 기록에 남긴다(execute).
+_pending_writes = contextvars.ContextVar("essentials_pending_writes", default=None)
+import write_gate as _gate
 
 
-def _safety_watch_files():
-    """수정 시 워치독이 기능 스모크(red_safety_selftest)까지 돌려야 하는 안전장치 파일들."""
-    out = {_SELF_FILE}
-    if _REPO_ROOT is not None:
-        for rel in ("backend/datastore/red_grant.py", "backend/datastore/red_watchdog.py",
-                    "scripts/red_safety_selftest.py",
-                    "data/packages/installed/tools/system_essentials/red_zone_family.py"):
-            out.add(os.path.realpath(str(_REPO_ROOT / rel)))
-    return out
+def _home():
+    return str(_REPO_ROOT) if _REPO_ROOT is not None else None
 
 
-def _red_grant_active():
-    """현재 호출 컨텍스트에 유효한 RED 쓰기 그랜트(헌법 2026-08-05).
-
-    그랜트는 인지 파이프라인의 REPAIR 경로만 발급한다(사람 명령 + 고급 모델 + 수리 규정).
-    red_grant 모듈 부재(폰 몸 등)·컨텍스트 부재 시 None = fail-closed."""
-    try:
-        from red_grant import active_grant
-        from thread_context import get_current_task_id, get_current_agent_id
-        return active_grant(task_id=get_current_task_id(), agent_id=get_current_agent_id())
-    except Exception:
-        return None
+def _turn():
+    return _gate.turn()
 
 
-def _grant_denial_note() -> str:
-    """활성 그랜트가 없는 **사유** — 거절 문구를 부르는 쪽이 베끼지 않게 원장에서 빌린다.
-    (2026-08-23 ep1746: 만료·미발급·주인 불일치가 한 문장으로 뭉개져 수리 턴이 자기를
-    오진했다. 판정은 그대로 fail-closed, 사유만 정직하게.)"""
-    try:
-        from red_grant import denial_note
-        from thread_context import get_current_task_id, get_current_agent_id
-        return denial_note(task_id=get_current_task_id(), agent_id=get_current_agent_id())
-    except Exception:
-        return ""
+def _user_origin(turn=None) -> bool:
+    return _gate.user_origin(turn)
 
 
-def _is_static_asset(real: str, root: str) -> bool:
-    """backend/static/ 아래 비-파이썬 정적 자산인가 — RED 면제 대상(과녁 루트 기준).
-    프로세스가 import 하지 않고 요청마다 디스크에서 읽어 서빙하므로 reload 절단이
-    원리적으로 불가능하다(2026-08-05 구역 재구획 — 자막 수리 하루 지연의 교훈)."""
-    static_root = os.path.join(root, "backend", "static")
-    return ((real == static_root or real.startswith(static_root + os.sep))
-            and not real.endswith(".py"))
+def _write_refusal(abs_path: str) -> str | None:
+    """쓰기 대상이 거절되면 그 문장, 허용이면 None(정본=write_gate.refusal)."""
+    return _gate.refusal(abs_path, _home()) if _REPO_ROOT is not None else None
 
 
-def _red_zone_violation(abs_path: str) -> str | None:
-    """쓰기 대상 실경로가 RED 구역이면 거부 메시지, 아니면 None.
-    realpath 로 정규화 → 심볼릭·../ 우회(data/../backend/…)까지 잡는다.
-
-    헌법 개정(2026-08-05): 사람 승인 게이트(Floor #4) 폐기. 대신
-    ①사람 명령 태스크 ②고급 모델 ③의식 각성으로 발급된 그랜트(red_grant)가 있으면
-    RED 직접 쓰기를 허용한다 — 쓰기 지점의 기계 안전판(사전 구문검증·백업·워치독
-    자동 롤백)이 함께 작동한다. backend/static/ 비-py 정적 자산은 RED 가 아니다.
-
-    보호 경계는 호출자의 위치가 아니라 대상이 속한 몸에서 판정한다."""
-    if _REPO_ROOT is None:
-        return None
-    if _component_scope().permits_candidate(abs_path):
-        return None
-    real = os.path.realpath(abs_path)
-    # 게이트 자신(로드된 바로 그 파일)은 가족 판정 **이전에** 항상 보호 —
-    # 판정자는 제 발을 지킨다(어느 루트를 집으로 알고 있든).
-    if real == _SELF_FILE and not _red_grant_active():
-        return (
-            "Error: 이 파일은 RED 쓰기 게이트 자신입니다 — 그랜트 없는 수정이 금지됩니다.\n"
-            "수정하려면 사용자가 수리 경로('#repair' 또는 '시스템 수리' 명시)로 명령해야 하며, "
-            "적용 후 안전장치 기능 스모크(red_safety_selftest)를 통과하지 못하면 자동 롤백됩니다."
-        )
-    root = _red_family.body_root_of(real, str(_REPO_ROOT))
-    if root is None:
-        return None  # 이 몸 밖(남의 저장소·시스템 파일·/tmp) — 종전대로 허용
-    from execution_turn import current as execution_binding
-    protected = _load_sibling('repair_tool_scope').protected_write_reason(
-        __import__('types').SimpleNamespace(**globals()), real, root)
-    if protected and execution_binding() is not None:
-        return ("Error: 보호 코어·기존 검사 계약은 업무 중 에이전트가 변경할 수 없습니다: "
-                + protected + ". 일반 프로그램은 한정 사본에서 수정하며, 코어 개발은 외부 개발 경로가 맡습니다.")
-    for pf in _PROTECTED_STATE_FILES:
-        if real == os.path.join(root, pf):
-            return (
-                f"Error: 사람 전용 승인 상태 파일은 IBL 쓰기가 금지됩니다: {pf}\n"
-                f"이 파일은 [self:install_lib] 공급망 방어 게이트의 승인 원장입니다. "
-                f"승인·거부는 사용자가 HTTP 채널(/install-approvals/*)로만 합니다."
-            )
-    # 게이트 사본 변조 보호(격리 워크트리 포함) — data/ 구역이지만 안전장치의 집이라 그랜트 필요
-    if any(real == os.path.join(root, r) for r in _GATE_RELS):
-        if _red_grant_active():
-            return None
-        return (
-            "Error: 이 파일은 RED 쓰기 게이트 자신입니다 — 그랜트 없는 수정이 금지됩니다.\n"
-            "수정하려면 사용자가 수리 경로('#repair' 또는 '시스템 수리' 명시)로 명령해야 하며, "
-            "적용 후 안전장치 기능 스모크(red_safety_selftest)를 통과하지 못하면 자동 롤백됩니다."
-        )
-    if not _red_grant_active():
-        protected = _component_scope().protected(real, root)
-        if protected:
-            return protected
-    for d in _RED_ZONE_DIRS:
-        red_root = os.path.join(root, d)
-        if real == red_root or real.startswith(red_root + os.sep):
-            if _is_static_asset(real, root):
-                return None  # 정적 자산 — 살아있는 기질이 아님
-            if _red_grant_active():
-                return None  # 수리 그랜트 — 쓰기 지점 안전판이 이어받는다
-            rel = os.path.relpath(real, root)
-            # ★사유를 한 줄로 말한다 — 옛 문구는 어떤 거절이든 "지금 태스크는 조건 밖"이라
-            #   단정해, 만료로 막힌 수리 턴까지 자기를 '수리 경로 밖'으로 오진하게 했다.
-            _why = _grant_denial_note() or "이 턴에 유효한 수리 그랜트가 없습니다."
-            return (
-                f"Error: RED 구역(살아있는 기질) 쓰기가 허가되지 않았습니다: {rel}\n"
-                f"사유: {_why}\n"
-                f"시스템 자기수정은 ①사용자가 직접 명령한 태스크에서 ②고급 모델+의식 각성"
-                f"(REPAIR 경로)으로만 허용됩니다(헌법 2026-08-05).\n"
-                f"→ 자율 태스크(스케줄러·자가점검 등)가 발견한 문제면 [self:patch]로 "
-                f"제안만 남기세요 — 적용은 사용자가 명령할 때 수리 경로가 수행합니다.\n"
-                f"→ 현재 업무는 다른 명령·도구·지역 함수·Script로 계속할 수 있습니다. "
-                f"이 미분리 기반의 수정 자체가 꼭 필요할 때만 명시적 '#repair' 경로를 사용하세요."
-            )
-    return None
+def _owner_only_path(abs_path: str) -> bool:
+    return _gate.owner_only_path(abs_path, _home())
 
 
-# ── RED 쓰기 안전판 (헌법 2026-08-05 기계 안전판, Floor #3+#5) ──────────
-# 그랜트된 RED 쓰기의 사전 구문검증(브릭 예방) + 원본 백업 + 분리 워치독(자동 롤백).
-# 워치독(backend/red_watchdog.py)은 start_new_session 분리 프로세스라 uvicorn 이
-# 깨진 import 로 죽어도 살아남아 백업을 복원하고 touch 로 재기동을 유발한다.
-
-def _red_is_live_path(abs_path: str, root=None) -> bool:
-    """RED 구역 실경로인가(정적 자산 면제·안전장치 파일 승격 반영). 안전판 적용 대상 판정.
-
-    root 를 주면 그 저장소 기준으로 판정한다(기본=판정자의 집 _REPO_ROOT) — propose 의
-    '구역 소속' 물음은 위반 여부와 달리 **그랜트와 무관**해야 해서 이 술어를 빌려 쓴다
-    (2026-08-31 ep2461: 위반 없음=비-RED 로 읽던 propose 가 수리 그랜트 중 5연속 오거절)."""
-    base = Path(root) if root else _REPO_ROOT
-    if base is None:
-        return False
-    real = os.path.realpath(abs_path)
-    if real == _SELF_FILE:
-        return True  # 게이트 자신 — data/ 구역이지만 RED 대우(백업·워치독)
-    if _is_static_asset(real, str(base)):
-        return False
-    for d in _RED_ZONE_DIRS:
-        red_root = str(base / d)
-        if real == red_root or real.startswith(red_root + os.sep):
-            return True
-    return False
+def _program_folder(abs_path: str) -> bool:
+    return _gate.program_folder(abs_path, _home())
 
 
-def _keeper_pause(task_key: str):
-    """backend/*.py 쓰기 직전 keeper 일시정지 — **표식을 사람이 아니라 기계가 소유한다**.
-
-    ★왜(2026-08-17): 종전 규약은 "작업 전 touch, 작업 후 rm" 이었는데, backend 를
-    고치는 주체가 그 backend 안에서 산다(자기수리) — 편집이 부른 리로드가 자기 턴을
-    끊어 rm 이 실행되지 못한다. 그래서 규약을 지키려던 수리가 표식만 남기고 멎었다.
-    이제 세우는 건 여기가, 회수는 리로드 뒤에도 살아 있는 유일한 손인 워치독이,
-    그마저 죽으면 keeper 의 만료(PAUSE_TTL)가 한다 — 사람이 기억할 단계가 없다.
-    파일 내용의 'auto' 표시는 소유자 구분용(사람이 손으로 세운 빈 표식은 건드리지 않는다).
-    """
-    if _REPO_ROOT is None:
-        return
-    try:
-        flag = os.path.join(str(_REPO_ROOT), "data", "backend_keeper_off")
-        with open(flag, "w", encoding="utf-8") as f:   # 매 쓰기마다 갱신 = 심장박동
-            f.write(f"auto {task_key} {int(time.time())}\n")
-    except Exception as e:
-        print(f"[RED 안전판] keeper 일시정지 표식 실패(계속 진행): {e}")
+_FOLDER_REFUSAL = _gate.FOLDER_REFUSAL
 
 
-def _repair_owner() -> str:
-    """이 수리를 하는 주체의 열쇠 — 규칙은 red_report 한 곳에만 둔다(생산자·소비자 동형)."""
-    try:
-        from red_report import current_owner
-        return current_owner()
-    except Exception:
-        return "system_ai"
+def _note_write(abs_path: str):
+    """관문을 지난 쓰기의 앞 내용을 턴 기록에 남긴다. 뒤 내용은 도구 호출이 끝날 때 남긴다(execute)."""
+    pending = _pending_writes.get()
+    if pending is not None and _gate.before(abs_path, _home()):
+        pending.append(abs_path)
 
 
-def _red_backup_dir(grant: dict) -> str:
-    key = re.sub(r"[^A-Za-z0-9_-]", "_", (grant.get("task_id") or "notask"))[:48] or "notask"
-    bdir = os.path.join(str(_REPO_ROOT), "data", "system_ai_state", "red_backups", key)
-    os.makedirs(bdir, exist_ok=True)
-    return bdir
-
-
-def _red_write_prepare(path: str, new_content=None) -> str | None:
-    """그랜트된 RED 쓰기 직전 안전판: (py면) 사전 구문검증 + 원본 백업/매니페스트.
-    RED 대상이 아니거나 그랜트가 없으면 no-op(None). 오류 시 거부 메시지 반환."""
-    abs_path = os.path.realpath(path)
-    # 패키지 .py 구문 사전검증 — 그랜트 무관(09-01 ep2519: 안전판 술어만 넓힘). fail-open.
-    try:
-        _pkg_err = _vocab_gate_mod().syntax_guard(
-            abs_path, new_content, _red_family.body_root_of,
-            str(_REPO_ROOT) if _REPO_ROOT is not None else None)
-        if _pkg_err:
-            return _pkg_err
-    except Exception:
-        pass
-    if not _repair_is_live_path(abs_path):
-        return None
-    grant = _red_grant_active()
-    if not grant:
-        return None  # 게이트가 이미 막았을 것 — 방어적 no-op
-    # 사전 구문검증 — 깨진 .py 가 라이브에 닿기 전에 거른다(브릭의 대부분 = import 시 SyntaxError)
-    if abs_path.endswith(".py") and isinstance(new_content, (str, bytes)):
-        try:
-            compile(new_content, abs_path, "exec")
-        except SyntaxError as e:
-            return (f"Error: RED 쓰기 거부 — 새 내용에 파이썬 구문 오류가 있습니다: "
-                    f"line {e.lineno}: {e.msg}\n수정 후 다시 시도하세요(라이브 파일은 무변경).")
-    # 원본 백업 (파일당 최초 1회 = 진짜 원본 보존) + 매니페스트 갱신
-    try:
-        bdir = _red_backup_dir(grant)
-        manifest_path = os.path.join(bdir, "manifest.json")
-        manifest = {}
-        if os.path.exists(manifest_path):
-            try:
-                with open(manifest_path, encoding="utf-8") as f:
-                    manifest = json.load(f)
-            except Exception:
-                manifest = {}
-        if not manifest:
-            _port = os.environ.get("INDIEBIZ_API_PORT", "8765")
-            manifest = {"repo": str(_REPO_ROOT), "task_key": grant.get("task_id") or "notask",
-                        # ★판정의 주인 — 워치독이 result.json 으로 실어 나르고, 다음 턴의
-                        #   회상이 자기 열쇠로 조회한다("수리한 에이전트가 말한다", 08-25).
-                        "owner": _repair_owner(),
-                        "health_url": f"http://127.0.0.1:{_port}/health", "files": {}}
-        files = manifest.setdefault("files", {})
-        if abs_path not in files:
-            if os.path.exists(abs_path):
-                backup = os.path.join(bdir, f"f{len(files):03d}_{os.path.basename(abs_path)}")
-                shutil.copy2(abs_path, backup)
-                files[abs_path] = backup
-            else:
-                files[abs_path] = None  # 신규 파일 — 롤백 = 삭제
-        import hashlib
-        from restart_protocol import atomic_json
-        manifest.setdefault("target_hashes", {})[abs_path] = (
-            hashlib.sha256(new_content.encode() if isinstance(new_content, str) else new_content).hexdigest()
-            if isinstance(new_content, (str, bytes)) else None)
-        atomic_json(manifest_path, manifest)
-        # 매니페스트 mtime 갱신 = 워치독 조용 타이머 리셋(연쇄 편집을 한 검사로 묶음)
-    except Exception as e:
-        return f"Error: RED 백업 실패로 쓰기를 중단합니다(안전판 없이는 안 쓴다): {e}"
-    # 쓰기가 확정된 시점에만 keeper 를 재운다 — backend/*.py 만 리로드를 부른다.
-    backend_root = str(_REPO_ROOT / "backend")
-    if abs_path.endswith(".py") and abs_path.startswith(backend_root + os.sep):
-        from restart_protocol import control_dir
-        if not (control_dir(_REPO_ROOT) / "state.json").exists():
-            _keeper_pause(grant.get("task_id") or "notask")
-    return None
-
-
-def _red_write_finalize(path: str):
-    """그랜트된 RED 쓰기 직후: backend .py 와 안전장치 파일은 워치독 보장
-    (리로드 후 헬스체크 + 안전장치 파일이면 기능 스모크까지 — 실패 시 자동 롤백).
-    그 밖의 frontend/scripts 는 라이브 프로세스가 import 하지 않으므로 백업만으로 충분."""
-    abs_path = os.path.realpath(path)
-    if not (abs_path.endswith(".py") and _red_is_live_path(abs_path)):
-        return
-    backend_root = str(_REPO_ROOT / "backend")
-    is_backend_py = abs_path == backend_root or abs_path.startswith(backend_root + os.sep)
-    if not (is_backend_py or abs_path in _safety_watch_files()):
-        return
-    grant = _red_grant_active()
-    if not grant:
-        return
-    from restart_protocol import code_manifest, control_dir, read_json, request
-    if read_json(control_dir(_REPO_ROOT) / "state.json"):
-        bdir = _red_backup_dir(grant)
-        manifest_path = os.path.join(bdir, "manifest.json")
-        digest = code_manifest(_REPO_ROOT)["digest"]
-        request(_REPO_ROOT, "red_verify", operation="red_verify",
-                request_id="red-verify-" + digest[:40], artifact_digest=digest,
-                payload={"manifest_path": manifest_path})
-        return
-    try:
-        bdir = _red_backup_dir(grant)
-        manifest_path = os.path.join(bdir, "manifest.json")
-        pid_path = os.path.join(bdir, "watchdog.pid")
-        if os.path.exists(pid_path):
-            try:
-                # ★생존 '질문'은 공용 pid_alive 로 — os.kill(pid, 0) 은 윈도우에서 워치독을
-                #   실제로 죽이고도 예외가 안 나 "살아 있음"으로 판정된다(안전판이 조용히 소멸).
-                from common.platform_utils import pid_alive
-                with open(pid_path) as f:
-                    if pid_alive(f.read().strip()):
-                        return  # 워치독 생존 — 매니페스트 mtime 변경이 곧 신호
-            except Exception:
-                pass
-        wd_script = str(_REPO_ROOT / "backend" / "datastore" / "red_watchdog.py")
-        log = open(os.path.join(bdir, "watchdog.log"), "ab")
-        from common.platform_utils import spawn_detached
-        p = spawn_detached([sys.executable, wd_script, manifest_path],
-                           stdout=log, stderr=log, cwd=str(_REPO_ROOT))
-        with open(pid_path, "w") as f:
-            f.write(str(p.pid))
-        print(f"[RED 안전판] 워치독 기동 (pid={p.pid}) — 헬스체크·자동 롤백 대기")
-    except Exception as e:
-        print(f"[RED 안전판] 워치독 기동 실패 (백업은 확보됨): {e}")
-
-
-# 수리 컨텍스트는 경로·읽기·쓰기·OS 실행을 같은 사본에 묶는다.
-
-def _staging_key():
-    """현재 그랜트의 세션 키 — 그랜트가 없으면 None(스테이징 대상 아님)."""
-    grant = _red_grant_active()
-    if not grant or _REPO_ROOT is None:
-        return None
-    try:
-        from repair_context import activation_only
-        from repair_continuation import current
-        if activation_only():
-            row = current() or {}
-            return _staging_mod().task_key(row.get("staging_task_id") or row.get("task_id"))
-        return _staging_mod().task_key(grant.get("task_id") or "notask")
-    except Exception:
-        return None
-
-
-def _staging_mod():
-    mod = _SIBLING_MODS.get("repair_staging")
-    if mod is None:
-        mod = _SIBLING_MODS["repair_staging"] = _load_sibling("repair_staging")
-    return mod
-
-
-def _component_scope():
-    return _SIBLING_MODS.get("essentials_component_repair") or _SIBLING_MODS.setdefault(
-        "essentials_component_repair", _load_sibling("essentials_component_repair"))
-
-
-def _vocab_gate_mod():
-    return _SIBLING_MODS.get("vocab_write_gate") or \
-        _SIBLING_MODS.setdefault("vocab_write_gate", _load_sibling("vocab_write_gate"))
+def _content_refusal(path: str, new_content=None) -> str | None:
+    return _gate.content_refusal(path, new_content, _home())
 
 
 def live_effect_note(path: str) -> str:
-    """비-RED 편집 결과에 붙는 **반영 사실 한 줄**(2026-09-05, ep2835·2836 실측: 모델이 RED 규칙·리로드 범위를 Bash 로 7회
-    조사하고 [self:patch]{op:"apply"} 를 헛불렀다 — 몸이 말하면 사라지는 왕복). 판정은 경로만 본다(추측 없음)."""
-    p = str(path or "").replace("\\", "/")
-    if "/data/packages/installed/" in p or p.startswith("data/packages/installed/"):
-        if p.endswith("/handler.py"):
-            return ("라이브 파일에 반영됨(RED 아님 — [self:patch] apply 불필요). 이 handler.py 는 다음 호출 전 "
-                    "POST /packages/reload(=[self:package]{op:\"reload\"}) 로 되살아난다.")
-        if p.endswith("/ibl_actions.yaml"):
-            return ("라이브 파일에 반영됨(RED 아님 — apply 불필요). 어휘 선언이라 파생물(ibl_nodes.yaml·tool.json)은 "
-                    "빌드가 재생성하고, 실행기는 /packages/reload 로 새 사전을 읽는다.")
-        if p.endswith(".py"):
-            return ("라이브 파일에 반영됨(RED 아님 — apply 불필요). ★패키지 형제 모듈(tool_*.py 등)은 /packages/reload 로 "
-                    "되살지 않는다 — 백엔드 재기동 뒤 반영(keeper 가 backend 파일 변경을 감지하면 자동, 아니면 재기동).")
-        return "라이브 파일에 반영됨(RED 아님 — apply 불필요)."
-    return "라이브 파일에 즉시 반영됨(RED 구역 아님 — [self:patch] apply 불필요, 리로드 없음)."
-
-
-def _vocab_enforce(path: str):
-    """어휘 빌드 입력 쓰기 직후의 파생물 재생성 집행(09-01 ep2519) — 형제 vocab_write_gate."""
-    try:
-        return _vocab_gate_mod().enforce_on_write(
-            str(_REPO_ROOT) if _REPO_ROOT is not None else "",
-            path, _staging_mod(), _red_is_live_path)
-    except Exception:
-        return None
-
-
-def _red_stage(path: str, for_write: bool) -> str:
-    if not _repair_is_live_path(path):
-        return path
-    key = _staging_key()
-    if not key:
-        if for_write:
-            raise RuntimeError("수리 그랜트 없이 원본에 쓸 수 없습니다")
-        return path
-    st, repo = _staging_mod(), str(_REPO_ROOT)
-    live_abs = os.path.realpath(path)
-    if for_write:
-        staged = st.stage_file(repo, key, live_abs)
-        if not staged:
-            raise RuntimeError("수리 사본을 확보하지 못했습니다. 라이브 쓰기를 거절합니다")
-        return staged
-    session = st.read_session(repo, key) or st.ensure_session(repo, key)
-    if not session:
-        raise RuntimeError("수리 사본을 읽을 수 없습니다")
-    return str(_load_sibling("repair_tool_scope").source_path(
-        st, repo, os.path.join(repo, session["worktree"]), __import__("pathlib").Path(path)))
-
-
-def _repair_is_live_path(path):
-    if not _REPO_ROOT:
-        return False
-    from pathlib import Path
-    root, target = Path(_REPO_ROOT).resolve(), Path(path).resolve()
-    if _red_grant_active() and target.is_relative_to(root):
-        from program_boundary import describe
-        if (describe(target.relative_to(root).as_posix()) or {}).get('route') == 'file':
-            return False
-        # 이미 사본을 가리키는 경로를 또 사본 안에 중첩하지 않는다.
-        return not target.is_relative_to(root / ".worktrees")
-    return _red_is_live_path(path)
-
-
-def _red_can_stage(path: str) -> bool:
-    """세션에 적재 가능한 경로인가 — 이동처럼 **양쪽이 다 되어야** 하는 연산의 선판정.
-    한쪽만 적재되면 '원본은 라이브에서 사라졌는데 대상은 격리에만 있는' 반쪽 상태가 된다."""
-    try:
-        key = _staging_key()
-        return bool(key) and _staging_mod().can_stage(str(_REPO_ROOT), key, os.path.realpath(path))
-    except Exception:
-        return False
-
-
-def _red_stage_delete(path: str) -> bool:
-    key = _staging_key()
-    if not key or not _staging_mod().stage_delete(str(_REPO_ROOT), key, os.path.realpath(path)):
-        raise RuntimeError("수리 삭제를 격리하지 못했습니다. 라이브 삭제를 거절합니다")
-    return True
-
-
-_STAGED_NOTE = ("라이브는 무변경입니다(리로드 없음). 검증 후 실제로 반영하려면 "
-                "[self:patch]{op:\"apply\"} 를 호출하세요 — 부르지 않으면 이 변경은 "
-                "라이브에 없습니다.")
+    """편집 결과에 붙는 **반영 사실 한 줄**(정본=write_gate.effect_note)."""
+    return _gate.effect_note(path, _home())
 
 
 def _validate_path_in_scope(path: str, project_path: str) -> str | None:
-    """쓰기 대상 경로가 허용 범위인지 검증. 벗어나면 에러 메시지 반환, 정상이면 None
+    """쓰기 대상 경로가 허용 범위인지 검증. 벗어나면 에러 메시지 반환, 정상이면 None(그리고 턴 기록에 올린다).
 
-    두 게이트(순서대로):
-    1. RED 구역(backend/·frontend/·scripts/) 직접 쓰기 금지 — 절대/상대 무관(Floor #1).
-    2. 상대 경로가 ../로 프로젝트 밖으로 나가는 경우 차단(기존 동작).
-    절대 경로는 RED 밖이면 허용(시스템 파일·다른 프로젝트 접근).
+    1. 쓰기 관문(write_gate.refusal) — 절대/상대 무관, 최종 실경로로 판정.
+    2. 상대 경로가 ../로 프로젝트 밖으로 나가는 경우 차단.
+    절대 경로는 관문을 지나면 허용(시스템 파일·다른 프로젝트 접근).
     """
-    # 게이트 1: RED 구역 — 입력이 절대든 상대든, 최종 실경로로 판정(기존 해석과 동일하게 계산)
-    abs_for_red = path if os.path.isabs(path) else os.path.join(project_path, path)
-    red = _red_zone_violation(abs_for_red)
-    if red:
-        return red
-
-    # 게이트 2: RED 통과 후 절대 경로면 허용 (시스템 파일 수정, 다른 프로젝트 파일 접근 등)
-    if os.path.isabs(path):
-        return None
-
-    # 상대 경로: 프로젝트 범위 안에 있는지 확인
-    abs_path = os.path.abspath(os.path.join(project_path, path))
-    abs_project = os.path.abspath(project_path)
-    if not abs_path.startswith(abs_project + os.sep) and abs_path != abs_project:
-        return f"Error: 프로젝트 범위를 벗어나는 상대 경로입니다: {path} → {abs_path}"
+    abs_target = path if os.path.isabs(path) else os.path.join(project_path, path)
+    refusal = _write_refusal(abs_target)
+    if refusal:
+        return refusal
+    if not os.path.isabs(path):
+        abs_path = os.path.abspath(os.path.join(project_path, path))
+        abs_project = os.path.abspath(project_path)
+        if not abs_path.startswith(abs_project + os.sep) and abs_path != abs_project:
+            return f"Error: 프로젝트 범위를 벗어나는 상대 경로입니다: {path} → {abs_path}"
+    _note_write(os.path.abspath(abs_target))
     return None
-
-
-# ── 자기개조 Floor #2: RED 개조의 격리 사본 채널 ──
-# docs/SELF_MODIFICATION_SAFETY_DESIGN.md. 로직 본체는 형제 모듈 repair_staging.py
-# (1500줄 규칙). 자율 태스크는 op:propose 로 제안만 남기고, 사용자 명령 수리(REPAIR)는
-# 스테이징에 쌓인 변경을 op:apply 로 검증 후 라이브에 옮긴다.
 
 
 def is_dangerous_command(command: str) -> bool:
@@ -578,24 +181,24 @@ def _sib_op(module_name, fn_name):
 
 
 def _patch_op(fn_name):
-    """repair_staging op 래퍼 — 게이트만 아는 것(repo 루트·RED 판정·쓰기 안전판·
-    현재 그랜트 키)을 주입해 넘긴다. 형제 모듈이 RED 구역 정의를 복제하지 않게 하는
-    이음매다(구역의 단일 출처는 이 파일의 _red_zone_violation 하나)."""
+    """[self:patch] 의 op 래퍼 — 관문이 아는 것(repo 루트·지금 턴·주인 기원·쓰기 관문)을 주입해 형제 turn_patch 에 넘긴다."""
     def _call(tool_input):
-        return getattr(_staging_mod(), fn_name)({
+        mod = _SIBLING_MODS.get("turn_patch")
+        if mod is None:
+            mod = _SIBLING_MODS["turn_patch"] = _load_sibling("turn_patch")
+        turn = _turn()
+        return getattr(mod, fn_name)({
             **tool_input,
-            # 별칭 흡수(종전 propose_patch 분기가 하던 것) — 형제 모듈은 정규키만 본다
             "path": _get_path(tool_input),
             "old_string": tool_input.get("old_string") or tool_input.get("old"),
             "new_string": tool_input.get("new_string") or tool_input.get("new"),
             "reason": tool_input.get("reason") or tool_input.get("rationale") or "",
             "_repo_root": str(_REPO_ROOT) if _REPO_ROOT is not None else None,
-            "_grant_key": _staging_key(),
-            "_grant_denial": _grant_denial_note(),
-            "_red_check": _red_zone_violation,
-            "_red_is_live": _red_is_live_path,
-            "_red_prepare": _red_write_prepare,
-            "_red_finalize": _red_write_finalize,
+            "_turn": turn,
+            "_user_origin": _user_origin(turn),
+            "_refusal": _write_refusal,
+            "_content_refusal": _content_refusal,
+            "_note_write": _note_write,
         })
     return _call
 
@@ -666,8 +269,7 @@ _OP_DISPATCHERS = {
         "diff": _sib_op("body_ops", "op_diff"),
         "commit": _sib_op("body_ops", "op_commit"),
     },
-    # 자기개조 패치 생애주기 — 제안(자율 태스크) / 적용·현황·폐기(수리 경로).
-    # 안전판 콜백(_red_prepare/_red_finalize)은 게이트가 쥔 채 넘긴다(_patch_op).
+    # 턴이 정본에 남긴 변경의 현황·확정·되돌리기와, 주인이 시키지 않은 턴의 제안(turn_patch).
     "patch_op": {
         "propose": _patch_op("op_propose"),
         "apply": _patch_op("op_apply"),
@@ -676,7 +278,7 @@ _OP_DISPATCHERS = {
     },
 }
 _OP_DEFAULTS = {"webapp_op": "list", "sheet_op": "find", "script_op": "list", "ledger_op": "select", "sqlite_op": "query",
-                "patch_op": "propose", "body_op": "changes", "document_op": "inspect", "workspace_op": "capabilities"}
+                "patch_op": "status", "body_op": "changes", "document_op": "inspect", "workspace_op": "capabilities"}
 
 
 _file_views = _fs_find.file_views
@@ -691,42 +293,25 @@ _ENVELOPED_FAILURE_TOOLS = ("copy_path", "move_path", "delete_path")
 
 @observed_tool
 def execute(tool_input: dict, context) -> str:
+    token = _pending_writes.set([])
     try:
-        from types import SimpleNamespace
-        result = _component_scope().handle(SimpleNamespace(**globals()), tool_input, context)
-        if result is None:
-            result = __import__('task_repair').request(SimpleNamespace(**globals()), tool_input, context, framing_factory=__import__('repair_policy').direct_framing)
-        if result is not None:
-            return result
-        if _red_grant_active() and context.tool_name != "patch_op":
-            with _staging_mod()._candidate.locked(str(_REPO_ROOT), "application"):
-                result = _load_sibling('repair_tool_scope').execute(
-                    SimpleNamespace(**globals()), tool_input, context, _execute)
-        elif context.tool_name == 'patch_op' and tool_input.get('op') == 'discard':
-            with _staging_mod()._candidate.locked(str(_REPO_ROOT), "application"):
-                result = _execute(tool_input, context)
-        else:
-            result = _execute(tool_input, context)
+        result = _execute(tool_input, context)
     except (PermissionError, ValueError, RuntimeError) as exc:
         return json.dumps({"success": False, "error": str(exc)}, ensure_ascii=False)
+    finally:
+        pending = _pending_writes.get()
+        _pending_writes.reset(token)
+        _gate.after(pending, _home())
     if context.tool_name in _ENVELOPED_FAILURE_TOOLS and isinstance(result, str) and result.startswith("Error:"):
         return json.dumps({"success": False, "error": result.removeprefix("Error:").strip()}, ensure_ascii=False)
     return result
 
 
-def _execute(tool_input: dict, context, *, prepared=False) -> str:
+def _execute(tool_input: dict, context) -> str:
     """ToolContext 기반 신규 시그니처."""
     tool_name = context.tool_name
     project_path = context.project_path
     agent_id = context.agent_id
-    if _red_grant_active() and not prepared:
-        from copy import copy
-        from types import SimpleNamespace
-        scope = _load_sibling("repair_tool_scope")
-        tool_input, project_path = scope.prepare(self_module=SimpleNamespace(**globals()), name=tool_name,
-                                                payload=tool_input, project=project_path)
-        context = copy(context)
-        context.project_path = project_path
 
     # op 디스패처 액션 ([self:webapp]·[self:sheet] — music-player execute 규약)
     # _project_path(상대경로 해석)·_path_guard(쓰기 범위 검증)를 주입 — 형제 모듈이 소비.
@@ -743,7 +328,7 @@ def _execute(tool_input: dict, context, *, prepared=False) -> str:
                               ensure_ascii=False)
         try:
             return json.dumps(fn({**tool_input, "_project_path": project_path,
-                                  "_path_guard": _validate_path_in_scope, "_code_path": lambda p: _red_is_live_path(p) or _red_family.repair_artifact(p, _REPO_ROOT)}), ensure_ascii=False)
+                                  "_path_guard": _validate_path_in_scope, "_code_path": _owner_only_path}), ensure_ascii=False)
         except Exception as e:
             return json.dumps({"success": False, "error": f"{tool_name} 오류: {e}"}, ensure_ascii=False)
 
@@ -800,9 +385,6 @@ def _execute(tool_input: dict, context, *, prepared=False) -> str:
                 path = str(get_base_path() / "data" / raw_path)
             else:
                 path = os.path.join(project_path, raw_path)
-            # 이 수리 세션이 이미 고친 RED 파일이면 격리 사본을 보여준다 — 자기가 쓴 것을
-            # 되읽을 때 라이브(옛 내용)가 오면 편집이 어긋난다. 안 건드린 파일은 라이브 그대로.
-            path = _red_stage(path, for_write=False)
             # client:true — 파일을 바이너리로 읽어 호출한 몸(폰)이 네이티브 저장하도록 b64 봉투로 반환.
             # 폰 /ibl/execute 프록시(phone_api)가 download_in_client+b64 를 가로채 MediaStore(Music)에
             # 네이티브 저장 → 음악앱이 인식(오프라인·백그라운드·잠금화면 재생). 텍스트 read 와 달리
@@ -882,16 +464,12 @@ def _execute(tool_input: dict, context, *, prepared=False) -> str:
             from script_workspace import prepare_path
             prepare_path(path)
             redirected = _res["redirected"]
-            _live_target = path                 # 신고용 — 실제 쓰기는 격리 사본에 갈 수 있다
-            path = _red_stage(path, for_write=True)
-            # 싱크 본체는 형제 sink_ops(2026-09-02, 1500줄 규칙) — 경로·RED 격리는 여기서 끝내고 넘긴다.
+            # 싱크 본체는 형제 sink_ops(2026-09-02, 1500줄 규칙) — 경로·관문은 여기서 끝내고 넘긴다.
             _sink = _SIBLING_MODS.get("sink_ops")
             if _sink is None:
                 _sink = _SIBLING_MODS["sink_ops"] = _load_sibling("sink_ops")
-            return _sink.write_sink(
-                tool_input, path, _live_target, redirected,
-                _red_write_prepare=_red_write_prepare, _red_write_finalize=_red_write_finalize,
-                _vocab_enforce=_vocab_enforce, agent_id=agent_id)  # 자작 관문(2026-09-07)
+            return _sink.write_sink(tool_input, path, redirected, content_refusal=_content_refusal,
+                                    effect_note=live_effect_note, agent_id=agent_id)
 
         elif tool_name == "fill_op":
             # 양식 채우기(PDF 폼/DOCX 자리표시자) — office_ops 로 이동 (2026-07-18 모듈화).
@@ -1062,15 +640,11 @@ def _execute(tool_input: dict, context, *, prepared=False) -> str:
         elif tool_name == "edit_file":
             if "patch" in tool_input or "patch_ref" in tool_input:
                 return json.dumps(_load_sibling("essentials_patch").edit(
-                    tool_input, project_path, _validate_path_in_scope, _red_stage), ensure_ascii=False)
+                    tool_input, project_path, _validate_path_in_scope), ensure_ascii=False)
             file_path = os.path.join(project_path, _get_path(tool_input))
             scope_err = _validate_path_in_scope(file_path, project_path)
             if scope_err:
                 return scope_err
-            # 격리 스테이징 — 읽기·쓰기가 같은 사본을 보게 여기서 한 번만 바꾼다
-            # (old_string 대조가 라이브가 아니라 이 세션이 쌓아온 내용 위에서 이뤄진다).
-            _live_target = file_path
-            file_path = _red_stage(file_path, for_write=True)
             old_string = tool_input.get("old_string")
             new_string = tool_input.get("new_string", "")
             if new_string is None:
@@ -1121,26 +695,16 @@ def _execute(tool_input: dict, context, *, prepared=False) -> str:
                     new_content = content.replace(old_string, new_string) if replace_all else content.replace(old_string, new_string, 1)
                     _replaced_n = count if replace_all else 1
 
-                _red_err = _red_write_prepare(file_path, new_content)  # RED 안전판(구문검증+백업)
-                if _red_err:
-                    return _red_err
+                _refused = _content_refusal(file_path, new_content)  # 프로그램 .py 의 구문 사전검증
+                if _refused:
+                    return _refused
 
                 _file_io.atomic_write_text(file_path, new_content)
 
-                _red_write_finalize(file_path)  # backend .py 면 워치독 보장
-
                 # 절대 경로로 반환 (에이전트 간 경로 혼동 방지)
-                if file_path != _live_target:
-                    return json.dumps({
-                        "success": True, "staged": True,
-                        "path": os.path.abspath(file_path),
-                        "live_path": os.path.abspath(_live_target),
-                        "message": f"격리 사본을 수정했습니다({_range_note or f'{_replaced_n}곳 교체'}). {_STAGED_NOTE}"}, ensure_ascii=False)
-                _vg = _vocab_enforce(file_path)   # 어휘 빌드 입력이면 파생물 재생성(09-01)
                 return (f"Successfully edited {os.path.abspath(file_path)}"
                         + (f" ({_range_note})" if _range_note else (f" ({_replaced_n}곳 교체)" if _replaced_n > 1 else ""))
-                        + " — " + live_effect_note(os.path.abspath(file_path))
-                        + (_vocab_gate_mod().note(_vg) if _vg else ""))
+                        + " — " + live_effect_note(os.path.abspath(file_path)))
 
         elif tool_name == "run_command":
             return _command.execute_command(
@@ -1162,44 +726,21 @@ def _execute(tool_input: dict, context, *, prepared=False) -> str:
             if scope_err:
                 return scope_err
 
-            read_src = _red_stage(src, for_write=False)
-            if not os.path.exists(read_src):
+            if not os.path.exists(src):
                 raise FileNotFoundError(2, "원본이 존재하지 않습니다", src)
+            if os.path.isdir(src) and _program_folder(dst):
+                return _FOLDER_REFUSAL
+            if dst.endswith(".py") and os.path.isfile(src):
+                try:
+                    with open(src, encoding="utf-8") as _f:
+                        _refused = _content_refusal(dst, _f.read())
+                except (OSError, UnicodeDecodeError):
+                    _refused = None
+                if _refused:
+                    return _refused
 
-            # RED 안전판 — 디렉토리 단위 RED 복사는 그랜트가 있어도 금지(파급 과대)
-            if _repair_is_live_path(dst):
-                if tool_input.get("if_exists", "overwrite") != "overwrite":
-                    return "Error: RED 수리 스테이징은 if_exists:overwrite만 지원합니다. 복사를 실행하지 않았습니다."
-                if os.path.isdir(read_src):
-                    return ("Error: RED 구역에는 디렉토리 단위 복사가 금지됩니다"
-                            "(수리 그랜트가 있어도). 파일 단위로 나눠서 하세요.")
-                # 격리 스테이징 — 쓰기와 같은 층. 라이브 dst 는 apply 때 생긴다.
-                _staged_dst = _red_stage(dst, for_write=True)
-                if _staged_dst != dst:
-                    from output_publish import publish_file
-                    publish_file(_staged_dst, lambda p: shutil.copy2(read_src, p), if_exists="overwrite")
-                    return json.dumps({
-                        "success": True, "staged": True,
-                        "path": os.path.abspath(_staged_dst),
-                        "live_path": os.path.abspath(dst),
-                        "message": ("복사를 격리 사본에 적재했습니다: "
-                                    f"{os.path.relpath(os.path.abspath(dst), str(_REPO_ROOT))}. "
-                                    + _STAGED_NOTE)}, ensure_ascii=False)
-                _src_content = None
-                if dst.endswith(".py"):
-                    try:
-                        with open(read_src, encoding="utf-8") as _f:
-                            _src_content = _f.read()
-                    except Exception:
-                        pass
-                _red_err = _red_write_prepare(dst, _src_content)
-                if _red_err:
-                    return _red_err
-
-            result = _load_sibling("copy_ops").transfer_path(read_src, dst, if_exists=tool_input.get("if_exists", "rename"),
+            result = _load_sibling("copy_ops").transfer_path(src, dst, if_exists=tool_input.get("if_exists", "rename"),
                 guard=lambda p: _validate_path_in_scope(p, project_path))
-            _red_write_finalize(result["path"])
-            _vocab_enforce(result["path"])
             return json.dumps(result, ensure_ascii=False)
 
         elif tool_name == "move_path":
@@ -1214,57 +755,18 @@ def _execute(tool_input: dict, context, *, prepared=False) -> str:
             if scope_err:
                 return scope_err
 
-            read_src = _red_stage(src, for_write=False)
-            if not os.path.exists(read_src):
+            # 이동은 '대상 쓰기 + 원본 삭제' 한 쌍이다 — 사라질 원본도 같은 관문을 지나고 턴 기록에 오른다.
+            scope_err = _validate_path_in_scope(src, project_path)
+            if scope_err:
+                return scope_err
+            if not os.path.exists(src):
                 raise FileNotFoundError(2, "원본이 존재하지 않습니다", src)
-
-            # RED 안전판 — RED 를 향하거나 RED 에서 빠져나가는 이동은 파일 단위만 + 백업
-            if _repair_is_live_path(dst) or _repair_is_live_path(src):
-                # 반출(src=RED)도 게이트 대상 — dst 만 검사하던 구멍을 닫는다
-                _rv = _red_zone_violation(os.path.realpath(src)) if _red_is_live_path(src) else None
-                if _rv:
-                    return _rv
-                if os.path.isdir(read_src):
-                    return ("Error: RED 구역이 걸린 디렉토리 단위 이동은 금지됩니다"
-                            "(수리 그랜트가 있어도). 파일 단위로 나눠서 하세요.")
-                # 격리 스테이징 — 이동은 '대상 쓰기 + 원본 삭제' 한 쌍이라 **둘 다 적재
-                # 가능할 때만** 격리로 간다(한쪽만 가면 라이브가 반쪽 상태가 된다).
-                # 색깔과 무관하게 양쪽을 적재한다: dst 가 GREEN 이어도 원본 삭제를 미룬 채
-                # dst 만 라이브에 만들면 apply 없이 '복사'가 되어 이동이 아니게 된다.
-                if _red_can_stage(src) and _red_can_stage(dst):
-                    _staged_dst = _staging_mod().stage_file(str(_REPO_ROOT), _staging_key(), os.path.realpath(dst))
-                    if _staged_dst and _staged_dst != dst:
-                        os.makedirs(os.path.dirname(os.path.abspath(_staged_dst)), exist_ok=True)
-                        shutil.copy2(read_src, _staged_dst)
-                        if not _red_stage_delete(src):
-                            return "Error: 이동의 원본 삭제를 격리하지 못했습니다. 라이브는 무변경입니다."
-                        return json.dumps({
-                            "success": True, "staged": True,
-                            "live_path": os.path.abspath(dst),
-                            "message": ("이동을 격리 사본에 적재했습니다: "
-                                        f"{os.path.relpath(os.path.abspath(src), str(_REPO_ROOT))} → "
-                                        f"{os.path.relpath(os.path.abspath(dst), str(_REPO_ROOT))}. "
-                                        + _STAGED_NOTE)}, ensure_ascii=False)
-                if _red_grant_active() and any(_red_family.repair_artifact(p, _REPO_ROOT) for p in (src, dst)):
-                    return "Error: 수리 이동의 양쪽 경로를 격리하지 못했습니다. 라이브는 변경하지 않습니다."
-                if _red_is_live_path(src):
-                    _red_err = _red_write_prepare(src)  # 사라질 원본 백업
-                    if _red_err:
-                        return _red_err
-                if _red_is_live_path(dst):
-                    _src_content = None
-                    if dst.endswith(".py"):
-                        try:
-                            with open(read_src, encoding="utf-8") as _f:
-                                _src_content = _f.read()
-                        except Exception:
-                            pass
-                    _red_err = _red_write_prepare(dst, _src_content)
-                    if _red_err:
-                        return _red_err
+            if os.path.isdir(src) and (_program_folder(src) or _program_folder(dst)):
+                return _FOLDER_REFUSAL
 
             result = _load_sibling("copy_ops").transfer_path(src, dst, move=True)
-            _red_write_finalize(result["path"])
+            if result.get("path") and os.path.abspath(result["path"]) != os.path.abspath(dst):
+                _note_write(os.path.abspath(result["path"]))   # 대상이 폴더여서 그 안에 놓인 경우
             return json.dumps(result, ensure_ascii=False)
 
         elif tool_name == "delete_path":
@@ -1282,23 +784,8 @@ def _execute(tool_input: dict, context, *, prepared=False) -> str:
 
             abs_target = os.path.abspath(target)
 
-            # RED 안전판 — 디렉토리 단위 RED 삭제는 그랜트가 있어도 금지, 파일은 백업 후 삭제
-            if _repair_is_live_path(abs_target):
-                if os.path.isdir(target):
-                    return ("Error: RED 구역 디렉토리 삭제는 금지됩니다(수리 그랜트가 있어도). "
-                            "정말 필요하면 파일 단위로 지우세요.")
-                # 격리 스테이징 — 삭제도 쓰기와 같은 층. 검증(고아 import 검사)을 통과한
-                # 뒤 apply 가 백업을 뜨고 라이브에서 지운다.
-                if _red_stage_delete(abs_target):
-                    return json.dumps({
-                        "success": True, "staged": True,
-                        "live_path": abs_target,
-                        "message": ("삭제를 격리 사본에 적재했습니다: "
-                                    f"{os.path.relpath(abs_target, str(_REPO_ROOT))}. "
-                                    + _STAGED_NOTE)}, ensure_ascii=False)
-                _red_err = _red_write_prepare(abs_target)
-                if _red_err:
-                    return _red_err
+            if os.path.isdir(target) and _program_folder(abs_target):
+                return _FOLDER_REFUSAL
 
             if os.path.isdir(target):
                 count = sum(len(files) for _, _, files in os.walk(target))

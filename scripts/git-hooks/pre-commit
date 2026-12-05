@@ -36,6 +36,11 @@ trap 'exit 143' TERM
 # 스테이징된 파일 목록.
 staged=$(git diff --cached --name-only --diff-filter=ACMR)
 
+# 기본 폴더에서 선반으로 옮길 때 해당 묶음·앱의 고정 참조를 검사한다.
+if ! git diff --cached --quiet --no-renames --diff-filter=D -- data/packages/installed data/instruments; then
+  python3 "$(git rev-parse --show-toplevel)/scripts/check_base_edition.py" --staged
+fi
+
 # 로컬 승인 화면은 원격 HTML이 아닌 공통 소스의 빌드 번들이다. 사본 드리프트를 차단한다.
 python3 "$(git rev-parse --show-toplevel)/scripts/build_member_shell.py" --check-staged
 
@@ -63,7 +68,8 @@ if ! ibl_trigger=$(python3 "$repo_root/scripts/build_ibl_nodes.py" --inputs-rege
   ibl_trigger='.'
 fi
 
-if echo "$staged" | grep -qE "$ibl_trigger"; then
+ibl_changed=$(git diff --cached --no-renames --name-only --diff-filter=ACMD)
+if grep -qE "$ibl_trigger" <<< "$ibl_changed"; then
   echo "[pre-commit] IBL 정합성 검사 시작 (나머지 관문과 병행)..."
   ibl_check_log=$(mktemp "${TMPDIR:-/tmp}/indiebiz-ibl-check.XXXXXX")
   python3 "$repo_root/scripts/build_ibl_nodes.py" --check >"$ibl_check_log" 2>&1 &
@@ -427,17 +433,15 @@ if echo "$staged" | grep -qE '^(backend/.*\.py|scripts/check_public_routes\.py)$
   fi
 fi
 
-# 자기수정 안전장치 기능 스모크 (③검증자 없는 영역 보강, 2026-08-05) —
-# 게이트·그랜트·백업·워치독·격리 스테이징 파일이 스테이징되면 red_safety_selftest 통과를 강제.
+# 쓰기 안전장치 기능 스모크 (2026-08-05 도입, 2026-12-03 한 길 설계로 교체) —
+# 쓰기 관문·턴 변경 기록·세대 교체 파일이 스테이징되면 write_safety_selftest 통과를 강제.
 # 안전장치를 고치다 안전장치를 죽인 커밋(침묵 결함)이 저장소에 들어오는 걸 막는다.
 #
-# ★방아쇠 목록은 **여기 없다**(2026-08-22). 정본은 red_watchdog.SAFETY_SUFFIXES 이고
-# 훅은 `--triggers-regex` 로 물어본다 — IBL 트리거의 2026-07-25 수리와 같은 이유다.
-# 하드코딩하던 시절 실측: 2026-08-05 에 안전장치 둘이 backend/datastore/ 로 이사한 뒤
-# 훅의 목록만 옛 경로에 남았고 repair_staging.py 는 아예 없었다 = 안전장치 파일을 고쳐도
-# 커밋 게이트가 안 걸렸다(게이트가 자기 입력을 안 보는 부류).
+# ★방아쇠 목록은 **여기 없다**. 정본은 program_boundary 의 CORE_MODULES·ESSENTIALS_CORE 이고
+# 훅은 `--triggers-regex` 로 물어본다. 하드코딩하던 시절 실측(2026-08-22): 안전장치 둘이 다른
+# 폴더로 이사한 뒤 훅의 목록만 옛 경로에 남아, 안전장치 파일을 고쳐도 커밋 게이트가 안 걸렸다.
 repo_root=$(git rev-parse --show-toplevel)
-if ! safety_trigger=$(python3 "$repo_root/scripts/red_safety_selftest.py" --triggers-regex 2>/dev/null) \
+if ! safety_trigger=$(python3 "$repo_root/scripts/write_safety_selftest.py" --triggers-regex 2>/dev/null) \
    || [ -z "$safety_trigger" ]; then
   # 조회 실패 = 넓게 잡는다(fail-closed) — 게이트 고장이 곧 무검사가 되지 않게.
   echo "[pre-commit] ⚠ 안전장치 방아쇠 조회 실패 — 검사를 강제 실행합니다." >&2
@@ -445,11 +449,11 @@ if ! safety_trigger=$(python3 "$repo_root/scripts/red_safety_selftest.py" --trig
 fi
 
 if echo "$staged" | grep -qE "$safety_trigger"; then
-  echo "[pre-commit] 자기수정 안전장치 기능 스모크 실행..."
-  if ! python3 "$repo_root/scripts/red_safety_selftest.py"; then
+  echo "[pre-commit] 쓰기 안전장치 기능 스모크 실행..."
+  if ! python3 "$repo_root/scripts/write_safety_selftest.py"; then
     echo "" >&2
     echo "[pre-commit] 안전장치 기능 스모크 실패 — 커밋 차단." >&2
-    echo "[pre-commit]   • 실패 항목은 위 ✗ 목록 참조 (scripts/red_safety_selftest.py)" >&2
+    echo "[pre-commit]   • 실패 항목은 위 ✗ 목록 참조 (scripts/write_safety_selftest.py)" >&2
     exit 1
   fi
   echo "[pre-commit] 안전장치 기능 스모크 OK ✓"

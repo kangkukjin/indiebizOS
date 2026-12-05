@@ -78,6 +78,7 @@ def test_profile_axis_is_owner_intersect_member(monkeypatch):
     state = {"version": 1, "revision": 1, "active": {"a": True, "b": True, "c": False},
              "profiles": {"member": {"active": {"a": True, "c": True}}}}
     monkeypatch.setattr(vs, "read_state", lambda root=None: state)
+    monkeypatch.setattr(vs, "inventory", lambda root=None: {"packages": {"a": {}, "b": {}, "c": {}}})
     assert vs.is_active("a") and vs.is_active("b") and not vs.is_active("c")
     assert vs.is_active("a", profile="member")
     assert vs.is_active("b", profile="member")          # 회원 지원 기능은 별도 공개 없이 기본 허용
@@ -151,30 +152,6 @@ def test_skeletonize_strips_values():
 
 
 # ── 쓰기 격리 ─────────────────────────────────────────────────────────────
-
-def test_after_response_writes_nothing_for_member(monkeypatch):
-    import ibl_usage_rag as rag
-    from cognitive_distill import CognitiveDistillMixin
-
-    class Boom(Exception):
-        pass
-
-    def boom(*a, **k):
-        raise Boom("주인 저장소에 쓰면 안 된다")
-    monkeypatch.setattr(rag, "distill_experience", boom)
-    monkeypatch.setattr(rag, "record_recall_outcome", boom)
-
-    class Agent(CognitiveDistillMixin):
-        _log = staticmethod(lambda *a, **k: None)
-        def _distill_deep_memory(self, *a, **k): raise Boom("심층")
-        def _distill_forage_memory(self, *a, **k): raise Boom("포식")
-    a = Agent()
-    tc = [{"tool": "execute_ibl", "input": {"code": "[self:read]{}"}, "success": True}]
-    with P.narrow(P.member("7", 4, "devA"), "t"):
-        a._after_response(MARK_A, "응답", tool_calls=tc, hippo_score=0.1)      # 예외 없이 조용히 돌아온다
-        import distill_queue
-        monkeypatch.setattr(distill_queue, "enqueue", boom, raising=False)
-        a._after_response_async(MARK_A, "응답", tool_calls=tc, hippo_score=0.1)
 
 
 # ── 작업 귀속 ─────────────────────────────────────────────────────────────

@@ -204,20 +204,6 @@ def test_dynamic_script_references_are_reported_not_invented(body):
     assert impact['callers'] == [] and impact['unknown']
 
 
-def test_management_uses_owner_catalog_during_candidate_planning(body, monkeypatch):
-    root, _ = body
-    register('sample', '[def:sample](){return 1}')
-    candidate = root / 'candidate'
-    candidate.mkdir()
-    import thread_context
-    monkeypatch.setattr(thread_context, 'get_repair_workspace', lambda *a, **k: str(candidate))
-    plan = changes.plan({'kind': 'idiom', 'target': 'sample', 'operation': 'update',
-                         'code': '[def:sample](){return 2}'})
-    assert plan['plan']['root'] == str(candidate)
-    assert plan['plan']['functions'] == str(root / 'data/workflows')
-    assert function_store.resolve('sample')['source'] == '[def:sample](){return 1}'
-
-
 def test_candidate_script_keeps_owner_callers(body):
     from capability_consumers import validate_script_change
     root, ops = body
@@ -266,12 +252,34 @@ def test_action_changes_keep_existing_apply_authority_and_scope(body, operation)
     parse(plan['program'])
 
 
-def test_scheduled_apply_is_pending_and_not_completion():
+def test_apply_awaiting_swap_is_pending_and_not_completion():
+    """확정(self:patch apply)이 각인했어도 봉인 세대의 원천이면 운영 반영은 교체 뒤다 — 그때까지 완료가 아니다."""
     pending = changes.operate({'op': 'completion', 'receipt': {
-        'success': True, 'scheduled': True, 'applied': False, 'do_not_wait': True}})
-    assert not pending['complete'] and pending['receipt']['do_not_wait']
-    done = changes.operate({'op': 'completion', 'receipt': {'success': True, 'complete': True}})
-    assert done['complete']
+        'success': True, 'applied': ['data/ibl_nodes_src/test.yaml'], 'commit': 'abc1234', 'awaiting_swap': True}})
+    assert not pending['complete']
+    assert pending['stages'] == {'applied': True, 'commit': 'abc1234', 'awaiting_swap': True}
+    assert 'verify' in pending['next'] and '교체 통지' in pending['next']
+    done = changes.operate({'op': 'completion', 'receipt': {'success': True, 'commit': 'abc1234', 'awaiting_swap': False}})
+    assert done['complete'] and done['next'] == 'none'
+    refused = changes.operate({'op': 'completion', 'receipt': {'success': False, 'message': '커밋 관문 거부'}})
+    assert not refused['complete'] and refused['stages']['applied'] is False
+    assert '다시' in refused['next']
+
+
+def test_action_program_stops_at_the_swap_and_verify_resumes_after_it(body):
+    """어휘 변경의 프로그램은 확정 뒤 교체를 기다리며 멈춘다(자기 죽음 이후의 단계를 턴에 넣지 않는다)."""
+    root, _ = body
+    path = root / 'data/ibl_nodes_src/test.yaml'
+    path.parent.mkdir()
+    path.write_text('nodes: {}\n')
+    plan = changes.plan({'kind': 'action', 'target': 'sense:change_fixture', 'operation': 'add', 'files': [str(path)]})
+    program = plan['program']
+    apply_at = program.index('[self:patch]')
+    stop_at = program.index('[if:not $stage.complete] { return $stage }')
+    observe_at = program.index('$observed = ')
+    assert apply_at < stop_at < observe_at
+    assert '"paths":["data/ibl_nodes_src/test.yaml"]' in program.replace(' ', '')
+    assert plan['plan']['ownership']['activation'] == 'generation-swap'
 
 
 def test_script_imprint_has_exact_paths_and_rejects_foreign_registry_changes(body):
@@ -331,29 +339,3 @@ def test_explicit_check_scope_and_candidate_change(tmp_path, monkeypatch):
     assert (tmp_path / 'other.py').read_text() == 'another task'
 
 
-def test_pending_apply_keeps_stage_observations_and_recovery():
-    receipt = {'complete': False, 'verified': True, 'applied': False,
-               'recovery': {'action': 'wait_for_controller'}}
-    value = changes.operate({'op': 'completion', 'receipt': receipt})
-    assert not value['complete']
-    assert value['stages']['verified'] is True and value['stages']['applied'] is False
-    assert value['stages']['delivered'] is None
-    assert value['recovery'] == receipt['recovery']
-
-
-@pytest.mark.parametrize('same_body', [False, True])
-def test_sandbox_child_routes_apply_only_for_its_candidate_body(body, monkeypatch, same_body):
-    root, _ = body
-    source = root / 'data/scripts/sample.py'
-    source.write_text('print("{}")\n')
-    monkeypatch.setenv('INDIEBIZ_REPAIR_CHILD', '1')
-    monkeypatch.setenv('INDIEBIZ_SOURCE_ROOT', str(root if same_body else root.parent / 'parent-candidate'))
-    result = changes.plan({'kind': 'script', 'target': 'sample', 'operation': 'add', 'source': str(source)})
-    assert result['plan']['repair'] is same_body
-
-
-def test_registration_in_nested_test_body_does_not_inherit_parent_apply(body, monkeypatch):
-    root, _ = body
-    monkeypatch.setenv('INDIEBIZ_REPAIR_CHILD', '1')
-    monkeypatch.setenv('INDIEBIZ_SOURCE_ROOT', str(root.parent / 'parent-candidate'))
-    test_script_add_update_remove_and_history(body)

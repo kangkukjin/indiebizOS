@@ -104,7 +104,7 @@ def test_task_outcome_does_not_discard_user_fact_evidence(memory_harness, monkey
     seen = []
     monkeypatch.setattr("thread_context.get_goal_eval_outcome", lambda: evaluation)
     monkeypatch.setattr(memory_harness.runner, "_distill_deep_memory", lambda *a: seen.append(a))
-    memory_harness.runner._after_response("user", "final", write_experience=False, write_forage=False)
+    memory_harness.runner._after_response("user", "final", write_forage=False)
     assert bool(seen) == retained
 
 

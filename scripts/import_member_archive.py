@@ -73,7 +73,7 @@ def import_archive(archive, base):
     temporary = registry_path.with_suffix(".yaml.tmp")
     temporary.write_text(yaml.safe_dump(registry, allow_unicode=True, sort_keys=True))
     temporary.replace(registry_path)
-    # IBL 원문도 별도 파일로 보존한다. 가져오기 중 파싱·실행·주인 해마 자동 시딩은 하지 않는다.
+    # IBL 원문도 별도 파일로 보존한다. 가져오기 중 파싱·실행은 하지 않는다.
     sentences = destination / "sentences"
     sentences.mkdir(exist_ok=True)
     for index, row in enumerate(tables.get("sentences", [])):

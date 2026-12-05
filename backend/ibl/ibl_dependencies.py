@@ -4,7 +4,6 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 import copy
 from pathlib import Path
-from yaml_content import load_yaml
 from ibl_v2_ir import digest
 
 
@@ -57,9 +56,10 @@ def _script_registry(path):
     view = _script_views.get() or {}
     if str(path.resolve()) in view:
         return view[str(path.resolve())]
+    from script_mutation import registry_view
     return _check_value(
         ("registry", str(path)),
-        lambda: (load_yaml(path.read_text()) or {}) if path.is_file() else {},
+        lambda: registry_view(path),
     )
 
 
@@ -68,8 +68,7 @@ def script_snapshot(args, root=None, *, binding=False, invocation=False):
         # A preceding write may create this file. Pin bytes in the receipt at invocation.
         return {'scope': 'invocation-file', 'protocol': 'file-script/1'}
     from runtime_utils import get_base_path
-    from thread_context import get_repair_workspace
-    root = Path(root) if root else Path(get_repair_workspace(create=bool(args)) or get_base_path()) / 'data/scripts'
+    root = Path(root) if root else Path(get_base_path()) / 'data/scripts'
     sid = args.get('id')
     operation = args.get('op', 'run' if sid else 'list')
     registry = _script_registry(root / 'registry.yaml')
@@ -176,8 +175,7 @@ def script_contract(base, args):
     if not isinstance(sid, str) or args.get('background', False) is UNRESOLVED:
         return base
     from runtime_utils import get_base_path
-    from thread_context import get_repair_workspace
-    path = Path(get_repair_workspace() or get_base_path()) / 'data/scripts/registry.yaml'
+    path = Path(get_base_path()) / 'data/scripts/registry.yaml'
     registry = _script_registry(path)
     contract = ((registry or {}).get(sid) or {}).get('callable_contract')
     if not contract or contract.get('adapter', {}).get('protocol') == 'ibl-script-session/1':

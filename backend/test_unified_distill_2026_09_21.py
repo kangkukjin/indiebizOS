@@ -280,41 +280,6 @@ def test_preparation_does_not_mark_search_hits_as_used(env):
     assert env.db.read(env.job['project_path'], env.job['agent_id'], ident, touch=False)['used_at'] == before
 
 
-def test_all_three_kinds_share_one_judgment_and_replay(env):
-    import forage_memory as fm
-    env.job['tool_calls'] = [{'input': {'url': 'https://example.test/docs'},
-                             'result': {'text': 'https://example.test/docs 버전별 문서'}, 'success': True}]
-    forage = prepare_forage(env.job)
-    spatial = {'future_use': '다음 버전 문서 탐색 경로 선택', 'novelty': '처음 관측한 버전별 문서 경로', 'durable': True,
-               'locus': 'https://example.test/docs', 'body': 'web', 'observation_ids': [1],
-               'claim': '문서는 버전별 경로로 분류된다.', 'kind': 'convention', 'prior_class': 'structural',
-               'generalizes': True, 'relation': 'NEW'}
-    executed = []
-    env.monkeypatch.setattr('ibl_usage_rag.apply_experience', lambda p,c,**kw: executed.append(kw['candidate_key']) or True)
-    execution = {'future_use': '다음 표 정리', 'novelty': '새 열 추리기 절차', 'durable': True, 'source_ids': [1]}
-    asked = arm(env, empty(execution=[execution], deep=[candidate()], forage=[spatial]), {
-        'execution': {'prompt': '실제 성공한 문장 번호 1'}, 'deep': deep_section(env), 'forage': forage})
-    ud.run(env.job); ud.run(env.job)
-    conn = fm._connect(); n = conn.execute('SELECT COUNT(*) FROM forage_map').fetchone()[0]; conn.close()
-    assert len(asked) == len(executed) == count(env) == n == 1
-
-
-def test_queue_common_path_reuses_durable_decision_and_stages(env):
-    from distill_queue import DistillQueue, _Job
-    from cognitive_distill import CognitiveDistillMixin
-    asked = arm(env, empty(deep=[candidate()]))
-    feedback = []
-    env.monkeypatch.setattr('ibl_usage_rag.record_recall_outcome', lambda *a, **kw: feedback.append('recall'))
-    env.job['guides_used'] = []
-    env.job['tool_calls'] = [{'result': 'done'}]
-    runner = CognitiveDistillMixin()
-    runner.project_path, runner.agent_id = env.job['project_path'], env.job['agent_id']
-    job = _Job(1, runner, env.job, {'agent_id': env.job['agent_id'], 'project_id': env.job['project_id']})
-    DistillQueue._execute(job)
-    DistillQueue._execute(job)
-    assert len(asked) == count(env) == 1 and feedback == ['recall']
-
-
 @pytest.mark.parametrize('role,pin', [('execution', '프로젝트:agent'), ('system_ai', ''),
                                      ('system_ai', 'system_ai_delegation'), ('reflex', ''),
                                      ('system_repair', ''), ('forage', '')])
@@ -351,31 +316,6 @@ def test_pending_document_projection_cannot_reverse_sync_and_delete_memory(env):
     env.monkeypatch.setattr(env.db, '_tree_refresh', lambda *a, **kw: None)
     ud.run(env.job)
     assert not projection_pending(path) and count(env) == 1 and len(asked) == 1
-
-
-def test_execution_store_commit_failure_has_one_row_and_projection_receipt(env):
-    import ibl_usage_db as module
-    from distill_receipts import projection_pending
-    path = str(env.root / 'execution.db')
-    env.monkeypatch.setattr(module, 'DB_PATH', path)
-    env.monkeypatch.setattr(module.IBLUsageDB, '_instance', None)
-    env.monkeypatch.setattr(module.IBLUsageDB, '_is_foreign_vocab', lambda *a: False)
-    env.monkeypatch.setattr(module.IBLUsageDB, '_index_single', lambda *a, **kw: None)
-    attempts = []
-    def render(*args, **kwargs):
-        attempts.append(1)
-        if len(attempts) == 1:
-            raise OSError('document write failed')
-    env.monkeypatch.setattr(module, '_tree_refresh', render)
-    db = module.IBLUsageDB()
-    kwargs = dict(intent='시각 조회', ibl_code='#!ibl edition=2\n[self:time]', candidate_key='execution-once')
-    with pytest.raises(OSError):
-        db.add_example(**kwargs)
-    assert projection_pending(path)
-    ident = db.add_example(**kwargs)
-    assert ident and not projection_pending(path)
-    with sqlite3.connect(path) as conn:
-        assert conn.execute('SELECT COUNT(*) FROM ibl_examples').fetchone()[0] == 1
 
 
 def test_forage_projection_failure_does_not_reinforce_again(env):

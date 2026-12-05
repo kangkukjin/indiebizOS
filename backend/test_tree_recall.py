@@ -274,11 +274,10 @@ def test_memory_vectors_carry_encoder_stamp_and_rebuild_when_it_differs(tmp_path
     assert db.get_meta(path, db.VEC_STAMP) == "enc-B#1" and len(db._load_vectors(path)) == 3
 
 
-def test_memory_encoder_is_not_the_retrained_hippocampus_model():
+def test_memory_encoder_is_the_shared_base_encoder():
     import inspect
     import memory_db as db
-    src = inspect.getsource(db._get_model)
-    assert "tree_recall" in src and "IBLUsageDB" not in src.split('"""')[-1]
+    assert "tree_recall" in inspect.getsource(db._get_model)
 
 
 if __name__ == '__main__':

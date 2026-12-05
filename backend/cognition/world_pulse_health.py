@@ -221,12 +221,11 @@ def run_ibl_health_check() -> List[Dict]:
     # §1B-2 계약 대조 — 선언 반환 계약 ↔ 실측(ibl_contract_drift). 옛 요약(키 없음)은 항목을 남기지 않는다.
     from ibl_contract_drift import ledger_events
     out.extend(ledger_events(s.get("contract_drift")))
-    # §1D 자기수정 안전장치 기능 스모크 (③검증자 없는 영역 보강, 2026-08-05) —
-    # 게이트·그랜트·백업·워치독의 *기능*을 임시 저장소에서 실측(AI 0, 라이브 무접촉).
-    # ★반드시 subprocess — 인프로세스로 돌리면 selftest 의 그랜트 발급/회수가
-    # 라이브 프로세스의 red_grant 전역을 건드려 순간적으로 게이트가 열린다.
+    # §1D 쓰기 안전장치 기능 스모크 (2026-08-05 도입, 2026-12-03 한 길 설계로 교체) —
+    # 쓰기 관문의 술어·턴 변경 되돌리기·봉인 목록 일치를 임시 저장소에서 실측(AI 0, 라이브 무접촉).
+    # subprocess 로 돌린다 — 정본의 모듈을 읽어야 하고(워커는 봉인 세대에서 돈다) 라이브 상태와 섞이지 않는다.
     _source_root, _source_env = source_check_context()
-    _rs_script = _source_root / "scripts" / "red_safety_selftest.py"
+    _rs_script = _source_root / "scripts" / "write_safety_selftest.py"
     if _rs_script.exists():
         try:
             rp = subprocess.run([sys.executable, str(_rs_script)], cwd=str(_source_root),
@@ -235,34 +234,34 @@ def run_ibl_health_check() -> List[Dict]:
             rs_note = None
             if not rs_ok:
                 for line in reversed((rp.stdout or "").splitlines()):
-                    if line.startswith("@@RED_SAFETY@@"):
-                        rs_note = line[len("@@RED_SAFETY@@"):].strip()[:220]
+                    if line.startswith("@@WRITE_SAFETY@@"):
+                        rs_note = line[len("@@WRITE_SAFETY@@"):].strip()[:220]
                         break
                 rs_note = rs_note or ((rp.stderr or rp.stdout or "").strip()[-220:])
         except Exception as e:
             rs_ok, rs_note = False, f"selftest 실행 실패: {str(e)[:150]}"
-        out.append({"node": "__static__", "action": "red_safety",
+        out.append({"node": "__static__", "action": "write_safety",
                     "success": rs_ok, "response_ms": 0,
                     "data_quality": "ok" if rs_ok else "error",
                     "error_message": None if rs_ok else rs_note})
     # §1E 침묵-실패 회귀 스위트 (2026-08-08 — 3방식 실험 12회의 상설 전환) —
     # 현행 문법·실패 전파와 도구 통화. 부류 단위로 닫은 침묵 실패들이
     # 다시 열리면 12시간 내 여기서 깃발이 선다. subprocess=테스트가 패키지 모듈을
-    # 자체 로드하므로 라이브 프로세스 무접촉(red_safety 와 같은 이유).
+    # 자체 로드하므로 라이브 프로세스 무접촉(write_safety 와 같은 이유).
     out.append(_run_silent_failure_regression(_source_root))
     # §1F 의존성 커버리지 (2026-08-13 — .venv 전환 잔재 감사의 상설 전환) —
     # 코드의 모든 서드파티 import 가 지금 이 .venv 에 실재하는가. 미선언 의존성은
     # 부팅이 아니라 그 코드가 도는 순간 터지므로(mcp 마운트 실패·greenlet ABI →
     # playwright 사망 부류) 부팅 성공이 증명이 못 된다 — 12시간 그물로 실 import 시험.
     # subprocess=검사 스크립트가 .venv 인터프리터를 따로 띄워 repo 밖 cwd 에서 시험
-    # (라이브 프로세스 무접촉, red_safety 와 같은 이유).
+    # (라이브 프로세스 무접촉, write_safety 와 같은 이유).
     out.append(_run_import_coverage(_source_root))
     # §1G playwright 브라우저 주소 정합 (2026-08-15 — 빌드 드리프트의 상설 그물) —
     # playwright 를 올리면 브라우저 빌드 번호가 바뀌는데, 받는 곳(기본 캐시)과 보는 곳
     # (base_path/ms-playwright)이 갈리면 슬라이드·강의영상·글자얹기·browser-action 이
     # 한꺼번에 죽는다. 그것도 *쓸 때* 처음 — 부팅도 import 도 초록이라 못 잡는 부류.
     out.append(_run_playwright_browsers(_root))
-    # §1H RED 드리프트 (2026-08-18) — 격리를 안 지난 backend/*.py 변경·고아 격리본.
+    # §1H 미커밋 순찰 (2026-08-18) — 확정 없이 오래 떠 있는 backend/*.py 변경·옛 사본 잔재.
     # 워크트리 격리가 "문 하나"에만 걸린 구조라 우회가 조용하다. 차단은 못 하니 보이게 한다.
     out.append(_run_red_drift(_source_root))
     # 러너 자신의 성공 기록 — 대시보드의 '점검 실행 실패' 항목을 초록으로 되돌리는 짝
@@ -273,7 +272,7 @@ def run_ibl_health_check() -> List[Dict]:
 
 def run_maintenance_bundle() -> Dict:
     """기계적 유지보수 번들 — 일일 건강 점검(run_daily_health_check) 끝에서 호출한다.
-    IBL 건강과는 별개(forage 정리·메모리/해마 정리·연속실패 알림). 각 항목은 자체 카덴스
+    IBL 건강과는 별개(forage 정리·메모리 정리·연속실패 알림). 각 항목은 자체 카덴스
     게이트/저비용이라 매일 호출돼도 안전하다(대부분 즉시 스킵).
     """
     result: Dict[str, Any] = {}
@@ -321,19 +320,6 @@ def run_maintenance_bundle() -> Dict:
     except Exception as e:
         logger.warning(f"[Maintenance] 기억 정리 실패 (무시): {e}")
 
-    # 3) 해마 정리 패스 (24h 카덴스)
-    try:
-        from ibl_usage_rag import run_hippocampus_consolidation
-        hp = run_hippocampus_consolidation()
-        result["hippocampus"] = hp
-        if hp.get("deleted_total") or hp.get("json_removed"):
-            logger.info(
-                f"[Maintenance] 해마 정리: 증류물 삭제 {hp.get('deleted_total', 0)} / "
-                f"json {hp.get('json_removed', 0)}"
-            )
-    except Exception as e:
-        logger.warning(f"[Maintenance] 해마 정리 실패 (무시): {e}")
-
     # 4) 포식 기억 정리 패스 (24h 카덴스) — 냄새지도 의미적 근접중복 병합
     try:
         from forage_consolidation import run_forage_consolidation
@@ -345,18 +331,6 @@ def run_maintenance_bundle() -> Dict:
             )
     except Exception as e:
         logger.warning(f"[Maintenance] 포식 정리 실패 (무시): {e}")
-
-    # 4a) 라이브 코퍼스 어휘 생존 감사 (주간 카덴스, 무LLM)
-    #     커밋 게이트(build_ibl_nodes --check)는 git 이 추적하는 data/training/*.json 만 본다.
-    #     라이브 ibl_usage.db 는 증류로 계속 자라고 gitignore 라 그 게이트 밖이라 여기서 본다.
-    try:
-        from corpus_vocab_audit import run_corpus_vocab_audit
-        cv = run_corpus_vocab_audit()
-        result["corpus_vocab"] = cv
-        if cv.get("ok") is False:
-            logger.warning(f"[Maintenance] 코퍼스 어휘 생존: {cv.get('detail')}")
-    except Exception as e:
-        logger.warning(f"[Maintenance] 코퍼스 어휘 감사 실패 (무시): {e}")
 
     # 4b) 수리 판정 증류 — 커밋 메시지의 판정(진범·오진·부류)을 code 냄새지도로.
     #     자기수정의 판정이 사람 읽는 자리(커밋)에만 남고 회상 자리(포식)에 안 닿던
@@ -875,7 +849,7 @@ def get_system_health() -> Dict:
         avg_rate = 100.0
 
     # 부팅 서브시스템 성패 — lifespan 이 "실패 (무시)" 로 넘긴 것들의 명단.
-    # 이것들은 없이도 서버가 뜨므로(창고 폴러·터널·해마 공급 등) 실패해도 조용했다:
+    # 이것들은 없이도 서버가 뜨므로(창고 폴러·터널·임베딩 런타임 공급 등) 실패해도 조용했다:
     # 그 조용함이 "사흘 뒤 왜 스케줄이 안 도나"의 원인이었다. degraded 로 승격시켜
     # 조종실·API 에서 보이게 한다. (치명 3종=스케줄러·채널폴러·system_ai_runner 는
     # try 밖 맨몸 호출이라 실패하면 부팅 자체가 죽는다 — 여기 대상 아님.)
@@ -926,7 +900,7 @@ def get_ibl_health_status() -> Dict:
 
     KEYS = [
         ("__static__", "ibl_consistency", "어휘 정합 — 선언·구현·도구 일치"),
-        ("__static__", "red_safety", "자기수정 안전장치 — 게이트·그랜트·롤백 기능"),
+        ("__static__", "write_safety", "쓰기 안전장치 — 관문·되돌리기·봉인 목록"),
         ("__static__", "silent_failure_regression", "침묵-실패 회귀 — 현행 문법·실패 전파·도구 통화"),
         ("__static__", "import_coverage", "의존성 커버리지 — 코드 import ↔ .venv 실재"),
         ("__ibl_health__", "currency", "통화 규약 — 실행 결과 형태"),
@@ -1176,13 +1150,6 @@ def _build_recommendations(patterns: Dict, cognitive: Dict, coverage: Dict) -> L
 
     # 인지 품질 추세
     trends = cognitive.get("trends", {})
-    if trends.get("hippocampus") == "declining":
-        recs.append({
-            "severity": "medium",
-            "area": "cognitive",
-            "message": "해마 점수 하락 추세 — 용례 사전 보강 또는 재학습 검토",
-            "action": "ibl_usage_db 용례 확인, 필요시 ibl_embedding_trainer.py 실행",
-        })
     if trends.get("efficiency") == "declining":
         recs.append({
             "severity": "medium",
@@ -1315,11 +1282,6 @@ def format_diagnostic_report_md(report: Dict = None) -> str:
         if t == "declining": return "⚠ declining"
         if t == "stable": return "stable"
         return "데이터 부족"
-
-    r_hippo = recent.get("avg_hippocampus_score")
-    p_hippo = previous.get("avg_hippocampus_score")
-    if r_hippo is not None or p_hippo is not None:
-        lines.append(f"- 해마 점수: {p_hippo or '?'} → {r_hippo or '?'} {_trend_mark(trends.get('hippocampus', ''))}")
 
     r_exec = recent.get("execute_ratio")
     p_exec = previous.get("execute_ratio")

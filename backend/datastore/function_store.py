@@ -274,40 +274,6 @@ def register_memory(name, source, description='', provenance=None, **kwargs):
     return _registrar(name, source, description, provenance or {}, **kwargs)
 
 
-def project_memory(row, *, view=None):
-    """A memory source remains historical; callable views use its exact reference."""
-    result = dict(row)
-    try:
-        provenance = result.get('provenance') or {}
-        if isinstance(provenance, str):
-            provenance = json.loads(provenance)
-        ref = provenance.get('function_ref')
-        if not ref:
-            if result.get('alias'):
-                result['function_problem'] = '미이관 기억입니다. 실행 정의를 공급하지 않습니다.'
-            return result
-        current = resolve(function_id=ref['function_id'], view=view)
-        if current is None or ref.get('scope_id') != current.get('scope_id'):
-            raise ValueError('현재 소유 범위에 참조한 관용구가 없습니다.')
-        from ibl_edition import pin_source
-        evidence_revision = provenance.get('evidence_revision', ref['revision'])
-        result.update(ibl_code=pin_source(current['source'], 2), alias=current['name'],
-                      function_ref=reference(current), evidence_revision=evidence_revision,
-                      evidence_stale=current['revision'] != evidence_revision)
-        from capability_history import function_statistics
-        from ibl_signature_slot import signature_of
-        result.update(function_statistics(reference(current)))
-        result['signature'] = signature_of(result['ibl_code'])
-        if result['evidence_stale']:
-            result.update(returns='', avg_ms=-1, avg_tokens=-1)
-        result['provenance'] = json.dumps({**provenance, 'function_ref': reference(current),
-                                         'evidence_revision': evidence_revision,
-                                         'evidence_stale': result['evidence_stale']}, ensure_ascii=False)
-    except (OSError, ValueError, KeyError) as exc:
-        result['function_problem'] = str(exc)
-    return result
-
-
 def memory_reference(name):
     """Compatibility view, sourced from a definition rather than a memory row."""
     row = resolve(name)

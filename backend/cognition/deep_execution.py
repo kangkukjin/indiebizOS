@@ -24,19 +24,12 @@
   확인했다. 14번 불려 입력 211만 토큰을 쓰고 보완 요구는 1번이었으며, 하는 일은 평가와 겹쳤다.
   평가는 목표와 최종 결과만 받는다.)
 
-- 자기수리 턴에도 돈다 — 의식이 새로 규정한 수리가 사본에서 일하는 동안(정본 반영 전)에만. 적용을
-  예약한 뒤와 정본에 반영된 뒤에는 청하지 않는다. 하네스가 자동으로 잇는 수리 턴과 업무 도중의 한정
-  수리에는 없다. 사용자의 말로 이은 수리는 의식이 그 자리에서 다시 규정하므로 그것이 되돌아보기이고,
-  남은 횟수만 이어 쓴다. 횟수와 작업 메모는 수리 인계 기록에 실려 재기동을 넘는다(record).
-  (2026-11-17 사용자 채택, docs/REMAINING_REPAIRS_DESIGN_2026_11_17.md 1절.)
-- 이 턴에 몇 번 도는지는 turn_plan 하나가 정한다. 감독도 실행자 안내도 그 값을 쓴다. 사용자가 주문한
-  단계가 돌지 않으면 그 사실을 실행자에게 한 문장으로 알리고 사건 deep.not_applied 를 남긴다.
-  (그 전에는 안내는 규정만 보고 하네스는 수리 권한까지 봐서, 수리 턴의 실행자가 "돌아가 방향을 받는다"는
-  안내를 받고 돌아오면 "이 턴에는 되돌아보기가 없다"를 받았다.)
+- 몸의 프로그램을 고치는 턴도 평소 턴이다 — 따로 가르지 않는다. (2026-11-17~12-03 에는 수리 턴이 따로 있어
+  사본 단계·인계 기록에 따라 횟수를 이어 썼다. 수리 경로를 없애면서 그 갈래도 없앴다.)
+- 이 턴에 몇 번 도는지는 turn_plan 하나가 정한다. 감독도 실행자 안내도 그 값을 쓴다.
 
 끄려면 world_pulse_config.json 의 conscious_supervisor.deep_execution.enabled 를 false 로 둔다.
 """
-import copy
 import json
 import re
 import threading
@@ -93,14 +86,10 @@ def ordered_depth(framing):
 
 
 def depth_of(framing, cfg):
-    """의식이 새로 규정한 일의 단계 = 사용자의 주문, 없으면 기본값. 꺼져 있으면 0.
-
-    규정 출처가 repair 로 시작하면(수리 인계, 업무 도중의 한정 수리) 0 이다. 사용자의 말로 이은 수리가
-    남은 횟수를 잇는 것은 turn_plan 이 인계 기록을 보고 정한다.
-    """
+    """의식이 새로 규정한 일의 단계 = 사용자의 주문, 없으면 기본값. 꺼져 있으면 0."""
     if not cfg["enabled"] or not isinstance(framing, dict) or not framing:
         return 0
-    if framing.get("needs_clarification") or str(framing.get("_framing_source", "")).startswith("repair"):
+    if framing.get("needs_clarification"):
         return 0
     ordered = ordered_depth(framing)
     if ordered is not None:
@@ -110,67 +99,17 @@ def depth_of(framing, cfg):
     return int(cfg["default_depth"])
 
 
-NO_PLAN = {"depth": 0, "done": 0, "ordered": False, "memo": [], "asked": 0, "unmet": 0, "why": ""}
+NO_PLAN = {"depth": 0, "ordered": False}
 
 
-def handoff_facts():
-    """이어받은 수리 턴의 사실. 이어받은 수리가 아니면 None.
-
-    인계 기록과 '사용자의 말로 이었다'는 표식은 턴을 여는 스레드의 문맥에 있다. 감시 스레드나 도구 재진입
-    스레드에서는 보이지 않을 수 있어, 감독은 configure 때 한 번 읽어 정해 둔다(prepare).
-    """
-    try:
-        from component_continuation import is_task
-        from repair_continuation import before_canonical, current
-        row = current()
-        if not row or is_task(row):
-            return None
-        from repair_resume import user_resumed
-        carried = row.get("deep") if isinstance(row.get("deep"), dict) else {}
-        return {"resumed": user_resumed(), "copy_stage": before_canonical(row),
-                "depth": int(carried.get("depth") or 0), "done": int(carried.get("done") or 0),
-                "ordered": bool(carried.get("ordered")), "memo": list(carried.get("memo") or []),
-                "chart": carried.get("chart") if isinstance(carried.get("chart"), dict) else None}
-    except Exception:
-        return None
-
-
-def turn_plan(framing, cfg, *, repair=False, handoff=None):
+def turn_plan(framing, cfg):
     """이 턴에 되돌아보기가 몇 번 도는가. 감독(_state)과 실행자 안내(execution_block)가 이 함수 하나를 쓴다.
 
-    repair = 이 턴에 수리 권한이 있는가. handoff = 이어받은 수리의 사실(handoff_facts).
-    돌려주는 것: depth 이 일이 받은 단계 전체(앞선 턴에서 한 것 포함) / done 앞선 턴에서 이미 한 수 /
-    ordered 그 단계가 사용자의 주문인가 / memo 앞선 턴의 작업 메모 행 / asked·unmet·why 사용자가 주문한
-    단계 가운데 이 턴에 돌지 않는 것과 그 이유. 이 턴에 도는 횟수는 depth - done 이다.
+    돌려주는 것: depth 이 턴에 도는 횟수 / ordered 그 단계가 사용자의 주문인가.
     """
     if not cfg["enabled"] or not isinstance(framing, dict) or not framing or framing.get("needs_clarification"):
         return dict(NO_PLAN)
-    source = str(framing.get("_framing_source", ""))
-    order = ordered_depth(framing)
-    if handoff is not None or source == "repair_continuation":
-        facts = handoff or {}
-        done, memo = int(facts.get("done") or 0), list(facts.get("memo") or [])
-        left = max(0, int(facts.get("depth") or 0) - done)
-        resumed, copy_stage = bool(facts.get("resumed")), bool(facts.get("copy_stage"))
-        if repair and resumed and copy_stage:
-            # 사용자의 말로 이은 수리, 정본 반영 전. 의식이 방금 지금 상태에서 다시 규정했으므로 그것이
-            # 되돌아보기다 — 기본 1단계를 새로 얹지 않고 남은 횟수만 잇는다. 그 말에 단계를 붙였으면 그 단계다.
-            if order is not None:
-                return {**NO_PLAN, "depth": done + order, "done": done, "ordered": True, "memo": memo}
-            return {**NO_PLAN, "depth": done + left, "done": done, "ordered": bool(facts.get("ordered")), "memo": memo}
-        if order is not None and resumed:
-            asked, unmet = order, order
-        elif facts.get("ordered") and left:
-            asked, unmet = int(facts["depth"]), left
-        else:
-            return dict(NO_PLAN)
-        why = ("하네스가 자동으로 잇는 수리 턴이다" if not resumed else
-               "정본에 반영된 뒤의 수리 턴이다" if not copy_stage else "수리 권한이 없는 턴이다")
-        return {**NO_PLAN, "done": done, "asked": asked, "unmet": unmet, "why": why}
-    if source.startswith("repair"):
-        # 업무 도중의 한정 수리(repair_execution). 의식 없이 요청문을 규정으로 쓰는 한 걸음이다.
-        return {**NO_PLAN, "asked": order or 0, "unmet": order or 0, "why": "업무 도중의 한정 수리다"}
-    return {**NO_PLAN, "depth": depth_of(framing, cfg), "ordered": order is not None}
+    return {**NO_PLAN, "depth": depth_of(framing, cfg), "ordered": ordered_depth(framing) is not None}
 
 
 def checkpoint_chart_instruction(research):
@@ -196,25 +135,20 @@ def research_turn(controller):
     return bool((getattr(controller, "context", None) or {}).get("research"))
 
 
-def execution_block(framing, *, repair=False, plan=None, research=None):
+def execution_block(framing, *, plan=None, research=None):
     """실행자에게 전하는 안내. 이 턴에 도는 단계가 없으면 빈 문자열이다.
 
-    사용자가 주문한 단계가 이 턴에 돌지 않으면 그 사실 한 문장을 돌려준다. 보고하라는 말은 붙이지 않는다 —
-    사실을 받은 실행자가 판단한다. plan 은 감독이 이미 정해 둔 것이 있을 때 건넨다(턴 도중의 재규정).
+    plan 은 감독이 이미 정해 둔 것이 있을 때 건넨다(턴 도중의 재규정).
     research = 이 턴에 연구 자료실이 붙어 있는가. 건네지 않으면 plan 에 적힌 값, 그것도 없으면 지금 스레드의
     연구 문맥을 본다(명령을 처음 조립할 때는 자료실 연결 직후의 같은 스레드다).
     """
     try:
         if plan is None:
-            plan = turn_plan(framing, settings(), repair=repair, handoff=handoff_facts())
+            plan = turn_plan(framing, settings())
     except Exception:
         return ""
-    depth = plan["depth"] - plan["done"]
+    depth = plan["depth"]
     if depth <= 0:
-        if plan["unmet"]:
-            earlier = f" 앞선 턴에서 {plan['done']}번 되돌아봤다." if plan["done"] else ""
-            return (f"사용자가 심층실행 {plan['asked']}단계를 주문했다.{earlier} "
-                    f"이 턴에는 되돌아보기가 없다 — {plan['why']}.")
         return ""
     framing = framing or {}
     if research is None:
@@ -224,8 +158,6 @@ def execution_block(framing, *, repair=False, plan=None, research=None):
         research = bool(research_current())
     first = str(framing.get("first_step") or "").strip()
     lines = [f"심층실행 {depth}단계: 실행 도중 {depth}번, 정해진 지점에서 방향 담당자에게 돌아가 방향을 다시 받는다."]
-    if plan["done"]:
-        lines.append(f"이 수리는 앞선 턴에서 되돌아보기를 {plan['done']}번 마쳤다. 남은 {depth}번을 이 턴에서 잇는다.")
     if first:
         lines.append("첫 걸음(내부 제안): " + json.dumps({"source": "consciousness", "field": "first_step",
                                                          "text": first}, ensure_ascii=False))
@@ -313,7 +245,7 @@ R2 = """방금 알게 된 것만 놓고 문제를 다시 생각했다([다시 �
 마지막 두 줄은 반드시 아래 형식으로 끝낸다.
 NEXT: {next_rule}
 VERDICT: KEEP 또는 SWITCH 또는 WRAP — 이유 한 문장
-KEEP=지금 길로 계속한다. SWITCH=다른 길로 옮기거나 새 갈래를 연다. WRAP=더 해도 이득이 작으니 한계를 밝히고 마무리한다.
+KEEP=지금 길로 계속한다. SWITCH=다른 길로 옮기거나 새 갈래를 연다. WRAP=현재 탐색을 정리할 때다. 요청 결과를 점검하고, 실행 가능한 잔여 작업이 있으면 다음 행동을 NEXT에 적는다.
 """
 
 # R1 의 2번에 붙인 두 문장(2026-11-27, 넣은 것과 뺀 것을 실제 턴의 입력으로 견줘 정했다 — 설계 14절).
@@ -337,38 +269,24 @@ LAST_NOTE = " 마지막 차례라 이 답 뒤로 실행자는 다시 돌아오�
 # ── 상태와 작업 메모 ────────────────────────────────────────────────────────────
 
 def prepare(controller):
-    """감독이 configure 때 턴을 여는 스레드에서 한 번 부른다. 이 턴의 단계를 정해 둔다.
-
-    인계 기록은 그 스레드의 문맥에 있다. 상태(_state)는 감시 스레드나 도구 재진입 스레드에서 처음 만들어질 수
-    있으므로 거기서 다시 읽지 않는다.
-    """
-    facts = handoff_facts()
+    """감독이 configure 때 턴을 여는 스레드에서 한 번 부른다. 이 턴의 단계를 정해 둔다."""
     try:
-        plan = turn_plan(controller.framing, settings(getattr(controller, "config", None)),
-                         repair=bool(getattr(controller, "repair_granted", False)), handoff=facts)
+        plan = turn_plan(controller.framing, settings(getattr(controller, "config", None)))
     except Exception:
         plan = dict(NO_PLAN)
     research = (getattr(controller, "context", None) or {}).get("research")
     plan["research"] = bool(research)   # 이 턴이 연구인가는 여기서 한 번 정한다(research_turn)
     controller._deep_plan = plan
     channel = getattr(controller, "_framing_channel", None)
-    chart = getattr(channel, "chart", None) if controller.framing or research or facts else None
+    chart = getattr(channel, "chart", None) if controller.framing or research else None
     if channel:
         channel.research_context = research
     if chart is not None:
         try:
-            if facts:   # 이어받은 수리: 앞선 턴의 길 기록을 잇는다. 되돌아보기가 돌지 않는 턴에도 잇는다
-                chart.load(facts.get("chart"), facts.get("memo"), facts.get("depth"))
             chart.begin(controller.framing)
             plan["chart_revision"] = chart.steps
         except Exception:
             pass  # 길 기록을 잇지 못해도 턴은 간다
-    if plan["unmet"]:
-        try:
-            controller.log("deep.not_applied", role="harness", ordered=plan["asked"], done=plan["done"],
-                           unmet=plan["unmet"], reason=plan["why"])
-        except Exception:
-            pass  # 기록을 못 남겨도 턴은 간다
     return plan
 
 
@@ -378,79 +296,18 @@ def _state(controller):
         cfg = settings(getattr(controller, "config", None))
         plan = getattr(controller, "_deep_plan", None)
         if plan is None:
-            plan = turn_plan(controller.framing, cfg, repair=bool(getattr(controller, "repair_granted", False)))
+            plan = turn_plan(controller.framing, cfg)
         eligible = (getattr(controller, "enabled", False)
                     and getattr(controller, "request_intent", "task") == "task")
         state = controller._deep = {
             "chart_revision": plan.get("chart_revision", 0), "question_offset": 0,
-            "cfg": cfg, "depth": plan["depth"] if eligible else 0, "done": plan["done"] if eligible else 0,
-            "ordered": plan["ordered"], "last_calls": 0, "next": "",
-            # 앞선 턴의 되돌아보기. 그 판단은 그 턴에서 이미 전했거나 그 턴과 함께 끝났다
-            "memo": [{**row, "answered": True, "carried": True} for row in plan["memo"]] if eligible else [],
-            "nudged_at": None, "busy": threading.Event(), "past_copy_logged": False}
+            "cfg": cfg, "depth": plan["depth"] if eligible else 0, "done": 0,
+            "ordered": plan["ordered"], "last_calls": 0, "next": "", "memo": [],
+            "nudged_at": None, "busy": threading.Event()}
         if state["depth"] > state["done"]:
             controller.log("deep.started", role="harness", depth=state["depth"], done=state["done"],
                            ceilings=cfg["ceilings"])
     return state
-
-
-def past_copy(controller):
-    """이 턴이 사본 단계를 지났는가 — 적용을 예약했거나, 수리 권한이 있는 턴이 정본에 반영한 뒤다.
-
-    지났으면 되돌아보기를 청하지 않는다. 청하면 하네스가 실행자의 다음 도구 호출을 세우는데, 적용 예약과
-    재기동 사이에 호출을 세우면 수리 절차가 꼬일 수 있다. 정본에 반영된 뒤에는 수리 도구가 활성 확인만
-    받으므로 바꿀 방향이 없다. 단계를 읽지 못하면 지난 것으로 본다(세우지 않는 쪽이 안전하다).
-    """
-    if getattr(controller, "apply_scheduled", None):
-        return True
-    if not getattr(controller, "repair_granted", False):
-        return False
-    try:
-        from repair_continuation import before_canonical
-        return not before_canonical(getattr(controller, "repair_continuation", None), task=controller.task)
-    except Exception:
-        return True
-
-
-def _note_past_copy(controller, state):
-    """사본 단계를 지나 남은 되돌아보기가 돌지 않는다. 사용자가 주문한 단계였으면 한 번 남긴다."""
-    if state["past_copy_logged"]:
-        return
-    state["past_copy_logged"] = True
-    if state["ordered"] and state["depth"] > state["done"]:
-        controller.log("deep.not_applied", role="harness", ordered=state["depth"], done=state["done"],
-                       unmet=state["depth"] - state["done"], reason="적용을 예약했거나 정본에 반영된 뒤다")
-
-
-def record(controller):
-    """수리 인계 기록에 실을 것 — 이 일이 받은 단계, 지금까지 한 되돌아보기 수, 작업 메모.
-
-    되돌아보기 상태는 메모리에 있고, 수리는 적용하면서 백엔드를 재기동해 이어지는 턴이 새 감독으로 시작한다.
-    싣지 않으면 사용자가 그 수리를 이을 때 처음부터 다시 센다. 이 턴에 심층실행이 없었으면(하네스가 자동으로
-    잇는 턴) 앞선 기록을 그대로 넘긴다.
-    """
-    try:
-        state = _state(controller)
-    except Exception:
-        state = None
-    deep = bool(state and state["depth"] > 0)
-    if deep:
-        out = {"depth": state["depth"], "done": state["done"], "ordered": bool(state["ordered"]),
-               "memo": [{k: v for k, v in row.items() if k not in ("answered", "carried")}
-                        for row in state["memo"]]}
-    else:
-        previous = (getattr(controller, "repair_continuation", None) or {}).get("deep")
-        out = copy.deepcopy(previous) if isinstance(previous, dict) else None
-    # 문제공간차트의 길 기록도 재기동을 넘긴다(걸음·닫은 길·가지 않은 길·재규정. 지도의 본문은 memo 가 나른다).
-    # 되돌아보기가 돌지 않은 턴은 새로 쌓은 것이 있을 때만 갈아 끼운다 — 쓰지 않은 기록은 그대로 넘긴다.
-    try:
-        chart = getattr(getattr(controller, "_framing_channel", None), "chart", None)
-        carried = chart.export() if chart is not None and (chart.fresh() or (deep and chart.records)) else None
-    except Exception:
-        carried = None
-    if carried:
-        out = {**(out or {}), "chart": carried}
-    return out
 
 
 @contextmanager
@@ -688,7 +545,7 @@ def _closing(row, state):
     return "" if not ends or _nothing(row["next"]) else str(row["next"]).strip()
 
 
-def _guidance(row, state):
+def _guidance(row, state, *, stated=""):
     """실행자가 읽을 본문 — 판단, 의식이 적은 갈래와 질문, 다음 지점(또는 끝내기 전에 확인할 것), 남은 횟수.
 
     판단 본문(가고 있는 길·옮기거나 새로 열 갈래·실행자에게 물을 것)은 판정이 무엇이든 붙인다. 처음에는
@@ -704,7 +561,7 @@ def _guidance(row, state):
     left = state["depth"] - row["round"]
     head = {"KEEP": "지금 길로 계속한다.",
             "SWITCH": "방향을 옮기거나 새 갈래를 연다.",
-            "WRAP": "더 해도 이득이 작다. 한계를 밝히고 마무리한다."}[row["verdict"]]
+            "WRAP": "현재 탐색을 정리한다. 요청한 결과를 대조하고, 실행 가능한 잔여 작업은 같은 턴에서 이어간다."}[row["verdict"]]
     lines = [f"[심층실행 되돌아보기 {row['round']}/{state['depth']}] {head}"
              + (f" 이유: {row['reason']}" if row["reason"] else "")]
     if row["judgment"] and (row["verdict"] != "KEEP" or _has_points(row["judgment"])):
@@ -718,6 +575,9 @@ def _guidance(row, state):
         closing = _closing(row, state)
         if closing:
             lines.append("끝내기 전에 확인할 것: " + closing)
+        if not _nothing(stated) and stated != closing:
+            lines.append("실행자가 점검 때 적은 다음 행동: " + stated
+                         + "\n이 행동이 요청을 마치는 데 여전히 필요하고 실행 가능하면 제출 전에 수행한다.")
     lines.append("이 판단은 지금 상태에 비춰 확인한다. 따르지 않으면 최종 보고에 이유를 적는다.")
     return "\n".join(lines)
 
@@ -734,10 +594,6 @@ def checkpoint(controller, payload):
     stated = str((payload or {}).get("progress") or "").strip()
     if state["depth"] <= 0:
         return reply(checkpoint=False, directive="이 턴에는 되돌아보기가 없다. 그대로 진행한다.")
-    if state["done"] < state["depth"] and past_copy(controller):
-        _note_past_copy(controller, state)
-        return reply(checkpoint=False,
-                     directive="적용을 예약했거나 정본에 반영된 뒤다. 이 뒤로는 되돌아보기가 없다. 그대로 진행한다.")
     if not learned:
         return reply(checkpoint=False, reason="evidence 에 지금까지 알게 된 것을 적어야 한다")
     with controller.review_lock:  # 하네스의 대신 되돌아보기·중간검토가 끝나기를 기다린다
@@ -771,7 +627,7 @@ def checkpoint(controller, payload):
             # 이미 수행한 하네스 차례를 회수한다. 함께 제출한 새 차트는 다음 선택에 남긴다.
             substitute["answered"] = True
             return reply(checkpoint=True, round=f"{substitute['round']}/{state['depth']}",
-                         verdict=substitute["verdict"], content=_guidance(substitute, state))
+                         verdict=substitute["verdict"], content=_guidance(substitute, state, stated=stated))
         if finished:
             return reply(checkpoint=False, directive="되돌아보기를 모두 마쳤다. 끝까지 진행한다.")
         if unchanged:
@@ -798,7 +654,7 @@ def checkpoint(controller, payload):
                 controller.phase = "execute"
             state["busy"].clear()
     return reply(checkpoint=True, round=f"{row['round']}/{state['depth']}", verdict=row["verdict"],
-                 content=_guidance(row, state))
+                 content=_guidance(row, state, stated=stated))
 
 
 def tick(controller):
@@ -812,9 +668,6 @@ def tick(controller):
             return False
         calls = controller.store.cost["execution_calls"]
         if calls - state["last_calls"] < _ceiling(state["cfg"], state["done"]):
-            return False
-        if past_copy(controller):
-            _note_past_copy(controller, state)
             return False
         if state["nudged_at"] is None:
             nudge(controller, state, calls)   # 모델을 부르지 않는다. 실행자가 직접 적어 오게 한다
@@ -885,8 +738,7 @@ def reflect(controller, state):
         return False
     state["busy"].set()  # run_tool 이 이 동안 실행자의 다음 도구 호출을 붙잡는다
     try:
-        if (controller.finalizing or controller.cancelled() or state["done"] >= state["depth"]
-                or past_copy(controller)):
+        if controller.finalizing or controller.cancelled() or state["done"] >= state["depth"]:
             return False
         _drop_own_notice(controller)  # 청해 둔 것은 걷는다. 이제 대신 되돌아본다
         row = _round(controller, state, note=None, by="harness")

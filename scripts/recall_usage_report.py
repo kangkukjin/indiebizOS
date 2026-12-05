@@ -3,7 +3,7 @@
 
 공통 흐름(associative_recall)이 남긴 두 사건이 원장이다. 여기서는 읽기만 한다(점수·성공률을 고치지 않는다).
 기억별로 따로 본다 — 합산 평균은 보지 않는다(2026-09-18 판정). 증거 종류(executed / mentioned / expanded / confirmed)는
-같은 값이 아니다: 해마의 executed 는 실행 증거, 세계의 mentioned 는 약한 증거(모델이 이미 알던 이름일 수 있다).
+같은 값이 아니다: executed 는 실행 증거, 세계의 mentioned 는 약한 증거(모델이 이미 알던 이름일 수 있다).
 
     .venv/bin/python3 scripts/recall_usage_report.py            # 최근 7일
     .venv/bin/python3 scripts/recall_usage_report.py --days 30 --top 10
@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend"))
 import boot_paths  # noqa: E402,F401
 
-LABEL = {"hippocampus": "실행기억(해마)", "recalled_memory": "심층기억(선택)", "method_map": "세계 지도(글자·과거 기록)",
+LABEL = {"recalled_memory": "심층기억(선택)", "method_map": "세계 지도(글자·과거 기록)",
          "world_memory": "세계 기억(의미·과거 기록)"}
 
 
@@ -32,24 +32,6 @@ def _rows(days: int):
             "ORDER BY ts, event_seq", (since,)).fetchall()
     finally:
         conn.close()
-
-
-def _name_of(source: str, item_id: str) -> str:
-    """보고용 이름 — 기억별 저장소에서 읽는다(실패하면 id 그대로)."""
-    try:
-        if source == "hippocampus":
-            from ibl_usage_db import IBLUsageDB
-            if not item_id.isdigit():
-                return item_id
-            conn = IBLUsageDB()._get_connection()
-            try:
-                row = conn.execute("SELECT intent FROM ibl_examples WHERE id=?", (int(item_id),)).fetchone()
-            finally:
-                conn.close()
-            return (row[0] if row else item_id)[:50]
-    except Exception:
-        pass
-    return item_id
 
 
 def summarize(rows):
@@ -113,7 +95,7 @@ def report(days: int, top: int) -> int:
         if never:
             print(f"  관측된 범위에서 미사용(상위 {len(never)}):")
             for item_id, count in never:
-                print(f"    {count:>3}회  {item_id}  {_name_of(src, item_id)}")
+                print(f"    {count:>3}회  {item_id}")
     print("사용률 분모는 활용 관측이 있는 제시 항목만. 미관측은 지연·누락이며 미사용이 아닙니다.")
     return 0
 

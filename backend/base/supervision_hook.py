@@ -1,4 +1,4 @@
-"""Claude Code 네이티브 도구 실행 직전의 감독 지시 전달. stdout는 훅 프로토콜 자리다."""
+"""Claude Code 네이티브 도구 실행 직전의 감독 지시 전달과 편집의 쓰기 관문. stdout는 훅 프로토콜 자리다."""
 import json
 import os
 import sys
@@ -8,6 +8,8 @@ sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]
 import boot_paths  # noqa: E402,F401
 
 SITUATION_URL = 'http://127.0.0.1:8765/ibl/situation'
+WRITE_URL = 'http://127.0.0.1:8765/ibl/turn/write'
+EDIT_TOOLS = ('Edit', 'Write', 'MultiEdit', 'NotebookEdit')
 
 
 def check():
@@ -26,10 +28,48 @@ def check():
     return None
 
 
+def edit_target(tool):
+    """네이티브 편집 도구가 쓰려는 파일의 절대 경로. 편집 도구가 아니면 None."""
+    if not isinstance(tool, dict) or tool.get('tool_name') not in EDIT_TOOLS:
+        return None
+    params = tool.get('tool_input') or {}
+    path = params.get('file_path') or params.get('notebook_path')
+    if not isinstance(path, str) or not path:
+        return None
+    return path if os.path.isabs(path) else os.path.join(tool.get('cwd') or os.getcwd(), path)
+
+
+def turn_write(phase, path):
+    payload = {'agent_id': os.environ.get('INDIEBIZOS_AGENT_ID', ''),
+               'task_id': os.environ.get('INDIEBIZOS_TASK_ID', ''),
+               'payload': {'phase': phase, 'path': path}}
+    req = urllib.request.Request(WRITE_URL, data=json.dumps(payload).encode(),
+                                 headers={'Content-Type': 'application/json'})
+    with urllib.request.urlopen(req, timeout=60) as response:
+        return json.load(response)
+
+
+def write_refusal(tool):
+    """네이티브 편집이 파일 도구와 같은 쓰기 관문을 지난다. 거절이면 그 문장(편집은 실행되지 않는다)."""
+    path = edit_target(tool)
+    if not path:
+        return None
+    try:
+        return turn_write('before', path).get('refusal')
+    except Exception as exc:
+        return f'Error: 쓰기 관문을 확인하지 못해 이번 편집은 실행하지 않았습니다: {type(exc).__name__}'
+
+
 def main():
     if '--post' in sys.argv:
         try:
             payload = json.load(sys.stdin)
+            path = edit_target(payload)
+            if path:
+                try:
+                    turn_write('after', path)
+                except Exception:
+                    pass  # 기록이 빠진 경로는 [self:patch]{op:"status"} 에서 주인 불확실로 보인다
             context = situation_context(payload)
             if context:
                 print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PostToolUse',
@@ -46,6 +86,10 @@ def main():
         return 2
     try:
         payload = json.load(sys.stdin)
+        refusal = write_refusal(payload)
+        if refusal:
+            sys.stderr.write(refusal + "\n")
+            return 2
         context = situation_context(payload)
         output = context_output(payload, context)
         if payload.get('tool_name') == 'Bash':

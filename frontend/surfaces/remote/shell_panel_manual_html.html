@@ -67,8 +67,6 @@
         <div class="step">
           <div class="step-label">② IBL 코드 (수정 가능)</div>
           <textarea class="codebox" id="mCode"></textarea>
-          <button class="linkbtn" onclick="toggleRefs()">참고 용례 보기/숨기기</button>
-          <div class="refbox" id="mRefs"></div>
         </div>
         <div class="btnrow">
           <button class="btn2 prim" id="mValBtn" onclick="mValidate()">검수 (dry-run)</button>
@@ -88,10 +86,6 @@
         <div class="step" style="margin-top:16px">
           <div class="step-label">④ 결과</div>
           <div class="result" id="mResult"></div>
-          <div class="btnrow" style="margin-top:10px">
-            <button class="btn2" id="mDistillBtn" onclick="mDistill()">✓ 이 결과 학습 (해마 증류)</button>
-          </div>
-          <p class="muted" id="mDistillMsg" style="margin-top:8px"></p>
         </div>
       </div>
       <details class="card cockpit-info" id="cpLimbs" ontoggle="cpToggle('limbs',this.open)">
@@ -103,6 +97,39 @@
         <div id="cpStatusBody"></div>
         <button class="btn2" id="cpCheck" onclick="cpCheckHealth()">지금 점검</button>
         <p id="cpCheckMessage" role="status" class="muted"></p>
+      </details>
+      <details class="card cockpit-info" id="cpModelTiers" hidden ontoggle="if(this.open) cpOpenModelTiers(this)">
+        <summary>기어 모델 설정</summary>
+        <p class="muted">각 기어의 역할에 배정된 등급이 사용할 모델을 선택합니다.</p>
+        <form data-endpoint="/lightweight-ai"><fieldset disabled><legend>경량</legend></fieldset></form>
+        <form data-endpoint="/midtier-ai"><fieldset disabled><legend>중급</legend></fieldset></form>
+        <form data-endpoint="/system-ai"><fieldset disabled><legend>고급</legend></fieldset></form>
+        <template>
+          <label><span>AI 제공자</span>
+            <select class="field" name="provider">
+              <option value="google">Google (Gemini)</option>
+              <option value="anthropic">Anthropic (Claude)</option>
+              <option value="openai">OpenAI (GPT)</option>
+              <option value="openrouter">OpenRouter</option>
+              <option value="deepseek">DeepSeek</option>
+              <option value="exaone">EXAONE</option>
+              <option value="claude_code">Claude Code</option>
+              <option value="codex">Codex</option>
+            </select>
+          </label>
+          <label><span>모델</span>
+            <input class="field" name="model" required autocomplete="off" spellcheck="false">
+          </label>
+          <div class="cp-codex" hidden>
+            <label><span>Codex 모델 선택</span><select class="field" name="choice"><option value="">직접 입력</option></select></label>
+            <label><span>추론 강도</span><select class="field" name="effort"><option value="">Codex 설정 따름</option></select></label>
+          </div>
+          <button class="btn2" type="submit">저장</button>
+        </template>
+        <template class="cp-feedback">
+          <p class="muted" role="status"></p>
+          <button class="btn2" type="button" hidden>다시 시도</button>
+        </template>
       </details>
     </div>
   </div>

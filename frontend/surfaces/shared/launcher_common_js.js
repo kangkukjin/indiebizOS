@@ -121,6 +121,8 @@ async function showApp(){
   //  로그아웃은 표면에 상주할 만큼 자주 쓰지 않는다. 세션 해제는 브라우저 데이터 삭제.)
   try{ const r=await jfetch('/launcher/config'); if(r.ok){ const c=await r.json();
     IS_PHONE=(c.host==='phone-local');
+    const modelTiers=document.getElementById('cpModelTiers');
+    if(modelTiers) modelTiers.hidden=IS_PHONE;
     /* 허브 OS — 붙여넣기 안내 키에만 쓴다. 폰 네이티브가 받는 config 는 폰 자신의 것이라
        허브 OS 를 모른다 → 그때는 두 키를 다 보여준다(라벨은 어차피 OS 중립). */
     if(c.platform==='mac') PASTE_KEY='⌘V';
@@ -260,7 +262,12 @@ function renderGear(){
   if(g.axes){
     h+='<div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px;padding-top:8px;border-top:1px solid var(--line);font-size:11px;color:var(--dim)">';
     Object.keys(g.axes).forEach(function(ax){ h+='<span>'+systemText((g.axis_info&&g.axis_info[ax]?g.axis_info[ax].label:ax))+' <b style="color:var(--txt)">'+systemText(g.axes[ax].tier)+'</b></span>'; });
-    h+='<span style="color:var(--dim)">· 티어별 모델은 설정 ▸ 모델 설정</span></div>';
+    if(document.getElementById('cpModelTiers')?.hidden===false){
+      h+='<button class="linkbtn" data-act="models">기어 모델 설정</button>';
+    }else{
+      h+='<span style="color:var(--dim)">· 티어별 모델은 설정 ▸ 모델 설정</span>';
+    }
+    h+='</div>';
   }
   if(typeof g.consciousness_enabled!=='undefined'){
     const on=g.consciousness_enabled!==false;
@@ -337,6 +344,12 @@ async function setConsciousness(enabled){
 /* 위임 핸들러 — 인라인 onclick 없이 data-속성으로(따옴표 함정 회피) */
 document.addEventListener('click',function(ev){
   const t=ev.target.closest('[data-act]'); if(!t||!document.getElementById('gearLever')?.contains(t)) return;
+  if(t.dataset.act==='models'){
+    const panel=document.getElementById('cpModelTiers');
+    panel.open=true;
+    panel.querySelector('summary').focus();
+    panel.scrollIntoView({block:'start'});
+  }
   const act=t.getAttribute('data-act');
   if(act==='toggle') gearToggle();
   else if(act==='gear') setGearTo(t.getAttribute('data-g'));

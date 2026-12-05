@@ -83,7 +83,7 @@ def check(root, files, *, prepare=False, plan_only=False, timeout=1800):
                 'plan_only': True, 'steps': [{'step': name, 'argv': argv} for name, argv in steps],
                 'selected_tests': selected, 'selection': result.stderr[-4000:],
                 'full_regression': selected == ['backend/'],
-                'activation': '기존 소유자의 apply 경로에서 확인; 계획 조회는 반영·활성화를 수행하지 않음',
+                'activation': '확정(self:patch apply) 뒤 세대 교체로 운영에 오른다; 계획 조회는 반영하지 않음',
                 'maintenance': '공개 계약·설명 변경 시 기존 어휘 체크리스트의 교재·용례·번역 정비 확인',
                 'estimated_seconds': None}
     items = []

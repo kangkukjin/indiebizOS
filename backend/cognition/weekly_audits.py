@@ -1,7 +1,7 @@
-"""weekly_audits.py — 주간 감사 넷의 공통 정형 (2026-09-07 신설)
+"""weekly_audits.py — 주간 감사의 공통 정형 (2026-09-07 신설)
 
 ## 왜 있나 — 호출부가 감사 수만큼 자라던 자리
-data_ownership·doc_drift·store_waste·vocab_overlap 은 모두 같은 모양이다:
+data_ownership·doc_drift·store_waste 같은 주간 감사는 모두 같은 모양이다:
 주간 카덴스로 한 번 돌고, 깃발을 자기 JSON 에 쓰고, self_checks 원장에 1건을 남기고,
 실패해도 유지보수 전체를 멈추지 않는다. 그 정형이 `run_maintenance_bundle` 안에
 네 벌 복제돼 있었고(감사 하나당 15줄), 파일은 1500줄 규칙의 코앞(1493줄)까지 왔다 —

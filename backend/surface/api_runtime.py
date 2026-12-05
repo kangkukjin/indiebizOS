@@ -29,8 +29,8 @@ def runtime_status():
     status["code_digest"] = os.environ.get("INDIEBIZ_RUNTIME_DIGEST")
     boot = boot_status.snapshot()
     entries = {e["name"]: e["ok"] for e in boot["entries"]}
-    # 설치 공통 필수: 공통 부팅/IBL/수명 완료. 나머지는 부팅 원장에 degraded로 보고.
-    required = {"boot", "IBL", "lifespan"}
+    # 설치 공통 필수: 공통 부팅/수명 완료. 나머지는 부팅 원장에 degraded로 보고.
+    required = {"boot", "lifespan"}
     if any(entries.get(k) is False for k in required):
         ready = "failed"
     elif any(k not in entries for k in required):
@@ -68,7 +68,7 @@ async def control(action: str, request: Request):
     before = work.phase
     result = work.gate("DRAINING" if action == "drain" else "ACTIVE")
     if action == "activate":
-        from api_repair_continuation import kick
+        from swap_notice import kick   # 확정한 변경의 교체 결과를 그 대화에 알린다
         kick()
     if action == "activate" and before == "STARTING":
         import sys

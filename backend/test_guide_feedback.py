@@ -1,14 +1,11 @@
-"""가이드 후처리가 예약된 수리의 입력 판본을 바꾸지 않는지 확인한다."""
+"""가이드 후처리가 관측을 온전히 남기는지, 드라이버·얇은 가이드의 본문을 지키는지 확인한다."""
 import json
 import pytest
 import boot_paths  # noqa: F401
 import guide_feedback as feedback
-from restart_protocol import atomic_json
 
 
-@pytest.mark.parametrize('status,pending', [('apply_scheduled', True), ('applying', True),
-                                          ('staging', False), ('applied', False)])
-def test_feedback_preserves_reserved_inputs_and_full_proposal(tmp_path, monkeypatch, status, pending):
+def test_feedback_appends_the_full_observation(tmp_path, monkeypatch):
     guides = tmp_path / 'guides'
     guides.mkdir()
     path = guides / 'test.md'
@@ -16,8 +13,6 @@ def test_feedback_preserves_reserved_inputs_and_full_proposal(tmp_path, monkeypa
     proposal = tmp_path / 'proposals.jsonl'
     monkeypatch.setattr(feedback, 'GUIDES_DIR', guides)
     monkeypatch.setattr(feedback, 'PROPOSALS_PATH', proposal)
-    monkeypatch.setattr('repair_continuation.state_root', lambda: tmp_path)
-    atomic_json(tmp_path / 'repair_sessions/task.json', {'status': status})
     observation = '보존할 관측 ' * 100
     out = {'observations': [observation]}
     monkeypatch.setattr(feedback, '_live_actions', lambda: set())
@@ -26,12 +21,7 @@ def test_feedback_preserves_reserved_inputs_and_full_proposal(tmp_path, monkeypa
     monkeypatch.setattr(feedback, '_record_edit', lambda *a: None)
     monkeypatch.setattr('guide_registry.record_review', lambda *a: None)
     result = feedback.review_used_guides(['test.md'], 'request', 'answer')
-    if pending:
-        assert path.read_text() == '원래 가이드\n'
-        assert result['appended'] == 0 and result['proposed'] == 1
-        assert json.loads(proposal.read_text())['feedback'] == out
-    else:
-        assert observation.strip() in path.read_text() and result['appended'] == 1
+    assert observation.strip() in path.read_text() and result['appended'] == 1
 
 
 if __name__ == '__main__':
@@ -78,7 +68,6 @@ def test_guides_with_a_memory_tree_do_not_grow_by_observation(tmp_path, monkeypa
     proposal = tmp_path / 'proposals.jsonl'
     monkeypatch.setattr(feedback, 'GUIDES_DIR', guides)
     monkeypatch.setattr(feedback, 'PROPOSALS_PATH', proposal)
-    monkeypatch.setattr('repair_continuation.state_root', lambda: tmp_path)
     monkeypatch.setattr('guide_registry.guide_delivery', lambda _: {'mode': 'full'})
     monkeypatch.setattr('guide_registry.guide_memory', lambda name: '일감찾기' if name == 'thin.md' else '')
     monkeypatch.setattr(feedback, '_live_actions', lambda: set())

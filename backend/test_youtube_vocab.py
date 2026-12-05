@@ -127,23 +127,6 @@ def test_routing_override_is_generic_and_invalid_declarations_rejected():
                _check_op_axis('limbs:fixture', action, action['ops'], action['ops']['values']))
 
 
-@pytest.mark.parametrize('old,op', [('sense:video', 'info'), ('sense:search_youtube', 'search'), ('limbs:music', 'play')])
-def test_migration_makes_previous_default_explicit(old, op):
-    migrate = script('migrate_youtube_vocab')
-    for code in [f'[{old}]{{query:"x"}}', f'[{old}]{{}}', f'[{old}]']:
-        new = migrate.transform(code)
-        assert f'op: "{op}"' in new and f'[{old}]' not in new
-        assert migrate.transform(new) == new
-
-
-def test_nested_schedule_and_remote_programs_migrate_but_text_stays():
-    migrate = script('migrate_youtube_vocab')
-    source = '[self:schedule]{code:' + json.dumps('[limbs:guestpc]{code:' + json.dumps('[limbs:music]{op:"stop"}') + '}') + '}'
-    result = migrate.transform(source)
-    assert 'limbs:music' not in result and 'limbs:youtube' in result
-    assert migrate.transform('[self:write]{content:"[limbs:music]{op:play}"}') == '[self:write]{content:"[limbs:music]{op:play}"}'
-
-
 def test_prompt_has_only_canonical_youtube_name():
     from ibl_access import build_environment
     prompt = build_environment(allowed_nodes=['sense', 'limbs'], compact=True)
@@ -157,23 +140,6 @@ def test_rekey_keeps_observation_date_and_rejects_collisions():
     assert sweep.rekey_observations({'old': evidence}, {'old': 'new'}) == {'new': evidence}
     with pytest.raises(ValueError, match='충돌'):
         sweep.rekey_observations({'old': evidence, 'new': {}}, {'old': 'new'})
-
-
-def test_migration_rekeys_observations_with_backup(tmp_path):
-    migrate = script('migrate_youtube_vocab')
-    data = tmp_path / 'data'
-    data.mkdir()
-    evidence = {'keys': ['video_id'], 'observed': '2026-10-19', 'source': 'fixture'}
-    original = {'shapes': {'sense:video': evidence, 'limbs:music': {'source': 'usage'}}}
-    path = data / 'ibl_return_shapes.json'
-    path.write_text(json.dumps(original))
-    assert migrate.migrate(tmp_path)['observations'] == 2
-    assert json.loads(path.read_text()) == original
-    migrate.migrate(tmp_path, apply=True)
-    assert json.loads(path.read_text())['shapes'] == {'limbs:youtube#info': evidence}
-    backup = data / '_backups/2026-10-20_youtube_vocab/ibl_return_shapes.json'
-    assert json.loads(backup.read_text()) == original
-    assert not migrate.migrate(tmp_path)
 
 
 if __name__ == '__main__':

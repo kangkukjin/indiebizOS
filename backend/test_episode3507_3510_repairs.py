@@ -11,26 +11,6 @@ from test_memory_tree import mem  # noqa: F401
 from test_supervisor_episode_repairs import memory_harness  # noqa: F401
 
 
-@pytest.mark.parametrize("message", ["직행이면 점심을 어디서 먹을까?", "파일은 어디에 있나?"])
-def test_recall_never_opens_user_disks(message, monkeypatch):
-    from cognitive_recall import CognitiveRecallMixin
-    import associative_recall as AR
-    import ibl_usage_rag
-    import file_index
-    monkeypatch.setattr(file_index, "disk_skeleton", lambda *a, **k: pytest.fail("회상 중 디스크 탐색"))
-    monkeypatch.setattr(ibl_usage_rag, "build_execution_memory_detail",
-                        lambda *a, **kw: {"xml": "reference", "top_score": .5, "top_code": "code", "presented": []})
-    monkeypatch.setattr("decision_ledger.scent_xml", lambda q="": "decision")
-    monkeypatch.setattr(AR, "SOURCES", tuple(s for s in AR.SOURCES if s.name in ("hippocampus", "decision_ledger")))
-    monkeypatch.setattr(AR, "HIPPOCAMPUS_AUTO", True)   # 해마 자동 주입은 2026-11-29부터 꺼져 있다 — 켰을 때의 동작을 본다
-    runner = CognitiveRecallMixin()
-    runner.config = {}
-    r = runner._associate(message).route(None)
-    text = r.text()
-    assert "reference" in text and "decision" in text and r.reflex.score == .5 and r.reflex.code == "code"
-    assert "disk_skeleton" not in text
-
-
 def test_pre_model_wait_is_visible_without_another_model(supervisor, monkeypatch):
     monkeypatch.setattr(supervisor, "review", lambda *a: pytest.fail("회상 정지에 새 AI 호출"))
     with supervisor.preparation("memory_map"):
@@ -93,8 +73,6 @@ def test_block_id_does_not_return_the_whole_response(supervisor):
     page = manager_tool(supervisor, {"op": "response", "id": block["id"]})["result"]
     assert page["blocks"] == [block] and page["next_offset"] is None
     assert len(json.dumps(page, ensure_ascii=False)) < 500
-
-
 
 
 def test_explicit_local_repair_does_not_resume_large_session(supervisor):
@@ -201,29 +179,6 @@ def test_lazy_agent_mailbox_is_a_service_not_the_starting_turn(monkeypatch):
         runner.start()
         assert work.parent_token() == parent
     assert seen == [None] and reg.snapshot()["active_children"] == 0
-
-
-def test_model_monitor_is_service_but_load_keeps_request_owner(monkeypatch):
-    import runtime_work as work
-    from ibl_usage_db import IBLUsageDB
-    reg = work.WorkRegistry("fixture")
-    reg.gate("ACTIVE")
-    monkeypatch.setattr(work, "_registry", reg)
-    monkeypatch.setattr(IBLUsageDB, "_model", None)
-    monkeypatch.setattr(IBLUsageDB, "_model_loading", False)
-    monkeypatch.setattr(IBLUsageDB, "_model_load_attempted", False)
-    monkeypatch.setattr(IBLUsageDB, "_resolve_model_dir", classmethod(lambda cls: "fixture"))
-    seen = []
-    def constructor(path):
-        seen.append(work.parent_token())
-        assert reg.snapshot()["active_roots"] == 1
-        return object()
-    monkeypatch.setitem(sys.modules, "sentence_transformers", SimpleNamespace(SentenceTransformer=constructor))
-    with work.scope("finite model load"):
-        parent = work.parent_token()
-        assert IBLUsageDB._load_model_sync()
-        assert work.parent_token() == parent
-    assert seen == [None] and reg.snapshot()["active_roots"] == 0
 
 
 def test_managed_generation_clears_legacy_identity(tmp_path):

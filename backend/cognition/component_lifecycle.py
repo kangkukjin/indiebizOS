@@ -31,7 +31,7 @@
 
 자동 승격 없음(결정화 판단=사용자) · 어휘 숨김 없음 · LLM 이 생사를 판단하지 않음
 (생사=구조+신호, LLM 은 guide_downscale 의 압축 작업만) · system_docs 산문·커스텀 React
-계기·해마 코퍼스는 대상 밖(각자 다른 장치) · 문서(system_docs)는 참조 지지로 세지 않음
+계기는 대상 밖(다른 장치) · 문서(system_docs)는 참조 지지로 세지 않음
 (문서는 몸을 기술하지 실행하지 않는다 — 가이드·프롬프트·트리거는 실행자의 입력이라 센다).
 
 카덴스: 일일(무LLM). run_maintenance_bundle 이 부른다. 산출: data/lifecycle_flags.json ·
@@ -58,14 +58,12 @@ FLAGS_PATH = DATA / "lifecycle_flags.json"
 VERDICTS_PATH = BASE / "outputs" / "imagination_training" / "PENDING_VERDICTS.md"
 GUIDES_DIR = DATA / "guides"
 GUIDE_INDEX_PATH = DATA / "guide_db.json"
-HIPPO_TREE_DIR = DATA / "hippocampus_tree"      # 실행기억 가지 문서(guide: 줄 = 가이드 참조자)
 WORKFLOWS_DIR = DATA / "workflows"
 SCRIPTS_DIR = DATA / "scripts"
 SCRIPTS_STATE_PATH = DATA / "scripts.json"
 NODES_PATH = DATA / "ibl_nodes.yaml"
 PULSE_DB_PATH = DATA / "world_pulse.db"
 GUIDE_USAGE_DB_PATH = DATA / "guide_usage.db"
-USAGE_DB_PATH = DATA / "ibl_usage.db"
 TRIGGERS_PATH = DATA / "event_triggers.json"
 CALENDAR_PATH = DATA / "calendar_events.json"
 PROMPT_DIRS = (DATA / "common_prompts", DATA / "system_ai_prompts")
@@ -223,14 +221,11 @@ def collect_references(inv: Dict[str, Dict]) -> Dict[str, Set[str]]:
             for t in _refs_in_text(text, inv):
                 _add(t, k)
 
-    # 지도에 실제로 노출되는 링크만 지지다 — 지도와 같은 함수를 쓴다. 가지 문서 줄에 적힌 이름은
-    # tree, 등록부(guide_db topic)에서만 온 이름은 tree-seed 로 센다(합침 규칙, 2026-11-26).
-    from hippo_tree import guide_links
-    for topic, link in guide_links(HIPPO_TREE_DIR, GUIDE_INDEX_PATH).items():
-        seeded = {Path(g).name for g in link.get("seeded", [])}
-        for guide in link["guide"].split(","):
-            name = Path(guide.strip().strip('`')).name
-            _add(f"guide:{name}", f"{'tree-seed' if name in seeded else link['source']}:{topic}")
+    # 목차에 실제로 노출되는 링크만 지지다 — 목차와 같은 함수를 쓴다(등록부의 topic 이 곧 노출).
+    from guide_registry import topic_guides
+    for topic, files in topic_guides(GUIDE_INDEX_PATH).items():
+        for guide in files:
+            _add(f"guide:{Path(guide).name}", f"tree-seed:{topic}")
 
     # 어휘 카탈로그의 guides: 목록 → 가이드 (낱말이 교재를 지목한다)
     nodes = _load_yaml(NODES_PATH) or {}
@@ -282,18 +277,6 @@ def collect_references(inv: Dict[str, Dict]) -> Dict[str, Set[str]]:
             for x in _refs_in_text(json.dumps(e, ensure_ascii=False), inv):
                 _add(x, f"calendar:{e.get('id')}")
 
-    # 해마 — 경험에서 증류된 용례만(synthetic 시딩은 실사용이 아니다) → 액션
-    try:
-        if USAGE_DB_PATH.exists():
-            conn = sqlite3.connect(str(USAGE_DB_PATH), timeout=5)
-            rows = conn.execute(
-                "SELECT ibl_code FROM ibl_current_examples WHERE source != 'synthetic'").fetchall()
-            conn.close()
-            for (code,) in rows:
-                for n, a in ACTION_RE.findall(code or ""):
-                    _add(f"action:{n}:{a}", "corpus:experience")
-    except Exception:
-        pass
     return refs
 
 
@@ -638,7 +621,7 @@ def compute_transitions(today: Optional[str] = None, apply: bool = True,
             if apply and key not in st["verdict_queued"]:
                 text = (f"어휘 {meta['name']} 은퇴? — candidate {cand['since']} 이후 "
                         f"{_days_between(cand['since'], today)}일 무신호 · {cand.get('evidence')}. "
-                        f"판정=은퇴면 현재 어휘 선언·참조·활성 용례를 정리하고 build_ibl_nodes.py --check로 검증")
+                        f"판정=은퇴면 현재 어휘 선언·참조를 정리하고 build_ibl_nodes.py --check로 검증")
                 if queue_verdict(key, text):
                     st["verdict_queued"][key] = today
                     out["verdicts"].append(key)

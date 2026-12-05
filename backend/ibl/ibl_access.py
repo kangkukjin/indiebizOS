@@ -20,6 +20,7 @@ import os
 import json
 import yaml
 import logging
+from vocabulary_state import inventory_scope
 from pathlib import Path
 from typing import List, Optional, Set, Dict
 
@@ -328,7 +329,7 @@ def render_action_line(node_name: str, action_name: str, action_config, indent: 
 
     형식: '노드:액션 :: 설명' + 들여쓴 '.op* 설명' 자식 줄.
     2026-07-28 XML(<action>/<op>) → 줄-표기 전환: 오프라인 선택 정확도 평가
-    (scripts/catalog_encoding_eval.py, 표본 150·경량 티어)에서 완전수식 줄-표기가
+    (2026-07-28 카탈로그 인코딩 평가, 표본 150·경량 티어)에서 완전수식 줄-표기가
     XML 과 액션 정확도 동률(82.0%, 쌍별 5:5)·op 정확도 우위(93.2% vs 88.5%)로
     카탈로그 −26% 무손실 확인. ★비수식 이름(액션명만)은 75.3%로 유의 손실
     (그룹명을 노드로 오인) — 완전수식(node:action)이 무손실의 조건이다.
@@ -378,6 +379,28 @@ def render_action_brief(node, action, config):
     return f"[{node}:{action}] {description[:220]}" + ("… (describe로 상세 조회)" if len(description) > 220 else "")
 
 
+def _available_teaching(text, *, lines=False):
+    """소개 글은 이 몸에 없는 낱말을 예시로 가르치지도, 이름으로 가리키지도 않는다.
+
+    남의 낱말을 가리키는 문장("웹은 limbs:browser.")은 그 낱말이 없으면 문장째 빠진다.
+    """
+    import re
+    from part_references import functions, named_words, unavailable, words
+    from runtime_utils import get_base_path
+    if ":" not in text:
+        return text
+    definitions = functions(get_base_path())
+    calls = words(text, definitions)
+    # 호출 예시는 어디에도 없는 낱말이면 뺀다. 이름만 적은 것은 꺼졌거나 선반에 있는 낱말일 때만 뺀다.
+    missing = unavailable(calls) | unavailable(named_words(text) - calls, known_only=True)
+    if not missing:
+        return text
+    units = text.splitlines() if lines else re.split(r"(?<=[.!?])\s+", text)
+    return ("\n" if lines else " ").join(
+        unit for unit in units if not (named_words(unit) | words(unit, definitions)) & missing)
+
+
+@inventory_scope(pinned=True)
 def build_environment(
     allowed_nodes: Optional[List[str]] = None,
     project_path: Optional[str] = None,
@@ -428,7 +451,7 @@ def build_environment(
     from runtime_utils import get_base_path
     ibl_only_path = get_base_path() / "data" / "common_prompts" / "fragments" / ("12_ibl_compact.md" if compact else "12_ibl_only.md")
     if ibl_only_path.exists():
-        parts.append(ibl_only_path.read_text(encoding='utf-8').strip())
+        parts.append(_available_teaching(ibl_only_path.read_text(encoding='utf-8').strip(), lines=True))
     else:
         logger.warning("12_ibl_only.md not found, IBL 기본 교재 누락")
 
@@ -466,6 +489,12 @@ def build_environment(
             if not isinstance(action_config, dict):
                 ungrouped.append((action_name, action_config))
                 continue
+            if isinstance(action_config.get("description"), str):
+                action_config = {**action_config, "description": _available_teaching(action_config["description"])}
+            op_values = (action_config.get("ops") or {}).get("values") if isinstance(action_config.get("ops"), dict) else None
+            if isinstance(op_values, dict):
+                action_config = {**action_config, "ops": {**action_config["ops"], "values": {
+                    op: _available_teaching(text) if isinstance(text, str) else text for op, text in op_values.items()}}}
             # prompt_hidden: 에이전트 카탈로그에서만 숨김(실행은 ibl_engine이 별도 yaml 로드라 유지).
             # 배관 액션(예: engines:icon — 앱 전용 호출, AI 어휘 밖)에 사용.
             if action_config.get("prompt_hidden"):
@@ -589,8 +618,8 @@ def build_environment(
 
     # 관용구 상시 블록 — **어휘 층**(2026-09-07 사용자 판정 "그런 관용구는 실질적으로 어휘나 마찬가지"):
     # 여기 서는 것은 매 턴 세금을 물므로 어휘와 같은 규율을 받는다(ibl.md §8: 작업보다 느리게 자란다).
-    # 그래서 ①`always_on=1` 인 것만 선다 ②그 표는 자동 증류가 아니라 사람이 부정기로 고른다
-    # (scripts/register_idiom.py). `always_on=0` 인 등록 관용구는 이름으로 부를 수는 있으나 소개되지
+    # 그래서 ①소개에 선정된 이름만 선다(function_exposure) ②그 선정은 사람이 부정기로 고른다
+    # (scripts/register_idiom.py). 선정되지 않은 등록 관용구는 이름으로 부를 수는 있으나 소개되지
     # 않는다 — 앱 버튼 같은 명시 호출의 자리다.
     idioms = idioms_map(allowed) if expose_idioms else ""
     if idioms:
@@ -605,9 +634,9 @@ _idioms_cache = {"t": 0.0, "text": "", "key": None, "anchors": {}, "names": froz
 
 
 def _stored_signature(raw):
-    """저장 서명 → (names, known). 규약의 단일 소스는 원장(ibl_usage_db.parse_signature)."""
+    """서명 문자열 → (names, known). 규약의 단일 소스는 서명 슬롯(ibl_signature_slot.parse_signature)."""
     try:
-        from ibl_usage_db import parse_signature
+        from ibl_signature_slot import parse_signature
         return parse_signature(raw)
     except Exception:
         return ([], False)
@@ -641,32 +670,23 @@ def _spread_by_topic(rows: list, top: int) -> list:
 def idioms_map(allowed: Optional[Set[str]]) -> str:
     """명시 상시 관용구의 호출·용도·입력 지도(5분 캐시).
 
-    현재 활성 정의와 허용 노드를 대조하고 예산 안에서 사용 실적·가지별로 고른다.
-    입력 교재는 본문 지문이 일치할 때만 싣는다. 상세 관측 필드·예제·구현은
-    원래 조회 경로에 남기고, 액션 목록에는 같은 항목의 이름만 병기한다.
+    소개에 선정된 이름(function_exposure)을 현재 활성 정의와 허용 노드에 대조하고 예산 안에서
+    사용 실적·가지별로 고른다. 입력 교재는 본문 지문이 일치할 때만 싣는다. 상세 관측 필드·예제·구현은
+    조회 경로(describe)에 남기고, 액션 목록에는 같은 항목의 이름만 병기한다.
     """
     import re as _re
-    import sqlite3
     import time
     from common.ibl_language_tokens import CONTROL_NODES as _FN_RESERVED_NAMES
     from vocabulary_state import revision
     from runtime_utils import get_base_path
-    db_path = get_base_path() / "data" / "ibl_usage.db"
-    # Definition edits, review holds and deletions must expire the same cached
-    # names that search resolves freshly. Include WAL writes before checkpoint.
-    stamps = []
-    for path in (db_path, db_path.with_name(db_path.name + '-wal')):
-        try:
-            stat = path.stat()
-            stamps.append((stat.st_mtime_ns, stat.st_size))
-        except OSError:
-            stamps.append(None)
+    import function_exposure
     import function_store
+    # 정의 개정·검수 보류·삭제와 소개 선정의 변경이 같은 캐시를 함께 만료시킨다.
     try:
         generation = function_store.catalog()["generation"]
     except (ValueError, OSError):
         generation = None
-    key = (tuple(sorted(allowed)) if allowed is not None else None, revision(), tuple(stamps),
+    key = (tuple(sorted(allowed)) if allowed is not None else None, revision(), function_exposure.stamp(),
            str(function_store.storage_root()), generation)
     if _idioms_cache["text"] is not None and time.time() - _idioms_cache["t"] < 300 and _idioms_cache["key"] == key:
         return _idioms_cache["text"]
@@ -674,22 +694,8 @@ def idioms_map(allowed: Optional[Set[str]]) -> str:
     anchors: dict = {}
     names: set = set()
     try:
-        from runtime_utils import get_base_path
-        db_path = get_base_path() / "data" / "ibl_usage.db"
-        if db_path.exists():
-            conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5)
-            _cols = {r[1] for r in conn.execute("PRAGMA table_info(ibl_examples)").fetchall()}
-            _ret = "COALESCE(returns,'')" if "returns" in _cols else "''"
-            _sig = "signature" if "signature" in _cols else "NULL"
-            # 소개 선택은 이름의 정책이다. 실행 원문이 역사로 이동해도 유지하고,
-            # 본문·서명·실적은 아래에서 활성 함수 카탈로그의 현재 판본으로만 읽는다.
-            rows = conn.execute(
-                f"SELECT intent, ibl_code, success_count, fail_count, COALESCE(topic,''), COALESCE(alias,''), {_ret}, {_sig} "
-                "FROM ibl_examples WHERE COALESCE(alias,'') != '' AND COALESCE(always_on,0) = 1 "
-                "ORDER BY (success_count + fail_count) DESC, created_at DESC LIMIT ?",
-                (IDIOMS_MAP_ROWS,)).fetchall()
-            rows = _current_idiom_rows(conn, rows, _ret, _sig)
-            conn.close()
+        rows = _current_idiom_rows(function_exposure.load())
+        if rows:
             # 수동 등록 교재. 몸이 바뀌면 옛 예시를 가르치지 않는다(원장/교재 드리프트).
             teaching = {}
             catalog = get_base_path() / "data" / "idioms" / "curated.json"
@@ -711,7 +717,8 @@ def idioms_map(allowed: Optional[Set[str]]) -> str:
             for r in rows:
                 code = r[1] or ""
                 from ibl_registry import code_is_own
-                if not code_is_own(code):
+                from part_references import source_availability
+                if not code_is_own(code) or source_availability(code)[1]:
                     continue
                 # 제어문은 노드가 아니다. 파서의 예약어를 공유해야 if/repeat/def가
                 # 있는 관용구도 노드 제한 환경에서 소개된다(전체 6노드 허용도 동일).
@@ -722,8 +729,8 @@ def idioms_map(allowed: Optional[Set[str]]) -> str:
                 current = _current_lesson(current_teaching.get(r[5]), code)
                 authored = (lesson.get("always_on") is True
                             and lesson.get("body", "").strip() == code.strip()) or bool(current)
-                if len(_split_sentences(code)) < 2 and not authored:
-                    continue  # 자동 단문 별칭은 제외. 사람이 선정한 인자 특화 관용구는 허용.
+                if not authored:
+                    continue  # 사람이 쓴 교재가 현재 본문과 일치하는 관용구만 소개한다.
                 kept.append(r)
             # 예산 안에서 고른다: 쓰인 것 먼저, 남은 자리는 가지별 하나씩 — 그 뒤 가지별로 모아 그린다.
             chosen, budget = [], IDIOMS_MAP_CHARS
@@ -750,8 +757,7 @@ def idioms_map(allowed: Optional[Set[str]]) -> str:
                 text = ('<ibl_idioms note="[fn:이름]{인자:값}으로 호출한다. 용도·입력·반환이 맞을 때 쓴다. '
                         '연결에 적힌 인자는 >>의 앞 값으로 전달할 수 있으며 같은 인자를 중복 명시하지 않는다. '
                         'List는 값 자체, Record는 필요한 필드를 선택한다. 관측은 실행 흔적이며 보장 계약이 아니다. '
-                        '부족한 계약은 describe:[&quot;fn:이름&quot;], 정의를 고칠 때는 '
-                        'self:memory의 실행 기억 expand로 조회한다.">\n'
+                        '부족한 계약과 현재 정의는 describe:[&quot;fn:이름&quot;]으로 조회한다.">\n'
                         + "\n".join(lines) + "\n</ibl_idioms>")
 
     except Exception as e:
@@ -771,47 +777,35 @@ def exposed_idiom_names(allowed: Optional[Set[str]]) -> frozenset:
     return _idioms_cache.get("names") or frozenset()
 
 
-def _current_idiom_rows(conn, rows, returns_sql, signature_sql):
-    """Keep the selected names; describe the definition current calls resolve to.
+def _current_idiom_rows(selected):
+    """소개에 선정된 이름 → 지금 그 이름이 가리키는 활성 정의의 행.
 
-    A same-name current definition overrides the compatibility bridge even when
-    the old row owns always_on. Never transfer that old body's usage statistics.
+    행 = (용도, 본문, 성공, 실패, 가지, 이름, 반환 표시, 서명). 본문·서명·실적은 함수 원장의
+    현재 판본에서만 읽는다 — 옛 본문의 실적을 새 본문에 옮기지 않는다. 쓰인 것이 앞에 온다.
     """
     import function_store
     from ibl_signature_slot import signature_of
     from capability_history import function_statistics
-    result, seen = [], set()
+    from ibl_edition import pin_source
+    from ibl_returns_observed import returns_display
+    result = []
+    if not selected:
+        return result
     view = function_store.snapshot()
-    columns = {c[1] for c in conn.execute('PRAGMA table_info(ibl_examples)')}
-    for row in rows:
-        name = row[5]
-        if name in seen:
-            continue
-        seen.add(name)
-        if 'provenance' in columns:
-            from corpus_policy import callable_exclusion_reason
-            candidates = conn.execute(
-                'SELECT ibl_code,provenance FROM ibl_current_examples WHERE alias=? ORDER BY updated_at DESC,id DESC', (name,)).fetchall()
-            reason = (callable_exclusion_reason({'ibl_code': candidates[0][0], 'provenance': candidates[0][1]})
-                      if candidates else '')
-            if reason:
-                continue
+    for name in list(selected)[:IDIOMS_MAP_ROWS]:
         try:
             current = function_store.resolve(name, view=view)
         except (ValueError, OSError):
-            continue
+            continue  # 보류·격리·무효 정의는 소개하지 않는다.
         if current is None:
             continue
         stats = function_statistics(function_store.reference(current))
-        selected = list(row[:8])
-        selected[0] = current.get('description') or selected[0]
-        from ibl_edition import pin_source
-        selected[1] = pin_source(current['source'], 2)
-        selected[2:4] = [stats['success_count'], stats['fail_count']]
-        from ibl_returns_observed import returns_display
-        selected[6] = returns_display('', stats.get('returns_observed'))
-        selected[7] = signature_of(selected[1])
-        result.append(tuple(selected))
+        source = pin_source(current['source'], 2)
+        chosen = selected[name] or {}
+        result.append((current.get('description') or chosen.get('when') or '', source,
+                       stats['success_count'], stats['fail_count'], chosen.get('topic') or '', current['name'],
+                       returns_display('', stats.get('returns_observed')), signature_of(source)))
+    result.sort(key=lambda r: -(int(r[2] or 0) + int(r[3] or 0)))
     return result
 
 
@@ -869,12 +863,12 @@ def _idiom_lines(r, lesson=None, authoring=False) -> List[str]:
     import re
 
     intent, code, _sc, _fc, _topic, alias, returns, signature = r
-    _, known = _stored_signature(signature)
+    names, known = _stored_signature(signature)
     if known:
-        from hippo_tree import phrase_call_line
         # 관측 필드 전체는 describe에 남긴다. List/Record 모양과 관측임은 보존한다.
         shape = re.sub(r"⟨관측: [^⟩]*⟩", "⟨관측⟩", returns or "")
-        call = "- " + phrase_call_line(alias, code, shape, signature)
+        args = ", ".join(f'{name}: "…"' for name in names)
+        call = f"- [fn:{alias}]{{{args}}}" + (f" → {shape}" if shape else "")
     else:
         call = f"- [fn:{alias}] — 서명 미상, describe로 인자 확인"
     out = [call, f"  언제: {(intent or '').strip()[:150]}"]
@@ -913,43 +907,6 @@ def _skeleton(code: str) -> str:
             continue
         out.append(h)
     return " → ".join(out[:8]) + (" …" if len(out) > 8 else "")
-
-
-def _split_sentences(code: str) -> List[str]:
-    """독립 문장 분할 — 정본은 hippo_tree.split_sentences(`;` 와 줄바꿈, 따옴표·괄호 안 제외).
-
-    옛 판은 `;` 만 갈랐다 — 줄바꿈으로 이은 다문장 프로그램(정기 보고서 프로그램 14건, 09-06 실측)이 '한 문장'
-    으로 세어져 이름 지도에서 통째로 빠졌다. 분할 규칙은 한 곳(hippo_tree)의 것을 쓴다; 아래 본문은 폴백."""
-    try:
-        import hippo_tree
-        return hippo_tree.split_sentences(code)
-    except Exception:
-        pass
-    out, buf, q, depth = [], [], None, 0
-    i, n = 0, len(code or "")
-    while i < n:
-        ch = code[i]
-        if q:
-            buf.append(ch)
-            if ch == "\\" and i + 1 < n:
-                buf.append(code[i + 1]); i += 2; continue
-            if ch == q:
-                q = None
-        elif ch in "\"'":
-            q = ch; buf.append(ch)
-        elif ch in "{[(":
-            depth += 1; buf.append(ch)
-        elif ch in "}])":
-            depth = max(0, depth - 1); buf.append(ch)
-        elif ch == ";" and depth == 0:
-            out.append("".join(buf).strip()); buf = []
-        else:
-            buf.append(ch)
-        i += 1
-    tail = "".join(buf).strip()
-    if tail:
-        out.append(tail)
-    return [x for x in out if x]
 
 
 # ============ 내부 함수 ============
@@ -1001,6 +958,8 @@ def load_package_meta() -> dict:
     try:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f) or {}
+        from vocabulary_state import inventory
+        data.setdefault("action_owner", {}).update(inventory()["actions"])
         _package_meta_cache = data
     except Exception:
         _package_meta_cache = {}
@@ -1085,17 +1044,22 @@ def _get_nodes_path():
 def load_nodes_raw() -> dict:
     """ibl_nodes.yaml 전체 로드 (캐시)"""
     global _nodes_data_cache, _nodes_data_path
+    from edition_parts import load_catalog, overlay_path
     path = _get_nodes_path()
-    if _nodes_data_cache is not None and globals().get('_nodes_data_path') == str(path):
-        return _nodes_data_cache
-
-    path = _get_nodes_path()
-    if not path.exists():
-        return {}
-
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = yaml.safe_load(f) or {}
+        base_stamp = path.stat().st_mtime_ns
+    except FileNotFoundError:
+        return {}
+    overlay = overlay_path()
+    try:
+        overlay_stamp = overlay.stat().st_mtime_ns
+    except FileNotFoundError:
+        overlay_stamp = None
+    key = (str(path), base_stamp, str(overlay), overlay_stamp)
+    if _nodes_data_cache is not None and globals().get('_nodes_data_path') == key:
+        return _nodes_data_cache
+    try:
+        data = load_catalog(path)
     except Exception as e:
         # ★깨진 어휘 파일을 {} 로 눙치면 낱말 전부가 "없는 낱말"이 되고,
         # 환경 프롬프트가 빈 문자열이 되어 에이전트가 몸 없이 조용히 돈다
@@ -1106,7 +1070,7 @@ def load_nodes_raw() -> dict:
             f"`python3 scripts/build_ibl_nodes.py` 로 재생성하세요."
         ) from e
     _nodes_data_cache = data
-    _nodes_data_path = str(path)
+    _nodes_data_path = key
     return data
 
 

@@ -78,8 +78,8 @@ def test_information_panels_mobile_and_desktop(cockpit, tmp_path):
     page.locator('#t-manual').click()
     expect(page.locator('#cpHealthSummary')).to_have_text('IBL 주의')
     assert page.locator('#p-manual .wrap').evaluate("el=>el.firstElementChild.classList.contains('dash-head')")
-    assert page.locator('#p-manual .wrap').evaluate("el=>Array.from(el.children).slice(-2).map(x=>x.id)") == ['cpLimbs', 'cpStatus']
-    assert page.locator('#p-manual .cockpit-info').count() == 2
+    assert page.locator('#p-manual .wrap').evaluate("el=>Array.from(el.children).slice(-3).map(x=>x.id)") == ['cpLimbs', 'cpStatus', 'cpModelTiers']
+    assert page.locator('#p-manual .cockpit-info').count() == 3
     for removed in ('cpActive', 'cpStructure', 'cpLogs', 'cpBody', 'cpPursuits', 'cpRecall', 'cpHistory'):
         expect(page.locator('#'+removed)).to_have_count(0)
     expect(page.locator('#gearLever')).to_be_attached()
@@ -105,6 +105,67 @@ def test_information_panels_mobile_and_desktop(cockpit, tmp_path):
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         assert page.locator('#p-manual').evaluate('el=>el.scrollWidth<=el.clientWidth')
     page.screenshot(path=str(tmp_path / 'cockpit.png'), full_page=True)
+    assert not errors
+
+
+def test_remote_tier_model_selection(cockpit):
+    from playwright.sync_api import expect
+    page, calls, errors, _, _ = cockpit
+    configs = {path: {'enabled': False, 'provider': 'google', 'model': 'existing',
+                      'providerModels': {'codex': 'family:high'}}
+               for path in ['/lightweight-ai', '/midtier-ai', '/system-ai']}
+    writes = []
+    fail = True
+
+    def tier_route(route):
+        path = urlsplit(route.request.url).path
+        if route.request.method == 'PUT':
+            writes.append((path, route.request.post_data_json))
+            if fail:
+                route.fulfill(status=503, json={'detail': 'Temporarily unavailable'})
+                return
+            configs[path].update(route.request.post_data_json)
+        route.fulfill(json={'config': configs[path]})
+
+    for path in configs:
+        page.route('**' + path, tier_route)
+    page.route('**/codex/models', lambda route: route.fulfill(json={
+        'items': [{'slug': 'version-id', 'display_name': 'Version', 'reasoning_efforts': ['high', 'low']}],
+        'families': [{'alias': 'family', 'display_name': 'Version', 'reasoning_efforts': ['high']}] }))
+    page.route('**/model-gear', lambda route: route.fulfill(json={'axes': {}}))
+    page.reload()
+    page.locator('#t-manual').click()
+    page.locator('#gearLever [data-act=models]').click()
+    panel = page.locator('#cpModelTiers')
+    row = panel.locator('form[data-endpoint="/midtier-ai"]')
+    expect(row.locator('[name=model]')).to_have_value('existing')
+    row.locator('[name=provider]').select_option('codex')
+    expect(row.locator('[name=choice]')).to_have_value('family')
+    expect(row.locator('[name=effort]')).to_have_value('high')
+    row.locator('[name=choice]').select_option('version-id')
+    row.locator('[name=effort]').select_option('low')
+    expect(row.locator('[name=model]')).to_have_value('version-id:low')
+    row.locator('[type=submit]').click()
+    expect(row.get_by_role('status')).to_have_text('Temporarily unavailable')
+    expect(row.locator('[name=model]')).to_have_value('version-id:low')
+    fail = False
+    row.locator('[type=submit]').click()
+    expect(row.get_by_role('status')).to_have_text('저장했습니다.')
+    assert writes == [('/midtier-ai', {'provider': 'codex', 'model': 'version-id:low', 'enabled': False})] * 2
+    page.reload()
+    page.locator('#t-manual').click()
+    panel.locator('summary').click()
+    expect(row.locator('[name=model]')).to_have_value('version-id:low')
+    for endpoint in ['/system-ai', '/lightweight-ai']:
+        other = panel.locator(f'form[data-endpoint="{endpoint}"]')
+        expect(other.locator('[name=model]')).to_have_value('existing')
+        other.locator('[name=model]').fill('custom-model')
+        other.locator('[type=submit]').click()
+        expect(other.get_by_role('status')).to_have_text('저장했습니다.')
+        assert writes[-1][0] == endpoint
+    page.set_viewport_size({'width': 320, 'height': 844})
+    assert panel.evaluate('el=>el.scrollWidth<=el.clientWidth')
+    assert not any(method == 'PUT' for _, method, _ in calls)
     assert not errors
 
 

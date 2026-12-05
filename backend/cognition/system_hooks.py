@@ -76,12 +76,7 @@ def refresh_system_stats(project_manager):
         )
         update_inventory_projects(projects)
 
-        # 패키지 인벤토리는 package_manager가 직접 관리
-        try:
-            from package_manager import package_manager
-            package_manager._update_inventory()
-        except (ImportError, AttributeError) as e:
-            print(f"[system_hooks] 인벤토리 업데이트 실패: {e}")
+        # 묶음 목록은 빌드가 inventory.md 의 마커 구간에 쓴다 — 실행 중에는 쓰지 않는다.
 
         log_change("STATS_REFRESHED", f"Projects: {project_count}, Agents: {agent_count}, Tools: {tool_count}")
 

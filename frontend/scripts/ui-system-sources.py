@@ -111,9 +111,12 @@ def sources():
             values.update(action.get(key, '') for key in ('description', 'target_description', 'implementation'))
             values.update((action.get('ops') or {}).get('values', {}).values())
     import api_launcher_web as launcher
-    launcher.IBL_NODES_PATH = str(ROOT / 'data/ibl_nodes.yaml')
-    launcher.INSTRUMENTS_DIR = str(ROOT / 'data/instruments')
-    instruments = launcher._derive_instruments()['instruments']
+    # Only shipped definitions may reach a translation provider or shared bundle.
+    manifest = json.loads((ROOT / 'data/core_manifest.json').read_text())
+    files = [ROOT / 'data/instruments' / (name + '.yaml')
+             for name in manifest['core']['instruments'] if '/' not in name and not name.endswith('.local')]
+    instruments = launcher._derive_instruments(
+        source_nodes=nodes, source_files=files, include_sleeping_apps=True)['instruments']
     display = {'label', 'title', 'placeholder', 'description', 'hint', 'empty',
                'confirm', 'tooltip', 'submit_label', 'run_label', 'note', 'empty_text', 'unit', 'sub', 'k'}
     excluded = {'action', 'args', 'params', 'default', 'value', 'code', 'script', 'data', 'init'}

@@ -97,37 +97,10 @@ def test_legacy_resume_and_uncertain_effect_stay_refused(tmp_path):
         assert exc.value.code == 'EFFECT_UNCERTAIN'
 
 
-@pytest.mark.parametrize('message, expected', [
-    ('백엔드는 수정하지 말고 자료만 분석해 줘.', False),
-    ('학원 보고서를 만들어 줘. 외부 발송이나 시스템 수정은 요청하지 않습니다.', False),
-    ('시스템 수정은 필요 없습니다.', False),
-    ('백엔드 수정 금지. 자료만 분석해 줘.', False),
-    ('백엔드는 안 고쳐도 돼. 자료만 분석해 줘.', False),
-    ('시스템을 고치지 마.', False),
-    ('백엔드 수정 안 해도 돼.', False),
-    ('"백엔드를 수정해 줘"라는 문장을 번역해 줘.', False),
-    ('> 백엔드를 수정해 줘\n이 요청의 의미만 설명해 줘.', False),
-    ('백엔드를 수정하면 무슨 일이 생기는지 설명해 줘.', False),
-    ('백엔드를 고치면 어떤 영향이 있을까?', False),
-    ("Don't fix the backend, just analyze the data.", False),
-    ('What if we fix the backend?', False),
-    ('백엔드를 수정해 줘.', True),
-    ('api.py 버그를 고쳐 줘.', True),
-    ('"백엔드"를 수정해 줘.', True),
-    ('`api.py`를 수정해 줘.', True),
-    ('Please fix the backend.', True),
-    ('백엔드는 수정하지 말고 프론트엔드를 고쳐 줘.', True),
-    ('"백엔드 수정 금지"는 옛 조건이야. 이제 백엔드를 수정해 줘.', True),
-    ('자료를 분석해 줘.', False),
-])
-def test_repair_cue_distinguishes_request_from_mention(message, expected):
+def test_old_repair_tag_is_read_as_think():
+    """수리 경로는 없다 — 옛 #repair 태그는 의식을 거치는 평소 턴(#think)으로 읽는다."""
     from cognitive_consciousness import CognitiveConsciousnessMixin
-    assert CognitiveConsciousnessMixin()._is_repair_cue(message) is expected
-
-
-def test_explicit_repair_tag_still_wins():
-    from cognitive_consciousness import CognitiveConsciousnessMixin
-    assert CognitiveConsciousnessMixin()._decide_request_type('#repair 백엔드는 수정하지 마', 0, '') == ('REPAIR', None)
+    assert CognitiveConsciousnessMixin()._decide_request_type('#repair 백엔드는 수정하지 마') == ('THINK', None)
 
 
 @pytest.mark.system  # 2026-10-04: 전체 재생·전수 스캔은 system 묶음(docs/REGRESSION_TESTING.md 표)

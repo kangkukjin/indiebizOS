@@ -121,27 +121,6 @@ def test_batch_change_validates_resulting_library():
     assert run('[fn:b]{}')['value'] == 2
 
 
-def test_stale_memory_is_a_reference_not_a_definition():
-    ref = register('value', source())
-    register('value', source(value=2), expected_revision=ref['revision'])
-    row = store.project_memory({'ibl_code': 'obsolete', 'provenance': {'function_ref': ref}})
-    assert row['evidence_stale']
-    assert row['ibl_code'] == source(value=2)
-    assert store.resolve('value')['source'] != 'obsolete'
-
-
-def test_repeated_projection_does_not_launder_old_applicability():
-    from corpus_policy import applicability_note
-    first = register('value', source())
-    second = register('value', source(value=2), expected_revision=first['revision'])
-    original = {'provenance': {'function_ref': first, 'applicability': '옛 단위만 허용'}}
-    row = store.project_memory(original)
-    row = store.project_memory(row)
-    assert row['function_ref'] == second and row['evidence_revision'] == first['revision']
-    assert row['evidence_stale'] and applicability_note(row['provenance']) == ''
-    assert '옛 단위만 허용' in row['provenance']  # historical evidence is retained, not relabeled
-
-
 def test_interface_only_execution_reports_exact_reuse_identity():
     ref = register('value', source())
     output = run('[fn:value]{}')
@@ -221,82 +200,6 @@ def test_approval_digest_binds_exact_function_revision():
     assert request_digest('[fn:value]{}', function_refs=[first]) != request_digest('[fn:value]{}', function_refs=[second])
 
 
-def test_held_function_has_no_legacy_or_memory_escape():
-    ref = register('value', source())
-    register('value', source(), expected_revision=ref['revision'], state='hold')
-    assert not run('[fn:value]{}')['success']
-    assert not handle_request({'edition': 2, 'code': '[fn:value]{}', 'function_refs': [ref]})['success']
-    row = store.project_memory({'ibl_code': source(), 'provenance': {'function_ref': ref}})
-    assert row['function_problem']
-
-
-def test_definition_revision_uses_owner_store_even_in_code_repair(tmp_path):
-    from thread_context import repair_workspace_scope
-    first = register('value', source())
-    root = store.storage_root()
-    with repair_workspace_scope(str(tmp_path / 'repair')):
-        assert store.storage_root(for_write=True) == root
-        assert store.resolve('value')['revision'] == first['revision']
-        second = register('value', source(value=2), expected_revision=first['revision'])
-        with pytest.raises(ValueError):
-            register('value', source(value=3), expected_revision=first['revision'])
-        assert run('[fn:value]{}')['value'] == 2
-    assert store.resolve('value')['revision'] == second['revision']
-    assert store.revision(first['function_id'], first['revision'])['source'] == source()
-    assert not (tmp_path / 'repair/data/workflows').exists()
-
-
-def test_definition_access_does_not_open_code_workspace():
-    from thread_context import repair_workspace_scope
-    def forbidden(**kwargs):
-        pytest.fail('정의 조회·개정만으로 코드 사본을 열었다')
-    with repair_workspace_scope(forbidden):
-        first = register('value', source())
-        second = register('value', source(value=2), expected_revision=first['revision'])
-        assert store.resolve('value')['revision'] == second['revision']
-
-
-def test_workflow_management_roundtrip_in_repair_scope(tmp_path):
-    from thread_context import repair_workspace_scope
-    first = register('value', source())
-    with repair_workspace_scope(str(tmp_path / 'candidate')):
-        detail = run('[self:workflow]{op:"detail",workflow_id:"value"}')
-        assert detail['success'], detail
-        assert detail['value']['revision'] == first['revision']
-        saved = handle_request({'edition': 2,
-            'code': '[self:workflow]{op:"save",code:$source,expected_revision:$revision}',
-            'inputs': {'source': source(value=9), 'revision': first['revision']}})
-        assert saved['success'], saved
-        assert run('[fn:value]{}')['value'] == 9
-        assert run('[self:workflow]{op:"detail",workflow_id:"value"}')['value']['revision'] == (
-            saved['value']['function_ref']['revision'])
-    assert store.resolve('value')['source'] == source(value=9)
-    assert not (tmp_path / 'candidate/data/workflows').exists()
-
-
-def test_repair_child_keeps_private_definition_store(tmp_path):
-    import os
-    import sys
-    from pathlib import Path
-    from repair_process import run as child_run
-    first = register('value', source())
-    root = store.storage_root()
-    child = tmp_path / 'child'
-    child.mkdir()
-    code = (f"import sys; sys.path.insert(0, {str(Path(__file__).parent)!r}); "
-            "import boot_paths; import function_store as store; "
-            "from function_library import register; "
-            "assert store.resolve('value') is None; "
-            f"register('value', {source(value=7)!r}); "
-            "assert store.resolve('value')['source'].endswith('return 7}')")
-    env = {**os.environ, 'INDIEBIZ_RUNTIME_STATE_DIR': str(child / 'runtime')}
-    result = child_run([sys.executable, '-c', code], child, env=env, timeout=60)
-    assert result.returncode == 0, result.stderr
-    assert (child / 'data/workflows/catalog.json').is_file()
-    assert store.storage_root() == root
-    assert store.resolve('value')['revision'] == first['revision']
-
-
 def test_stored_app_inputs_do_not_hide_breaking_function_revision(tmp_path, monkeypatch):
     import workflow_store
     monkeypatch.setattr(workflow_store, '_get_workflows_path', lambda: tmp_path / 'data/workflows')
@@ -306,18 +209,6 @@ def test_stored_app_inputs_do_not_hide_breaking_function_revision(tmp_path, monk
     (folder / 'app.yaml').write_text('edition: 2\naction: "[fn:value]{x:$choice}"')
     with pytest.raises(ValueError, match='저장 소비자'):
         register('value', '#!ibl edition=2\n[def:value]($y){return $y}', expected_revision=first['revision'])
-
-
-def test_memory_projection_keeps_new_revision_observations_separate():
-    from capability_history import record_function_call
-    first = register('value', source())
-    second = register('value', source(value=2), expected_revision=first['revision'])
-    record_function_call(second, 'actual', '1', success=True, dependency_revision='body',
-                         observed={'kind': 'record', 'keys': ['current']})
-    row = store.project_memory({'ibl_code': source(), 'returns_observed': 'old',
-                                'provenance': {'function_ref': first}})
-    assert row['evidence_stale'] and row['success_count'] == 1
-    assert 'current' in row['returns_observed'] and 'old' not in row['returns_observed']
 
 
 def test_legacy_registration_is_rejected_before_publication():
@@ -336,14 +227,6 @@ def test_retired_identity_does_not_shadow_a_new_identity():
     from function_library import reference_library
     with pytest.raises(ValueError, match='retired'):
         reference_library([first])
-
-
-def test_memory_reference_cannot_cross_scope():
-    ref = register('value', source())
-    ref['scope_id'] = 'other-owner'
-    row = store.project_memory({'ibl_code': 'historical', 'provenance': {'function_ref': ref}})
-    assert row.get('function_problem')
-    assert row['ibl_code'] == 'historical'
 
 
 if __name__ == "__main__":

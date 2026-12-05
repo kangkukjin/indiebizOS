@@ -1015,15 +1015,6 @@ python_libraries:
   registered_at: '2026-11-03T08:03:04.942598+00:00'
   registration_updated_at: '2026-11-03T08:03:04.942608+00:00'
   timeout: 300
-개인장부폼:
-  created_at: '2026-11-24T04:47:56.418523+00:00'
-  description: 이 컴퓨터의 개인 장부 폼 처리
-  file: local_ledger_ui.py
-  interpreter: python
-  origin: user
-  registered_at: '2026-11-24T04:47:56.418514+00:00'
-  registration_updated_at: '2026-11-24T04:47:56.418525+00:00'
-  timeout: 300
 공매노트낙찰:
   created_at: '2026-11-30T00:52:58.078901+00:00'
   description: '공매노트(auction.minmins.kr)가 온비드 공개 자료로 모아 둔 동산 낙찰기록을 행으로 읽는다. 목록: args
@@ -1084,8 +1075,8 @@ python_libraries:
 능력변경:
   description: '어휘·스크립트·관용구 변경 계획·검사·조회. args.op=plan(request: kind=idiom/script/action,
     target, operation=add/update/remove, code/source, probes) 또는 check/status/verify(plan,
-    probes). 반환 program을 self:workflow run으로 실행한다. 능력변경완료 관용구로 한 번에 연결. code 변경은 기존
-    self:patch 적용 권한을 사용. 가이드 capability_change.md.'
+    probes). 반환 program을 self:workflow run으로 실행한다. 능력변경완료 관용구로 한 번에 연결. 어휘 변경은 self:patch
+    apply로 확정하고, 세대 교체 통지 뒤 verify로 운영 판본을 확인한다. 가이드 capability_change.md.'
   file: capability_change.py
   interpreter: python
   timeout: 3600
@@ -1172,10 +1163,7 @@ python_libraries:
     effects:
     - unknown
     params:
-      current: Record
       gates: List<Text>
-      op: Text
-      receipts: List<Record>
       timeout: Number
     required: []
     result:
@@ -1244,33 +1232,6 @@ python_libraries:
   registered_at: '2026-11-16T04:36:37.715043+00:00'
   registration_updated_at: '2026-11-16T06:02:45.263419+00:00'
   timeout: 1200
-수리적용상태:
-  callable_contract:
-    adapter:
-      protocol: registered-json/1
-    effects:
-    - read_external
-    params:
-      all: Bool
-      commits: Number
-      key: Text
-      observed_at: Text
-      status: Record
-    required: []
-    result:
-      commits: List<Record>
-      items: List<Record>
-      request: Record
-      source_complete: Bool
-    version: 1
-  created_at: null
-  description: 부모 self:patch status 결과를 status로 받아 저장 영수증·현재 파일 관측·활성·커밋을 분리한다. key·observed_at·all·commits
-    선택. status 부재는 조회 요청과 unknown이며 성공으로 추정하지 않는다. 직접 적용·복구·활성 측정을 하지 않는다.
-  file: 수리적용상태.py
-  interpreter: python
-  registered_at: '2026-08-24T03:39:12'
-  registration_updated_at: '2026-11-03T08:38:59.900097+00:00'
-  timeout: 300
 수집관용구:
   callable_contract:
     adapter:
@@ -1427,11 +1388,8 @@ python_libraries:
     effects:
     - unknown
     params:
-      current: Record
       files: List<Text>
       k: Text
-      op: Text
-      receipts: List<Record>
       timeout: Number
     required: []
     result:

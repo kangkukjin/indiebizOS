@@ -3,10 +3,8 @@
 읽는 곳
 - 의식의 계획 작성(`cognitive_consciousness._run_consciousness`): 같은 대화의 최근 연구계획을 후보 자료로
   본다. 관련성은 의식이 판단한다.
-- 수리 재개(`repair_resume.user_resume`): 사용자의 말이 미완료 수리 작업을 가리키는지 찾는다.
 
-기록의 원칙: 권한은 남기지 않는다(needs_repair·_repair_policy 는 벗긴다). 심층실행의 주문 단계와 첫
-걸음은 그 턴의 것이라 남기지 않는다.
+기록의 원칙: 권한·턴 전용 표식은 남기지 않는다. 심층실행의 주문 단계와 첫 걸음은 그 턴의 것이라 남기지 않는다.
 
 이 기록을 물려 쓰는 '규정 계승'은 없다. 2026-10-07~11-17 에는 THINK 턴이 '같은 과제의 후속'이거나 같은
 문장의 정기 실행이면 의식을 깨우지 않고 직전 규정을 경량 모델이 고쳐 써서 실행자에게 넘겼다(의식 호출
@@ -15,9 +13,8 @@
 없어 1단계로 돌았다. **THINK 판정이면 의식이 새로 규정한다.** 되살리지 말 것 — data/decisions.yaml
 `think-always-fresh-framing`.
 
-모듈 이름은 2026-11-17 까지 framing_inheritance 였다. 계승이 없어진 뒤 남은 세 가지 일을 맡은 곳으로
-나눴다: 기록은 여기, 수리 재개 판정은 repair_resume.judge_resume, 위임 완료 통지 판별은
-cognitive_consciousness.is_delegation_report.
+모듈 이름은 2026-11-17 까지 framing_inheritance 였다. 계승이 없어진 뒤 남은 일을 맡은 곳으로
+나눴다: 기록은 여기, 위임 완료 통지 판별은 cognitive_consciousness.is_delegation_report.
 
 저장소 = data/system_ai_state/framing_inherit/<agent>.json — 자아별 한 파일(last + 문장별 최근 REPEAT_KEEP 건).
 폴더 이름은 옛 이름 그대로다. 바꾸면 쌓인 기록을 옮기는 절차와 백업이 필요한데 얻는 것이 없다.
@@ -34,7 +31,7 @@ RECENT_WINDOW_S = 24 * 3600           # 직전 기록을 '최근 것'으로 보�
 REPEAT_KEEP = 40                      # 자아별 문장 기록 보존 수
 
 # 저장본에서 벗기는 키 — 권한·턴 전용 표식
-STRIP_ALWAYS = ("needs_repair", "_repair_policy", "_framing_source", "_inherited_from",
+STRIP_ALWAYS = ("_framing_source", "_inherited_from",
                 "deep_execution", "first_step",  # 심층실행의 주문 단계와 첫 걸음은 그 턴의 것이다
                 "scope", "pursuit_id", "title", "goal_criteria", "pursuit_reason", "detach_pursuit")
 
@@ -42,10 +39,10 @@ STRIP_ALWAYS = ("needs_repair", "_repair_policy", "_framing_source", "_inherited
 # ── 저장소 ─────────────────────────────────────────────────────────────────
 
 def _store_root() -> Path:
-    """시스템 AI 상태 루트 아래 — repair_continuation.state_root 를 따르므로 회귀 격리
+    """시스템 AI 상태 루트 아래 — runtime_utils.system_ai_state_root 를 따르므로 회귀 격리
     (conftest 의 isolated_runtime_stores · INDIEBIZ_RUNTIME_STATE_DIR)가 그대로 미친다."""
-    from repair_continuation import state_root
-    return Path(state_root()) / "framing_inherit"
+    import runtime_utils
+    return Path(runtime_utils.system_ai_state_root()) / "framing_inherit"
 
 
 def agent_key(runner) -> str:

@@ -934,7 +934,6 @@ function renderCognition() {
       <span style="color:#22c55e;">경량</span> /
       <span style="color:#f59e0b;">중급</span> /
       <span style="color:#a78bfa;">고급</span> 티어로 매핑합니다.
-      예외는 <b>Reflex</b>(해마 고확신)뿐 — 기어와 무관하게 항상 경량입니다.
     </div>
     ${gearBox}
     <div style="display:flex;flex-direction:column;gap:12px;">
@@ -943,7 +942,7 @@ function renderCognition() {
         <div style="flex-shrink:0;width:54px;font-size:10px;color:#475569;text-align:right;padding-top:3px;">단계 0</div>
         <div style="flex:1;border-left:2px solid #1e293b;padding-left:14px;">
           <div style="color:#e2e8f0;font-size:13px;font-weight:600;">연상기억 생성 <span style="font-size:10px;color:#64748b;font-weight:400;">· 명령당 1회 · LLM 0</span></div>
-          <div style="color:#94a3b8;font-size:12px;line-height:1.6;">4채널 회상 — 해마(과거 IBL 코드 사례) + 심층메모리(사용자 사실·선호) + 포식 기억(냄새지도·주인모델) + 디스크 골격(집중 폴더, 포식 의도일 때)을 합성합니다. 이후 모든 하위 에이전트가 이 기억을 공유하여 중복 검색을 피합니다.</div>
+          <div style="color:#94a3b8;font-size:12px;line-height:1.6;">회상 — 고른 낱말의 계약 + 심층메모리(사용자 사실·선호) + 일화기억(지난 턴) + 가이드 지도 + 연결된 손발 + 결정 원장을 합성합니다. 이후 모든 하위 에이전트가 이 기억을 공유하여 중복 검색을 피합니다.</div>
         </div>
       </div>
 
@@ -951,7 +950,7 @@ function renderCognition() {
         <div style="flex-shrink:0;width:54px;font-size:10px;color:#475569;text-align:right;padding-top:3px;">단계 1</div>
         <div style="flex:1;border-left:2px solid #22c55e;padding-left:14px;">
           <div style="color:#e2e8f0;font-size:13px;font-weight:600;">분류 · 반사 ${tierBadge(axes['분류'] || DEFAULT_TIER)}</div>
-          <div style="color:#94a3b8;font-size:12px;line-height:1.6;">경량 AI가 요청을 <b style="color:#f59e0b;">EXECUTE</b>(의식 생략, 즉시 실행)와 <b style="color:#a78bfa;">THINK</b>(의식 경유)로 분류합니다. 단, 해마 점수가 <b>Reflex 임계(0.85)</b> 이상이면 분류조차 건너뛰고 과거 top-1 코드를 그대로 실행합니다(척수반사) — 이미 찾은 답을 내보내는 것이라 <b style="color:#22c55e;">항상 경량</b>(기어 무관)입니다.</div>
+          <div style="color:#94a3b8;font-size:12px;line-height:1.6;">경량 AI가 요청을 <b style="color:#f59e0b;">EXECUTE</b>(의식 생략, 즉시 실행)와 <b style="color:#a78bfa;">THINK</b>(의식 경유)로 분류합니다.</div>
         </div>
       </div>
 
@@ -989,7 +988,7 @@ function renderCognition() {
         <div style="flex-shrink:0;width:54px;font-size:10px;color:#475569;text-align:right;padding-top:3px;">단계 4</div>
         <div style="flex:1;border-left:2px solid #22c55e;padding-left:14px;">
           <div style="color:#e2e8f0;font-size:13px;font-weight:600;">평가 · 성찰 ${tierBadge(axes['평가'])} <span style="font-size:10px;color:#64748b;font-weight:400;">· 기어 '평가' 축</span></div>
-          <div style="color:#94a3b8;font-size:12px;line-height:1.6;">평가 에이전트가 단계 2의 달성 기준 대비 결과를 검증합니다. 미달(NOT_ACHIEVED)이면 피드백과 함께 최대 3라운드까지 재실행합니다. 성공 경험은 해마로 증류됩니다.</div>
+          <div style="color:#94a3b8;font-size:12px;line-height:1.6;">평가 에이전트가 단계 2의 달성 기준 대비 결과를 검증합니다. 미달(NOT_ACHIEVED)이면 피드백과 함께 최대 3라운드까지 재실행합니다.</div>
         </div>
       </div>
 
@@ -1008,7 +1007,6 @@ function renderCognition() {
     <div style="display:flex;gap:10px;flex-wrap:wrap;">
       ${stat('평균 의식 지연', dist.avg_consciousness_ms, 'ms')}
       ${stat('평균 실행 라운드', dist.avg_execution_rounds, '회')}
-      ${stat('평균 해마 점수', dist.avg_hippocampus_score, '')}
     </div>
   </div>
   <div class="section">
@@ -1017,7 +1015,6 @@ function renderCognition() {
       <thead><tr><th>지표</th><th>최근</th><th>이전</th><th>추세</th></tr></thead>
       <tbody>
         <tr><td>에피소드 수</td><td>${rec.episode_count ?? '—'}</td><td>${prev.episode_count ?? '—'}</td><td></td></tr>
-        <tr><td>해마 점수</td><td>${rec.avg_hippocampus_score ?? '—'}</td><td>${prev.avg_hippocampus_score ?? '—'}</td><td>${trendMark(trends.hippocampus)}</td></tr>
         <tr><td>EXECUTE 비율</td><td>${pct(rec.execute_ratio)}</td><td>${pct(prev.execute_ratio)}</td><td>${trendMark(trends.efficiency)}</td></tr>
         <tr><td>평가 달성률</td><td>${pct(rec.evaluation_achieved_ratio)}</td><td>${pct(prev.evaluation_achieved_ratio)}</td><td></td></tr>
       </tbody>
@@ -1040,17 +1037,17 @@ function renderMemory() {
     <div class="section-title">메모리 관리 — 7종 기억</div>
     <div style="color:#94a3b8;font-size:13px;line-height:1.7;">
       indiebizOS의 기억은 인간 기억 분류에 대응하는 <b style="color:#e2e8f0;">7종</b>으로 구성됩니다.
-      이 중 <b style="color:#22d3ee;">절차기억(해마)</b>·<b style="color:#a78bfa;">관계기억(심층메모리)</b>·<b style="color:#f97316;">포식 기억(냄새지도)</b>은
+      이 중 <b style="color:#a78bfa;">관계기억(심층메모리)</b>·<b style="color:#f97316;">포식 기억(냄새지도)</b>은
       대화·탐색에서 자동으로 증류되고, 주기적 <b>정리 패스</b>로 중복·노화·모순을 청소합니다.
+      <b style="color:#22d3ee;">절차기억(함수)</b>은 사람이 등록한 것만 늘어납니다.
     </div>
   </div>
   <div class="section">
     <div class="section-title">기억 현황</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;">
-      ${card('절차기억 · 해마', '자연어→IBL 코드 용례', [
-        ['총 용례', proc.total_examples ?? '—'],
-        ['자동증류분', proc.distilled ?? '—'],
-        ['증류 학습셋(json)', proc.distilled_json ?? '—'],
+      ${card('절차기억 · 함수', '이름으로 부르는 IBL 프로그램', [
+        ...Object.entries(proc.functions || {}).sort((a,b)=>b[1]-a[1]),
+        ['상시 소개', proc.introduced ?? '—'],
       ], '#22d3ee')}
       ${card('관계기억 · 심층메모리', `사용자 사실·선호 (${rel.agents||0} 에이전트)`, [
         ['총 기억', rel.total ?? '—'],
@@ -1084,7 +1081,6 @@ function renderMemory() {
     <table class="xray-table">
       <thead><tr><th>정리 패스</th><th>마지막 실행</th></tr></thead>
       <tbody>
-        <tr><td>해마 정리 (증류물 위생)</td><td>${con.hippocampus ? con.hippocampus.replace('T',' ') : '미실행'}</td></tr>
         <tr><td>데이터 정리 (retention)</td><td>${con.cleanup ? con.cleanup.replace('T',' ') : '미실행'}</td></tr>
         <tr><td>심층메모리 정리</td><td>${rel.consolidated_dbs ?? 0} / ${rel.agents ?? 0} DB</td></tr>
         <tr><td>포식 기억 정리 (근접중복 병합)</td><td>${fg.last_consolidated ? fg.last_consolidated.replace('T',' ') : '미실행'}</td></tr>
@@ -1192,7 +1188,6 @@ function renderSystemDashboard() {
     { bio: '자의식/각성', impl: 'World Pulse', role: '매시간 상태 수집', color: '#fb923c' },
     { bio: '면역계', impl: 'Self-Check', role: '매 24시간 정적 정합성 우선 점검', color: '#ef4444' },
     { bio: '자율신경계', impl: '스케줄러 · 이벤트', role: '의식 없이 돌아가는 리듬', color: '#a78bfa' },
-    { bio: '해마', impl: '실행기억 (RAG)', role: '과거 경험 자동 인출', color: '#2dd4bf' },
     { bio: '후각/공간 기억', impl: '포식 기억 (Forager)', role: '탐색에서 배운 냄새지도 누적', color: '#f97316' },
     { bio: '대사 조절', impl: '모델 기어', role: '4축 역할 → 모델 티어 변속', color: '#60a5fa' },
   ];
@@ -1527,7 +1522,7 @@ function renderBodySVG(nodeHealth, sh, pkg, cog) {
       <ellipse cx="170" cy="145" rx="32" ry="20" fill="${fill(nodeHealth.self)}" opacity="0.4" />
       <!-- 시상 -->
       <ellipse cx="160" cy="142" rx="10" ry="7" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.1)" stroke-width="0.5" />
-      <!-- 해마 -->
+      <!-- 기억 곡선 -->
       <path d="M175,150 Q185,148 190,152 Q192,158 185,158" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1" />
     </g>
     <!-- Self 펄스 -->

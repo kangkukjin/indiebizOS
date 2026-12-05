@@ -128,7 +128,7 @@ def request(base, reason, *, request_id=None, expected_generation=None,
     rid = request_id or secrets.token_hex(16)
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,96}", rid):
         raise ValueError("request_id 형식 오류")
-    if operation not in {"restart", "shutdown", "red_apply", "red_verify", "cancel"}:
+    if operation not in {"restart", "shutdown", "cancel"}:
         raise ValueError("알 수 없는 제어 요청")
     req = {"version": STATE_VERSION, "request_id": rid, "reason": str(reason),
            "expected_generation": expected_generation or state.get("generation"),

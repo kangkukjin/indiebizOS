@@ -1,4 +1,4 @@
-"""제어 기반(제어자·helper·프로토콜)의 고정 판본 — 수리 기반 자체의 갱신에도 복구 경로를 남긴다(G6).
+"""제어 기반(제어자·프로토콜)의 고정 판본 — 제어 기반 자체의 갱신에도 복구 경로를 남긴다(G6).
 
 설계 정본: docs/SELF_REPAIR_SYSTEM_REDESIGN_2026_10_27.md §7.3.
 
@@ -8,7 +8,7 @@ restart_controller 를 exec 한다. 운영 중 정본의 제어 파일이 바뀌
 뒤 인계한다(restart_controller.handover). 인계 실패는 이전 기반이 계속 소유한다.
 
 기반이 품는 것은 OS 프로세스·파일 교체·잠금·manifest 읽기에 필요한 최소 파일이다. 모델·IBL·가이드·
-업무 패키지는 들어가지 않는다 — 그 나머지(restart_red 가 함수 안에서 부르는 red_apply 등)는
+업무 패키지는 들어가지 않는다 — 그 나머지(강제 정지 때 끊긴 에피소드를 닫는 episode_logger 등)는
 현역 세대(없으면 정본)에서 import 한다. 이 두 계층의 경로 배치는 install_support_path 가 맡는다.
 """
 import hashlib
@@ -27,25 +27,19 @@ CONTROL_FILES = (
     "backend/base/restart_process.py",
     "backend/base/restart_child.py",
     "backend/base/generation_store.py",
-    "backend/base/component_registry.py",
     "backend/base/program_boundary.py",
-    "backend/base/program_versions.py",
-    "backend/base/program_publication.py",
+    "backend/base/turn_changes.py",
     "backend/base/control_base.py",
     "backend/base/update_maintenance.py",
     ("backend/common/completion_contract.py", "backend/base/completion_contract.py"),
     "backend/services/restart_controller.py",
     "backend/services/restart_candidates.py",
-    "backend/services/restart_helper.py",
-    "backend/datastore/restart_red.py",
-    "backend/datastore/repair_root.py",
 )
-# These modules run only in the controller/helper. Shared protocol, bootstrap and
+# These modules run only in the controller. Shared protocol, bootstrap and
 # datastore modules still require a worker generation after control acceptance.
 CONTROL_ONLY_FILES = frozenset({
     "backend/services/restart_controller.py",
     "backend/services/restart_candidates.py",
-    "backend/services/restart_helper.py",
 })
 LAYER_DIRS = ["base", "datastore", "ibl", "cognition", "services", "surface"]
 SELFTEST_TIMEOUT_S = 120
@@ -191,7 +185,7 @@ def verify(base, control_id, support_root, *, timeout=SELFTEST_TIMEOUT_S):
         f"install_support_path({str(path)!r}, {str(support_root)!r})\n"
         "import boot_paths\n"
         "import restart_protocol, restart_process, restart_child, generation_store, control_base\n"
-        "import restart_controller, restart_candidates, restart_red, repair_root\n"
+        "import restart_controller, restart_candidates, turn_changes, program_boundary\n"
         "assert restart_protocol.STATE_VERSION >= 1\n"
         "assert hasattr(restart_controller, 'Controller') and hasattr(restart_controller, 'main')\n"
         "print('selftest-ok')\n"

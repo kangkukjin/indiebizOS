@@ -77,7 +77,7 @@ import runtime_work
 runtime_work.install(os.environ["INDIEBIZ_RUNTIME_GENERATION"])
 runtime_work.install_worker_tracking()
 import boot_status
-for phase in ("boot", "IBL", "lifespan"):
+for phase in ("boot", "lifespan"):
     boot_status.record(phase, True)
 from api_runtime import router, RuntimeAdmission
 app = FastAPI()
@@ -402,31 +402,6 @@ def test_real_controller_death_at_transition(runtime, edge, phase):
     request(base, "fault-test", request_id="fault")
     time.sleep(0.6)
     assert state()["generation"] == current
-    assert sum(alive(read_json(p)) for p in (control_dir(base) / "workers").glob("*.json")) == 1
-
-
-def test_real_bad_boot_rolls_back_only_known_bytes(runtime):
-    import hashlib
-    base, port, launch, state = runtime
-    initial = state()
-    api = base / "backend/api.py"
-    before = api.read_bytes()
-    backup_dir = base / "data/system_ai_state/red_backups/fixture"
-    backup_dir.mkdir(parents=True)
-    backup = backup_dir / "api-before.py"
-    backup.write_bytes(before)
-    after = before.replace(b"import uvicorn", b"raise RuntimeError('injected bad config')\nimport uvicorn")
-    api.write_bytes(after)
-    manifest = backup_dir / "manifest.json"
-    atomic_json(manifest, {"repo": str(base), "owner": "fixture", "files": {str(api): str(backup)},
-                           "target_hashes": {str(api): hashlib.sha256(after).hexdigest()}})
-    request(base, "bad-boot", operation="red_verify", request_id="rollback",
-            artifact_digest=code_manifest(base)["digest"], payload={"manifest_path": str(manifest)})
-    eventually(lambda: state().get("phase") == "ACTIVE" and state().get("generation") != initial["generation"], timeout=25)
-    assert api.read_bytes() == before
-    assert state()["last_result"]["outcome"] == "rolled_back"
-    verdict = read_json(manifest.with_name("result.json"))
-    assert verdict["outcome"] == "rolled_back" and verdict["recovered"] is True
     assert sum(alive(read_json(p)) for p in (control_dir(base) / "workers").glob("*.json")) == 1
 
 

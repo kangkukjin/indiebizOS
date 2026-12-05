@@ -27,8 +27,6 @@ def test_supervisor_executes_with_resource_owner_and_restores_manager(supervisor
         assert tc.get_current_agent_id() == supervisor.supervisor_id
 
 
-
-
 def test_explicit_hard_budget_preserves_final_reserve(supervisor):
     supervisor.config["budget_mode"] = "hard"
     supervisor.call_deadline = time.monotonic() + 60
@@ -46,24 +44,6 @@ def test_explicit_hard_budget_preserves_final_reserve(supervisor):
     supervisor.usage["input"] += 64020
     supervisor.call_usage = {"input": 20000}
     assert supervisor.call_cancelled() and supervisor.call_stop["kind"] == "budget"
-
-
-def test_unknown_preserves_cause_and_defers_learning(supervisor, monkeypatch, capsys):
-    def invoke(c, *a, **kw):
-        c.call_stop = {"kind": "budget", "reason": "의식 호출 토큰 예산을 소진했습니다"}
-        return ""
-    monkeypatch.setattr("final_evaluator.invoke", invoke)
-    result = finish(supervisor, "파일은 생성됨")[-1]["content"]
-    assert result == "파일은 생성됨"
-    reason = tc.get_goal_eval_outcome()["reason"]
-    assert "토큰 예산" in reason and "JSON" not in reason and "사용자 취소" not in reason
-    outcome = tc.get_goal_eval_outcome()
-    assert outcome["status"] == "UNKNOWN" and outcome["severity"] == 0
-    status = json.loads((supervisor.store.directory / "review_status.json").read_text())
-    assert status["learning"] == "components_only" and status["stop_kind"] == "budget"
-    from ibl_usage_rag import distill_experience
-    assert not distill_experience("fixture", [], 0)
-    assert status["goal_status"] == "UNKNOWN"
 
 
 def test_large_supervisor_result_is_pageable_without_losing_error(supervisor):
@@ -103,23 +83,6 @@ def test_distill_queue_preserves_unknown_reason_and_task():
         assert seen == [(outcome, "task_3364")]
         DistillQueue._execute(_Job(2, runner, {"response": "다른 턴"}, {}))
         assert seen[-1] == (None, None)
-    finally:
-        tc.restore(original)
-
-
-def test_deep_memory_keeps_user_evidence_independent_of_task_outcome(monkeypatch):
-    import ibl_usage_rag
-    from cognitive_distill import CognitiveDistillMixin
-    original = tc.snapshot()
-    seen = []
-    monkeypatch.setattr(ibl_usage_rag, "distill_experience", lambda *a, **kw: tc.clear_goal_eval_outcome())
-    monkeypatch.setattr(ibl_usage_rag, "record_recall_outcome", lambda *a, **kw: None)
-    runner = CognitiveDistillMixin()
-    runner._distill_deep_memory = lambda u, r: seen.append(r)
-    try:
-        tc.set_goal_eval_outcome(False, 0, status="UNKNOWN", reason="예산 중단")
-        runner._after_response("영상", "완성했습니다", tool_calls=[{}], write_forage=False, guides_used=[])
-        assert seen == ["완성했습니다"]
     finally:
         tc.restore(original)
 

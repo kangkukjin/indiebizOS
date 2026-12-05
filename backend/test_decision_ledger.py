@@ -85,11 +85,10 @@ QUIET_PROBES = {
     "ibl-scope-private-seams": ["평균·표준편차 같은 통계 계산을 IBL 어휘로 만들자", "정렬이나 문자열 처리를 IBL 낱말로 넣자"],
     "prompt-sentence-judged-by-behavior": ["기본 프롬프트에 겹치는 문장이 많은데 정리해줘", "프롬프트에서 필요 없는 문장을 빼자"],
     "deep-execution-depth-by-human": ["어려운 일은 AI가 알아서 여러 단계로 깊게 하게 하자", "끝내기 전에 한 번 더 점검하는 단계를 넣자"],
-    "repair-always-framed-by-consciousness": ["간단한 수리는 의식 없이 실행자가 바로 하면 빠르지 않나", "자기수리는 심층실행 없이 바로 반영하자"],
     "session-size-shown-no-auto-reset": ["세션이 너무 커지면 자동으로 새로 열게 하자", "컨텍스트가 커져서 느린데 자동으로 끊어줘"],
     "independent-review-for-work-made-to-others-standard": ["만드는 일은 검수 없이 끝내자", "제작 과제는 마지막 평가를 생략하면 빨라지지 않을까"],
-    "consciousness-corrects-repair-classification": ["수리로 잘못 분류된 요청은 어떻게 처리해", "산출물 만드는 요청이 수리로 가 버린다"],
-    "ownerless-paths-are-file-content": ["수리 중에는 정해진 폴더만 쓰게 제한하자", "수리 세션이 쓸 수 있는 경로를 목록으로 관리하자"],
+    "self-repair-one-path": ["자기 코드를 고칠 때는 별도 사본에서 작업하게 하자", "수리 사고를 막게 승인 관문을 하나 더 두자",
+                             "수리 세션이 쓸 수 있는 경로를 목록으로 관리하자", "간단한 수리는 의식 없이 바로 하게 수리 분류를 되살리자"],
 }
 
 

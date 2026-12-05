@@ -265,8 +265,8 @@ class ClaudeCodeProvider(CliSubprocessProvider):
         # ★자동 기억 차단(2026-10-20, docs/AGENT_INSTRUCTION_LEAK_AUDIT_2026_10_20.md R1): CLI 자동 기억은
         #  git 저장소 단위라 cwd 가 projects/·data/·backend/·.worktrees/ 어디든 주인 하네스 세션의
         #  memory/MEMORY.md 가 첫 턴 instructions 로 실리고, 시스템 프롬프트 "# Memory" 절이 그 폴더에
-        #  쓰라고까지 한다. `--setting-sources ""` 로는 안 빠진다(의식·수리 트랜스크립트 전수·탐침 A).
-        #  env 한 줄이 분기(EXECUTE·의식·원샷·수리) 수와 무관하게 전수를 덮는다. 문서화된 공개 변수.
+        #  쓰라고까지 한다. `--setting-sources ""` 로는 안 빠진다(의식 트랜스크립트 전수·탐침 A).
+        #  env 한 줄이 분기(EXECUTE·의식·원샷) 수와 무관하게 전수를 덮는다. 문서화된 공개 변수.
         env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
         # ★구독(OAuth) vs API 과금 경로를 코드로 격리한다. 기본은 "구독만" —
         #  .env 의 ANTHROPIC_API_KEY 가 claude 서브프로세스에 새어들어 구독 대신 API 로
@@ -403,7 +403,7 @@ class ClaudeCodeProvider(CliSubprocessProvider):
     # 사라지고 MCP 두 도구가 init 부터 eager 로 뜬다(왕복 1회 절감 + 왕복당 컨텍스트 45K→20K 토큰).
     # 환경변수(ENABLE_TOOL_SEARCH)는 쓰지 않는다 — 플래그 하나가 더 좁고 이식성 있다.
     EAGER_BUILTIN_TOOLS = [t for t in EAGER_TOOLS if not t.startswith("mcp__")]
-    REPAIR_COMMAND_TOOL = "mcp__indiebizos__run_command"
+    BODY_SHELL_TOOL = "mcp__indiebizos__run_command"
 
     # ── 셸의 문(2026-11-17, docs/BODY_HELD_COMMANDS_DESIGN_2026_11_17.md 4.6) ──
     # 자기 Bash는 명령이 끝날 때까지 모델을 붙잡는다(`--print`에서 최대 10분, 그동안 아무도 명령을 보지
@@ -435,12 +435,11 @@ class ClaudeCodeProvider(CliSubprocessProvider):
         """이 턴의 실행자가 몸의 셸을 쓰는가 — 문이 'body'이고, 몸의 셸이 기대는 감독 작업대가 이 턴에 있다."""
         if self.shell_door() != "body" or getattr(self, "agent_role", "execution") == "consciousness":
             return False
-        # 도구 표면이 따로 정해진 턴(응답 보완·코딩 프로필·자료실 전용 조사·승인된 수리)은 그 표면을 따른다.
+        # 도구 표면이 따로 정해진 턴(응답 보완·코딩 프로필·자료실 전용 조사)은 그 표면을 따른다.
         if getattr(self, "restricted_response_repair", False) or getattr(self, "execution_profile", "") == "coding":
             return False
         from research_context import library_only
-        from repair_context import active as repair_active
-        if library_only() or repair_active():
+        if library_only():
             return False
         agent = getattr(self, "agent_id", None)
         if not agent:
@@ -467,8 +466,8 @@ class ClaudeCodeProvider(CliSubprocessProvider):
     # 차단된 네이티브 대신 IBL 등가물을 첫 시도에 쓰게 해 헛걸음을 막는다.
     #
     # 도구 이름 정규화: Claude Code 에서 IBL 실행기는 MCP 브리지로 노출되므로 정확한 이름이
-    # `mcp__indiebizos__execute_ibl` 다(맨이름 `execute_ibl` 아님). 그런데 공용 프롬프트·해마
-    # 용례·system_docs 는 다른 프로바이더 기준이라 맨이름을 수십 번 가르친다 → 모델이 첫 호출에
+    # `mcp__indiebizos__execute_ibl` 다(맨이름 `execute_ibl` 아님). 그런데 공용 프롬프트·
+    # system_docs 는 다른 프로바이더 기준이라 맨이름을 수십 번 가르친다 → 모델이 첫 호출에
     # 맨이름을 써 `No such tool available: execute_ibl` → ToolSearch round-trip 낭비.
     # append 는 시스템 프롬프트 *맨 뒤*에 붙으므로, 여기서 정규화 이름을 명시해 앞쪽 priming 을 덮는다.
     # (공용 프롬프트는 손대지 않는다 — 거긴 맨이름이 정답인 프로바이더들이 공유한다.)
@@ -491,7 +490,7 @@ class ClaudeCodeProvider(CliSubprocessProvider):
         "모델 왕복을 줄일 때 IBL을 사용한다. 파일 읽기·검색·가공·편집·빌드는 셸이나 네이티브 도구로 "
         "직접 처리해도 된다. 비슷한 IBL 어휘가 있다는 이유로 실행을 나누거나 다시 번역하지 않는다. "
         "셸의 인용·필터·종료 코드·파이프 의미를 보존하고 결과를 확인한다. "
-        "자기수리 사본·대상 권한·위험 명령 승인과 작업별 완료 조건은 실행 수단과 무관하게 지킨다. "
+        "대상 권한·위험 명령 승인과 작업별 완료 조건은 실행 수단과 무관하게 지킨다. "
         "계산 결과를 IBL 값·참조로 이어야 하면 `~turn/`에 작업 스크립트를 두고 `[self:script]{path,args}`로 잇는다.\n"
         "웹 자료는 `[sense:search]`·`[sense:crawl]`로 획득한다(WebSearch/WebFetch는 비활성)."
     )
@@ -526,14 +525,14 @@ class ClaudeCodeProvider(CliSubprocessProvider):
 
     @classmethod
     def native_hook_settings(cls) -> Dict[str, Any]:
-        """네이티브 도구에도 감독의 중단·개입 경계를 유지한다."""
+        """네이티브 도구에도 감독의 중단·개입 경계를 유지하고, 편집은 파일 도구와 같은 쓰기 관문을 지난다."""
         root = Path(__file__).resolve().parents[2]
         return {"hooks": {"PreToolUse": [{
             "matcher": "|".join(cls.EAGER_BUILTIN_TOOLS),
             "hooks": [{"type": "command", "command": f'"{sys.executable}" "{root / "backend/base/supervision_hook.py"}"',
                        "timeout": 230}],
         }], "PostToolUse": [{
-            "matcher": "Edit|Write|MultiEdit",
+            "matcher": "Edit|Write|MultiEdit|NotebookEdit",
             "hooks": [{"type": "command", "command": f'"{sys.executable}" "{root / "backend/base/supervision_hook.py"}" --post',
                        "timeout": 12}],
         }]}}
@@ -553,8 +552,8 @@ class ClaudeCodeProvider(CliSubprocessProvider):
     def tool_policy_fingerprint(cls) -> str:
         """도구 집합·정책의 지문 — EAGER/DISALLOWED 목록 + TOOL_POLICY 본문의 md5 앞 8자."""
         blob = ("|".join(cls.EAGER_TOOLS) + "||" + "|".join(cls.DISALLOWED_TOOLS) + "||" + cls.TOOL_POLICY
-                + "||hook:supervision"
-                + "||repair-owner-only:" + cls.REPAIR_COMMAND_TOOL
+                + "||hook:supervision+write-gate"
+                + "||one-path:" + cls.BODY_SHELL_TOOL
                 + "||shell-door:" + cls.shell_door() + ":" + hashlib.md5(cls.BODY_SHELL_POLICY.encode("utf-8")).hexdigest()[:6]
                 # 2026-10-20: 설정 소스 없음·자동 기억 차단. resume 세션은 첫 요청의 시스템 프롬프트
                 # 기록본과 옛 instructions attachment 를 압축 전까지 재생하므로 키를 갈아 fresh 로 보낸다.
@@ -615,16 +614,7 @@ class ClaudeCodeProvider(CliSubprocessProvider):
         response_repair = getattr(self, "restricted_response_repair", False)
         from research_context import library_only
         research_library = library_only()
-        from repair_context import active as repair_active
-        repair_mode = bool(repair_active())
-        repair_executor = repair_mode and not (supervisor_role or response_repair or research_library)
-        if repair_executor and not tools_mode:
-            cmd += ["--strict-mcp-config"]
-            cmd += ["--tools", "", "--allowed-tools", ",".join(
-                    [t for t in self.EAGER_TOOLS if t.startswith("mcp__indiebizos__")]
-                    + [self.REPAIR_COMMAND_TOOL]),
-                    "--disallowed-tools", ",".join(self.EAGER_BUILTIN_TOOLS)]
-        elif research_library and not response_repair:
+        if research_library and not response_repair:
             names = [t for t in self.EAGER_TOOLS if t.startswith("mcp__indiebizos__")]
             cmd += ["--tools", "", "--allowed-tools", ",".join(names),
                     "--disallowed-tools", ",".join(t for t in self.EAGER_TOOLS if t not in names)]
@@ -646,7 +636,8 @@ class ClaudeCodeProvider(CliSubprocessProvider):
         # 실렸다(docs/AGENT_INSTRUCTION_LEAK_AUDIT_2026_10_20.md R2). 자동 기억은 이 플래그로 안 빠진다
         # → _build_env 의 CLAUDE_CODE_DISABLE_AUTO_MEMORY.
         cmd += ["--setting-sources", ""]
-        if not (tools_mode or supervisor_role or response_repair or repair_mode or research_library):
+        normal_executor = not (tools_mode or supervisor_role or response_repair or research_library)
+        if normal_executor:
             body_shell = self._body_shell()
             keep = lambda name: not (body_shell and name in self.NATIVE_SHELL_TOOLS)
             cmd += [
@@ -654,7 +645,7 @@ class ClaudeCodeProvider(CliSubprocessProvider):
                 "--tools", ",".join(t for t in self.EAGER_BUILTIN_TOOLS if keep(t)),
                 # 권한: 내장 + MCP IBL 브리지 (+ 몸의 셸)
                 "--allowed-tools", ",".join([t for t in self.EAGER_TOOLS if keep(t)]
-                                            + ([self.REPAIR_COMMAND_TOOL] if body_shell else [])),
+                                            + ([self.BODY_SHELL_TOOL] if body_shell else [])),
                 # 명시 차단: indiebizOS UI와 연결되지 않은 도구 (AskUserQuestion 등)
                 "--disallowed-tools", ",".join(self.DISALLOWED_TOOLS
                                                + ([] if keep("Bash") else list(self.NATIVE_SHELL_TOOLS))),
@@ -664,13 +655,12 @@ class ClaudeCodeProvider(CliSubprocessProvider):
 
         # allowed-tools is permission, not an MCP schema allowlist. Explicitly
         # hide this server tool wherever /ibl/command would reject the role.
-        normal_executor = not (tools_mode or supervisor_role or response_repair or repair_mode or research_library)
-        if not (repair_executor or normal_executor and self._body_shell()) or tools_mode:
+        if not (normal_executor and self._body_shell()):
             if "--disallowed-tools" in cmd:
                 index = cmd.index("--disallowed-tools") + 1
-                cmd[index] += "," + self.REPAIR_COMMAND_TOOL
+                cmd[index] += "," + self.BODY_SHELL_TOOL
             else:
-                cmd += ["--disallowed-tools", self.REPAIR_COMMAND_TOOL]
+                cmd += ["--disallowed-tools", self.BODY_SHELL_TOOL]
 
         # stream-json 출력은 verbose 필수
         if stream:

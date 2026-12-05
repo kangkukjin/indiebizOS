@@ -11,8 +11,8 @@
       "short_ko": "내 자원"
     },
     "limbs": {
-      "en": "UI automation (browser, Android, desktop screen), phone-native actions, a guest PC reached by USB limb, media playback (YouTube, radio), window opening, maps",
-      "ko": "UI 자동화(브라우저·안드로이드·데스크탑 화면)·폰 네이티브 동작·USB로 닿는 게스트 PC·미디어 재생(유튜브·라디오)·창 열기·지도",
+      "en": "UI automation (browser, Android, desktop screen), phone-native actions, a guest PC reached by USB limb, media playback (YouTube), window opening, maps",
+      "ko": "UI 자동화(브라우저·안드로이드·데스크탑 화면)·폰 네이티브 동작·USB로 닿는 게스트 PC·미디어 재생(유튜브)·창 열기·지도",
       "short_ko": "장치·신체"
     },
     "others": {

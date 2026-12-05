@@ -14,7 +14,7 @@ class Request(BaseModel):
     payload: dict = {}
 
 
-def dispatch(agent_id, task_id, payload, boundary=False, repair_command=False):
+def dispatch(agent_id, task_id, payload, boundary=False, command=False):
     from supervision_bus import current
     from thread_context import snapshot, restore, set_current_agent_id
     supervisor = current(agent_id, task_id)
@@ -31,19 +31,16 @@ def dispatch(agent_id, task_id, payload, boundary=False, repair_command=False):
                 trajectory_scope(task_id=task_id, episode_id=getattr(supervisor, "episode_id", None)):
             if boundary:
                 return {"active": True, "instruction": supervisor.boundary()}
-            if repair_command:
-                from repair_context import active
+            if command:
+                # CLI 실행자의 셸(docs/BODY_HELD_COMMANDS_DESIGN_2026_11_17.md 4.6·4.8). 자기 Bash로 하던 일과
+                # 같은 범위다: 승인 절차를 새로 걸지 않고, 사용자의 셸과 PATH로 돈다.
                 if agent_id != supervisor.owner:
                     return {"success": False, "error": "이 턴의 실행자만 명령을 실행할 수 있습니다"}
-                if not active():
-                    # CLI 실행자의 평소 셸(docs/BODY_HELD_COMMANDS_DESIGN_2026_11_17.md 4.6·4.8).
-                    # 지금까지 자기 Bash로 하던 일과 같은 범위다: 승인 절차를 새로 걸지 않고, 사용자의 셸과
-                    # PATH로 돈다. 문이 닫혀 있으면(설정 native) 예전처럼 수리 실행자만 쓴다.
-                    from providers.claude_code import ClaudeCodeProvider
-                    from research_context import library_only
-                    if ClaudeCodeProvider.shell_door() != "body" or library_only():
-                        return {"success": False, "error": "승인된 수리 실행자만 사본 명령을 실행할 수 있습니다"}
-                    payload = {**payload, "approved": True, "_door": "cli"}
+                from providers.claude_code import ClaudeCodeProvider
+                from research_context import library_only
+                if ClaudeCodeProvider.shell_door() != "body" or library_only():
+                    return {"success": False, "error": "이 턴에는 몸의 셸이 열려 있지 않습니다"}
+                payload = {**payload, "approved": True, "_door": "cli"}
                 from system_tools import execute_tool
                 result = supervisor.run_tool("run_command", payload, lambda: execute_tool(
                     "run_command", payload, supervisor.project_path,
@@ -101,8 +98,35 @@ async def situation(req: Request):
                                    req.payload.get('edited_file'))
 
 
+def turn_write(agent_id, task_id, phase, path):
+    """CLI 실행자의 네이티브 편집(Edit·Write·MultiEdit·NotebookEdit)이 파일 도구와 같은 쓰기 관문을 지난다.
+
+    훅이 편집 직전(before)·직후(after)에 부른다. 신원은 요청이 아니라 살아 있는 턴의 등록에서 온다 — 요청에
+    실린 agent·task 가 활성 턴과 맞지 않으면 턴 밖의 호출로 판정한다(프로그램 경로는 거절).
+    """
+    import write_gate
+    from execution_turn import adopt_session
+    from thread_context import actor_context
+    if not isinstance(path, str) or not path:
+        return {'refusal': None}
+    with adopt_session(agent_id, task_id) as binding:
+        origin = 'user' if binding is not None and binding.owner_turn else ''
+        with actor_context(agent_id=agent_id, task_id=task_id, origin=origin):
+            if phase == 'after':
+                write_gate.after([path])
+                return {'recorded': binding is not None}
+            refusal = write_gate.refusal(path)
+            if refusal is None:
+                write_gate.before(path)
+            return {'refusal': refusal}
+
+
+@router.post('/turn/write')
+async def turn_write_route(req: Request):
+    return await asyncio.to_thread(turn_write, req.agent_id, req.task_id,
+                                   req.payload.get('phase'), req.payload.get('path'))
+
+
 @router.post("/command")
-@router.post("/repair/command")   # 이미 떠 있는 CLI 세션의 옛 주소
-async def repair_command(req: Request):
-    return await asyncio.to_thread(dispatch, req.agent_id, req.task_id, req.payload,
-                                   repair_command=True)
+async def command(req: Request):
+    return await asyncio.to_thread(dispatch, req.agent_id, req.task_id, req.payload, command=True)

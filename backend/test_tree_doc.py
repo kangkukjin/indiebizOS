@@ -1,7 +1,7 @@
-"""가지 문서 기질(tree_doc) — 세 트리 기억이 공유하는 문서 공통부의 계약(2026-09-18 ④).
+"""가지 문서 기질(tree_doc) — 트리 기억들이 공유하는 문서 공통부의 계약(2026-09-18 ④).
 
 표식·절 나누기·바꾸기·요약·갱신 기록·도장·세 갈래 동기화 계획. 줄 문법·식별·검증·저장은 여기 없다(호출자 몫).
-세 모듈(hippo_tree·memory_tree·forage_doc)이 실제로 이 기질 위에 있는지도 여기서 못 박는다 — 사본이 되살아나면 실패.
+두 모듈(memory_tree·forage_doc)이 실제로 이 기질 위에 있는지도 여기서 못 박는다 — 사본이 되살아나면 실패.
 """
 import os
 import re
@@ -97,10 +97,10 @@ def test_plan_sync_three_way_with_pluggable_identity():
     assert len(plan["update"]) == 1 and plan["update"][0][1]["id"] == 5 and len(plan["insert"]) == 1 and plan["delete"] == []
 
 
-def test_three_tree_modules_have_no_private_copies():
+def test_tree_modules_have_no_private_copies():
     """사본이 되살아나면 여기서 잡는다 — 절 나누기·표식 정규식·요약·줄바꿈 접기는 기질 한 벌뿐이다."""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    files = [os.path.join(root, "backend/datastore/hippo_tree.py"), os.path.join(root, "backend/datastore/forage_doc.py"),
+    files = [os.path.join(root, "backend/datastore/forage_doc.py"),
              os.path.join(root, "data/packages/installed/tools/memory/memory_tree.py")]
     for f in files:
         src = open(f, encoding="utf-8").read()

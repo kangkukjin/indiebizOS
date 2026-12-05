@@ -39,6 +39,15 @@ _DEFAULT = {
 
 
 def load_layout() -> dict:
+    from vocabulary_state import read_state
+    data = _read_layout()
+    apps = read_state().get("apps", {})
+    for mode in ("removed", "uninstalled"):
+        data[mode] = sorted(app for app, state in apps.items() if state == mode)
+    return data
+
+
+def _read_layout() -> dict:
     """레이아웃 로드 — 파일 없거나 깨졌으면 빈 기본값(모든 앱 홈에 자동 배치)."""
     try:
         with open(LAYOUT_PATH, "r", encoding="utf-8") as f:
@@ -113,11 +122,25 @@ def _sanitize(data: dict) -> dict:
 def save_layout(data: dict) -> dict:
     """레이아웃 저장 — 정제 후 원자적 쓰기."""
     clean = _sanitize(data)
-    os.makedirs(os.path.dirname(LAYOUT_PATH), exist_ok=True)
-    tmp = LAYOUT_PATH + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(clean, f, indent=2, ensure_ascii=False)
-    os.replace(tmp, LAYOUT_PATH)
+    from vocabulary_state import LOCK, selection_lock, read_state, write_state
+    from file_script import atomic_json
+    from pathlib import Path
+    with LOCK, selection_lock():
+        before = read_state()
+        apps = {app: mode for mode in ("removed", "uninstalled") for app in clean[mode]}
+        after = {**before, "apps": apps, "revision": before["revision"] + 1}
+        changed = apps != before.get("apps", {})
+        if changed:
+            write_state(after)
+        try:
+            layout = {k: v for k, v in clean.items() if k not in ("removed", "uninstalled")}
+            path = Path(LAYOUT_PATH)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_json(path, layout)
+        except Exception:
+            if changed:
+                write_state(before)
+            raise
     return clean
 
 

@@ -28,10 +28,8 @@ PROFILE_BRANCH_ALLOWLIST = {
                                       #  본체·믹스인은 _ON_PHONE 이름만 참조)
     "backend/services/nostr_phone_bridge.py",  # 폰 네이티브 nostr 브리지(HW 바인딩)
     "backend/services/phone_notifications.py", # 폰 알림 센서 바인딩
-    "data/packages/installed/tools/radio/tool_radio.py",     # 핸들러(이음매 아래)
     "data/packages/installed/tools/youtube/youtube_phone.py", # Java MediaPlayer/WebView 바인딩(이음매 아래)
     "backend/test_youtube_phone.py",  # 위 네이티브 바인딩의 폰 환경·PC 프로세스 미호출 회귀
-    "backend/test_tool_radio.py",     # 같은 네이티브 재생기의 라디오/음악 소유권 회귀 환경
     "data/packages/installed/tools/android/handler.py",      # 핸들러(이음매 아래)
 }
 # 스캔 대상 루트(이음매 위/아래 모두) — allowlist 밖에서 분기가 나타나면 적발.
@@ -43,6 +41,13 @@ def check_profile_branches(root: Path) -> list[str]:
     allowlist(이음매 아래) 밖의 .py 파일이 INDIEBIZ_PROFILE 를 참조하면 위반."""
     issues: list[str] = []
     seen_allowed: set[str] = set()
+    import json
+    allowed = set(PROFILE_BRANCH_ALLOWLIST)
+    for declaration in (root / "data/packages/installed").glob("*/*/phone_verified.json"):
+        for filename in json.loads(declaration.read_text(encoding="utf-8")).get("profile_files", []):
+            path = declaration.parent / filename
+            if path.resolve().is_relative_to(declaration.parent.resolve()):
+                allowed.add(path.relative_to(root).as_posix())
     for rel in PROFILE_SCAN_DIRS:
         base = root / rel
         if not base.is_dir():
@@ -55,7 +60,7 @@ def check_profile_branches(root: Path) -> list[str]:
             if "INDIEBIZ_PROFILE" not in text:
                 continue
             rel_path = path.relative_to(root).as_posix()
-            if rel_path in PROFILE_BRANCH_ALLOWLIST:
+            if rel_path in allowed:
                 seen_allowed.add(rel_path)
                 continue
             issues.append(
@@ -67,7 +72,7 @@ def check_profile_branches(root: Path) -> list[str]:
     # 부재-패키지 관용(Phase 4): 파일이 안 읽힌 이유가 "그 패키지가 지금 not_installed로
     # 옮겨져 있을 뿐"이면 진짜 stale이 아니다(재설치하면 다시 보인다) — 조용히 관용.
     # 그 외(파일은 있는데 분기가 사라짐, 또는 패키지 자체가 어디에도 없음)만 stale로 적발.
-    stale = PROFILE_BRANCH_ALLOWLIST - seen_allowed
+    stale = allowed - seen_allowed
     for rel_path in sorted(stale):
         if _is_dormant_package_path(root, rel_path):
             continue
@@ -335,7 +340,7 @@ def check_self_image(root: Path, data: dict | None) -> list[str]:
     if pm:
         for label, kind, doc_n in (("도구 패키지", "tools", int(pm.group(1))),
                                    ("extensions", "extensions", int(pm.group(2)))):
-            dirs = [root / "data/packages" / loc / kind for loc in ("installed", "not_installed")]
+            dirs = [root / "data/packages/installed" / kind]
             real_n = sum(1 for d in dirs if d.is_dir() for p in d.iterdir()
                          if p.is_dir() and not p.name.startswith("__"))
             if doc_n != real_n:

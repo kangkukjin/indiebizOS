@@ -57,49 +57,48 @@ def test_missing_date_and_provider_failure(youtube):
 
 
 @pytest.fixture
-def registry(tmp_path, monkeypatch):
-    from test_stale_idiom_overwrite_2026_09_07 import _FakeDB
-    import ibl_usage_db
-    monkeypatch.setattr(ibl_usage_db, '_tree_refresh', lambda *a: None)
-    sys.path.insert(0, str(ROOT / 'scripts'))
+def registry(monkeypatch):
+    """관용구 수동 등록 도구 + 함수 원장에 옛 정의를 심는 손잡이."""
+    monkeypatch.syspath_prepend(str(ROOT / 'scripts'))
     import register_idiom
-    db = _FakeDB(tmp_path / 'usage.db')
-    with db._get_connection() as conn:
-        conn.execute('ALTER TABLE ibl_examples ADD COLUMN always_on INTEGER DEFAULT 1')
-    return register_idiom, db
+    from function_library import register
+    return register_idiom, register
 
 
 OLD = '#!ibl edition=2\n[def:시험추리기]($목록,$개수){return $목록 >> [table:take]{n:$개수}}'
 NEW = '#!ibl edition=2\n[def:시험추리기]($목록,$개수){$고유=$목록 >> [table:dedup]{by:"id"}\nreturn $고유.items >> [table:take]{n:$개수}}'
+WHEN = '목록을 앞에서 정한 개수만큼 추릴 때'
 
 
 def test_used_idiom_revised_with_history_and_same_identity(registry):
-    reg, db = registry
-    rid = db.add('시험추리기', OLD, ok=3, fail=2, bypass=4, intent='목록을 앞에서 정한 개수만큼 추릴 때')
-    assert reg.update_idiom(db, '시험추리기', NEW, '중복 제거 후 경계 입력 검증')
-    row = db.row(rid)
-    assert row['ibl_code'] == NEW and row['always_on'] == 1
-    assert (row['success_count'], row['fail_count'], row['bypass_count']) == (0, 0, 0)
-    assert row['avg_ms'] == row['avg_tokens'] == -1
-    with db._get_connection() as conn:
-        history = dict(conn.execute('SELECT * FROM ibl_idiom_revisions').fetchone())
-    before = json.loads(history['old_row'])
-    assert before['ibl_code'] == OLD and before['success_count'] == 3 and before['fail_count'] == 2
-    assert history['example_id'] == rid and history['new_code'] == NEW
-    assert db.indexed[-1][0] == rid
-    assert not reg.update_idiom(db, '시험추리기', NEW, '동일 수리 재실행')
+    import function_exposure
+    import function_store
+    from capability_history import function_statistics
+    reg, register = registry
+    register('시험추리기', OLD, WHEN)
+    function_exposure.introduce('시험추리기', topic='검증')
+    before = function_store.resolve('시험추리기')
+    assert reg.update_idiom('시험추리기', NEW, '중복 제거 후 경계 입력 검증')
+    after = function_store.resolve('시험추리기')
+    assert after['source'] == NEW and after['description'] == WHEN
+    assert after['function_id'] == before['function_id'] and after['revision'] != before['revision']
+    assert '시험추리기' in function_exposure.names()                      # 개정해도 소개 선정은 남는다
+    stats = function_statistics(function_store.reference(after))
+    assert (stats['success_count'], stats['fail_count']) == (0, 0)       # 새 본문의 실적은 0에서 시작한다
+    assert function_store.revision(before['function_id'], before['revision'])['source'] == OLD   # 옛 판본은 남는다
+    assert not reg.update_idiom('시험추리기', NEW, '동일 수리 재실행')
 
 
 @pytest.mark.parametrize('code,reason', [(NEW, ''), ('아무 산문', '불가'),
                                        (NEW.replace('개수', '다른인자'), '서명 변경')])
 def test_invalid_revision_leaves_old_body(registry, code, reason):
-    reg, db = registry
-    rid = db.add('시험추리기', OLD, ok=3, intent='목록을 앞에서 정한 개수만큼 추릴 때')
+    import function_store
+    reg, register = registry
+    register('시험추리기', OLD, WHEN)
+    before = function_store.resolve('시험추리기')
     with pytest.raises(ValueError):
-        reg.update_idiom(db, '시험추리기', code, reason)
-    assert db.row(rid)['ibl_code'] == OLD and db.row(rid)['success_count'] == 3
-
-
+        reg.update_idiom('시험추리기', code, reason)
+    assert function_store.resolve('시험추리기') == before
 
 
 def test_registration_does_not_ignore_severity(registry):

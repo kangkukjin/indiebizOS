@@ -3,9 +3,7 @@
 1 자족형 서명 개정(--resign) · 2 '언제'=입력 모양(선정집 데이터) · 3 생산자별 용례(선정집 examples 검증) ·
 4 어휘 목록 병기(잎 액션 줄 아래 `↳ 관용구`)와 expose_idioms=False 가 둘 다 지우는 스위치.
 """
-import copy
 import json
-import sqlite3
 import sys
 from pathlib import Path
 
@@ -31,21 +29,16 @@ def test_anchor_is_last_leaf_action_and_ignores_fn_and_blocks():
     assert _anchor_action("") == ""
 
 
-def _fixture_usage(tmp_path, body, alias="위치마다읽기", topic="찾기"):
-    from test_function_support import current_source
+def _fixture_idiom(tmp_path, alias="위치마다읽기", topic="찾기"):
+    from test_function_support import current_source, publish_fixture
     body = current_source(alias)
-    from ibl_usage_db import _signature_of     # 저장 서명은 원장 규약 그대로(표시·실행이 한 벌)
     (tmp_path / "data/idioms").mkdir(parents=True)
     catalog = {"version": 1, "demote": {}, "idioms": [{
         "name": alias, "when": WHEN, "topic": topic, "body": body, "always_on": True,
         "inputs": "위치: 파일·줄번호 items. 개수·줄수: 정수.",
         "example": '$위치 = [self:read]{path:"a.json"}; [fn:위치마다읽기]{위치:$위치,개수:3,줄수:5}'}]}
     (tmp_path / "data/idioms/curated.json").write_text(json.dumps(catalog, ensure_ascii=False))
-    with sqlite3.connect(tmp_path / "data/ibl_usage.db") as con:
-        con.execute("CREATE TABLE ibl_examples (intent,ibl_code,success_count,fail_count,"
-                    "topic,alias,returns,signature,always_on,created_at)")
-        con.execute("INSERT INTO ibl_examples VALUES (?,?,?,?,?,?,?,?,?,?)",
-                    (WHEN, body, 0, 0, topic, alias, "items", _signature_of(body), 1, "2026-09-09"))
+    publish_fixture(alias, body, WHEN, topic=topic, introduce=True)
 
 
 def test_catalog_line_stands_under_anchor_and_switch_strips_both(tmp_path, monkeypatch):
@@ -54,13 +47,10 @@ def test_catalog_line_stands_under_anchor_and_switch_strips_both(tmp_path, monke
     monkeypatch.setattr(ibl_v2_adapters,'load_registry',lambda *a,**k:current_registry)
     import ibl_access
     import runtime_utils
-    _fixture_usage(tmp_path, NEW)
     monkeypatch.setattr(runtime_utils, "get_base_path", lambda: tmp_path)
+    _fixture_idiom(tmp_path)     # 원장 폴더가 이 몸의 자리를 따르므로 자리를 바꾼 뒤에 낸다
     monkeypatch.setattr(ibl_access, "_get_nodes_path", lambda: ROOT / "data/ibl_nodes.yaml")   # 어휘는 실물
     monkeypatch.setattr(ibl_access, "_idioms_cache", {"text": None, "t": 0, "key": None, "anchors": {}})
-    from test_function_support import import_memory
-    with sqlite3.connect(tmp_path / 'data/ibl_usage.db') as fixture_db:
-        import_memory(fixture_db)
     import ibl_registry
     monkeypatch.setattr(ibl_registry, "code_is_own", lambda code: True)
     env = ibl_access.build_environment()
@@ -71,36 +61,6 @@ def test_catalog_line_stands_under_anchor_and_switch_strips_both(tmp_path, monke
     hidden = ibl_access.build_environment(expose_idioms=False)
     assert "↳ 관용구" not in hidden and "<ibl_idioms" not in hidden
     assert "self:read ::" in hidden and "self:write ::" in hidden   # 어휘 목록 자체는 그대로
-
-
-
-
-class _DB:
-    """update_idiom 이 쓰는 표면만 — 실 원장·벡터·가지 문서 무접촉."""
-    def __init__(self, path):
-        self.path = path
-        with self._get_connection() as c:
-            c.execute("CREATE TABLE ibl_examples (id INTEGER PRIMARY KEY, intent, ibl_code, alias, returns, signature,"
-                      " success_count DEFAULT 0, fail_count DEFAULT 0, bypass_count DEFAULT 0, avg_ms, avg_tokens,"
-                      " updated_at, topic, always_on, source, provenance TEXT DEFAULT '{}')")
-    def _get_connection(self):
-        c = sqlite3.connect(self.path); c.row_factory = sqlite3.Row
-        return c
-    def add(self, alias, code, source="manual_registry"):
-        with self._get_connection() as c:
-            cur = c.execute("INSERT INTO ibl_examples (intent, ibl_code, alias, topic, always_on, source) VALUES (?,?,?,?,1,?)",
-                            (WHEN, code, alias, "찾기", source))
-            return cur.lastrowid
-    def find_phrase_by_alias(self, name):
-        with self._get_connection() as c:
-            r = c.execute("SELECT * FROM ibl_examples WHERE alias=?", (name,)).fetchone()
-            if not r:
-                return None
-            import function_store
-            row = function_store.resolve(name)
-            return {**dict(r), 'function_ref': function_store.reference(row)}
-    def _index_single(self, *a, **k):
-        pass
 
 
 

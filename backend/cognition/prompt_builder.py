@@ -420,6 +420,11 @@ class PromptBuilder:
             if delegation:
                 parts.append(delegation)
 
+        # 3.5 몸의 프로그램을 고칠 때의 사실 넷 — 모든 에이전트가 같은 조각을 읽는다(의식도 같은 파일).
+        program = self._load_file("fragments/13_program_changes.md")
+        if program:
+            parts.append(program)
+
         # 4. IBL 환경 프롬프트 (Phase 16: 단일 경로)
         if ibl_only:
             from ibl_access import build_environment
@@ -625,21 +630,6 @@ def _assumption_lines(consciousness_output: dict) -> str:
     return "\n".join(f"- {a}" for a in items[:8])
 
 
-def _repair_turn_block(builder) -> str:
-    """이 턴에 RED 그랜트가 살아 있으면 fragments/13_repair.md 본문, 아니면 빈 문자열."""
-    try:
-        from thread_context import get_current_task_id, get_current_agent_id
-        from red_grant import active_grant
-        if active_grant(task_id=get_current_task_id() or None,
-                        agent_id=get_current_agent_id() or None) is None:
-            return ""
-        from program_boundary import guidance
-        return guidance() + '\n\n' + (builder._load_file("fragments/13_repair.md") or "")
-    except Exception as e:
-        logger.debug(f"[prompt_builder] 수리 교리 주입 생략 (무시): {e}")
-        return ""
-
-
 def _build_dynamic_context(
     consciousness_output: dict = None,
     model_name: str = "",
@@ -694,17 +684,6 @@ def _build_dynamic_context(
         if model_name:
             parts.append(f"# 자기 인식\n- AI 모델: {model_name}")
 
-    # 수리 턴 교리 — 실행자에게 *직접* (2026-09-02).
-    # ★왜 여기인가: 의식 프롬프트의 수리 안전수칙은 task_framing 병목을 거쳐야
-    #   실행자에 닿는데, 실행자 자신의 base 프롬프트에는 "요청 밖의 개선 금지"가 직접
-    #   걸려 있어 반대 압력만 온전히 도달했다 — 그 결과가 "발견한 뿌리를 범위 밖이라
-    #   안 고침 + 고칠까요?"(사용자 관찰 09-01). 소비처에 소비처 말로 둔다.
-    #   신호 = RED 그랜트(사람 명령 수리 턴에만 발급, 3단계) — 프롬프트 조립(4단계)보다 앞선다.
-    #   dynamic 에 두므로 stable prefix 캐시는 그대로다. 실패는 어느 겹이든 프롬프트를 못 깬다.
-    repair_block = _repair_turn_block(builder)
-    if repair_block:
-        parts.append(repair_block)
-
     if not parts:
         return ""
     return (
@@ -721,11 +700,11 @@ def internal_plan_field(field: str, text: str) -> str:
 
 
 def compile_user_command(user_message: str, consciousness_output: dict, *,
-                         repair: bool = False, deep_plan: dict = None, research=None) -> str:
+                         deep_plan: dict = None, research=None) -> str:
     """현재 규정을 중심 명령으로 전달한다. 원문은 목적·조건·권한의 근거다.
 
-    repair = 이 턴에 수리 권한이 있는가. deep_plan = 감독이 이미 정해 둔 심층실행 단계(턴 도중의 재규정).
-    둘 다 심층실행 안내가 하네스와 같은 단계를 말하게 하려는 것이다(deep_execution.turn_plan).
+    deep_plan = 감독이 이미 정해 둔 심층실행 단계(턴 도중의 재규정) — 심층실행 안내가 하네스와 같은
+    단계를 말하게 하려는 것이다(deep_execution.turn_plan).
     research = 이 턴에 연구 자료실이 붙어 있는가. 차트 안내와 점검 안내가 같은 답을 쓴다. 건네지 않으면
     deep_plan 에 적힌 값, 그것도 없으면 지금 스레드의 연구 문맥이다(처음 조립할 때는 자료실 연결 직후다).
     """
@@ -789,7 +768,7 @@ def compile_user_command(user_message: str, consciousness_output: dict, *,
     # 심층실행(기본 켜짐): 이 턴에 도는 단계가 있으면 첫 걸음과 되돌아보기를 실행자에게 알린다.
     # 사용자가 주문한 단계가 돌지 않는 턴이면 그 사실 한 문장을 알린다.
     from deep_execution import execution_block as deep_execution_block
-    deep = deep_execution_block(co, repair=repair, plan=deep_plan, research=bool(attached))
+    deep = deep_execution_block(co, plan=deep_plan, research=bool(attached))
     if deep:
         aug.append(deep)
 

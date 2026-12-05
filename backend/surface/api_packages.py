@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
 
 from package_manager import (
-    package_manager, INSTALLED_PATH, NOT_INSTALLED_PATH,
+    package_manager,
     encode_package, decode_package, install_package_from_text
 )
 
@@ -21,6 +21,7 @@ router = APIRouter()
 
 
 class InstallRequest(BaseModel):
+    cascade: bool = False
     package_type: Optional[str] = "tools"  # 하위 호환성, 무시됨
 
 
@@ -245,11 +246,18 @@ def install_package(package_id: str, http_request: Request, request: AIInstallRe
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+@router.get("/packages/{package_id}/impact")
+def package_impact(package_id: str):
+    from part_references import removal_plan
+    return removal_plan(package_id)
+
+
 @router.post("/packages/{package_id}/uninstall")
 def uninstall_package(package_id: str, http_request: Request, request: InstallRequest = None):
     from api_vocabulary import human_authority
     try:
-        return package_manager.uninstall_package(package_id, authority=human_authority(http_request))
+        return package_manager.uninstall_package(package_id, authority=human_authority(http_request),
+                                                 cascade=bool(request and request.cascade))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -448,22 +456,12 @@ def generate_install_instructions(package_id: str):
 
 # ============ 도구 API (에이전트용) ============
 
-def _load_tool_definitions(tools_path: Path, *, active_only=False):
-    """도구 패키지에서 tool.json을 읽어 도구 정의 목록과 패키지 메타 정보 반환"""
+def _load_tool_definitions(directories):
+    """호출자가 고른 패키지의 도구 정의와 표시용 메타데이터를 읽는다."""
     tools: List[Dict[str, Any]] = []
     packages_info: List[Dict[str, Any]] = []
 
-    if not tools_path.exists():
-        return tools, packages_info
-
-    for pkg_dir in tools_path.iterdir():
-        if not pkg_dir.is_dir() or pkg_dir.name.startswith('.'):
-            continue
-
-        if active_only:
-            from vocabulary_state import is_active
-            if not is_active(pkg_dir.name):
-                continue
+    for pkg_dir in directories:
         tool_json = pkg_dir / "tool.json"
         if not tool_json.exists():
             continue
@@ -554,11 +552,8 @@ async def get_tools():
         ]
 
         # 설치된 도구 패키지에서 tool.json 로드
-        installed_tools, packages_info = [], []
-        for location in (INSTALLED_PATH, NOT_INSTALLED_PATH):
-            definitions, info = _load_tool_definitions(location / "tools", active_only=True)
-            installed_tools.extend(definitions)
-            packages_info.extend(info)
+        from vocabulary_state import active_paths
+        installed_tools, packages_info = _load_tool_definitions(active_paths())
 
         # 시스템 기본 도구 이름 목록
         base_tools = [t["name"] for t in system_tools]
@@ -581,16 +576,14 @@ async def get_available_tools():
     모든 도구 목록 (not_installed + installed)
     """
     try:
-        not_installed_tools, _ = _load_tool_definitions(NOT_INSTALLED_PATH / "tools")
-        installed_tools, _ = _load_tool_definitions(INSTALLED_PATH / "tools")
-
-        # 설치 여부 표시
-        for tool in not_installed_tools:
-            tool["installed"] = __import__("vocabulary_state").is_active(tool["_package_id"])
-        for tool in installed_tools:
-            tool["installed"] = __import__("vocabulary_state").is_active(tool["_package_id"])
-
-        all_tools = installed_tools + not_installed_tools
+        from edition_parts import shelf
+        from vocabulary_state import inventory, is_active
+        held = inventory()["packages"]
+        paths = {**shelf(), **{pid: entry["path"] for pid, entry in held.items()}}
+        all_tools, _ = _load_tool_definitions(paths.values())
+        for tool in all_tools:
+            pid = tool["_package_id"]
+            tool.update(installed=pid in held, active=is_active(pid))
 
         return {
             "tools": all_tools,
@@ -616,16 +609,11 @@ async def get_ibl_nodes():
         node_groups: 타입별 노드 그룹 (info, store, exec, output)
     """
     try:
-        import yaml as _yaml
-        from runtime_utils import get_base_path
-
-        from runtime_utils import get_vocabulary_path
-        nodes_path = get_vocabulary_path()
-        if not nodes_path.exists():
+        # 실행기가 읽는 사전 그대로 — 기본 사전에 이 몸이 들인 부품의 낱말이 합쳐져 있다.
+        from ibl_access import load_nodes_raw
+        data = load_nodes_raw()
+        if not data:
             return {"nodes": [], "always_allowed": [], "node_groups": {}}
-
-        with open(nodes_path, 'r', encoding='utf-8') as f:
-            data = _yaml.safe_load(f) or {}
 
         # Phase 22: 구 노드명(system, workflow, automation, output)은 모두 system 단일 노드로 통합됨
         always_allowed = {"system"}

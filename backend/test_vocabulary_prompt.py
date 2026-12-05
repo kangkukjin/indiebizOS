@@ -1,6 +1,5 @@
 """저장고 이동은 다음 모델 입력을 줄인다 — 상주 AI·의식·관용구 회귀."""
 import boot_paths  # noqa: F401
-import sqlite3
 from types import SimpleNamespace
 
 import pytest
@@ -96,21 +95,15 @@ def test_idiom_cache_tracks_activation_without_local_invalidation(prompt_box):
     from ibl_access import idioms_map
     from vocabulary_lifecycle import set_package_active
 
-    db = prompt_box / "data/ibl_usage.db"
-    with sqlite3.connect(db) as conn:
-        conn.execute("""CREATE TABLE ibl_examples (
-            intent TEXT, ibl_code TEXT, success_count INTEGER, fail_count INTEGER,
-            topic TEXT, alias TEXT, always_on INTEGER, created_at TEXT)""")
-        conn.execute("INSERT INTO ibl_examples VALUES (?, ?, 3, 0, '검증', '잠드는관용구', 1, '2026')",
-                     ("검증용", '#!ibl edition=2\n[def:잠드는관용구](){[sense:awake]{}; [sense:awake]{}}'))
     import json
+    import function_exposure
+    from test_function_support import publish_fixture
+    source = '#!ibl edition=2\n[def:잠드는관용구](){[sense:awake]{}; [sense:awake]{}}'
     teaching = prompt_box / 'data/idioms/curated.json'
     teaching.parent.mkdir(exist_ok=True)
-    teaching.write_text(json.dumps({'idioms':[{'name':'잠드는관용구','always_on':True,
-        'body':'#!ibl edition=2\n[def:잠드는관용구](){[sense:awake]{}; [sense:awake]{}}'}]}))
-    from test_function_support import import_memory
-    with sqlite3.connect(prompt_box / 'data/ibl_usage.db') as fixture_db:
-        import_memory(fixture_db)
+    teaching.write_text(json.dumps({'idioms': [{'name': '잠드는관용구', 'always_on': True, 'body': source}]}))
+    publish_fixture('잠드는관용구', source, '검증용', topic='검증', introduce=True)
+    db = function_exposure.path()
     before_file = db.read_bytes()
     assert "잠드는관용구" in idioms_map(None)
     set_package_active("awake", False, authority=HUMAN_AUTHORITY)

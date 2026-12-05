@@ -6,7 +6,6 @@
 
 | 기억 | 어디서 증류되나 |
 |---|---|
-| 해마 | 실행에서 (성공한 실행 → 용례) |
 | 심층메모리 | 대화에서 |
 | 포식기억 | 포식에서 |
 | **가이드** | **아무 데서도 — 사람이 손으로 쓰고 그 뒤 방치** |
@@ -124,19 +123,6 @@ def should_review(guide: str, live: set) -> tuple:
     if age < REVIEW_COOLDOWN_DAYS:
         return False, f"최근 검토({age}일 전) — 쿨다운"
     return True, f"마지막 검토 {age}일 전"
-
-
-def _pending_repair_apply():
-    """예약된 사본은 모든 추적 입력의 판본을 고정한다. 후처리는 제안만 남긴다."""
-    from repair_continuation import state_root
-    from restart_protocol import read_json
-    for path in (state_root() / "repair_sessions").glob("*.json"):
-        if path.name.endswith(".apply.json"):
-            continue
-        session = read_json(path) or {}
-        if session.get("status") in {"apply_scheduled", "applying"}:
-            return True
-    return False
 
 
 def _verify_fix(old: str, new: str, live: set) -> Optional[str]:
@@ -398,14 +384,6 @@ def review_used_guides(guides: List[str], user_message: str, response: str,
             _queue_proposal(guide, "드라이버 관측·개정 제안 (본문 자동 누적 없음)",
                             feedback={"source_hash": source_hash, "review": out,
                                       "tool_calls": tool_calls or [], "request": user_message})
-            result["proposed"] += 1
-            continue
-
-        if _pending_repair_apply():
-            # 내용을 버리거나 적용 후 검사를 무효화하지 않는다. 기존 제안 저장소는
-            # Git 무시 런타임 기록이며, 이 자리에서 가이드 바이트는 변경하지 않는다.
-            _queue_proposal(guide, "수리 적용 예약 중 가이드 되먹임 보류",
-                            feedback=out)
             result["proposed"] += 1
             continue
 

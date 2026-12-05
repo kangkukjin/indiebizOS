@@ -3,7 +3,7 @@
 ## 왜 있나
 
 가이드(`data/guides/*.md`)는 "이 일을 제대로 하려면 이렇게 해야 한다"는 기억이다.
-그런데 7종 기억 중 **정리 패스가 없는 유일한 기억**이었다 — 심층메모리·해마·포식기억은
+그런데 7종 기억 중 **정리 패스가 없는 유일한 기억**이었다 — 심층메모리·포식기억은
 주간 번들이 정리하고, 액션 desc 는 의미 드리프트 점검을 받는데, 그 desc 의 10~30배
 길이로 같은 액션을 설명하는 가이드는 순찰이 0이었다(2026-08-17 정리에서 79→67개,
 81KB 를 걷어내며 드러남).
@@ -57,6 +57,14 @@ DATA_PATH = Path(__file__).resolve().parents[2] / "data"
 GUIDES_DIR = DATA_PATH / "guides"
 DB_PATH = DATA_PATH / "guide_usage.db"
 CACHE_PATH = DATA_PATH / "guide_dates_cache.json"
+
+def read_guide_catalog(path):
+    catalog = json.loads(path.read_text(encoding="utf-8"))
+    local = path.with_suffix(".local.json")
+    if local.exists():
+        catalog["guides"].extend(json.loads(local.read_text(encoding="utf-8"))["guides"])
+    return catalog
+
 
 def execution_guides(names):
     return list(dict.fromkeys(names or []))
@@ -136,7 +144,7 @@ def resolve_guide_reference(query: str, entries: list, directory: Path,
 def driver_catalog() -> dict:
     """Read one ownership source; conflicts are explicit and never first-wins."""
     try:
-        catalog = json.loads((DATA_PATH / "guide_db.json").read_text(encoding="utf-8"))
+        catalog = read_guide_catalog(DATA_PATH / "guide_db.json")
     except (OSError, ValueError):
         return {"drivers": [], "components": {}, "conflicts": ["catalog_unavailable"]}
     drivers, conflicts, owners, legacy_ids = [], [], {}, set()
@@ -202,7 +210,7 @@ def _binding(entry, legacy, field, default=None):
 def guide_delivery(filename) -> dict:
     """Automatic delivery policy only. Explicit read_guide always retains full access."""
     try:
-        catalog = json.loads((DATA_PATH / "guide_db.json").read_text(encoding="utf-8"))
+        catalog = read_guide_catalog(DATA_PATH / "guide_db.json")
         entries = [e for e in catalog.get("guides", []) if e.get("file") == filename]
         if len(entries) != 1:
             return {"mode": "reference" if entries else "full"}
@@ -261,7 +269,7 @@ def has_current_brief(filename, context):
 def device_control_guides() -> Dict[str, str]:
     """장치 소개용 OS→가이드 포인터. 본문 없이 등록 데이터만 읽는다."""
     try:
-        catalog = json.loads((DATA_PATH / "guide_db.json").read_text(encoding="utf-8"))
+        catalog = read_guide_catalog(DATA_PATH / "guide_db.json")
         result = {}
         for entry in catalog.get("guides", []):
             filename = entry.get("file", "")
@@ -296,7 +304,7 @@ def control_briefs(filenames) -> list:
     if not wanted:
         return []
     try:
-        catalog = json.loads((DATA_PATH / "guide_db.json").read_text(encoding="utf-8"))
+        catalog = read_guide_catalog(DATA_PATH / "guide_db.json")
         entries = catalog.get("guides", [])
         briefs, used = [], 0
         for filename in sorted(wanted):
@@ -330,7 +338,7 @@ def callable_control_briefs(names) -> list:
     if not wanted:
         return []
     try:
-        catalog = json.loads((DATA_PATH / "guide_db.json").read_text(encoding="utf-8"))
+        catalog = read_guide_catalog(DATA_PATH / "guide_db.json")
         owners = {}
         for filename, entry in _control_entries(catalog):
             names = _binding(entry, "control_callables", "callables", [])
@@ -366,7 +374,7 @@ def surface_control_entries() -> Dict[str, Dict]:
     가리던 setdefault 함정의 재판이다. 앱·사이트 목록은 세계의 명사라 데이터에만 있다.
     """
     try:
-        catalog = json.loads((DATA_PATH / "guide_db.json").read_text(encoding="utf-8"))
+        catalog = read_guide_catalog(DATA_PATH / "guide_db.json")
         result, owners = {}, {}
         for filename, entry in _control_entries(catalog):
             surfaces = entry.get("control_surfaces")
@@ -434,7 +442,7 @@ DEVICE_BRANCH, SURFACE_BRANCHES = "기기", {"app": "앱"}   # 지도.md 의 가
 def driver_memories() -> List[str]:
     """제어 가이드(기기·앱 드라이버)가 memory 칸에 적은 기억 폴더 이름. 선언만 본다 — 폴더는 일하는 쪽이 만든다."""
     try:
-        catalog = json.loads((DATA_PATH / "guide_db.json").read_text(encoding="utf-8"))
+        catalog = read_guide_catalog(DATA_PATH / "guide_db.json")
     except (OSError, ValueError):
         return []
     names = []
@@ -450,7 +458,7 @@ def driver_memories() -> List[str]:
 def guide_memory(filename) -> str:
     """가이드 등록부의 memory 칸 — 그 가이드의 일이 사실을 쌓는 기억 폴더 이름. 없으면 빈 문자열."""
     try:
-        catalog = json.loads((DATA_PATH / "guide_db.json").read_text(encoding="utf-8"))
+        catalog = read_guide_catalog(DATA_PATH / "guide_db.json")
     except (OSError, ValueError):
         return ""
     for entry in catalog.get("guides", []):
@@ -505,6 +513,9 @@ def catalog_revision() -> str:
     digest = hashlib.sha256()
     try:
         digest.update((DATA_PATH / "guide_db.json").read_bytes())
+        local = DATA_PATH / "guide_db.local.json"
+        if local.exists():
+            digest.update(local.read_bytes())
     except OSError:
         digest.update(b"<catalog unavailable>")
     for path in sorted(GUIDES_DIR.glob('*.md')):
@@ -516,6 +527,55 @@ def catalog_revision() -> str:
         digest.update(len(name).to_bytes(4, 'big') + name)
         digest.update(len(content).to_bytes(8, 'big') + content)
     return digest.hexdigest()[:16]
+
+
+# ---------------------------------------------------------------- 가이드 목차
+# 가이드 등록부(guide_db.json)의 `topic` 이 곧 목차의 가지다 — 등록이 노출이다. 가이드를 목차에서
+# 내리는 길은 등록부의 `topic` 을 고치는 것 하나다.
+TOPIC_MAX_DEPTH = 3
+_topic_cache = (None, {})
+
+
+def norm_topic(topic) -> str:
+    """가지 이름 정규화 — 빈 마디·겹친 공백을 걷고 깊이를 TOPIC_MAX_DEPTH 로 자른다."""
+    parts = []
+    for segment in str(topic or "").replace("\\", "/").split("/"):
+        segment = re.sub(r"\s+", " ", segment).strip().strip(".")
+        if segment:
+            parts.append(segment)
+    return "/".join(parts[:TOPIC_MAX_DEPTH])
+
+
+def topic_guides(index_path=None) -> Dict[str, List[str]]:
+    """가지 → 그 가지에 등록된 가이드 파일명들(등록부에 적힌 순서)."""
+    global _topic_cache
+    path = Path(index_path) if index_path is not None else DATA_PATH / "guide_db.json"
+    try:
+        local = path.with_suffix(".local.json")
+        key = (str(path), path.stat().st_mtime_ns, local.stat().st_mtime_ns if local.exists() else None)
+    except OSError:
+        return {}
+    if _topic_cache[0] != key:
+        index: Dict[str, List[str]] = {}
+        try:
+            for entry in (read_guide_catalog(path).get("guides") or []):
+                topic = norm_topic(entry.get("topic"))
+                if topic and entry.get("file"):
+                    index.setdefault(topic, []).append(str(entry["file"]))
+        except (OSError, ValueError, AttributeError):
+            return {}
+        _topic_cache = (key, index)
+    from part_references import visible_guides
+    visible = visible_guides(path.parent / "guides", [f for files in _topic_cache[1].values() for f in files])
+    return {topic: selected for topic, files in _topic_cache[1].items()
+            if (selected := [f for f in files if f in visible])}
+
+
+def topic_map_text(index_path=None) -> str:
+    """매 턴 올리는 가이드 목차 — `- 가지: a.md, b.md`. 얕은 가지부터, 같은 깊이는 이름순."""
+    index = topic_guides(index_path)
+    return "\n".join(f"- {topic}: {', '.join(index[topic])}"
+                     for topic in sorted(index, key=lambda s: (s.count("/"), s)))
 
 
 # ---------------------------------------------------------------- 사용 기록
@@ -535,7 +595,7 @@ def _conn() -> sqlite3.Connection:
     # 절 단위 사용 귀속(2026-09-02, 구성요소 생명주기·하향 정규화의 입력).
     # 가이드는 통째로 주입되므로 파일 단위 신호만 있었다 — 어느 절이 실제로 쓰였는지는
     # 그 턴의 실행 궤적에 그 절이 언급한 [node:action] 이 나타났는가로 귀속한다
-    # (해마의 _recall_was_used 와 같은 판정). section='*' 행은 "귀속이 관측할 기회가
+    # section='*' 행은 "귀속이 관측할 기회가
     # 있었다"(실행된 액션이 1개 이상)는 표지 — 이게 없으면 '미사용'은 '못 봤음'이다.
     conn.execute(
         """CREATE TABLE IF NOT EXISTS guide_section_use (
@@ -917,7 +977,7 @@ def guide_catalog() -> Dict:
     """
     db_entries: Dict[str, Dict] = {}
     try:
-        raw = json.loads((DATA_PATH / "guide_db.json").read_text(encoding="utf-8"))
+        raw = read_guide_catalog(DATA_PATH / "guide_db.json")
         for g in raw.get("guides", []):
             f = g.get("file") or (g.get("id", "") + ".md")
             db_entries[f] = g
@@ -928,6 +988,8 @@ def guide_catalog() -> Dict:
     budget = guide_budget_bytes()
     items: List[Dict] = []
     files = sorted(f.name for f in GUIDES_DIR.glob("*.md")) if GUIDES_DIR.is_dir() else []
+    from part_references import visible_guides
+    visible = visible_guides(GUIDES_DIR, files)
     for f in files:
         p = GUIDES_DIR / f
         try:
@@ -946,6 +1008,7 @@ def guide_catalog() -> Dict:
             "topic": entry.get("topic") or "",
             "keywords": entry.get("keywords") or [],
             "registered": f in db_entries,
+            "available": f in visible,
             "bytes": size,
             "over_budget": size > budget,
             "born": fr.get("born"),

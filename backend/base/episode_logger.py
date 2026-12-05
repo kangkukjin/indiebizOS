@@ -699,13 +699,10 @@ def _save_trajectory_event(trace: "_Trajectory", kind: str, data_json: str) -> i
 # ─── IBL 문장 원문 코퍼스 (2026-09-06 부활) ──────────────────────────────────
 # 궤적 원장(trajectory_event)은 설계상 원문을 싣지 않는다(해시·길이·액션 목록, 4KB 캡 —
 # test_trajectory_spine 이 지킨다). 에피소드 로그는 CLI 프로바이더 상한(2000자)에서 잘리고,
-# 해마는 *새롭고 성공한* 문장만 증류한다. 그래서 "몸이 실제로 쓴 IBL 문장 전체 + 성공/실패"
-# 를 가진 자리가 없었다 — 옛 예정석 ibl_usage.db.ibl_execution_logs 는 호출자 0 으로 죽어
-# 08-31 제거됐고, 사용자가 09-06 "필요한 정보가 지워지고 있다"며 되살리라 판정했다
-# (파인튜닝 코퍼스·언어 실측의 정본).
+# 그래서 "몸이 실제로 쓴 IBL 문장 전체 + 성공/실패"를 가진 자리가 없었다 — 사용자가 09-06
+# "필요한 정보가 지워지고 있다"며 되살리라 판정했다(언어 실측의 정본).
 #
-# 자리는 world_pulse.db 다 — ibl_usage.db 는 hippocampus.zip 으로 릴리스에 실리므로 사용자
-# 원문을 넣으면 배포에 샌다. 키는 **원문 해시**(ibl.started 의 code_sha256 과 같은 값)라
+# 자리는 world_pulse.db 다 — 개인 실행 원문이라 배포에 실리지 않는 곳에 둔다. 키는 **원문 해시**(ibl.started 의 code_sha256 과 같은 값)라
 # 한 DB 안에서 궤적과 조인된다: 코퍼스가 문장·누계를, 궤적이 최근 MAX_EPISODES 에피소드의
 # 회차별 맥락(누가·언제·어느 run·정직 표지)을 든다. 궤적은 에피소드 정리와 함께 지워지지만
 # 코퍼스는 영구다(같은 문장은 한 행 — 실측 평균 198자, 중복 제거 뒤 월 수 MB 미만).
@@ -753,7 +750,6 @@ def _ensure_episode_tables_core():
                 started_at TEXT NOT NULL,
                 agent TEXT,
                 user_message TEXT,
-                hippocampus_score REAL,
                 unconscious_decision TEXT,
                 consciousness_ms INTEGER,
                 execution_rounds INTEGER,
@@ -835,7 +831,7 @@ from episode_orphans import (  # noqa: E402,F401
 
 
 # ─── 이 프로세스 안에서 지금 도는 턴 — 표식이 아니라 사실 ────────────────────────
-# DB 의 ended_at 은 '기록'이고 이건 '현재'다. red_apply(다른 프로세스)가 /health 로 물어
+# DB 의 ended_at 은 '기록'이고 이건 '현재'다. 다른 프로세스(제어자·점검 스크립트)가 /health 로 물어
 # 살아 있는 턴을 확인한다 — 원장 한 벌에만 의존하면 그 한 벌이 틀렸을 때 물어볼 곳이 없다.
 _live_lock = threading.Lock()
 _live_episode_ids = set()
@@ -956,12 +952,6 @@ def _extract_and_save_summary(episode_id, started_at, agent, user_message, log_t
     """요약 지표 추출·저장. 실행 라운드는 구조화 스텝 원장(steps)이 1차 소스 —
     정규식 회수는 원장이 빈 경우(claude_code 아웃오브프로세스 등)의 폴백."""
 
-    # 해마 최고 점수 추출
-    hippocampus_score = None
-    score_matches = re.findall(r'score="([\d.]+)"', log_text)
-    if score_matches:
-        hippocampus_score = max(float(s) for s in score_matches)
-
     # 무의식 판정 추출
     # - 분류 마커: [무의식] / [시스템AI 무의식] (분류: EXECUTE|THINK|SESSION_RESET)
     # - Reflex 마커: [연상→실행] / [시스템AI 연상→실행] (Reflex EXECUTE)
@@ -1031,15 +1021,14 @@ def _extract_and_save_summary(episode_id, started_at, agent, user_message, log_t
         conn.execute(
             """INSERT INTO episode_summary
                (episode_id, started_at, agent, user_message,
-                hippocampus_score, unconscious_decision, consciousness_ms,
+                unconscious_decision, consciousness_ms,
                 execution_rounds, total_ms, evaluation_result, steps, run_id, source)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 episode_id,
                 started_at.isoformat() if started_at else None,
                 agent,
                 user_message,
-                hippocampus_score,
                 unconscious_decision,
                 consciousness_ms,
                 execution_rounds,
@@ -1172,7 +1161,7 @@ def get_episode_journal(limit: int = 30, include_test: bool = False, *,
     """주행기록계 — 분석 가능한(전체 로그 보존) 에피소드를 요약 지표와 함께 반환.
 
     episode_log(전체 로그, 최근 MAX_EPISODES 개 cap) LEFT JOIN episode_summary(지표, 영구)로
-    각 주행의 시간·에이전트·요청·해마점수·판단·평가결과·라운드·소요를 한 줄에 담는다.
+    각 주행의 시간·에이전트·요청·판단·평가결과·라운드·소요를 한 줄에 담는다.
     분석 스위치가 쓰는 목록이라 log 가 남아있는 episode_log 기준(요약만 남은 옛 주행 제외).
     completed_only는 LIMIT 전에 종료 행만 고른다. 종료는 목표 달성 판정이 아니다.
     """
@@ -1186,7 +1175,7 @@ def get_episode_journal(limit: int = 30, include_test: bool = False, *,
             f"""SELECT e.id, e.run_id, e.started_at, e.ended_at, e.agent,
                       SUBSTR(e.user_message, 1, 120) as user_message,
                       e.total_ms,
-                      s.hippocampus_score, s.unconscious_decision,
+                      s.unconscious_decision,
                       s.execution_rounds, s.evaluation_result
                FROM episode_log e
                LEFT JOIN episode_summary s ON s.episode_id = e.id
@@ -1324,9 +1313,9 @@ def get_cognitive_trends(days: int = 7) -> dict:
     Returns:
         {
             "period": {"recent_days": 7, "compare_days": 7},
-            "recent": { episode_count, avg_hippocampus_score, execute_ratio, ... },
+            "recent": { episode_count, execute_ratio, avg_execution_rounds, ... },
             "previous": { ... },
-            "trends": { hippocampus, speed, efficiency }
+            "trends": { speed, efficiency }
         }
     """
     now = datetime.now()
@@ -1339,7 +1328,6 @@ def get_cognitive_trends(days: int = 7) -> dict:
         row = conn.execute("""
             SELECT
                 COUNT(*) as cnt,
-                AVG(hippocampus_score) as avg_hippo,
                 AVG(execution_rounds) as avg_rounds,
                 AVG(total_ms) as avg_ms
             FROM episode_summary
@@ -1379,7 +1367,6 @@ def get_cognitive_trends(days: int = 7) -> dict:
 
         return {
             "episode_count": cnt,
-            "avg_hippocampus_score": round(row["avg_hippo"], 3) if row["avg_hippo"] else None,
             "execute_ratio": round(unc_row["exec_count"] / unc_total, 3) if unc_total > 0 else None,
             "avg_execution_rounds": round(row["avg_rounds"], 2) if row["avg_rounds"] else None,
             "avg_total_ms": round(row["avg_ms"]) if row["avg_ms"] else None,
@@ -1423,13 +1410,11 @@ def get_cognitive_trends(days: int = 7) -> dict:
     # 데이터 부족 시 추세 판정 스킵
     if recent["episode_count"] < MIN_DATA or previous["episode_count"] < MIN_DATA:
         trends = {
-            "hippocampus": "insufficient_data",
             "speed": "insufficient_data",
             "efficiency": "insufficient_data",
         }
     else:
         trends = {
-            "hippocampus": _judge_trend(recent["avg_hippocampus_score"], previous["avg_hippocampus_score"], higher_is_better=True),
             "speed": _judge_trend(recent["avg_total_ms"], previous["avg_total_ms"], higher_is_better=False),
             "efficiency": _judge_trend(recent["avg_execution_rounds"], previous["avg_execution_rounds"], higher_is_better=False),
         }

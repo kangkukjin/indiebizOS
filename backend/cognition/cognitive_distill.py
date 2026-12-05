@@ -470,27 +470,25 @@ JSON 배열로만 응답.
         return {"status": "skipped", "reason": "unified_observation_required"}
 
     def _after_response(self, user_message: str, response: str, *,  # noqa: C901
-                        tool_calls=None, hippo_score: float = None, top_code: str = None,
-                        write_experience: bool = True, write_deep: bool = True,
+                        tool_calls=None, write_deep: bool = True,
                         write_forage: bool = True, assume_forage: bool = False,
                         guides_used=None, turn_tokens: int = None, turn_cost=None, presented=None,
                         distill_job=None, deep_confirmed=None):
         """턴 종료 후 메모리 쓰기 초크포인트 — 진입점마다 복붙되던 증류 배선을 한 곳으로.
 
-        WS 채팅·에이전트 채널·포식 브라우저가 각자 복붙하던 [경험증류 + 심층메모리 + 포식기억]
+        WS 채팅·에이전트 채널·포식 브라우저가 각자 복붙하던 [심층메모리 + 포식기억 + 가이드 되먹임]
         블록을 흡수한다([[architecture_entrypoint_drift_shared_boot]] 축적흡수 균열 방어). *무엇을
         쓸지*는 진입점이 플래그로 선언(forage 브라우저=forage만), *어떻게·순서·에러격리*는 여기
         한 곳. 새 메모리 종류 추가=이 메서드 한 곳 / 새 진입점=이 한 줄 호출(개별 종류 못 빠뜨림).
 
-        입력 획득(tool_calls/hippo_score/top_code)은 진입점마다 방식이 달라(스코프 변수 vs 재계산)
-        호출부에 남긴다 — 여기선 받은 값만 쓴다. 각 쓰기는 독립 try 로 격리(하나 실패가 나머지
+        입력 획득(tool_calls)은 진입점마다 방식이 달라 호출부에 남긴다 — 여기선 받은 값만 쓴다. 각 쓰기는 독립 try 로 격리(하나 실패가 나머지
         안 막음). response 없으면 아무것도 안 씀. 실패는 파이프라인 불변(무시).
         """
         if not response:
             return
         log = getattr(self, "_log", None) or print
         if not _principal_owner():
-            log("[기억] 회원·이웃 주체의 턴 — 주인 저장소(해마·심층·포식·가이드)에 쓰지 않음(회원 로컬 회상은 2단계)")
+            log("[기억] 회원·이웃 주체의 턴 — 주인 저장소(심층·포식·가이드)에 쓰지 않음(회원 로컬 회상은 2단계)")
             return
         if distill_job is not None:
             from unified_distill import run
@@ -505,33 +503,16 @@ JSON 배열로만 응답.
                              if name.startswith("deep:") and r.get("status") == "same" and r.get("id")]
                 log(f"[통합증류] 상태={state['status']} — 종류별 선별·생략 사유는 증류 원장에 보존")
                 ledger.once(key, "feedback", lambda: self._after_response(
-                    user_message, response, tool_calls=tool_calls, hippo_score=hippo_score,
-                    top_code=top_code, write_experience=False, write_deep=False, write_forage=False,
+                    user_message, response, tool_calls=tool_calls, write_deep=False, write_forage=False,
                     guides_used=guides_used, turn_tokens=turn_tokens, turn_cost=turn_cost,
                     presented=presented, deep_confirmed=confirmed))
-                if tool_calls:
-                    from ibl_usage_rag import record_recall_outcome
-                    ledger.once(key, "recall_outcome", lambda: record_recall_outcome(
-                        top_code, hippo_score, tool_calls, turn_tokens=turn_tokens, presented=presented))
-        from thread_context import get_goal_eval_outcome
-        evaluation = get_goal_eval_outcome()  # 경험 증류가 소비하기 전에 기억용 상태를 보존한다.
         # 제시→사용 결합(2026-09-18): 심층기억은 증류가 SAME/UPDATE 로 다시 만난 항목만 used_at 을 올린다 —
         # 그 전후를 대조해 '확인됨'을 가른다. 값이 없으면(옛 큐 행·다른 진입점) 결합은 조용히 비운다.
         import associative_recall as _ar
         _deep = next((p for p in (presented or []) if p.get("source") == "recalled_memory"), None)
         _deep_db = (_deep or {}).get("join", {}).get("db", "")
         _deep_before = _ar.deep_used_at(_deep_db, (_deep or {}).get("ids") or [])
-        # 1) 경험 증류(해마) — 도구 실행이 있었을 때만. + Reflex top-1 성공률 피드백.
-        if write_experience and tool_calls and (turn_cost or {}).get("request_intent") != "context_update":
-            try:
-                from ibl_usage_rag import distill_experience, record_recall_outcome
-                distill_experience(user_message, tool_calls, hippo_score, top_code=top_code,
-                                   turn_tokens=turn_tokens, turn_cost=turn_cost)
-                record_recall_outcome(top_code, hippo_score, tool_calls,
-                                      turn_tokens=turn_tokens, presented=presented)
-            except Exception as e:
-                log(f"[경험증류] 오류 (무시): {e}")
-        # 2) 심층/의미 메모리 증류.
+        # 1) 심층/의미 메모리 증류.
         if not write_deep and deep_confirmed is None:
             log("[심층메모리] 주인이 직접 한 말이 아닌 턴(에이전트·예약·미선언) 또는 표면 제외 — 생략")
         elif write_deep:
@@ -539,14 +520,14 @@ JSON 배열로만 응답.
                 self._distill_deep_memory(user_message, response)
             except Exception as e:
                 log(f"[심층메모리] 오류 (무시): {e}")
-        # 3) 포식 기억 증류(냄새지도).
+        # 2) 포식 기억 증류(냄새지도).
         if write_forage:
             try:
                 self._distill_forage_memory(user_message, response, assume_forage=assume_forage)
             except Exception as e:
                 log(f"[포식기억] 오류 (무시): {e}")
-        # 4) 가이드 되먹임 — 쓴 놈이 고친다. 가이드는 7종 기억 중 유일하게 *쓰는 쪽*이
-        #    없던 기억이라(해마=실행에서·심층=대화에서·포식=포식에서 증류되는데 가이드만
+        # 3) 가이드 되먹임 — 쓴 놈이 고친다. 가이드는 기억 가운데 유일하게 *쓰는 쪽*이
+        #    없던 기억이라(심층=대화에서·포식=포식에서 증류되는데 가이드만
         #    사람이 손으로 쓰고 방치), 그 공백이 2026-08-17 에 81KB 수동 정리로 청구됐다.
         #    가장 좋은 감사자는 방금 그 가이드를 쓴 에이전트다 — 순찰은 추측하지만 이쪽은 안다.
         #    관찰=자동 덧붙임 / 사실오류=기계 검증 후 수정 / 방침변경=제안 큐. 상세: guide_feedback.
@@ -562,7 +543,7 @@ JSON 배열로만 응답.
                 review_used_guides(guides_used, user_message, response, tool_calls=tool_calls)
             except Exception as e:
                 log(f"[가이드되먹임] 오류 (무시): {e}")
-        # 5) 증류 후 활용 확인 — 턴 종료 관측에 같은 recall_id로 합류한다. 보고는 사용 집합을 합치며 점수는 고치지 않는다.
+        # 4) 증류 후 활용 확인 — 턴 종료 관측에 같은 recall_id로 합류한다. 보고는 사용 집합을 합치며 점수는 고치지 않는다.
         if presented:
             try:
                 _deep_after = _ar.deep_used_at(_deep_db, (_deep or {}).get("ids") or [])
@@ -573,10 +554,9 @@ JSON 배열로만 응답.
                 log(f"[연상:사용] 오류 (무시): {e}")
 
     def _after_response_async(self, user_message: str, response: str, *,
-                              tool_calls=None, hippo_score: float = None, top_code: str = None,
-                              turn_tokens: int = None,
+                              tool_calls=None, turn_tokens: int = None,
                               write_deep: bool = False, presented=None, model_descriptor=None,
-                              write_experience=True, write_forage=True):
+                              write_forage=True):
         """_after_response 를 **영속 큐**(distill_queue)에 적재 — 증류가 턴(스트림 종료·
         에피소드 END·총 소요 측정)을 붙잡지 않게(ep889: 실작업 4.6분에 증류 꼬리 6분) 하되,
         데몬 스레드 시절과 달리 프로세스가 죽어도 작업이 사라지지 않는다(2026-09-02: 행으로
@@ -585,7 +565,7 @@ JSON 배열로만 응답.
         컨텍스트 동반 3종(메인에서 스냅샷해 값으로 넘긴다 — threading.local 은 스레드로 안 간다):
         - thread_context: agent_id/project_id/agent_name → ident. goal_eval_outcome 은 메인에서
           읽고 *메인에서 소비(clear)* 후 payload 로 — 안 그러면 NOT_ACHIEVED 게이트가 워커에서
-          안 보여 실패 실행이 해마에 증류된다(복리 출혈 방어 무력화).
+          안 보여 실패한 턴이 기억으로 증류된다(복리 출혈 방어 무력화).
         - 에피소드 버퍼(contextvars): copy_context 로 같은 _Episode 를 공유 — 워커의 증류 print 가
           버퍼에 쌓이고, 완료 시 refresh_episode 가 저장된 행에 꼬리를 재합류시킨다.
         - 경량 프로바이더 동시성: 워커가 하나라 증류끼리는 안 다투고, 분류기와는
@@ -620,14 +600,14 @@ JSON 배열로만 응답.
             guides_used = []
         payload = {
             "user_message": user_message, "response": response,
-            "tool_calls": tool_calls, "hippo_score": hippo_score, "top_code": top_code,
+            "tool_calls": tool_calls,
             "guides_used": guides_used,
             "turn_tokens": turn_tokens,   # 턴 마감 시점에 읽은 값 — 증류 자체 소모는 미포함
             "goal_eval": _ge,
             "task_id": get_current_task_id(),
             # 심층기억은 주인이 직접 한 말에서만 자란다 — 진입점이 선언한 발화자 축(fail-closed).
             "write_deep": bool(write_deep),
-            "write_experience": bool(write_experience), "write_forage": bool(write_forage),
+            "write_forage": bool(write_forage),
             "presented": presented,   # 제시→사용 결합 키(2026-09-18) — 워커에서 record_usage
         }
         from supervision_bus import current as current_supervisor
@@ -640,7 +620,7 @@ JSON 배열로만 응답.
             print("[감독비용] " + json.dumps(payload["turn_cost"], ensure_ascii=False))
         from thread_context import in_rehearsal
         if in_rehearsal():
-            # 리허설은 삶이 아니다 — 비용 요약까지만 남기고 경험·심층·포식 기억에는 올리지 않는다.
+            # 리허설은 삶이 아니다 — 비용 요약까지만 남기고 심층·포식 기억에는 올리지 않는다.
             (getattr(self, "_log", None) or print)("[기억] 리허설 턴 — 증류 큐에 적재하지 않음")
             return
         ctx = contextvars.copy_context()

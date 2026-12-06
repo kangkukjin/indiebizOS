@@ -295,3 +295,40 @@ modes:
       v: '{network_validated}'
     - k: 결과
       v: '{message} {error}'
+- name: 유튜브음악
+  note: 선택한 폰이 직접 검색하고 재생합니다. 소리는 그 폰에서 납니다. 검색·재생은 10~20초 걸릴 수 있습니다.
+  inputs:
+  - key: target
+    type: select
+    label: 제어할 폰 선택
+    required: true
+    options_action: '$r = [self:limb]{op: "list"}; $phones = $r.limbs >> [table:filter]{where: ($p) => $p.connected
+      == true && $p.revoked != true && $p.expired != true && $p.registration != null && $p.registration.state == "active" && $p.registration.paused != true && $p.env != null && $p.env.os == "android"};
+      return {items: $phones}'
+    options_from: items
+    option_value: device_id
+    option_label: alias
+    scope: instrument
+  - key: q
+    type: text
+    placeholder: 곡·가수 검색
+    required: true
+  action: '$r = [limbs:guestpc]{op:"ibl", limb:$target, code:f"#!ibl edition=2\nreturn [limbs:youtube]${json({op:"search", query:$q, limit:15})}"}; assert $r.limb == $target, "요청과 다른 폰의 응답입니다", {limb:$r.limb}; [if:get($r.result,"success",false) != true] { return {success:false, error:get($r.result,"error","폰에서 실행하지 못했습니다")} }; $v = get($r.result,"value",{}); $items = get($v,"items",[]) >> [table:compute]{set: ($x) => {limb:$target}}; return {success:get($v,"success",false) == true, message:f"검색 결과 ${len($items)}건", items:$items}'
+  run_label: 폰에서 검색
+  buttons:
+  - label: ■ 정지
+    action: '$r = [limbs:guestpc]{op:"ibl", limb:$target, code:f"#!ibl edition=2\nreturn [limbs:youtube]${json({op:"stop"})}"}; assert $r.limb == $target, "요청과 다른 폰의 응답입니다", {limb:$r.limb}; [if:get($r.result,"success",false) != true] { return {success:false, error:get($r.result,"error","폰에서 실행하지 못했습니다")} }; $v = get($r.result,"value",{}); return {success:get($v,"success",false) == true, message:get($v,"success",false) == true ? "재생을 멈췄습니다" : get($v,"message","정지하지 못했습니다"), error:get($v,"error",null), stop_status:get(get($v,"observation",{}),"status",null)}'
+    render_result: true
+  view:
+  - type: kv
+    rows:
+    - k: 결과
+      v: '{message} {error}'
+  - type: list_action
+    from: items
+    icon: 🎵
+    title: '{title|trunc:60}'
+    sub: '{channel} · {duration}'
+    button:
+      label: ▶
+      action: '$r = [limbs:guestpc]{op:"ibl", limb:$item.limb, code:f"#!ibl edition=2\nreturn [limbs:youtube]${json({op:"play", query:f"https://www.youtube.com/watch?v=${$item.video_id}", limit:1, if_playing:"replace"})}"}; assert $r.limb == $item.limb, "요청과 다른 폰의 응답입니다", {limb:$r.limb}; [if:get($r.result,"success",false) != true] { return {success:false, error:get($r.result,"error","폰에서 실행하지 못했습니다")} }; $v = get($r.result,"value",{}); return {success:get($v,"success",false) == true, message:get($v,"success",false) == true ? f"폰에서 재생: ${$item.title}" : get($v,"message","재생하지 못했습니다"), error:get($v,"error",null)}'

@@ -124,6 +124,8 @@ def test_phone_app_propagates_device_failure_without_retry():
     for mode in manifest['modes']:
         for command in [mode, *mode.get('buttons', [])]:
             code = command['action']
+            if '[fn:Android제어]' not in code:
+                continue  # 유튜브음악 모드는 폰 몸의 limbs:youtube 경로 — 아래 별도 검사
             start = code.index('$state =')
             result = handle_request({'edition': 2, 'code': code[start:], 'inputs': {'r': task},
                 'declared_inputs': ['r']}, str(ROOT), None)
@@ -131,6 +133,77 @@ def test_phone_app_propagates_device_failure_without_retry():
             assert result['value']['control_task'] == task
             assert result['value']['status'] == 'unknown'
             assert result['value']['verified'] is False
+
+def _youtube_mode():
+    manifest = yaml.safe_load((ROOT / 'data/instruments/phone_control.yaml').read_text())
+    return next(m for m in manifest['modes'] if m['name'] == '유튜브음악')
+
+
+def _run_with_phone_reply(code, reply, inputs):
+    """[limbs:guestpc] 호출 자리를 고정 응답($fixture)으로 바꿔 실행한다."""
+    from ibl_v2_entry import handle_request
+    head, rest = code.split('; ', 1)
+    assert head.startswith('$r = [limbs:guestpc]{op:"ibl"'), head
+    return handle_request({'edition': 2, 'code': '$r = $fixture; ' + rest,
+                           'inputs': {**inputs, 'fixture': reply},
+                           'declared_inputs': [*inputs, 'fixture']}, str(ROOT), None)
+
+
+def test_youtube_mode_plays_on_selected_phone_only():
+    mode = _youtube_mode()
+    text = yaml.safe_dump(mode, allow_unicode=True)
+    assert 'download' not in text  # 저장 없음 — 검색·재생·정지만
+    assert '[limbs:youtube]{op' not in text  # 허브(본체)가 아니라 폰 몸에서 실행
+    play = mode['view'][1]['button']['action']
+    stop = mode['buttons'][0]['action']
+    assert 'limb:$target' in mode['action'] and 'limb:$target' in stop and 'limb:$item.limb' in play
+
+    items = [{'video_id': 'v1', 'title': 'T', 'channel': 'C', 'duration': '1:00'}]
+    ok = _run_with_phone_reply(mode['action'], {'limb': 'phone-a', 'result': {'success': True,
+        'value': {'success': True, 'items': items}}}, {'target': 'phone-a', 'q': '노래 "따옴표"'})
+    assert ok['success'], ok
+    assert ok['value']['items'] == [{**items[0], 'limb': 'phone-a'}]
+
+    wrong = _run_with_phone_reply(mode['action'], {'limb': 'phone-b', 'result': {'success': True,
+        'value': {'success': True, 'items': items}}}, {'target': 'phone-a', 'q': 'x'})
+    assert not wrong['success']
+
+    failed = _run_with_phone_reply(play, {'limb': 'phone-a', 'result': {'success': False, 'error': 'offline'}},
+                                   {'item': {**items[0], 'limb': 'phone-a'}})
+    assert failed['success'] and failed['value'] == {'success': False, 'error': 'offline'}
+
+    played = _run_with_phone_reply(play, {'limb': 'phone-a', 'result': {'success': True,
+        'value': {'success': True, 'title': 'T'}}}, {'item': {**items[0], 'limb': 'phone-a'}})
+    assert played['value']['success'] is True and 'T' in played['value']['message']
+
+    stopped = _run_with_phone_reply(stop, {'limb': 'phone-a', 'result': {'success': True,
+        'value': {'success': True, 'observation': {'status': 'confirmed'}}}}, {'target': 'phone-a'})
+    assert stopped['value']['stop_status'] == 'confirmed'
+
+
+def test_desktop_youtube_requests_compile_for_selected_phone():
+    from ibl_v2_compile import compile_program
+    from ibl_v2_adapters import load_registry
+    script = r'''
+const fs=require('fs'),vm=require('vm'),ts=require('./frontend/node_modules/typescript');
+const m={exports:{}};
+vm.runInNewContext(ts.transpile(fs.readFileSync('frontend/src/lib/phone-youtube.ts','utf8'),{module:ts.ModuleKind.CommonJS}),
+ {exports:m.exports,require:()=>({}),Error});
+console.log(JSON.stringify([m.exports.phoneYoutubeCode('phone "one"','search',{query:'a "b"',limit:15}),
+ m.exports.phoneYoutubeCode('phone "one"','play',{query:'https://www.youtube.com/watch?v=x',limit:1,if_playing:'replace'}),
+ m.exports.phoneYoutubeCode('phone "one"','stop')]));
+let threw=false;try{m.exports.phoneYoutubeValue('a',{limb:'b',result:{success:true,value:{success:true}}})}catch(e){threw=true}
+if(!threw) process.exit(2);
+'''
+    output = subprocess.run(['node', '-e', script], cwd=ROOT, text=True, capture_output=True, timeout=30)
+    assert output.returncode == 0, output.stderr
+    for code in json.loads(output.stdout):
+        assert '[limbs:guestpc]' in code and 'phone \\"one\\"' in code
+        plan = compile_program(code, load_registry())
+        assert not plan.issues, plan.report()
+        inner = json.loads(code.split('[limbs:guestpc]', 1)[1])['code']
+        assert not compile_program(inner, load_registry()).issues
+
 
 
 if __name__ == '__main__':

@@ -18,7 +18,9 @@ modes:
     # read 는 @hub(맥에서 읽기), share 는 phone_only(폰에서 저장+ACTION_SEND). 공유는 사용자 탭.
     buttons:
       - label: 📤 폰에 저장·공유
-        action: '$d = [self:read]{path: "outputs/newspaper_current.html"}@hub; [limbs:phone]{op: "share", content: $d.text, filename: "newspaper.html", mime: "text/html"}'
+        phone_only: true
+        phone_script: 폰파일공유
+        action: '$d = [self:read]{path: "outputs/newspaper_current.html"}@hub; return {content: $d.text, filename: "newspaper.html", mime: "text/html"}'
 
   - name: 발행
     button_host: hub  # 폰 로컬 사전에도 없는 발행·상태 프로그램은 허브에서 검사하고 실행한다.

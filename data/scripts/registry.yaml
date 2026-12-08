@@ -2341,3 +2341,15 @@ web_component:
       required_any: [[project_path, site_id]]
     - when: {op: add}
       required_any: [[component, components], [project_path, site_id]]
+폰파일공유:
+  file: phone_file_share.py
+  interpreter: python
+  description: 폰의 신문·보고서 앱에서 content(문서 본문)를 filename(파일명)으로 다운로드 폴더에 저장하고 mime(텍스트 MIME 형식)으로 Android 공유창을 연다.
+  phone_app: true
+  timeout: 30
+폰클립보드전달:
+  file: phone_clipboard_delivery.py
+  interpreter: python
+  description: 런처에서 받은 text(텍스트)를 폰 클립보드에 복사하고 도착 알림을 표시한다.
+  phone_app: true
+  timeout: 30

@@ -154,7 +154,7 @@ class LauncherActivity : Activity() {
         loadWhenReady()
     }
 
-    /** 창고 파일을 폰 공용 Download 폴더로 — [limbs:phone]{op:save} 와 같은 착지점. */
+    /** 창고 파일을 폰 공용 Download 폴더로 — 문서 공유 버튼 와 같은 착지점. */
     private fun downloadToPhone(url: String, contentDisposition: String?, mimeType: String?) {
         try {
             val uri = Uri.parse(url)

@@ -311,7 +311,6 @@
     "limbs:cloudflare_api": "cloudflare",
     "limbs:guestpc": "guest-helper",
     "limbs:launch": "web",
-    "limbs:phone": "android",
     "limbs:radio": "radio",
     "limbs:screen": "computer-use",
     "limbs:show_map": "location-services",

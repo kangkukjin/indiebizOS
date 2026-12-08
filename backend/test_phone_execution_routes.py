@@ -94,5 +94,66 @@ def test_phone_forwards_shipped_newspaper_buttons_to_hub(tmp_path, monkeypatch):
     assert len(sent) == 2 * len(buttons)
 
 
+def test_registered_app_scripts_share_and_receive_clipboard(phone_routes, monkeypatch):
+    """실제 버튼 인수·APK 모듈 배치·폰 HTTP 경로를 연결하고 Android 효과만 대역으로 둔다."""
+    import json
+    import sys
+    from types import SimpleNamespace
+    import runtime_utils
+
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.syspath_prepend(str(root / "phone-companion/app/src/main/python"))
+    import indiebiz_app_scripts as scripts
+    monkeypatch.setattr(scripts, "__path__", [str(root / "data/scripts")])
+    monkeypatch.setattr(runtime_utils, "get_base_path", lambda: root)
+    effects = []
+
+    def share(data, filename, mime):
+        effects.append(("share", data, filename, mime))
+        return "Download/" + filename
+
+    native = SimpleNamespace(shareFile=share,
+                             setClipboard=lambda text: effects.append(("copy", text)) is None,
+                             notify=lambda *args: effects.append(("notify", *args)) is None)
+    monkeypatch.setitem(sys.modules, "java", SimpleNamespace(jclass=lambda name: native))
+    client = TestClient(phone_routes)
+    for app, name, mime in (("newspaper", "newspaper.html", "text/html"), ("report", "report.md", "text/markdown")):
+        mode = yaml.safe_load((root / f"data/instruments/{app}.yaml").read_text())["modes"][0]
+        button = mode["buttons"][0]
+        assert button["phone_only"] and f'filename: "{name}"' in button["action"]
+        response = client.post("/launcher/phone-app-script/" + button["phone_script"],
+                               json={"content": "한글 문서", "filename": name, "mime": mime})
+        assert response.json()["location"] == "Download/" + name
+        assert effects[-1] == ("share", "한글 문서".encode(), name, mime)
+
+    command = {"phone_app_script": "폰클립보드전달", "args": {"text": '줄1\n"줄2"'}}
+    path, args = scripts.pushed_request(json.dumps(command))
+    assert client.post(path, json=args).json() == {"success": True, "copied": True, "notified": True}
+    assert effects[-2] == ("copy", args["text"]) and effects[-1][0] == "notify"
+    native.setClipboard = lambda text: False
+    assert client.post(path, json=args).json()["copied"] is False
+    assert len(effects) == 4
+    assert scripts.pushed_request("return 1", "owner") == ("/ibl/execute", {"code": "return 1", "agent_id": "owner"})
+    assert client.post("/launcher/phone-app-script/다른스크립트", json={}).status_code == 400
+    assert client.post("/launcher/phone-app-script/폰파일공유", json={"filename": "../bad", "content": "x", "mime": "text/plain"}).status_code == 400
+
+
+def test_launcher_clipboard_uses_one_job_for_selected_updated_phone(monkeypatch):
+    import asyncio
+    import json
+    import api_launcher_web as launcher
+    import device_registry
+    import phone_jobs
+
+    sent = []
+    target = {"device_id": "chosen-phone", "url": "http://phone.test", "capabilities": ["phone-app-scripts-v1"]}
+    monkeypatch.setattr(device_registry, "live_with_capability", lambda cap: [target])
+    monkeypatch.setattr(phone_jobs, "enqueue", lambda device, command: sent.append((device, json.loads(command))) or "job1")
+    monkeypatch.setattr(phone_jobs, "wait_result", lambda job, timeout: None)
+    assert asyncio.run(launcher.clip_to_phone(launcher.ClipToPhone(text="복사"))) == {
+        "success": True, "queued": True, "job_id": "job1"}
+    assert sent == [("chosen-phone", {"phone_app_script": "폰클립보드전달", "args": {"text": "복사"}})]
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, *(__import__("sys").argv[1:])]))

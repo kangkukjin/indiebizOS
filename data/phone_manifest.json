@@ -34,13 +34,16 @@
     "world-statistics",
     "youtube"
   ],
+  "app_scripts": {
+    "폰파일공유": "phone_file_share.py",
+    "폰클립보드전달": "phone_clipboard_delivery.py"
+  },
   "runnable_actions": [
     "engines:image_gemini",
     "engines:image_read",
     "limbs:cctv",
     "limbs:cloudflare_api",
     "limbs:launch",
-    "limbs:phone",
     "limbs:radio",
     "limbs:show_map",
     "limbs:youtube",

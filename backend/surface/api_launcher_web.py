@@ -310,7 +310,7 @@ def _drop_unrunnable_buttons(scope: dict) -> None:
         buttons = scope.get(key)
         if isinstance(buttons, list):
             scope[key] = [b for b in buttons
-                          if not (isinstance(b, dict) and _unrunnable_call(b.get("action")))]
+                          if not (isinstance(b, dict) and (b.get("phone_only") or _unrunnable_call(b.get("action"))))]
 
 
 from vocabulary_state import inventory_scope
@@ -440,8 +440,7 @@ def _derive_instruments(include_standalone=True, include_sleeping_apps=False, *,
     for inst in instruments:
         inst.pop("_order", None)
     # 컴퓨트 몸(데스크톱·원격런처=맥의 얼굴): 이 몸의 사전에 없는 호출만 하는 버튼은 내놓지 않는다.
-    # 원격런처는 폰 브라우저로 보더라도 실행은 맥이라 [limbs:phone] 버튼이 "사용 불가: 폰 전용"으로
-    # 거절됐다(2026-10-05 실측, 신문 '폰에 저장·공유'). 손 표식(phone_only) 대신 사전에서 파생한다.
+    # 폰 앱 스크립트 버튼은 Android 앱 프로세스에서만 실행한다.
     if runnable is None and source_nodes is None:
         for inst in instruments:
             _drop_unrunnable_buttons(inst)
@@ -777,13 +776,6 @@ def app_source(app_id: str):
     raise HTTPException(status_code=404, detail=f"'{app_id}' 앱의 소스를 찾지 못했습니다(선언형/커스텀 매핑 없음).")
 
 
-# ===== '폰으로' — 맥 클립보드 → 폰 클립보드 + 도착 알림 (2026-07-28 clipbox 철회·원복) =====
-# 사전 물리 분리(6cb85ea) 후 맥 레지스트리엔 limbs:phone 이 없어 /ibl/execute 경유가
-# 불가("액션 없음" 정직 에러). 엔진 사전을 거치지 않고 폰 사전의 고정 봉투를
-# ibl_engine.forward_to_phone 으로 보낸다 — 직결(Wi-Fi) 우선, LTE/CGNAT 면 heartbeat
-# 롱폴 푸시 큐로 반전 전달(폰이 자기 사전으로 실행). 어휘 사용이 아니라 리모컨 계약.
-
-
 class ClipToPhone(BaseModel):
     text: str
 
@@ -804,11 +796,31 @@ async def clip_to_phone(req: ClipToPhone):
                      if not e.get("self")]
         except Exception:
             cands = []
-        url = next((e.get("url") for e in cands if e.get("url")), None) \
-            or os.environ.get("INDIEBIZ_PHONE_URL")
+        target = next((e for e in cands if e.get("url")), {})
+        url = target.get("url") or os.environ.get("INDIEBIZ_PHONE_URL")
         if not url:
-            return {"success": False, "error": "연결된 폰이 없습니다.",
-                    "phone_unreachable": True}
+            return {"success": False, "error": "연결된 폰이 없습니다.", "phone_unreachable": True}
+        if "phone-app-scripts-v1" in target.get("capabilities", []):
+            import phone_jobs
+            command = {"phone_app_script": "폰클립보드전달", "args": {"text": text}}
+            job = phone_jobs.enqueue(target["device_id"], json.dumps(command, ensure_ascii=False))
+            result = phone_jobs.wait_result(job, timeout=20)
+            return result if result is not None else {"success": True, "queued": True, "job_id": job}
+        if not target:
+            # URL만 설정한 폰은 기능 신고가 없다. 미지원 응답에서만 구판으로 전환한다.
+            import requests
+            headers = {"X-Phone-Token": os.environ.get("INDIEBIZ_PHONE_TOKEN", "")}
+            try:
+                response = requests.post(url.rstrip("/") + "/launcher/phone-app-script/폰클립보드전달",
+                                         json={"text": text}, headers=headers, timeout=(4, 20))
+                if response.status_code not in (404, 405):
+                    if response.ok:
+                        return response.json()
+                    return {"success": False, "error": f"폰 응답 HTTP {response.status_code}"}
+            except (requests.RequestException, ValueError) as exc:
+                return {"success": False, "error": f"폰 응답을 확인할 수 없습니다: {exc}"}
+
+        # 구판 APK의 수신 계약. 새 사전에 옛 어휘를 등록하지 않는다.
         from ibl_engine import forward_to_phone
         r1 = forward_to_phone(url, "limbs", "phone", {"op": "clipboard", "text": text})
         r2 = forward_to_phone(url, "limbs", "phone", {
@@ -817,7 +829,7 @@ async def clip_to_phone(req: ClipToPhone):
         results = [r1, r2]
         bad = [r for r in results
                if not isinstance(r, dict) or r.get("phone_unreachable")
-               or (r.get("success") is False and not r.get("queued"))]
+               or r.get("error") or (r.get("success") is False and not r.get("queued"))]
         queued = any(isinstance(r, dict) and r.get("queued") for r in results)
         return {"success": not bad, "queued": queued, "results": results}
 

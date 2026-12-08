@@ -96,7 +96,7 @@ def candidates(query, limit=3):
     registry = registry_view(file)
     rows = []
     for sid, entry in (registry or {}).items():
-        if not (root / entry.get('file', '')).is_file():
+        if entry.get('phone_app') or not (root / entry.get('file', '')).is_file():
             continue
         contract = entry.get('callable_contract')
         rows.append({'id': 'script:' + sid, 'description': entry.get('description', ''),

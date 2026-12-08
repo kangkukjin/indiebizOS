@@ -138,7 +138,7 @@ def main() -> int:
         _adb(args.serial, "shell", "am", "start", "-n", f"{PKG}/.MainActivity", check=False)
 
     print(f"[limb] 등록 완료: '{bound['alias']}' ({bound['device_id']}) → {base}")
-    print("[limb] 허브에서 확인: [self:limb]{op:\"list\"}  ·  명령: [limbs:guestpc]{op:\"ibl\", limb:\"%s\", code:\"[limbs:phone]{op:'vibrate'}\"}" % bound["alias"])
+    print("[limb] 허브에서 확인: [self:limb]{op:\"list\"}  ·  명령: [limbs:guestpc]{op:\"ibl\", limb:\"%s\", code:\"return 1\"}" % bound["alias"])
     print("[limb] ★설치가 끝났으면 폰의 USB 디버깅을 끄세요 — 켜진 채 쥐어진 폰은 누구나 다룰 수 있습니다.")
     return 0
 

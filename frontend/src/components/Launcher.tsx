@@ -214,10 +214,7 @@ export function useLauncherHost() {
     if (!text.trim()) { done('err'); return; }
     setClipToPhone('sending');
     try {
-      // 맥 클립보드 → 폰 클립보드 + 도착 알림 (2026-07-28 원복 — clipbox 철회).
-      // ★사전 물리 분리 후 맥 엔진엔 limbs:phone 이 없으므로 /ibl/execute 가 아니라
-      // 전용 라우트로 — 백엔드가 폰 사전의 고정 봉투를 직결(Wi-Fi) 또는 heartbeat
-      // 롱폴 푸시 큐(LTE)로 전달한다(api_launcher_web.clip_to_phone).
+      // 수신 폰의 클립보드 복사·도착 알림 결과 또는 큐 접수 여부를 표시한다.
       const r = await fetch(`${BACKEND_ORIGIN}/launcher/clip-to-phone`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

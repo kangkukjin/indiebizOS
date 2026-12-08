@@ -68,7 +68,7 @@ else
   echo "⚠ 알림 리스너 미확인 — 폰 설정에서 수동 허용 필요할 수 있음"
 fi
 
-# 2b) 알림 표시 권한 (송신측 [limbs:phone]{op:notify} — Android 13+ 런타임 권한)
+# 2b) 알림 표시 권한 (클립보드 도착 알림 — Android 13+ 런타임 권한)
 #     VIBRATE 는 일반 권한이라 설치시 자동 부여. notify 만 명시 grant.
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS 2>/dev/null \
   && echo "✓ 알림 표시 권한(POST_NOTIFICATIONS) 부여" \

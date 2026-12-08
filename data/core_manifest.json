@@ -100,6 +100,8 @@
       "nethack_server.py",
       "newspaper_publish.py",
       "pc_control.py",
+      "phone_clipboard_delivery.py",
+      "phone_file_share.py",
       "process_control.py",
       "python_bridge_environment.py",
       "python_bridge_values.py",

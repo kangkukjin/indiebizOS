@@ -52,9 +52,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * 송신측(폰→동작) effector 다리: 폰의 파이썬 뇌([limbs:phone])가 폰 하드웨어를 직접 만지게 한다.
+ * 송신측(폰→동작) effector 다리: 폰의 앱 코드가 폰 하드웨어를 직접 만지게 한다.
  *
- * Chaquopy Java 브리지로 호출된다 — android 패키지 handler.py(_phone_act)가
+ * Chaquopy Java 브리지로 호출된다 — 등록 스크립트 등이
  * `jclass("com.indiebiz.phoneagent.PhoneActions").notify(...)` 식으로 부른다.
  * 모든 메서드는 @JvmStatic(폰 프로파일 전용; PC에선 from java import 자체가 실패해 graceful 거부).
  *
@@ -67,7 +67,7 @@ object PhoneActions {
     @Volatile private var tts: TextToSpeech? = null
     @Volatile private var ttsReady = false
     private const val CHANNEL_ID = "indiebiz_brain"
-    // 능동 알림([limbs:phone]{op:notify}) 전용 — 소리·진동·헤즈업 있는 고중요도 채널.
+    // 능동 알림 전용 — 소리·진동·헤즈업 있는 고중요도 채널.
     // 옛 indiebiz_brain 은 IMPORTANCE_DEFAULT + 무음으로 이미 생성돼 있어(안드로이드는
     // 생성 후 채널 중요도 상향 불가) "알림이 떠도 기척이 없는" 문제 → 새 채널로 분리.
     private const val CHANNEL_ALERT = "indiebiz_alert"

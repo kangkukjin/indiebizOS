@@ -659,7 +659,7 @@ async def _register_with_hub(port: int):
         import device_registry as dr
         device_id = dr.self_device_id()
         alias = dr.self_alias("phone")
-        caps = [dr.PHONE_CLASS]
+        caps = [dr.PHONE_CLASS, "phone-app-scripts-v1"]
     except Exception as e:
         print(f"[phone_api] 노드 등록 스킵(device_registry 부재): {e}")
         return
@@ -767,11 +767,10 @@ async def _run_push_job(job: dict, port: int):
     result = None
     _t0 = _t.time()
     try:
-        payload = {"code": code}
-        if job.get("agent_id"):
-            payload["agent_id"] = job["agent_id"]
+        from indiebiz_app_scripts import pushed_request
+        path, payload = pushed_request(code, job.get("agent_id"))
         async with httpx.AsyncClient(timeout=120.0) as c:
-            r = await c.post(f"http://127.0.0.1:{port}/ibl/execute", json=payload)
+            r = await c.post(f"http://127.0.0.1:{port}{path}", json=payload)
             try:
                 result = r.json()
             except Exception:

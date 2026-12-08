@@ -28,6 +28,16 @@ def install(app, get_scratch, _save_audio_to_phone, *, mac_post_json=None):
     from api_music import router as music_router
     app.include_router(music_router)
 
+    @app.post("/launcher/phone-app-script/{script_id}")
+    async def phone_app_script(script_id: str, args: dict, req: Request):
+        if req.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+            return JSONResponse({"success": False, "error": "JSON 요청이 필요합니다."}, status_code=415)
+        from indiebiz_app_scripts import run
+        try:
+            return await asyncio.to_thread(run, script_id, args)
+        except Exception as exc:
+            return JSONResponse({"success": False, "error": str(exc)}, status_code=400)
+
     @app.get("/ibl/capabilities")
     async def ibl_capabilities():
         from ibl_v2_entry import capabilities

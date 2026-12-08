@@ -92,6 +92,7 @@ android {
     // 손복사 스냅샷 없음 — backend·data 정본이 단일 진실 소스.
     sourceSets {
         main {
+            python.srcDir layout.buildDirectory.dir("generated/phoneAppPython")
             assets {
                 srcDir layout.buildDirectory.dir("generated/indiebizAssets")
             }
@@ -130,7 +131,17 @@ def _phoneManifest = file("${_ROOT}/data/phone_manifest.json")
 if (!_phoneManifest.exists()) {
     throw new GradleException("phone_manifest.json 없음 — `python3 scripts/build_ibl_nodes.py` 먼저 실행하세요.")
 }
-def _PHONE_PACKAGES = new groovy.json.JsonSlurper().parse(_phoneManifest).packages
+def phoneManifest = new groovy.json.JsonSlurper().parse(_phoneManifest)
+def _PHONE_PACKAGES = phoneManifest.packages
+
+// 등록부에서 폰 앱용으로 표시한 모듈만 Chaquopy의 APK 코드 경로에 넣는다.
+def appPython = tasks.register('bundlePhoneAppScripts', Sync) {
+    into layout.buildDirectory.dir('generated/phoneAppPython/indiebiz_app_scripts')
+    from("${_ROOT}/data/scripts") { include phoneManifest.app_scripts.values() as List }
+}
+tasks.matching { it.name.startsWith('merge') && it.name.endsWith('PythonSources') }.configureEach {
+    dependsOn appPython
+}
 
 tasks.register('bundleIndiebizBase', Zip) {
     description = '정본 IBL 엔진 트리(backend 엔진+common+data)를 폰 임베드용 zip 에셋으로 번들'

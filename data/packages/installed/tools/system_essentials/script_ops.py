@@ -422,6 +422,8 @@ def _entry_item(sid, e, state):
     # 파일이 사라져도 목록엔 ✅ 로 남는다. 실행자는 대개 새벽의 스케줄러이고 list 가
     # 유일한 점검 창구이므로, pre-flight(파일 실존·인터프리터 해석)를 여기서 한다.
     problems = []
+    if e.get("phone_app"):
+        problems.append("Android 앱에서 실행")
     if not _script_path(e).is_file():
         problems.append("⚠️ 파일 없음")
     interp, _note = _resolve_interpreter(e.get("interpreter"), _script_path(e).suffix)
@@ -568,8 +570,9 @@ def op_register(tool_input):
         registry[sid]["callable_contract"] = contract
     # origin: user 는 등록부에 손으로 적는 설치 제외 선언이다(build_core_manifest). 승계하지 않으면 재등록이
     # 개인 업무 스크립트를 조용히 코어로 되돌려 설치 파일에 싣는다(2026-11-30 실측).
-    if prev.get("origin"):
-        registry[sid]["origin"] = prev["origin"]
+    for key in ("origin", "phone_app"):
+        if key in prev:
+            registry[sid][key] = prev[key]
     changed = any(prev.get(k) != registry[sid].get(k) for k in FIELDS)
     if not changed:
         return {'success': True, 'id': sid, 'updated': updated, 'changed': False,
@@ -620,6 +623,8 @@ def op_run(tool_input):
         return {"success": False,
                 "error": f"등록되지 않은 id: {sid or '(비어 있음)'} — 반복 실행은 register, 임시 실행은 현재 IBL에서 path를 사용하세요. "
                          f"등록: {', '.join(sorted(registry)) or '없음'}"}
+    if entry.get("phone_app"):
+        return {"success": False, "error": "이 등록 스크립트는 Android 앱에서 실행합니다."}
     v2 = tool_input.get("_ibl_edition") == 2
     wire_v2 = bool(entry.get("callable_contract"))
     if (entry.get('callable_contract') or {}).get('adapter', {}).get('protocol') == 'ibl-script-session/1':

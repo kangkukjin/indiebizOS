@@ -1122,7 +1122,7 @@ function ModePane({ mode, sourceMode, preset, openNeighborId, onDeepLinkDone, sh
       )}
 
       {(() => {
-        // 맥 데스크탑 전용 렌더러 — phone_only 버튼([limbs:phone] 등)은 여기서 실행 불가라 숨긴다.
+        // 맥 데스크탑 전용 렌더러 — phone_only 버튼은 여기서 실행 불가라 숨긴다.
         const visibleButtons = (mode.buttons || []).filter((b) => !b.phone_only);
         return visibleButtons.length > 0 && (
           <div className="flex flex-wrap gap-2 mb-3">

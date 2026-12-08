@@ -37,7 +37,6 @@
   "runnable_actions": [
     "engines:image_gemini",
     "engines:image_read",
-    "limbs:android",
     "limbs:cctv",
     "limbs:cloudflare_api",
     "limbs:launch",

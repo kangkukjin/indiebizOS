@@ -292,7 +292,7 @@
     {
       "id": "android",
       "name": "안드로이드 기기 관리 가이드",
-      "description": "USB 디버깅으로 연결한 Android 폰에서 ADB로 화면 요소를 읽고 입력하거나 기기 데이터를 확인할 때 쓴다.",
+      "description": "USB 디버깅으로 연결한 Android 폰에서 ADB로 기기 데이터를 확인할 때 쓴다. 등록폰 화면 조작은 Android OS 제어 가이드를 참고한다.",
       "keywords": [
         "안드로이드",
         "android",

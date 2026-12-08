@@ -38,7 +38,7 @@
     },
     "android": {
       "name": "Android",
-      "description": "안드로이드 폰 화면 조작 — `[limbs:android]{op}` 단일 센터피스 (snapshot/tap/type/swipe/key/long_press/open_app). 집 PC=ADB+uiautomator(USB) / 폰 자신=네이티브 AccessibilityService(USB 불필요) — 핸들러가 프로파일로 분기. 폰 온디맨드 감각(`sense:here`/`listen`/`see`/`phone`) 핸들러도 이 패키지"
+      "description": "폰 알림·위치·듣기·촬영과 네이티브 동작(`limbs:phone`). 등록된 원격 폰 제어는 저장 함수 `Android제어`를 사용한다."
     },
     "blog": {
       "name": "Blog",

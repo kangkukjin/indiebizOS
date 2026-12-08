@@ -7,10 +7,8 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import android.util.AtomicFile
 import android.util.Base64
-import com.indiebiz.phoneagent.PhoneAccessibilityService
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -116,7 +114,6 @@ class MemberRuntime(val context: Context) {
             "play" -> play(c.optString("url",c.optString("path")))
             "open" -> { val u=Uri.parse(c.getString("url")); require(u.scheme in listOf("http","https")); context.startActivity(Intent(Intent.ACTION_VIEW,u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); JSONObject().put("success",true) }
             "sensor" -> sensor()
-            "accessibility" -> accessibility(c)
             else -> MemberStore.error("unsupported_op")
         }
     }
@@ -158,20 +155,6 @@ class MemberRuntime(val context: Context) {
         finally { manager.unregisterListener(listener) }
         return JSONObject().put("success",true).put("type","accelerometer").put("values",JSONArray(values.toList()))
     }
-    fun accessibility(c:JSONObject):JSONObject = JSONObject(when(c.optString("action","snapshot")) {
-        "snapshot" -> PhoneAccessibilityService.snapshot()
-        "tap" -> if(c.optString("query").isNotEmpty()) PhoneAccessibilityService.tapByText(c.getString("query"),0)
-            else PhoneAccessibilityService.tap(c.getInt("x"),c.getInt("y"))
-        "long_press" -> PhoneAccessibilityService.longPress(c.getInt("x"),c.getInt("y"),c.optInt("duration",800))
-        "open_app" -> { val launch=context.packageManager.getLaunchIntentForPackage(c.getString("package_name"))
-            if(launch==null) """{"success":false,"error":"앱을 찾을 수 없습니다"}""" else {
-                context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); """{"success":true}""" } }
-        "type" -> PhoneAccessibilityService.typeText(c.getString("text"))
-        "swipe" -> if(c.has("direction"))PhoneAccessibilityService.swipeDir(c.getString("direction")) else
-            PhoneAccessibilityService.swipe(c.getInt("x1"),c.getInt("y1"),c.getInt("x2"),c.getInt("y2"),c.optInt("duration",400))
-        "key" -> PhoneAccessibilityService.pressKey(c.getString("key"))
-        else -> """{"success":false,"error":"unsupported_action"}"""
-    })
     fun local(path:String,body:JSONObject):Any = when {
         path.startsWith("task?") -> tasks.get(Uri.parse("https://member.local/"+path).getQueryParameter("id") ?: "")
         path=="close" -> { approvals.values.forEach { it.second.complete(false) };post("/m/session/close",JSONObject().put("key",key())) }

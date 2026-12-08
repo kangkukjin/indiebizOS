@@ -22,14 +22,14 @@ def test_default_open_still_hides_owner_functions_and_unsupported_hardware(monke
     monkeypatch.setattr(limb_keys, 'get_by_device', lambda d: {'env': {'client': 'web'}})
     monkeypatch.setattr(mp, 'manifest', lambda root=None: {'actions': {
         'self:write': {'package': 'pkg', 'lands_on': 'body', 'limb_op': {'op': 'write'}},
-        'limbs:android': {'package': 'pkg', 'lands_on': 'body', 'limb_op': {'op': 'accessibility'}},
+        'sense:sensor': {'package': 'pkg', 'lands_on': 'body', 'limb_op': {'op': 'sensor'}},
     }})
     token = P.set_transport(P.OWNER)
     try:
         with P.narrow(P.member('a', 4, 'd')):
             assert mp.visible('self', 'write', {})
             assert mp.gate('self', 'write', {}) is None
-            for node, action in [('others', 'delegate'), ('self', 'config'), ('limbs', 'android')]:
+            for node, action in [('others', 'delegate'), ('self', 'config'), ('sense', 'sensor')]:
                 assert not mp.visible(node, action, {})
                 assert mp.gate(node, action, {})
     finally:

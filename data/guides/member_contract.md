@@ -41,7 +41,7 @@ station_id 해소 뒤 재생/정지/상태/볼륨은
 회원 자신의 기기로 간다. PC는 설치된 로컬 셸의 브라우저 오디오, Android는 MediaPlayer를 쓴다.
 브라우저·기기가 지원하지 않는 스트림 형식이나 자동재생 거절은 성공으로 기록하지 않는다.
 PC 재생 화면은 켜 두어야 한다. Android의 sense:here는 위치 허용 버튼에서 OS 권한을 준 뒤
-측정하고, limbs:android는 공통 접근성 서비스로 연결한다. PC helper는 Android 봉투를 실행하지 않는다.
+측정한다. PC helper는 Android 봉투를 실행하지 않는다.
 
 ## 설치 없는 웹앱의 산출물
 

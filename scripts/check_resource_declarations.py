@@ -32,7 +32,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASELINE = {
     "engines:web": "rw",
     "engines:web_site": "rw",
-    "limbs:android": "rw",
     "limbs:cctv": "rw",
     "limbs:cloudflare_api": "w",
     "limbs:launch": "rw",

@@ -95,7 +95,7 @@
             </intent-filter>
         </service>
 
-        <!-- [limbs:android] 폰 네이티브 화면 조작 (AccessibilityService) — USB-ADB 없이 자기 화면 독해·터치 -->
+        <!-- 등록폰 네이티브 화면 조작 (AccessibilityService) — USB-ADB 없이 자기 화면 독해·터치 -->
         <service
             android:name=".PhoneAccessibilityService"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"

@@ -1,13 +1,4 @@
-"""
-안드로이드 폰 화면 조작 핸들러 (얇은 센터피스)
-
-2026-06-05 부활: 옛 45개 bespoke 액션을 폐기하고, computer-use/desktop(limbs:screen)과
-같은 결의 단일 op 액션 [limbs:android]{op} 하나로 재설계.
-핵심 원칙: snapshot(화면 독해)으로 요소를 읽고 → ref/좌표로 탭 (눈대중 좌표 금지).
-SMS/통화/연락처 등 구조화 기능은 백업(data/packages/_archive/)에 보존, 추후 선별 부활.
-
-표준 ToolContext 시그니처 + _OP_DISPATCHERS (radio 패턴, --check 삼각 검증 대상).
-"""
+"""폰 감각·네이티브 동작과 데스크톱 위치·오디오·카메라 핸들러."""
 
 import os
 import sys
@@ -16,101 +7,6 @@ from pathlib import Path
 _current_dir = Path(__file__).parent
 if str(_current_dir) not in sys.path:
     sys.path.insert(0, str(_current_dir))
-
-import ui_control as _ui
-
-
-# 2026-06-05 dispatcher 표준 — src.ops.values 와 AST 정확 비교 대상.
-# ★_OP_DISPATCHERS(진짜 함수 참조 테이블)·_OP_DEFAULTS 는 함수 정의 뒤, 파일 하단.
-
-
-def _is_phone_profile() -> bool:
-    """몸 분기 공용 헬퍼 — 집 PC=ADB+uiautomator(USB) / 폰=네이티브 AccessibilityService.
-
-    ★INDIEBIZ_PROFILE 분기는 이 파일이 포크-가드 allowlist(iblbuild_guards
-    PROFILE_BRANCH_ALLOWLIST, 이음매 아래 핸들러)에 있어 허용 — 옛 execute 의 분기를
-    android_op 각 op 함수가 공유하도록 뽑아낸 것(시맨틱 동일)."""
-    return os.environ.get("INDIEBIZ_PROFILE") == "phone"
-
-
-def _snapshot(tool_input: dict) -> dict:
-    """화면 독해 — 누를 수 있는/의미 있는 요소를 라벨+좌표로 반환 (탭 전 필수).
-
-    limbs:screen 의 snapshot 데스크톱판. uiautomator dump → 요소를 ref 번호와 함께 제공.
-    AI는 라벨을 보고 tap{query} 또는 tap{x,y} 로 누른다.
-    """
-    device_id = tool_input.get("device_id")
-    elements = _ui._parse_ui_elements(device_id)
-    if not elements:
-        return {
-            "success": False,
-            "message": "화면 독해 실패 (uiautomator dump 비었음). 애니메이션 중이면 잠시 후 다시 snapshot.",
-        }
-
-    out = []
-    for el in elements:
-        label = (el.get("text") or "").strip() or (el.get("content_desc") or "").strip()
-        rid = el.get("resource_id", "") or ""
-        cls = el.get("class", "") or ""
-        clickable = bool(el.get("clickable"))
-        is_input = ("edit" in cls.lower()) or ("edit" in rid.lower())
-        # 의미 없는 요소(라벨 없고 클릭 불가하고 입력칸도 아님)는 노이즈라 제외
-        if not (clickable or label or is_input):
-            continue
-        center = el.get("center")
-        if not center:
-            continue
-        out.append({
-            "ref": len(out),
-            "label": label,
-            "id": rid.split("/")[-1] if rid else "",
-            "class": cls,
-            "clickable": clickable,
-            "input": is_input,
-            "x": center["x"],
-            "y": center["y"],
-        })
-
-    return {
-        "success": True,
-        "count": len(out),
-        "elements": out,
-        "hint": "tap은 query(라벨/id 일부)로 누르는 게 가장 견고. 또는 위 x,y 사용. "
-                "입력 후 전송류 버튼은 동적 생성되니 type 다음 반드시 snapshot 재실행.",
-    }
-
-
-def _swipe(tool_input: dict) -> dict:
-    """방향(direction) 또는 좌표(x1,y1,x2,y2)로 스와이프/스크롤."""
-    device_id = tool_input.get("device_id")
-    direction = (tool_input.get("direction") or "").strip().lower()
-
-    if direction:
-        info = _ui.get_screen_info(device_id)
-        if not info.get("success"):
-            return info
-        w, h = info.get("width", 1080), info.get("height", 2400)
-        cx, cy = w // 2, h // 2
-        dx, dy = int(w * 0.35), int(h * 0.35)
-        # 스크롤 방향과 스와이프 방향: "down"=아래로 스크롤=손가락 위로
-        moves = {
-            "down": (cx, cy + dy, cx, cy - dy),
-            "up": (cx, cy - dy, cx, cy + dy),
-            "left": (cx + dx, cy, cx - dx, cy),
-            "right": (cx - dx, cy, cx + dx, cy),
-        }
-        if direction not in moves:
-            return {"success": False, "error": f"알 수 없는 direction '{direction}'. up/down/left/right."}
-        x1, y1, x2, y2 = moves[direction]
-        return _ui.swipe(x1, y1, x2, y2, tool_input.get("duration_ms", 300), device_id)
-
-    # 좌표 기반
-    try:
-        x1 = int(tool_input["x1"]); y1 = int(tool_input["y1"])
-        x2 = int(tool_input["x2"]); y2 = int(tool_input["y2"])
-    except (KeyError, TypeError, ValueError):
-        return {"success": False, "error": "swipe엔 direction(up/down/left/right) 또는 x1,y1,x2,y2 필요."}
-    return _ui.swipe(x1, y1, x2, y2, tool_input.get("duration_ms", 300), device_id)
 
 
 def _phone_notifications(tool_input: dict) -> dict:
@@ -210,8 +106,7 @@ def _act_bridge():
         from java import jclass  # Chaquopy 브리지 — 폰 네이티브 런타임에만 존재
     except Exception:
         return None, None, {"success": False,
-                            "error": "[limbs:phone] 는 폰 네이티브 앱에서만 동작합니다(Chaquopy 브리지 부재). "
-                                     "집 PC에선 limbs:android(USB-ADB)를 쓰세요.",
+                            "error": "[limbs:phone] 는 폰 네이티브 앱에서만 동작합니다(Chaquopy 브리지 부재).",
                             "phone_only": True}
     try:
         PA = jclass("com.indiebiz.phoneagent.PhoneActions")
@@ -850,145 +745,7 @@ def _phone_capture(tool_input: dict) -> dict:
     return {"success": True, **data}
 
 
-def _android_native(tool_input: dict) -> dict:
-    """[limbs:android] 폰 네이티브 경로 — INDIEBIZ_PROFILE=phone 일 때 PC-ADB 대신 AccessibilityService.
-
-    폰이 USB 없이 자기 화면을 독해·조작한다(Chaquopy→Kotlin PhoneAccessibilityService).
-    PC-ADB(ui_control)와 같은 op·파라미터 계약을 그대로 따른다 — 핸들러 분기만 환경별로.
-    접근성 서비스 미활성이면 needs_accessibility 안내 반환.
-    """
-    op = (tool_input.get("op") or _OP_DEFAULTS["android_op"]).strip()
-    try:
-        from java import jclass  # Chaquopy 브리지 — 폰 네이티브 런타임에만 존재
-    except Exception:
-        return {"success": False,
-                "error": "[limbs:android] 폰 네이티브 경로는 폰 앱에서만 동작합니다(Chaquopy 부재).",
-                "phone_only": True}
-    import json as _json
-    SVC = jclass("com.indiebiz.phoneagent.PhoneAccessibilityService")
-
-    if op == "snapshot":
-        raw = SVC.snapshot()
-    elif op == "tap":
-        query = tool_input.get("query")
-        if query:
-            raw = SVC.tapByText(str(query), int(tool_input.get("index", 0) or 0))
-        else:
-            x, y = tool_input.get("x"), tool_input.get("y")
-            if x is None or y is None:
-                return {"success": False, "error": "tap엔 query(요소 라벨) 또는 x,y 좌표가 필요합니다."}
-            raw = SVC.tap(int(x), int(y))
-    elif op == "type":
-        raw = SVC.typeText(str(tool_input.get("text", "")))
-    elif op == "swipe":
-        direction = tool_input.get("direction")
-        if direction:
-            raw = SVC.swipeDir(str(direction))
-        else:
-            try:
-                raw = SVC.swipe(int(tool_input["x1"]), int(tool_input["y1"]),
-                                int(tool_input["x2"]), int(tool_input["y2"]),
-                                int(tool_input.get("duration_ms", 300)))
-            except (KeyError, TypeError, ValueError):
-                return {"success": False, "error": "swipe엔 direction(up/down/left/right) 또는 x1,y1,x2,y2 가 필요합니다."}
-    elif op == "key":
-        raw = SVC.pressKey(str(tool_input.get("key") or tool_input.get("keycode", "")))
-    elif op == "long_press":
-        x, y = tool_input.get("x"), tool_input.get("y")
-        if x is None or y is None:
-            return {"success": False, "error": "long_press엔 x,y 좌표가 필요합니다."}
-        raw = SVC.longPress(int(x), int(y), int(tool_input.get("duration_ms", 1000)))
-    elif op == "open_app":
-        pkg = tool_input.get("package_name") or tool_input.get("package")
-        if not pkg:
-            return {"success": False, "error": "open_app엔 package_name 이 필요합니다 (예 com.kakao.talk)."}
-        PA = jclass("com.indiebiz.phoneagent.PhoneActions")
-        ok = bool(PA.openApp(str(pkg)))
-        return {"success": ok, "message": f"앱 실행: {pkg}" if ok else f"앱을 찾을 수 없습니다: {pkg}"}
-    else:
-        return {"success": False,
-                "error": f"알 수 없는 op '{op}'. 사용 가능: snapshot/tap/type/swipe/key/long_press/open_app"}
-
-    try:
-        return _json.loads(str(raw))
-    except Exception:
-        return {"success": False, "error": f"네이티브 응답 파싱 실패: {raw}"}
-
-
-# === [limbs:android] op 함수들 — 몸 분기(집 PC=ADB / 폰=네이티브 접근성)를 각 op 안에 보존 ===
-# 폰 프로파일: PC-ADB(USB) 대신 폰 네이티브 AccessibilityService 로 자기 화면 조작(자급).
-
-def _and_snapshot(tool_input: dict) -> dict:
-    if _is_phone_profile():
-        return _android_native(tool_input)
-    return _snapshot(tool_input)
-
-
-def _and_tap(tool_input: dict) -> dict:
-    if _is_phone_profile():
-        return _android_native(tool_input)
-    device_id = tool_input.get("device_id")
-    query = tool_input.get("query")
-    if query:
-        return _ui.find_and_tap(query, tool_input.get("index", 0), device_id)
-    x, y = tool_input.get("x"), tool_input.get("y")
-    if x is None or y is None:
-        return {"success": False, "error": "tap엔 query(요소 라벨/id 일부) 또는 x,y 좌표가 필요합니다."}
-    return _ui.tap(int(x), int(y), device_id)
-
-
-def _and_long_press(tool_input: dict) -> dict:
-    if _is_phone_profile():
-        return _android_native(tool_input)
-    device_id = tool_input.get("device_id")
-    x, y = tool_input.get("x"), tool_input.get("y")
-    if x is None or y is None:
-        return {"success": False, "error": "long_press엔 x,y 좌표가 필요합니다."}
-    return _ui.long_press(int(x), int(y), tool_input.get("duration_ms", 1000), device_id)
-
-
-def _and_type(tool_input: dict) -> dict:
-    if _is_phone_profile():
-        return _android_native(tool_input)
-    return _ui.type_text(tool_input.get("text", ""), tool_input.get("device_id"))
-
-
-def _and_swipe(tool_input: dict) -> dict:
-    if _is_phone_profile():
-        return _android_native(tool_input)
-    return _swipe(tool_input)
-
-
-def _and_key(tool_input: dict) -> dict:
-    if _is_phone_profile():
-        return _android_native(tool_input)
-    return _ui.press_key(tool_input.get("key") or tool_input.get("keycode", ""),
-                         tool_input.get("device_id"))
-
-
-def _and_open_app(tool_input: dict) -> dict:
-    if _is_phone_profile():
-        return _android_native(tool_input)
-    pkg = tool_input.get("package_name") or tool_input.get("package", "")
-    return _ui.open_app(pkg, tool_input.get("device_id"))
-
-
-# === 디스패처 (진짜 함수 참조 — src.ops.values 와 AST 정확 비교 대상) ===
-
 _OP_DISPATCHERS = {
-    "android_op": {
-        "snapshot": _and_snapshot,
-        "tap": _and_tap,
-        "type": _and_type,
-        "swipe": _and_swipe,
-        "key": _and_key,
-        "long_press": _and_long_press,
-        "open_app": _and_open_app,
-    },
-    # 2026-06-06 폰 컴패니언 sense 피드 ([sense:phone]). limbs:android(제어)와
-    # 짝을 이루는 입력측 — 폰 에이전트가 보낸 알림을 읽는다(이벤트 구동, 상시 폴링 아님).
-    # raw ADB dumpsys 우회 대신 이 액션이 "지금 폰에 오는 연락"의 정답 소스.
-    # (2026-06-12 location/steps 상시 수집 폐기 — 위치는 [sense:here] 온디맨드로 분리.)
     "phone_op": {
         "notifications": _phone_notifications,
     },
@@ -1018,12 +775,12 @@ _OP_DISPATCHERS = {
         "share": _act_share,
     },
 }
-_OP_DEFAULTS = {"android_op": "snapshot", "phone_op": "notifications",
+_OP_DEFAULTS = {"phone_op": "notifications",
                 "phone_listen": "transcribe", "phone_act": "notify"}
 
 
 def execute(tool_input: dict, context) -> dict:
-    """ToolContext 기반 표준 시그니처. limbs:android(PC-ADB or 폰 네이티브 접근성) + sense:phone(알림 피드)
+    """ToolContext 기반 표준 시그니처. sense:phone(알림 피드)
     + sense:here(현재위치) + sense:listen(파일/마이크 듣기) + sense:see(카메라) + limbs:phone(폰 네이티브 effector) 디스패처."""
     tool_name = context.tool_name
     if tool_name == "phone_locate":

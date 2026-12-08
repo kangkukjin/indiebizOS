@@ -4,7 +4,6 @@ import com.indiebiz.ui.SurfaceUpdates
 import android.content.Intent
 import android.os.Bundle
 import android.os.Build
-import android.provider.Settings
 import android.text.InputType
 import android.webkit.*
 import android.widget.*
@@ -50,7 +49,6 @@ class MemberActivity:Activity() {
         bar.addView(ui.button)
         bar.addView(Button(this).apply { text="파일 가져오기"; setOnClickListener { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),2) } })
         bar.addView(Button(this).apply { text="파일 내보내기"; setOnClickListener { exportFile() } })
-        bar.addView(Button(this).apply { text="접근성 설정"; setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } })
         bar.addView(Button(this).apply { text="위치 허용"; setOnClickListener {
             requestPermissions(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION,android.Manifest.permission.ACCESS_COARSE_LOCATION),4)
         } })

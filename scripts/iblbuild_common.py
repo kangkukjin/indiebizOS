@@ -63,7 +63,7 @@ PHONE_VERIFIED_PACKAGES = {
     "music-player",  # Python 태그·파일 라이브러리 + 같은 몸 /music/stream.
     "web",
     "real-estate",
-    "android",   # M3: [sense:phone] 폰 로컬 알림. limbs:android(android_op)은 pc_only 태그로 제외.
+    "android",   # M3: [sense:phone] 폰 로컬 알림.
     "business",  # 메신저(others:messages/neighbor/contact)+비즈니스 CRM(self:business*). business.db 폰 머지 토대 위. auto_response 는 pc_only 로 제외(PC 전용 폴러).
     "cctv",      # CCTV 검색(limbs:cctv search) — 모듈 import importlib.util(stdlib)뿐, HLS는 WebView <video>+hls.js 재생.
     "health-record",  # 의료기록(self:health save/query) — storage 가 stdlib(sqlite)만. health_records.db 폰↔맥 합집합 머지(health_sync, business.db 선례) 토대.

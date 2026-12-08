@@ -306,7 +306,6 @@
     "engines:render": "media_producer",
     "engines:web": "web-builder",
     "engines:web_site": "web-builder",
-    "limbs:android": "android",
     "limbs:browser": "browser-action",
     "limbs:cctv": "cctv",
     "limbs:cloudflare_api": "cloudflare",

@@ -16,13 +16,7 @@ android {
     productFlavors { member { dimension 'surface' } }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = '17' }
-    sourceSets.main.java.srcDir layout.buildDirectory.dir('generated/shared')
     sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/memberAssets')
-}
-tasks.register('copyAccessibility', Copy) {
-    from '../app/src/main/java'
-    include '**/PhoneAccessibilityService.kt'
-    into layout.buildDirectory.dir('generated/shared')
 }
 tasks.register('bundleMemberShell', Exec) {
     inputs.files(fileTree('../../frontend/surfaces'), fileTree('../../backend/static') { include 'member*.js' }, '../../backend/surface/surface_assets.py', '../../backend/surface/surface_display.py', fileTree('../../backend/surface') { include 'member*.py'; include 'launcher*.py' },'../../backend/static/app_render_core.js')
@@ -30,7 +24,7 @@ tasks.register('bundleMemberShell', Exec) {
     commandLine 'python3', '../../scripts/build_member_shell.py', '--output',
         layout.buildDirectory.file('generated/memberAssets/member_app.html').get().asFile.absolutePath
 }
-tasks.named('preBuild').configure { dependsOn 'copyAccessibility', 'bundleMemberShell' }
+tasks.named('preBuild').configure { dependsOn 'bundleMemberShell' }
 dependencies { implementation 'com.squareup.okhttp3:okhttp:4.12.0' }
 
 apply from: rootProject.file('surface-updates.gradle')

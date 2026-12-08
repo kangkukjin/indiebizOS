@@ -13,7 +13,7 @@ import com.indiebiz.phoneagent.media.MediaBridge
  *
  * 백엔드는 상주 포그라운드 서비스(부팅·START_STICKY)가 기동하므로 앱 UI 를 열지 않아도 살아있다.
  * (포그라운드 진입에서도 보강 기동 — 둘 다 idempotent.)
- * (앱을 백그라운드로 보내도 중지하지 않음 — 폰=AI가 언제든 닿는 몸. [limbs:android] 가 다른 앱을
+ * (앱을 백그라운드로 보내도 중지하지 않음 — 폰=AI가 언제든 닿는 몸. 등록폰 제어가 다른 앱을
  * 조작하려면 IndieBiz 가 백그라운드여야 하는데, 그때도 명령을 받으려면 백엔드가 살아야 한다.
  * 또 맥→폰 분산 IBL 포워드도 폰이 백그라운드일 때 닿을 수 있어야 한다.)
  * 알림 캡처(NotificationListenerService)·접근성(PhoneAccessibilityService)은 시스템 관리라 무관하게 계속된다.
@@ -71,7 +71,7 @@ class App : Application(), Application.ActivityLifecycleCallbacks {
         startedCount--
         if (startedCount < 0) startedCount = 0
         // 백엔드는 중지하지 않는다 — 상주 포그라운드 서비스와 함께 계속 살려둔다(폰=상시 닿는 몸).
-        // [limbs:android] 자기 화면 조작·맥→폰 분산 포워드가 IndieBiz 백그라운드 상태에서도 동작하도록.
+        // 등록폰 화면 조작·맥→폰 분산 포워드가 IndieBiz 백그라운드 상태에서도 동작하도록.
     }
 
     override fun onActivityCreated(a: Activity, b: Bundle?) {}

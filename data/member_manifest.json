@@ -1,27 +1,6 @@
 {
   "version": 1,
   "actions": {
-    "limbs:android": {
-      "lands_on": "body",
-      "package": "android",
-      "side_effect": true,
-      "limb_op": {
-        "op": "accessibility",
-        "action": "$op",
-        "query": "$query",
-        "x": "$x",
-        "y": "$y",
-        "x1": "$x1",
-        "y1": "$y1",
-        "x2": "$x2",
-        "y2": "$y2",
-        "text": "$text",
-        "key": "$key",
-        "direction": "$direction",
-        "duration": "$duration",
-        "package_name": "$package_name"
-      }
-    },
     "limbs:radio": {
       "lands_on": "body",
       "package": "radio",

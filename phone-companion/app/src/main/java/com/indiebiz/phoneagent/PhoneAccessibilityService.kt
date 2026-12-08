@@ -13,13 +13,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * 폰이 자기 화면을 독해·조작하는 손 ([limbs:android] 의 폰 네이티브 다리).
+ * 등록된 폰의 UI 제어와 화면 공유·입력에서 사용하는 접근성 서비스.
  *
- * 기존 PC-ADB(uiautomator+input)는 USB 연결이 있어야 폰을 제어한다. 이 서비스는 폰 안에서
- * AccessibilityService 로 같은 일을 한다 — USB 없이 자급. handler.py 가 INDIEBIZ_PROFILE=phone 일 때
- * Chaquopy 로 companion 의 @JvmStatic 다리를 호출한다.
- *
- * snapshot(노드트리 독해) → tap/type/swipe/key/long_press. 한글 입력은 ACTION_SET_TEXT 라 IME 불필요.
+ * snapshot(노드트리 독해) → tap/type/swipe/key. 한글 입력은 ACTION_SET_TEXT 라 IME 불필요.
  * 사용 전 1회: 폰 설정 > 접근성 > 설치된 서비스 > IndieBiz 켜기 (보안상 프로그램으론 못 켬).
  */
 class PhoneAccessibilityService : AccessibilityService() {
@@ -206,24 +202,8 @@ class PhoneAccessibilityService : AccessibilityService() {
         return if (gestureTap(r.centerX(), r.centerY(), 50)) ok("탭 '$query'") else err("탭 실패 '$query'")
     }
 
-    private fun doLongPress(x: Int, y: Int, durationMs: Long): String =
-        if (gestureTap(x, y, durationMs)) ok("롱프레스 ($x,$y)") else err("롱프레스 실패")
-
     private fun doSwipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long): String =
         if (gestureSwipe(x1, y1, x2, y2, durationMs)) ok("스와이프") else err("스와이프 실패")
-
-    private fun doSwipeDir(direction: String): String {
-        val dm = resources.displayMetrics
-        val w = dm.widthPixels; val h = dm.heightPixels
-        val cx = w / 2; val cy = h / 2
-        return when (direction.lowercase()) {
-            "up" -> doSwipe(cx, (h * 0.7).toInt(), cx, (h * 0.3).toInt(), 300)
-            "down" -> doSwipe(cx, (h * 0.3).toInt(), cx, (h * 0.7).toInt(), 300)
-            "left" -> doSwipe((w * 0.7).toInt(), cy, (w * 0.3).toInt(), cy, 300)
-            "right" -> doSwipe((w * 0.3).toInt(), cy, (w * 0.7).toInt(), cy, 300)
-            else -> err("방향: up/down/left/right")
-        }
-    }
 
     private fun setNodeText(node: AccessibilityNodeInfo, text: String): String {
         val args = Bundle().apply {
@@ -265,9 +245,7 @@ class PhoneAccessibilityService : AccessibilityService() {
         @JvmStatic fun snapshot(): String = instance?.doSnapshot() ?: notReady()
         @JvmStatic fun tap(x: Int, y: Int): String = instance?.doTap(x, y) ?: notReady()
         @JvmStatic fun tapByText(q: String, idx: Int): String = instance?.doTapByText(q, idx) ?: notReady()
-        @JvmStatic fun longPress(x: Int, y: Int, dur: Int): String = instance?.doLongPress(x, y, dur.toLong()) ?: notReady()
         @JvmStatic fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, dur: Int): String = instance?.doSwipe(x1, y1, x2, y2, dur.toLong()) ?: notReady()
-        @JvmStatic fun swipeDir(direction: String): String = instance?.doSwipeDir(direction) ?: notReady()
         @JvmStatic fun typeText(t: String): String = instance?.doTypeText(t) ?: notReady()
         @JvmStatic fun pressKey(k: String): String = instance?.doPressKey(k) ?: notReady()
     }

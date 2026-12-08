@@ -126,9 +126,8 @@ def test_cancelled_conversion_cannot_start(member, monkeypatch):
 def test_android_declarations_bind_only_member_device(member, monkeypatch):
     sent=[]
     monkeypatch.setattr(bridge,'request',lambda c,**kw:sent.append(c) or {'success':True})
-    bridge.execute(profile.entry('limbs','android'),{'op':'tap','x':2,'y':3,'device_id':'owner'})
     bridge.execute(profile.entry('sense','here'),{'device_id':'owner'})
-    assert sent==[{'op':'accessibility','action':'tap','x':2,'y':3},{'op':'location'}]
+    assert sent==[{'op':'location'}]
 
 
 def test_actual_ibl_inline_file_and_body_ref(member, monkeypatch):

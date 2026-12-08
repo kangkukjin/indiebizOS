@@ -335,7 +335,7 @@ def test_declared_effect_census_matches_all_op_variants():
                 assert expected in effects, (node, action, op, effects)
                 checked += 1
     assert checked > 100
-    for key, op in [('engines:web_site', 'list'), ('engines:web', 'snapshot'), ('engines:web_component', 'catalog')]:
+    for key, op in [('engines:web_site', 'list'), ('engines:web', 'snapshot')]:
         assert selected(registry[key].contract, {'op': op})['effects'] == ['read_external']
 
 

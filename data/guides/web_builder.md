@@ -91,9 +91,6 @@ web 액션은 *출발점*이지 울타리가 아니다.
 | | snapshot | 등록 사이트 현재 상태 요약 — 파일 구조·git·페이지·의존성·배포 설정 (site_id) |
 | | check | Lighthouse 품질 검사 (site_id + checks) |
 | | styles | shadcn 테마 편집 (project_path + theme 프리셋/custom_colors HSL + border_radius) |
-| `engines:web_component` | catalog | 컴포넌트/섹션 카탈로그 조회 (kind: components/sections) |
-| | fetch | 컴포넌트 다운로드 (component) — **기본 op** |
-| | add | shadcn/ui 설치 (component + project_path) |
 | `engines:web_site` | list/register/remove/update | 사이트 레지스트리 CRUD |
 
 ## 두 가지 시나리오 명확 구분
@@ -101,7 +98,7 @@ web 액션은 *출발점*이지 울타리가 아니다.
 ### A. 새 홈페이지 만들기
 
 1. `engines:web`의 create에서 target=site로 프로젝트를 만든다.
-2. `web_component`의 `catalog/add`로 필요한 컴포넌트를 고르고 설치한다.
+2. shadcn/ui가 필요하면 아래의 등록 스크립트 `web_component`로 컴포넌트를 고르고 설치한다.
 3. `engines:web`의 create에서 target=page로 섹션을 조합하고 내용을 작성한다.
 4. `web`의 `styles` 또는 파일 편집으로 스타일을 조정한다.
 5. `web`의 `preview`로 실제 화면을 확인하고 문제를 수정한다.
@@ -193,15 +190,23 @@ name·template·features·output_dir을 요구에 맞춰 선택한다. 실제 �
 ### 직접 코드 작성
 복잡한 구조는 self:write로 직접 디렉토리 골격을 만들고, package.json·Next.js 설정을 직접 작성한 뒤 `engines:web_site`로 레지스트리에 등록하는 흐름이 더 유연합니다.
 
-## web_component 상세
+## shadcn/ui 컴포넌트 조회와 설치
 
-### op 종류 (catalog/fetch/add)
+PC에서 등록 스크립트 `web_component`를 호출한다. `catalog`는 각 행에 카테고리가 붙은
+`items`와 `count`를 돌려준다. `kind`는 `components`(기본) 또는 `sections`이며
+`category`로 범위를 좁힐 수 있다.
 
-| op | 설명 | 도구 |
-|---|---|---|
-| `add` | shadcn/ui 컴포넌트를 프로젝트에 설치 | shadcn CLI |
-| `fetch` | 외부 CDN/레지스트리에서 코드 가져오기 | HTTP |
+```ibl
+[self:script]{id:"web_component", args:{op:"catalog", kind:"sections", category:"hero"}}
+```
 
+| 작업 | 스크립트 인자 |
+|---|---|
+| 레지스트리에서 코드 가져오기 | `op:"fetch"`(기본), `component:"button"`. `output_format`은 `code`(기본), `json`, `save` 중 하나이며 저장할 때는 프로젝트 경로가 필요하다. |
+| 프로젝트에 설치하기 | `op:"add"`, `component:"button"` 또는 `components:["button","card"]`, `project_path`. 설치 결과는 `results.added`, `failed`, `skipped`에서 확인한다. |
+
+등록한 사이트는 `project_path` 자리에 `site_id`를 지정할 수 있다.
+`catalog`에 프로젝트를 지정하면 컴포넌트별 설치 여부도 반환한다.
 
 여러 컴포넌트 설치를 묶을 때는 같은 프로젝트·패키지 관리자·잠금파일을 유지한다.
 

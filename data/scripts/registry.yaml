@@ -2298,3 +2298,46 @@ tts:
     required: [text]
     enums: {engine: [gemini, edge]}
     result: Record
+web_component:
+  description: shadcn/ui 컴포넌트·섹션 목록 조회(catalog), 컴포넌트 코드 다운로드(fetch), 프로젝트 설치(add). 웹사이트 빌더 가이드 참조.
+  file: web_component.py
+  interpreter: python
+  timeout: 300
+  callable_contract:
+    version: 1
+    adapter: {protocol: registered-json/1}
+    params:
+      op: Text
+      kind: Text
+      category: Text
+      component: Text
+      components: List<Text>
+      project_path: Text
+      site_id: Text
+      style: Text
+      output_format: Text
+    required: []
+    defaults: {op: fetch, output_format: code}
+    enums:
+      op: [catalog, fetch, add]
+      kind: [components, sections]
+      output_format: [code, json, save]
+    result: Record
+    effects: [read_external, write_external]
+    read_resources: {file: project_path}
+    write_resources: {file: project_path}
+    variants:
+    - when: {op: catalog}
+      effects: [read_external]
+      result: {items: List<Record>, count: Number}
+    - when: {op: fetch}
+      required: [component]
+      read_resources: {shadcn: [component, style]}
+    - when: {op: fetch, output_format: code}
+      effects: [read_external]
+    - when: {op: fetch, output_format: json}
+      effects: [read_external]
+    - when: {op: fetch, output_format: save}
+      required_any: [[project_path, site_id]]
+    - when: {op: add}
+      required_any: [[component, components], [project_path, site_id]]

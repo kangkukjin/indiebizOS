@@ -122,18 +122,28 @@ def test_html_broken_image_is_observed_without_network(tmp_path):
     assert result['items'][0]['layout']['broken_images']
 
 
-def test_web_collections_preserve_legacy_values_and_supply_items(monkeypatch):
+def test_site_list_preserves_sites_and_supplies_items(monkeypatch):
     from types import SimpleNamespace
     mod = module('web-builder')
     monkeypatch.setattr(mod, '_require_module', lambda _: SimpleNamespace(list_sites=lambda _: {'success': True, 'sites': [{'id':'x'}]}))
     sites = mod._h_site_list({}, None)
     assert sites['items'] == sites['sites'] == [{'id':'x'}]
-    for kind, field in [('components','components'), ('sections','sections')]:
-        monkeypatch.setattr(mod, '_h_list_' + kind, lambda *a, f=field: {'success':True, 'categories':{'hero':{f:[{'name':'x'}]}}})
-        result = mod._h_web_catalog({'kind':kind}, None)
-        assert result['items'] == [{'name':'x', 'category':'hero'}]
-        assert result['count'] == 1 and result['categories']
 
+
+@pytest.mark.parametrize("kind,category", [
+    ("components", "all"), ("sections", "all"), ("components", "form"), ("sections", "hero"),
+])
+def test_registered_web_component_catalog_supplies_items(kind, category):
+    import subprocess
+    import sys
+    args = {"op": "catalog", "kind": kind, "category": category}
+    proc = subprocess.run([sys.executable, str(ROOT / "data/scripts/web_component.py")],
+                          input=json.dumps(args), capture_output=True, text=True, check=True)
+    value = json.loads(proc.stdout)
+    assert value["success"] and value["count"] == len(value["items"]) > 0
+    groups = value.get("categories") or {category: value.get("data", value)}
+    assert value["items"] == [{**row, "category": cat}
+                              for cat, group in groups.items() for row in group[kind]]
 
 
 def test_unobserved_operation_does_not_borrow_default_columns(monkeypatch):

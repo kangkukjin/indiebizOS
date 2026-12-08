@@ -52,7 +52,7 @@
     },
     {
       "name": "web_op",
-      "description": "웹 프로젝트 생애주기 작업 (op 분기) — [engines:web]. UI 컴포넌트는 web_component_op, 사이트 목록은 web_site.\n- op=preview(기본): 로컬 미리보기 서버. project_path + action(start/stop/status).\n- op=create: 프로젝트/페이지 생성. target=site(name+template+features) | page(project_path+page_name+sections+metadata).\n- op=build: 프로젝트 build 실행. lint 실패 시 success=false, build_success와 lint 상세 별도 반환.\n- op=deploy: Vercel 배포(project_name/production).\n- op=snapshot: site_id 현재 상태 요약.\n- op=check: site_id Lighthouse 품질검사.\n- op=styles: shadcn 테마 편집. project_path + theme(프리셋) 또는 custom_colors(HSL) + border_radius.",
+      "description": "웹 프로젝트 생애주기 작업 (op 분기) — [engines:web].\n- op=preview(기본): 로컬 미리보기 서버. project_path + action(start/stop/status).\n- op=create: 프로젝트/페이지 생성. target=site(name+template+features) | page(project_path+page_name+sections+metadata).\n- op=build: 프로젝트 build 실행. lint 실패 시 success=false, build_success와 lint 상세 별도 반환.\n- op=deploy: Vercel 배포(project_name/production).\n- op=snapshot: site_id 현재 상태 요약.\n- op=check: site_id Lighthouse 품질검사.\n- op=styles: shadcn 테마 편집. project_path + theme(프리셋) 또는 custom_colors(HSL) + border_radius.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -180,66 +180,6 @@
           "analyze": {
             "type": "boolean",
             "description": "engines:web 파라미터"
-          }
-        },
-        "required": []
-      }
-    },
-    {
-      "name": "web_component_op",
-      "description": "웹 UI 컴포넌트 (op 분기) — [engines:web_component].\n- op=fetch(기본): 외부 CDN/레지스트리에서 컴포넌트 코드 다운로드. component(이름/URL)+style+project_path+output_format(code/file).\n- op=catalog: 카탈로그 조회. kind=components(button/card 등)|sections(hero/features 등), category 옵션.\n- op=add: shadcn/ui CLI로 프로젝트에 설치. component+project_path.",
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "op": {
-            "type": "string",
-            "description": "fetch(기본)/catalog/add",
-            "enum": [
-              "catalog",
-              "fetch",
-              "add"
-            ],
-            "default": "fetch"
-          },
-          "component": {
-            "type": "string",
-            "description": "[fetch/add] 컴포넌트 이름 또는 URL"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "components",
-              "sections"
-            ],
-            "description": "[catalog] components 또는 sections"
-          },
-          "category": {
-            "type": "string",
-            "description": "[catalog] 카테고리 필터"
-          },
-          "style": {
-            "type": "string",
-            "description": "[fetch] 스타일(기본 new-york)"
-          },
-          "project_path": {
-            "type": "string",
-            "description": "[fetch/add] 프로젝트 경로"
-          },
-          "output_format": {
-            "type": "string",
-            "enum": [
-              "code",
-              "file"
-            ],
-            "description": "[fetch] 출력 형식"
-          },
-          "site_id": {
-            "type": "string",
-            "description": "engines:web_component 파라미터"
-          },
-          "components": {
-            "type": "array",
-            "description": "engines:web_component 파라미터"
           }
         },
         "required": []

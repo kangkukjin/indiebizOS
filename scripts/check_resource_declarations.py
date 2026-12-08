@@ -31,7 +31,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # 선언을 붙여 부채가 줄면 여기서도 줄인다 — 가드가 알려 준다.
 BASELINE = {
     "engines:web": "rw",
-    "engines:web_component": "rw",
     "engines:web_site": "rw",
     "limbs:android": "rw",
     "limbs:cctv": "rw",

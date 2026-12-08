@@ -37,7 +37,6 @@ ADDITIONS = [
     ("web_site",       "web-builder",      "engines", "web_site"),
     ("web_catalog",    "web-builder",      "engines", "web_catalog"),
     ("web_create",     "web-builder",      "engines", "web_create"),
-    ("web_component",  "web-builder",      "engines", "web_component"),
 ]
 
 

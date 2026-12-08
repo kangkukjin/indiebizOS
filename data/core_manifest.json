@@ -113,6 +113,7 @@
       "tts.py",
       "tv_control.py",
       "tv_epg.py",
+      "web_component.py",
       "web_page_check.py",
       "webapp_work.py",
       "work_market_detail.py",

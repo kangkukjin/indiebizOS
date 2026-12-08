@@ -305,7 +305,6 @@
     "engines:image_read": "media_producer",
     "engines:render": "media_producer",
     "engines:web": "web-builder",
-    "engines:web_component": "web-builder",
     "engines:web_site": "web-builder",
     "limbs:android": "android",
     "limbs:browser": "browser-action",

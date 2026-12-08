@@ -9,91 +9,6 @@ if str(_current_dir) not in sys.path:
     sys.path.insert(0, str(_current_dir))
 
 
-def _phone_notifications(tool_input: dict) -> dict:
-    """폰 포획소 조회 ([sense:phone]{op:notifications}).
-
-    폰의 NotificationCaptureService 가 붙잡아 둔 알림을 읽는다(USB). ★범위는 폰 화이트리스트
-    (결제 앱 등 지정 앱)뿐 — 2026-06-22 에 전수 수집을 폐기하고 2026-08-17 에 범위를 좁혀
-    복귀시켰다. 그러니 "폰에 온 모든 연락"의 소스가 아니다.
-
-    폰 미연결이면 옛 Nostr 수신분(SQLite)으로 떨어지는데 그건 2026-06-22 이후 **얼어붙어**
-    있다 — 그래서 stale 플래그로 명시한다(옛 구현은 72일 전 데이터를 success=true 로
-    현재인 양 반환했다).
-    """
-    import time as _time
-    try:
-        import phone_notifications as _pn
-    except Exception as e:
-        return {"success": False, "error": f"phone_notifications 모듈 로드 실패: {e}"}
-
-    limit = int(tool_input.get("limit", 20))
-    now_ms = int(_time.time() * 1000)
-
-    def _ago(ts):
-        try:
-            v = int(ts or 0)
-        except (TypeError, ValueError):
-            return "?"
-        if not v:
-            return "?"
-        if v < 1_000_000_000_000:  # 초 단위로 들어온 값 방어 (혼합 단위)
-            v *= 1000
-        mins = max(0, (now_ms - v) // 60000)
-        if mins < 1:
-            return "방금"
-        if mins < 60:
-            return f"{mins}분 전"
-        if mins < 1440:
-            return f"{mins // 60}시간 전"
-        return f"{mins // 1440}일 전"
-
-    pkg = tool_input.get("pkg") or tool_input.get("package_name")
-    # 하나 더 떠서 창 밖이 있는지 안다 — count 가 "온 알림 전부"로 읽히지 않게(72회차 B72-3 부류).
-    rows = _pn.recent(limit=limit + 1, pkg=pkg)
-    has_more = len(rows) > limit
-    rows = rows[:limit]
-    items = []
-    for r in rows:
-        ts = r.get("posted_at") or r.get("received_at") or 0
-        items.append({
-            "pkg": r.get("pkg"),
-            "title": r.get("title"),
-            "body": r.get("body"),
-            "ago": _ago(ts),
-            "posted_at": ts,
-        })
-    latest_ago = items[0]["ago"] if items else None
-    # 레코드 통화(비파괴) — 알림 목록 >> [table:document] 등
-    records = [{
-        "title": (it.get("title") or it.get("pkg") or "(알림)"),
-        "meta": " · ".join(x for x in [it.get("pkg"), it.get("ago")] if x),
-        "summary": it.get("body") or "",
-        "url": None,
-        # 구조 칸(R7) — meta 에 접힌 값의 정본 (posted_at = epoch ms 원값)
-        "pkg": it.get("pkg"),
-        "ago": it.get("ago"),
-        "posted_at": it.get("posted_at"),
-    } for it in items]
-    # ★얼어붙은 피드 방어: 가장 최근이 이틀보다 오래면 '현재 상태'로 읽히면 안 된다.
-    # (2026-08-17 실측 — 수집기가 폐기된 뒤에도 success=true 로 72일 전 데이터를 냈다.)
-    newest = items[0]["posted_at"] if items else 0
-    stale = bool(items) and (now_ms - int(newest or 0)) > 2 * 86400_000
-    out = {
-        "success": True,
-        "count": len(items),
-        "has_more": has_more,
-        "latest_ago": latest_ago,
-        "stale": stale,
-        "notifications": items,
-        "items": records,
-        "hint": "ago='방금'/'N분 전'이면 방금 온 연락. 가장 최근이 수시간/수일 전이면 지금 오는 연락은 없음.",
-    }
-    if stale:
-        out["warning"] = (f"가장 최근 알림이 {latest_ago}입니다 — 포획소가 꺼져 있거나 폰이"
-                          " 연결되지 않아 옛 기록을 보고 있을 수 있습니다. 현재 상태로 읽지 마세요.")
-    return out
-
-
 def _phone_locate(tool_input: dict) -> dict:
     """지금 이 몸이 있는 곳 ([sense:here]) — 지표어(deixis): 몸마다 자기 방식으로 측정.
 
@@ -533,9 +448,6 @@ def _phone_capture(tool_input: dict) -> dict:
 
 
 _OP_DISPATCHERS = {
-    "phone_op": {
-        "notifications": _phone_notifications,
-    },
     # 2026-06-12 폰 현재위치 온디맨드 ([sense:here]) — 단일 목적이라 op 없음(디스패처 미등록).
     # 듣기 한 어휘 — 파일은 공통 오디오 경로, path 없는 호출은 기존 몸의 마이크.
     "phone_listen": {
@@ -546,13 +458,11 @@ _OP_DISPATCHERS = {
     },
 
 }
-_OP_DEFAULTS = {"phone_op": "notifications",
-                "phone_listen": "transcribe"}
+_OP_DEFAULTS = {"phone_listen": "transcribe"}
 
 
 def execute(tool_input: dict, context) -> dict:
-    """ToolContext 기반 표준 시그니처. sense:phone(알림 피드)
-    + sense:here(현재위치) + sense:listen(파일/마이크 듣기) + sense:see(카메라) 디스패처."""
+    """현재 위치, 듣기, 카메라 도구를 실행한다."""
     tool_name = context.tool_name
     if tool_name == "phone_locate":
         return _phone_locate(tool_input)

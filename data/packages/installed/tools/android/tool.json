@@ -2,38 +2,9 @@
   "_generated": "build_ibl_nodes.py가 ibl_actions.yaml의 tool_json 블록에서 파생 — 직접 편집 금지. op-bearing 도구의 op enum/default는 actions의 ops가 단일 소스.",
   "id": "android",
   "name": "Android Phone Control",
-  "description": "폰 알림·위치·녹음·촬영 조회. 데스크톱에서는 위치·마이크·카메라와 오디오 파일을 지원한다.",
+  "description": "현재 위치 조회·녹음·촬영. 데스크톱에서는 위치·마이크·카메라와 오디오 파일을 지원한다.",
   "version": "2.0.0",
   "tools": [
-    {
-      "name": "phone_op",
-      "description": "폰 컴패니언 알림 피드 조회. 폰 에이전트가 보낸 최근 알림을 읽음(USB-ADB 불필요) — '지금 폰에 연락/알림 오나'의 정답 소스. (위치는 sense:here 온디맨드로 분리, 상시 수집 폐기.)",
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "op": {
-            "type": "string",
-            "description": "조회 종류",
-            "enum": [
-              "notifications"
-            ],
-            "default": "notifications"
-          },
-          "limit": {
-            "type": "integer",
-            "description": "가져올 개수 (기본 20)"
-          },
-          "pkg": {
-            "type": "string",
-            "description": "특정 앱 패키지만 필터, 예: com.kakao.talk"
-          },
-          "package_name": {
-            "type": "string",
-            "description": "sense:phone 파라미터"
-          }
-        }
-      }
-    },
     {
       "name": "phone_locate",
       "description": "폰의 현재 위치를 즉석에서 한 번 조회 (fused GPS). 상시 추적/저장 없이 물을 때만. 위경도+주소(역지오코딩) 반환. '지금 어디', '내 위치', 날씨/맛집/길찾기의 출발점. 폰 네이티브 전용(맥/원격은 분산 IBL 로 폰에 포워드).",

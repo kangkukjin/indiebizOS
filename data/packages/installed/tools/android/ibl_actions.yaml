@@ -1,31 +1,6 @@
 nodes:
   sense:
     actions:
-      phone:
-        # 자원 선언(2026-12-05): 폰이 포획해 둔 알림 기록을 읽기만 한다(adb cat 또는 로컬 보관본).
-        read_resources: {phone_notifications: []}
-        params:
-          package_name: string
-          pkg: string
-        returns: items
-        side_effect: false    # 전 op 읽기 전용
-        fixture: '[sense:phone]{}'
-        description: 폰 포획소가 붙잡아 둔 알림 조회 (결제 앱 등 지정 앱만 — 전체 연락 아님). USB 연결 필요.
-        group: device
-        target_description: 폰이 포획한 알림 — latest_ago/ago로 최근성 판별, stale=true면 포획소가 꺼졌거나 폰 미연결이라 옛 기록(현재 상태로 읽지 말 것). pkg로 앱 필터. limit=개수.
-        target_key: op
-        router: handler
-        tool: phone_op
-        scope: system
-        ops:
-          default: notifications
-          values:
-            notifications: 폰 포획소의 알림 (화이트리스트 앱 — 기본 결제 앱)
-        implementation: phone_notifications.recent 조회 — 폰 프로파일=로컬 JSONL / PC=USB 포획소(adb run-as) / 폴백=옛 Nostr SQLite(2026-06-22 이후 얼어붙음 → stale 플래그). android 패키지 phone_op 핸들러(scope:system). (2026-06-12 location/steps 상시 수집 폐기 — 위치는 sense:here 온디맨드. 2026-06-22 전수 알림 수집 폐기 → 2026-08-17 결제 앱 한정으로 범위 축소 복귀.)
-        keywords:
-        - 폰알림
-        - 연락
-        - 카톡
       here:
         lands_on: body
         limb_op: {op: location}
@@ -127,24 +102,9 @@ tool_json:
   header:
     id: android
     name: Android Phone Control
-    description: 폰 알림·위치·녹음·촬영 조회. 데스크톱에서는 위치·마이크·카메라와 오디오 파일을 지원한다.
+    description: 현재 위치 조회·녹음·촬영. 데스크톱에서는 위치·마이크·카메라와 오디오 파일을 지원한다.
     version: 2.0.0
   tools:
-  - name: phone_op
-    description: 폰 컴패니언 알림 피드 조회. 폰 에이전트가 보낸 최근 알림을 읽음(USB-ADB 불필요) — '지금 폰에 연락/알림 오나'의 정답 소스. (위치는 sense:here 온디맨드로 분리, 상시
-      수집 폐기.)
-    input_schema:
-      type: object
-      properties:
-        op:
-          type: string
-          description: 조회 종류
-        limit:
-          type: integer
-          description: 가져올 개수 (기본 20)
-        pkg:
-          type: string
-          description: '특정 앱 패키지만 필터, 예: com.kakao.talk'
   - name: phone_locate
     description: 폰의 현재 위치를 즉석에서 한 번 조회 (fused GPS). 상시 추적/저장 없이 물을 때만. 위경도+주소(역지오코딩) 반환. '지금 어디', '내 위치', 날씨/맛집/길찾기의 출발점.
       폰 네이티브 전용(맥/원격은 분산 IBL 로 폰에 포워드).

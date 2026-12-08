@@ -324,7 +324,7 @@ execute_ibl(code='$s=[sense:host]{op:"status"}; [if:$s.cpu_percent>80] { [self:n
 - **비즈니스 DB**: `data/business.db` (SQLite)
 - **함수 원장**: `data/workflows/catalog.json` + `revisions/<함수 id>/<판본>.yaml` — 이름 붙은 함수(관용구) 정의의 유일한 주인(`function_store`). 상시 소개 선정은 같은 폴더의 `introduced.json`(`function_exposure`), 실적은 `capability_history`가 판본별로 센다
 - **임베딩 모델**: 심층메모리·노트북·블로그 검색은 `jhgan/ko-sroberta-multitask`를 쓴다. 런타임(sentence-transformers·sqlite-vec)이 없으면 첫 기동 때 `embedding_runtime_provision`이 설치한다(`INDIEBIZ_EMBEDDING_RUNTIME_AUTO=0`으로 끔)
-- **폰 컴패니언 피드 DB**: `data/phone_notifications.db` (SQLite — 알림·위치·걸음. `backend/services/phone_notifications.py`가 NIP-17 수신분 저장, 인가 폰 신원은 `data/phone_agent.json`). 조회 API `/phone/notifications|locations|steps` (`backend/surface/api_phone.py`) + `[sense:phone]{op}`
+- **폰 컴패니언 피드 DB**: `data/phone_notifications.db` (SQLite — 알림·위치·걸음. `backend/services/phone_notifications.py`가 NIP-17 수신분 저장, 인가 폰 신원은 `data/phone_agent.json`). 조회 API `/phone/notifications|locations|steps` (`backend/surface/api_phone.py`).
 - **NIP-17/NIP-44 모듈**: `backend/base/nip17.py` (gift-wrap DM) + `backend/base/nip44.py` (암호화, 공식 테스트 벡터 150/150). channel_engine 송신은 NIP-17, 수신은 NIP-04+NIP-17 병행 fan-out
 - **외부 API 키 (`.env`)**: 패키지 핸들러가 외부 서비스 호출 시 `.env`에서 로드. 예: `NANET_API_KEY` — 국회도서관 국가학술정보(LOSI) OpenAPI (losi-open.nanet.go.kr, 연구자·학위논문 검색 `[sense:researcher]`·`[sense:paper]{source: "nanet"}`, study 패키지, auth_manager 'nanet' 레지스트리).
 - **OpenAlex 논문 검색**은 `study` 패키지에서 `OPENALEX_API_KEY`가 설정되면 Bearer 인증으로 요청하고, 비어 있으면 인증 헤더를 생략한다. arXiv 검색과 재시도는 같은 프로세스의 요청 간격을 공유한다. [학술 원천과 검색 가이드](../guides/web_search.md)

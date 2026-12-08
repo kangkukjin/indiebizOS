@@ -59,7 +59,7 @@ adb shell appops set "$PKG" REQUEST_INSTALL_PACKAGES allow \
   && echo "✓ IndieBiz 앱 설치 허용" \
   || echo "⚠ 폰 설정에서 IndieBiz의 '알 수 없는 앱 설치'를 허용해야 합니다"
 
-# 2) 알림 리스너 권한 (수신 알림 → [sense:phone])
+# 2) 알림 리스너 권한 (허용 앱의 수신 알림을 기기에 저장)
 say "알림 접근 권한 부여"
 adb shell cmd notification allow_listener "$LISTENER" || true
 if adb shell settings get secure enabled_notification_listeners | tr ':' '\n' | grep -qi "$PKG"; then
@@ -110,7 +110,7 @@ say "완료"
 cat <<EOF
 폰에서 'IndieBiz Phone Agent' 앱을 열기만 하면 됩니다.
 앱이 포그라운드로 뜨면 백엔드(:8765)가 자동 기동되어, 폰이 자체 IBL 엔진으로
-앱모드·실제 액션·[sense:phone] 알림을 서빙합니다. (별도 '시작' 버튼 없음)
+앱 모드와 기기 액션을 제공하며, 허용 앱의 알림을 기기에 저장합니다. (별도 '시작' 버튼 없음)
 ※ 키를 새로 주입했다면, 앱 force-stop 후 다시 열어야 새 키가 로드됩니다.
 
 확인:  adb forward tcp:8788 tcp:8765 \\

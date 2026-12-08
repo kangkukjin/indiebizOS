@@ -15,6 +15,24 @@ USB 물리 접근으로 전달하며 허브 로그인 비밀번호는 요구하�
 폰 자체 IBL 엔진을 사용할 수 있다. 새 실행은 info의 `execution_contract:1`과 ops를 확인한다.
 여러 등록에 같은 별칭이 남아 있으면 현재 활성 등록의 device_id를 사용한다.
 
+### 등록 기기의 알림 조회
+
+“내가 들고 다니는 기기”는 하드웨어 기억의 기기 낱장에서 찾고, 위 등록 목록에서 그 기기의 활성 device_id를 확인해 `$device`로 넘긴다. 다음 예는 컴패니언이 허용 앱에서 저장한 가장 최근 알림의 시각만 돌려준다.
+
+```ibl
+#!ibl edition=2
+$program="""import os
+from phone_notifications import recent
+assert os.environ.get("INDIEBIZ_PROFILE") == "phone"
+rows = recent(limit=1)
+result = {"posted_at": rows[0]["posted_at"] if rows else None}
+"""
+$r=[limbs:guestpc]{op:"python",limb:$device,code:$program,timeout:25,wait:30}
+return $r.result.value
+```
+
+앱 하나만 조회하려면 `recent(limit=1, pkg="앱 패키지명")`으로 범위를 지정한다. 알림 내용을 요청받으면 필요한 필드(`title`, `body`)만 결과에 담는다. 수신 시각은 밀리초 단위이며 빈 결과는 읽어 온 기록이 없다는 뜻이다. 새 알림을 수집하려면 해당 기기에서 컴패니언의 알림 접근 권한과 대상 앱의 수집 설정이 켜져 있어야 한다.
+
 ### 앱 모드의 폰 컨트롤
 
 `폰 컨트롤`에서 대상 폰을 선택하면 음량·배터리·기기 정보를 조회한다.

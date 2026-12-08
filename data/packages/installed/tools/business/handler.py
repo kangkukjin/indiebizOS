@@ -183,8 +183,7 @@ def _badge(is_nb, level, rating) -> str:
 
 
 def _is_phone_feed(content: str) -> bool:
-    """폰 컴패니언 텔레메트리 피드(알림/위치/걸음 NIP-17 DM)인지 — 인간 대화가 아니므로 메신저에서 제외.
-    (이 신호는 sense:phone 파이프라인이 소비한다.)"""
+    """폰 컴패니언 텔레메트리 피드(알림/위치/걸음 NIP-17 DM)인지 — 인간 대화가 아니므로 메신저에서 제외."""
     c = (content or "").lstrip()
     if not c.startswith("{"):
         return False

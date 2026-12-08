@@ -76,11 +76,10 @@ AND 조합을 지원한다. 날짜는 YYYY-MM-DD 또는 YYYY/MM/DD이며 after�
 - **기본 릴레이**: wss://relay.damus.io, wss://relay.nostr.band, wss://nos.lol, wss://relay.primal.net, wss://nostr.wine
 - **기본 켜짐(2026-07-28)**: nostr 채널 스위치의 기본값이 꺼짐이라 설정할 게 없는데도 DM **수신만** 조용히 멈춰 있었다 → 기본 켜짐으로. 스위치가 여닫는 것이 *수신*임을 UI 문구에도 명시(발신은 스위치와 무관).
 
-### 폰 컴패니언 피드 (한방향 센서, 대화 채널과 분리)
-폰의 네이티브 컴패니언 앱(`phone-companion/`, NotificationListenerService)이 알림을 전송:
-- **수신/저장**: `backend/services/phone_notifications.py` → `data/phone_notifications.db` (대화용 channel_poller와 분리된 한방향 피드)
-- **인가**: `data/phone_agent.json`의 pubkey만 수용, 그 외 발신자 무시
-- **조회**: `[sense:phone]{op: notifications}` 또는 `/phone/notifications` API — "지금 폰에 연락 오나"의 정답 소스
+### 등록된 Android 기기의 알림과 감각
+
+컴패니언은 사용자가 알림 접근을 허용하면 지정 앱의 알림을 기기의 `signals/notifications.jsonl`에 저장한다. 휴대 중인 기기는 하드웨어 기억에서 찾아 등록된 기기 ID를 지정한다. 허브는 그 기기의 원격 Python으로 기록을 읽고, 가계부는 결제 알림을 별도로 동기화한다. [원격폰 가이드](../guides/remote_phone.md#등록-기기의-알림-조회)
+
 - **위치**: `[sense:here]`(지표어 — 모든 몸) — 상시 수집 폐기, 물을 때 1회 능동 조회. 폰=fused GPS ±수십 m / 데스크탑 사다리(2026-08-06)=선언 위치(`data/body_location.json`, 고정 몸 정답) > OS 위치서비스(WiFi AP 지문 수십~수백 m, 랩탑 정답 — macOS CoreLocation·Windows GeoCoordinateWatcher·Linux GeoClue, 권한거부=조용히 폴백) > IP 지오(도시 수준, ISP 등록지라 틀릴 수 있음) + 움직임-증거 캐시(네트워크 지문). source=gps|declared|wifi|ip. 걸음수 수집은 폐기됨(2026-06-12).
 - **카메라**: `[sense:see]`(phone_only) — 온디맨드 촬영(Camera2 정지캡처→폰 jpg, 3A 수렴). facing=back/front.
 - **듣기**: `[sense:listen]{path, op: transcribe|analyze|inspect}`는 파일 전사·내용 이해·신호 검사. path 없이 transcribe/record는 기존 몸의 마이크 받아쓰기/녹음(폰 녹음 파일은 폰에 남음). 파일 처리는 FFmpeg가 있는 몸에서 실행한다.

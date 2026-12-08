@@ -51,13 +51,13 @@ STEP_SCHEMA = {
     "type": "object",
     "properties": {
         "branch": {"type": "string",
-                   "description": "길의 이름. 차트에 이미 있는 길이면 그 번호(길2)로 적어도 된다"},
+                   "description": "길 이름. 번호(길2)는 현재 턴의 차트에 이미 있는 길에만 쓴다. 앞 턴에서 이어온 길은 이름으로 쓴다."},
         "judgment": {"type": "string",
                      "description": "이 관측으로 내린 판단. 이 길을 가는 이유 또는 닫는 이유"},
         "state": {"type": "string", "enum": ["going", "closed"],
                   "description": "going=이 길을 간다(기본) · closed=이 길을 닫는다"},
         "reopen": {"type": "string",
-                   "description": "닫을 때, 무엇이 확인되면 다시 여는가. 없으면 비운다"},
+                   "description": "state=closed인 길을 다시 열 조건. 진행 중인 길의 다음 확인은 progress에 쓴다."},
         "others": {
             "type": "array",
             "items": {"type": "object",
@@ -81,6 +81,13 @@ HISTORICAL_CONTEXT = (
 )
 
 
+CORRECTION_GUIDE = (
+    "정정 뒤 설명·재계산으로 요청이 끝나면 달라진 결론을 답한다. 원문 인용이나 새 관측에 필요한 자료만 연다. "
+    "후속 작업에 정정한 판단을 인계할 때는 chart.judgment에 다시 계산한 값이나 달라진 비교와 "
+    "유지되거나 뒤집힌 결론을 함께 적고, progress에는 아직 열린 질문을 적는다. "
+)
+
+
 def executor_guide(research):
     """실행자 명령에 싣는 차트 안내. 연구 자료실이 붙은 턴은 판단을 연구 질문에 적으므로 읽는 법만 알린다.
 
@@ -101,8 +108,8 @@ def executor_guide(research):
             "걸음은 쌓이므로 같은 길에 다시 적어도 앞선 걸음이 남는다. "
             "도구 호출 대상은 다음 판단에 필요한 미확인 자료로 좁힌다. 이미 확인한 결과는 재사용하고, 남은 독립 조회만 묶는다. "
             "닫은 길은 모든 조회 대상에서 빼고, 다시 열 조건이 확인됐을 때만 다시 연다. "
-            "정정은 해당 길에만 걸음을 더하고 다른 길의 근거는 그대로 쓴다. "
-            "권받은 접근과 다른 방법으로 하기로 했으면 그것도 선택이다. 마지막 점검을 지난 뒤라도 고른 방법과 이유를 걸음으로 적는다. "
+            + CORRECTION_GUIDE
+            + "권받은 접근과 다른 방법으로 하기로 했으면 그것도 선택이다. 마지막 점검을 지난 뒤라도 고른 방법과 이유를 걸음으로 적는다. "
             + read + " 예정된 checkpoint에 함께 적어도 된다.")
 
 
@@ -112,7 +119,8 @@ def execute_guide(research=False):
     return ("다음 행동이 분명하면 바로 진행한다. 관측으로 선택이 갈리면 reframe(kind=chart)에 "
             "대상·이미 한 행동(evidence), 선택 이유(chart.branch, chart.judgment), "
             "누가 무엇을 기다리며 어떤 확인이 오면 진행할지(progress)를 한 걸음으로 남긴다. "
-            "같은 턴은 reframe(kind=chart)로 읽는다. 후속 답은 현재 대화와 정정을 먼저 보고, "
+            + CORRECTION_GUIDE
+            + "같은 턴은 reframe(kind=chart)로 읽는다. 후속 답은 현재 대화와 정정을 먼저 보고, "
             "빠진 판단이 필요하면 원래 에피소드의 self:body trajectory trace에서 문제공간차트 원문을 연다. "
             "후속 답의 값과 승인은 바로 앞 질문이 지정한 대상과 행동에 적용한다. 이미 마친 일은 이어서 다시 실행하지 않는다. "
             "다른 대상에 새 값을 적용하거나 외부에 알리려면 그 대상에 대한 근거와 요청을 각각 확인한다. "
@@ -710,15 +718,25 @@ def digest(text, limit=DIGEST_CHARS):
     arrival = max((i for i, (kind, _) in enumerate(blocks) if kind.startswith("도착")), default=None)
     ending = max((i for i, (kind, _) in enumerate(blocks) if kind == ENDING_HEAD), default=None)
 
+    judgments = {}
+
     def one_line(index):
         kind, block = blocks[index]
         first, _, rest = block.partition("\n")
         if kind.startswith("의식의 지도"):
             verdict = next((line.strip() for line in rest.splitlines() if line.startswith("   판정:")), "")
             first += " " + verdict if verdict else ""
+        elif kind.startswith("길") and first.endswith("]") and rest.startswith("   본 것: "):
+            # 긴 걸음은 머리에 길 번호만 있다. 양쪽 경계가 분명할 때만 원문의 판단을 요약한다.
+            judgment_marker, next_marker = "\n   판단: ", "\n   다음: "
+            if rest.count(judgment_marker) == rest.count(next_marker) == 1:
+                _, _, tail = rest.partition(judgment_marker)
+                judgment, boundary, _ = tail.partition(next_marker)
+                if boundary:
+                    judgments[index] = " 판단: " + _clip(judgment, 140)
         return first if len(first) <= 320 else first[:320] + "…"
 
-    def build(whole_map):
+    def build(whole_map, lines):
         parts = [top, "(이 턴의 길 기록을 줄인 글이다. 닿은 곳과 길의 상태를 먼저 싣고, 지나온 걸음은 기록마다 머리 한 줄로 "
                       "실었다. 뺀 기록은 없다.)"]
         if arrival is not None:
@@ -730,10 +748,21 @@ def digest(text, limit=DIGEST_CHARS):
             parts += ["", state]
         if whole_map and last_map is not None:
             parts += ["", "## 의식이 마지막으로 다시 꼽은 길 (원문)", blocks[last_map][1]]
-        parts += ["", STEPS_TITLE] + [one_line(i) for i in range(len(blocks))]
+        parts += ["", STEPS_TITLE, *lines]
         return "\n".join(parts).strip()
 
-    out = build(True)
+    lines = [one_line(i) for i in range(len(blocks))]
+    whole_map = True
+    out = build(whole_map, lines)
     if len(out) > limit:
-        out = build(False)
-    return out if len(out) <= limit else out[:limit] + f"…(+{len(out) - limit}자. 전문은 그 턴의 문제공간차트 문서)"
+        whole_map = False
+        out = build(whole_map, lines)
+    if len(out) > limit:
+        return out[:limit] + f"…(+{len(out) - limit}자. 전문은 그 턴의 문제공간차트 문서)"
+    # 남은 예산에 최근 판단부터 싣는다. 기존 도착·지도·걸음 머리의 자리를 지킨다.
+    remaining = limit - len(out)
+    for index, summary in reversed(judgments.items()):
+        if len(summary) <= remaining and len(lines[index]) + len(summary) <= 320:
+            lines[index] += summary
+            remaining -= len(summary)
+    return build(whole_map, lines)

@@ -455,3 +455,24 @@ def test_digest_for_another_turn_leads_with_where_it_ended_and_drops_no_record()
     assert steps[1].endswith("판정: KEEP — 이유 1") and steps[12].startswith("13. [도착 · 최종 답변]")
     assert digest(chart.render(budget=1)[:500]) == chart.render(budget=1)[:500].strip()   # 짧은 글은 그대로
     assert digest("꼴이 없는 글 " * 2000).startswith("(앞부분 생략)")
+
+
+def test_handoff_keeps_corrected_judgment_when_evidence_is_long():
+    chart = Chart()
+    decisions = [
+        "격차가 4점에서 2점으로 줄었다. A가 여전히 앞선다.",
+        "누락분 반영 뒤 A가 1점 뒤진다. 앞선 순위가 뒤집혔다.",
+    ]
+    for decision in decisions:
+        chart.add_step({"branch": "점수 비교", "judgment": decision},
+                       "집계표에서 확인한 항목. " * 100, "동점 처리 기준을 확인한다.")
+    chart.add_step({"branch": "점수 비교", "judgment": "추가 조회가 필요하다."},
+                   "자료에서 인용함\n판단: 인용문에 들어 있는 다른 사람의 판단", "출처 확인")
+    full = chart.render({})
+    short = digest(full, limit=900)
+    assert len(full) > 900 and all(decision in short for decision in decisions)
+    assert "인용문에 들어 있는" not in short
+    assert "판단: 인용문에 들어 있는" in full
+    tight = digest(full, limit=len(short) - len(" 판단: " + decisions[0]))
+    assert decisions[1] in tight and decisions[0] not in tight
+    assert "1. [길1 점수 비교]" in tight and "3. [길1]" in tight

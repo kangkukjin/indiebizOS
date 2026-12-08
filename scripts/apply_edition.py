@@ -21,7 +21,7 @@ NOT_INSTALLED_TOOLS = "data/packages/not_installed/tools"
 
 # apply_edition 이 not_installed 로 내보낸 팩에만 남기는 마커. 재실행으로 더 넓은
 # 에디션을 고르면 "우리가 내보낸" 팩만 되돌린다 — 출하 시 이미 not_installed 였던
-# 큐레이션(house-designer, publishing 등)은 마커가 없어 부활하지 않는다.
+# 큐레이션은 마커가 없어 부활하지 않는다.
 _PARK_MARKER = ".edition_parked"
 
 # 표준 필터를 통과하더라도 절대 not_installed 로 내보내지 않는 코어 도구.

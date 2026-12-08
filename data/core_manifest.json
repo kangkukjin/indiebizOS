@@ -26,7 +26,6 @@
         "freelance-services",
         "guest-helper",
         "health-record",
-        "house-designer",
         "ibl-core",
         "investment",
         "kosis",
@@ -80,7 +79,6 @@
       "ai_tips_storage.py",
       "ai_trend_publish.py",
       "android_control.py",
-      "arch_render_cli.py",
       "arxiv최신피드.py",
       "blog3d_gltf.py",
       "capability_age.py",
@@ -176,6 +174,7 @@
   },
   "retired": {
     "packages.tools": [
+      "house-designer",
       "nodejs",
       "publishing",
       "python-exec",
@@ -190,6 +189,7 @@
     "scripts": [
       "ai_tips_search.py",
       "ai_tips_sources.py",
+      "arch_render_cli.py",
       "json원장.py",
       "judgment_idioms.py",
       "test_judgment_idioms.py",

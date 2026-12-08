@@ -151,7 +151,7 @@ def execute(tool_input: dict, context):
 | `data/ibl_nodes_src/<node>.yaml` | **코어 어휘** — 기능어(`self`·`others`·`table`)와 패키지에 묶이지 않는 액션 |
 | `<패키지>/ibl_actions.yaml` | **패키지 어휘** — 그 패키지가 가져오는 낱말. 능력 자기완결화: 설치하면 어휘가 따라 들어오고 제거하면 따라 나간다 |
 
-빌드가 둘을 합쳐 `data/ibl_nodes.yaml`(런타임 캐시)과 각 `tool.json` 을 만든다. 패키지 fragment 는 두 형식을 받는다 — 단일 노드 `{node: <이름>, actions: {...}}`, 다중 노드 `{nodes: {<노드>: {actions: {...}}}}`. 템플릿은 `data/packages/installed/tools/house-designer/ibl_actions.yaml`.
+빌드가 둘을 합쳐 `data/ibl_nodes.yaml`(런타임 캐시)과 각 `tool.json` 을 만든다. 패키지 fragment 는 두 형식을 받는다 — 단일 노드 `{node: <이름>, actions: {...}}`, 다중 노드 `{nodes: {<노드>: {actions: {...}}}}`. 템플릿은 `data/packages/installed/tools/books/ibl_actions.yaml`.
 
 > 옛 판(2026-05-28)은 "패키지 폴더에 `ibl_actions.yaml` 을 두지 않는다"고 적고 있었다 — 그 규약은 능력 자기완결화로 뒤집혔다. 지금 코어 src 에 넣어야 하는 것은 *패키지가 없어도 존재해야 하는 낱말*뿐이다.
 
@@ -274,7 +274,7 @@ python3 scripts/build_ibl_nodes.py --check  # 삼각 검증 + 파생물 신선�
 ---
 
 <!-- IBL_STATS:START -->
-## 현재 보유한 도구 패키지 (47개 — 빌드 파생)
+## 현재 보유한 도구 패키지 (46개 — 빌드 파생)
 
 **op 분기 33 패키지** (2026-05-28 dispatcher 표준화 — 모두 모듈 레벨 `_OP_DISPATCHERS` dict 노출, `build_ibl_nodes.py --check` 가 AST 정확 비교): android · blog · books · browser-action · bulletin · business · cctv · community-portal · computer-use · context7 · culture · entity-lookup · family-news · finance-record · guest-helper · health-record · investment · lecture_workspace · location-services · media_producer · memory · music-player · notebook · pc-manager · public-files · radio · real-estate · record-ops · study · system_essentials · web · web-builder · youtube. (전체 op 분기 액션은 **86개** — 그중 일부는 backend-native 라우팅이라 패키지 밖: `others:board/feed/follow/nostr` · `self:goal/manage_events/output/package/switch/trigger/workflow` · `sense:world`.)
 
@@ -307,7 +307,6 @@ python3 scripts/build_ibl_nodes.py --check  # 삼각 검증 + 파생물 신선�
 | freelance-services | 외주 서비스 | 외주 서비스 상품과 프리랜서 전문가를 검색합니다. |
 | guest-helper | Guest Helper | 등록 손발 — `[self:limb]{op}`로 발급·등록 관리, `[limbs:guestpc]{op}`로 실행. PC 헬퍼는 셸·파일·화면 공유·작업, Android 어댑터는 폰 IBL 실행. 장치가 허브로 아웃바운드 연결 |
 | health-record | Health Record Manager | 건강 정보 기록/관리 (혈압, 혈당, 체중, 증상, 투약) |
-| house-designer | House Designer | 대화형 집 설계 도구. 다각형 방, 재질, 구조 요소(기둥/보), 다중 지붕, 필로티, 건물 프로파일, 계단(직선/L자/U턴/나선형/Winder |
 | ibl-core | IBL Core | IBL 핵심 도구 |
 | investment | Investment | 한국/미국 주가, 재무제표, 공시, 뉴스, 암호화폐 분석 |
 | kosis | KOSIS | 통계청 KOSIS API 국가통계 조회 |

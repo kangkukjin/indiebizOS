@@ -8,6 +8,7 @@ python-pptx
 lxml
 numpy>=1.20.0
 openpyxl
+ezdxf
 curl_cffi
 pytest
 pytest-xdist==3.8.0
@@ -29,9 +30,6 @@ pyautogui
 pyobjc-framework-Quartz; sys_platform == "darwin"
 pyobjc-framework-ApplicationServices; sys_platform == "darwin"
 pyobjc-framework-Vision; sys_platform == "darwin"
-
-# data/packages/installed/tools/house-designer/requirements.txt
-ezdxf
 
 # data/packages/installed/tools/investment/requirements.txt
 finance-datareader>=0.9.50

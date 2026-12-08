@@ -32,7 +32,7 @@ python scripts/build_ibl_nodes.py
 
 패키지가 소유하는 액션은 이제 이 중앙 소스가 아니라 **패키지 폴더 자신**에 정의할 수 있다:
 `data/packages/installed/tools/<pkg>/ibl_actions.yaml`(단일노드 `{node, actions}` 또는 다중노드 `{nodes: {...}}` 형식,
-템플릿=`data/packages/not_installed/tools/house-designer/ibl_actions.yaml`).
+템플릿=`data/packages/installed/tools/books/ibl_actions.yaml`).
 
 `build_ibl_nodes.py`가 **중앙 7파일 + 설치된 패키지들의 fragment**를 병합해 `ibl_nodes.yaml`을 만든다
 (`collect_package_fragments`→`merge_fragments`→fragment가 있으면 `serialize_nodes_document`로 재직렬화,

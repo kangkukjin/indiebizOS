@@ -297,7 +297,7 @@ def derive_shell_shadow(data: dict) -> dict:
 # === 능력 자기완결화 (Phase 0): 설치된 패키지의 어휘 fragment 병합 ===
 # 각 패키지가 자기 폴더에 `ibl_actions.yaml`({node, actions})을 두면 빌드가 흡수한다.
 # 설치된 fragment 가 하나도 없으면 출력은 기존 텍스트와 바이트 동일(안전 착지).
-# 형식 템플릿: data/packages/not_installed/tools/house-designer/ibl_actions.yaml
+# 형식 템플릿: data/packages/installed/tools/books/ibl_actions.yaml
 
 def collect_package_fragments(root: Path, yaml_mod) -> tuple[list, list]:
     """설치된 패키지들의 ibl_actions.yaml 수집.

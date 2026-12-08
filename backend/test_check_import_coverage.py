@@ -8,14 +8,11 @@ import boot_paths  # noqa: F401
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize(("runtime_path", "module"), [
-    ("backend/services/phone_native_control.py", "indiebiz_android"),
-    ("data/packages/installed/tools/house-designer/render_blender.py", "bpy"),
-    ("data/packages/installed/tools/house-designer/render_blender.py", "mathutils"),
-])
 @pytest.mark.parametrize("statement", ["import {module}", "from {module} import call"])
 def test_external_runtime_exemption_is_file_scoped(
-        tmp_path, monkeypatch, runtime_path, module, statement):
+        tmp_path, monkeypatch, statement):
+    runtime_path = "backend/services/phone_native_control.py"
+    module = "indiebiz_android"
     monkeypatch.syspath_prepend(str(ROOT / "scripts"))
     import check_import_coverage as audit
 

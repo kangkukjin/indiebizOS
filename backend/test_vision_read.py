@@ -47,5 +47,16 @@ def test_unreadable_image_is_not_a_quality_verdict(gv, tmp_path, monkeypatch, co
     assert 'score' not in result and 'passed' not in result
 
 
+def test_archviz_criteria_chain_loads(gv):
+    draft, err = gv._load_criteria("archviz_draft")
+    assert err is None and "초안" in draft["intro"] and 5 <= len(draft["checks"]) <= 8
+    prop, err = gv._load_criteria("archviz")
+    assert err is None and len(prop["checks"]) > len(draft["checks"]) and "제안" in prop["intro"]
+    final, err = gv._load_criteria("archviz_final")
+    assert err is None and len(final["checks"]) > len(prop["checks"]) and "최종" in final["intro"]
+    # 초안 채점표는 세부 사실감을 감점하지 말라고 판정기에 말한다 — ep2910 의 이진 "없음" 반복이 여기서 끝난다
+    assert "감점하지" in draft["intro"]
+
+
 if __name__ == '__main__':
     raise SystemExit(pytest.main([__file__]))

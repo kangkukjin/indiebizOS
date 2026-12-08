@@ -453,7 +453,6 @@ data/task_cancellations/
 
 # 렌더 자산 캐시(Poly Haven CC0 원본, 2026-09-06) — 언제든 다시 받을 수 있는 파생물.
 # 현재 1.2GB(모델 892M·텍스처 205M·HDRI 159M)라 저장소에 들어가면 안 된다.
-# 다시 채우기: python3 data/packages/installed/tools/house-designer/render_assets.py
 data/render_assets/
 
 # 외부 재기동 제어 상태/로컬 소유 인증 토큰

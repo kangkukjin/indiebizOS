@@ -6,6 +6,8 @@ python-pptx
 lxml
 numpy>=1.20.0
 openpyxl
+# DXF 도면 읽기·물량 산출
+ezdxf
 curl_cffi
 # 도구 개발 및 기본 회귀에도 필요
 pytest

@@ -156,17 +156,17 @@ def execute(tool_input, context):
 
 
 def test_B55_1_live_registry_has_no_undeclared_writers():
-    """실물 census: 쓰기 원시에 닿는 scalar/items 액션은 전부 선언을 갖는다(arch_create·modify 포함)."""
+    """실물 census: 쓰기 원시에 닿는 scalar/items 액션은 전부 선언을 갖는다."""
     import yaml
     data = yaml.safe_load((_ROOT / "data" / "ibl_nodes.yaml").read_text(encoding="utf-8"))
     issues, unresolved = validate_side_effect_honesty(data, _ROOT)
     assert issues == [], issues
     assert unresolved == [], unresolved
-    arch = data["nodes"]["engines"]["actions"]
-    assert arch["arch_create"]["side_effect"] is True and arch["arch_modify"]["side_effect"] is True
     from ibl_safety import is_side_effect
-    assert is_side_effect(arch["arch_create"]) and is_side_effect(arch["arch_modify"])
-    assert not is_side_effect(arch["arch_list"])
+    for node in data["nodes"].values():
+        for action in node["actions"].values():
+            if action.get("returns") == "scalar" and "side_effect" in action and not action.get("ops"):
+                assert is_side_effect(action) == action["side_effect"]
 
 
 def test_B55_1_gate_flags_undeclared_writer(tmp_path, monkeypatch):

@@ -1,5 +1,5 @@
 task_kinds:
-  newspaper: "tool_newspaper:task_status"   # ③ 접수증 어댑터 — [self:task] 가 적재
+  newspaper: "tool_newspaper:task_status"   # 기발급 접수증 조회 — [self:task] 가 적재
 
 nodes:
   sense:
@@ -89,7 +89,7 @@ nodes:
             - - query
               - queries
         lands_on: hub
-        path_audited: {at: "2026-11-23", impl: "194aed1d8b212672"}  # 회원은 member_web으로 먼저 분기한다. 정적 상태·브라우저 복구·캐시 판정 변경은 소유자 수집 경로에 한정된다.
+        path_audited: {at: "2026-12-08", impl: "21e9429e5426a696"}  # 회원은 member_web으로 먼저 분기한다. 소유자용 신문 발행 분기를 제거한 뒤에도 search·crawl은 같은 회원 경로를 쓴다.
         aliases:
           limit: [count, display, page_size, max_results]
           # ★max_results 는 정본이 아니다(check_param_canon) — 이 액션의 기존 정본 count 로 흡수
@@ -176,7 +176,7 @@ nodes:
               url: Text
               items: List<Record>
         lands_on: hub
-        path_audited: {at: "2026-11-23", impl: "194aed1d8b212672"}  # 회원은 member_web으로 먼저 분기한다. 정적 상태·브라우저 복구·캐시 판정 변경은 소유자 수집 경로에 한정된다.
+        path_audited: {at: "2026-12-08", impl: "21e9429e5426a696"}  # 회원은 member_web으로 먼저 분기한다. 소유자용 신문 발행 분기를 제거한 뒤에도 search·crawl은 같은 회원 경로를 쓴다.
         returns: items
         side_effect: false   # 세션 상태·원문 캐시·임시 PDF만 쓴다
         fixture: '[sense:crawl]{url: "https://example.com"}'
@@ -286,33 +286,6 @@ nodes:
         - RSS
         - 구독
         - 새 글
-  engines:
-    actions:
-      # 신문 발행 — 옛 engines:newspaper(수집+조립+브라우저 열기 박제, 은퇴)와 다른 개념:
-      # 현행 '판(edition) 3파일' 모델(newspaper_guide.md)을 한 액션으로 결정화.
-      # 배경: 발행 로직이 데스크탑 계기 React 코드에만 살아 원격/폰 버튼이 시스템 AI
-      # 자연어 위임으로 우회(무시되면 끝)하던 것을 결정론 경로로 교체(2026-07-23).
-      newspaper:
-        returns: effect
-        runs_on: pc_only
-        # 2026-08-15 조합성 재점검 2차: 스위치화(사전 퇴거) — 실체는 gnews 팬아웃 오케스트레이션
-        # +조판 템플릿(낱말 아닌 문장). 신문 계기 발행 버튼([engines:newspaper]{}@hub)이 유일한
-        # 살아있는 호출자라 레지스트리·핸들러는 유지, 에이전트 카탈로그에서만 숨김.
-        prompt_hidden: true
-        description: 신문 발행 — 서버 설정(제호·키워드)의 키워드로 gnews 팬아웃+경량 편집장 편성 후 판(json/md/html)+날짜 아카이브를 저장. 파라미터 없이 호출 가능, 기본 백그라운드(즉시 반환, ~1분) — wait:true=동기. 신문 계기·뷰어가 저장된 판을 읽어 표시.
-        group: media_produce
-        target_description: 전부 선택 — keywords(키워드 목록, 리스트 또는 쉼표 구분·미지정 시 서버 설정 outputs/newspaper_config.json), title(제호), sources(기본 "gnews,guardian"), wait(true=동기 발행·완료까지 블로킹). 기본은 백그라운드 시작 후 즉시 반환(queued) — 진행 상태는 앱모드 outputs/newspaper_publish_state.json.
-        router: handler
-        params:
-          keywords: ["string", "array"]   # 구현 _parse_keywords 가 리스트를 먼저 받는다
-        tool: publish_newspaper
-        implementation: tool_newspaper.py — handler 의 gnews 배치 경로([sense:search]{source:"gnews"} 의 queries 팬아웃 — RSS 병렬+편집장 일괄 curate+가디언 합류) 재사용 → query 태그로 섹션 조립(핫토픽 맨 앞) → JSON(데스크탑 카드 그리드)/MD(폰·원격 뷰어)/HTML(공유)+newspaper_archive/ 날짜본 저장. 설정 파일 없으면 기본값(청주 데일리·12키워드) 결정화.
-        keywords:
-        - 신문
-        - 신문 발행
-        - 새 신문
-        - 발행
-        - 뉴스 신문
   limbs:
     actions:
       launch:
@@ -373,7 +346,7 @@ tool_json:
   header:
     id: web
     name: Web Tools
-    description: 웹 검색 및 크롤링 도구. 통합 검색(DDGS/네이버/Google 웹·뉴스/Hacker News/가디언 — source 분기), 웹페이지 텍스트 추출, 신문 발행, 즐겨찾기 사이트 관리 기능을 제공합니다. 정보 수집, 뉴스
+    description: 웹 검색 및 크롤링 도구. 통합 검색(DDGS/네이버/Google 웹·뉴스/Hacker News/가디언 — source 분기), 웹페이지 텍스트 추출, 즐겨찾기 사이트 관리 기능을 제공합니다. 정보 수집, 뉴스
       모니터링, 웹 리서치에 활용.
     version: 1.3.0
   tools:
@@ -595,43 +568,6 @@ tool_json:
           default: false
       required:
       - url
-  - name: publish_newspaper
-    description: '신문 발행 — 판(edition) 3파일을 앱모드 outputs/ 에 저장합니다.
-
-
-      ## 흐름
-
-      - 서버 설정(newspaper_config.json)의 제호·키워드 로드 (없으면 기본값 결정화)
-
-      - gnews 배치 팬아웃 1회 (search{source:gnews} 경로 — 핫토픽 headlines + 키워드별, 경량 편집장 curate 7, 가디언 합류)
-
-      - 판 조립 → newspaper_current.json(데스크탑)/md(뷰어)/html(공유) + newspaper_archive/ 날짜본
-
-
-      ## 사용 시점
-
-      - "신문 발행해줘", 신문앱 새 신문 발행 버튼 — 파라미터 없이 호출하면 서버 설정대로.
-
-
-      ## 다른 도구와의 관계
-
-      - 개별 뉴스 검색: search{source:gnews} / 발행된 판 읽기: 파일 읽기(newspaper_current.md)'
-    input_schema:
-      type: object
-      properties:
-        keywords:
-          # type 은 액션 params 블록이 단일 소스(string|array)
-          description: 섹션 키워드 목록 (쉼표/개행 구분, JSON 리스트도 허용). 미지정 시 서버 설정(newspaper_config.json).
-        title:
-          type: string
-          description: 제호 (미지정 시 서버 설정, 기본 "청주 데일리").
-        sources:
-          type: string
-          description: 큐레이션 소스 (기본 "gnews,guardian" — 영어 키워드에 가디언 합류, "gnews"만 주면 끔).
-        wait:
-          type: boolean
-          description: true면 동기 발행(완료까지 ~1분 블로킹). 기본 false=백그라운드 시작 후 즉시 반환, 진행은 outputs/newspaper_publish_state.json.
-      required: []
   - name: launch_sites
     description: '즐겨찾기 사이트 런처(대시보드) 및 관리.
 

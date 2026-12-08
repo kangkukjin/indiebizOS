@@ -266,18 +266,19 @@ def test_newspaper_adapter_reads_state_file(monkeypatch, tmp_path):
         sys.path.insert(0, str(pkg))
     tn = importlib.import_module("tool_newspaper")
     monkeypatch.setattr(tn, "_outputs_dir", lambda: tmp_path)
+    from restart_protocol import atomic_json
     from datetime import datetime, timedelta
     now = datetime.now().isoformat()
-    tn._write_state(tmp_path, {"status": "building", "started_at": now, "task_id": now})
+    atomic_json(tmp_path / tn.STATE_FILE, {"status": "building", "started_at": now, "task_id": now})
     assert tn.task_status(T.ref("newspaper", now))["state"] == "running"
     assert tn.task_status(T.ref("newspaper", "other"))["state"] == "unknown"
     old = (datetime.now() - timedelta(seconds=999)).isoformat()
-    tn._write_state(tmp_path, {"status": "building", "started_at": old, "task_id": old})
+    atomic_json(tmp_path / tn.STATE_FILE, {"status": "building", "started_at": old, "task_id": old})
     assert tn.task_status(T.ref("newspaper", old))["state"] == "interrupted"
-    tn._write_state(tmp_path, {"status": "done", "started_at": now, "task_id": now, "message": "ok"})
+    atomic_json(tmp_path / tn.STATE_FILE, {"status": "done", "started_at": now, "task_id": now, "message": "ok"})
     v = tn.task_status(T.ref("newspaper", now))
     assert v["state"] == "succeeded" and v["result"]["message"] == "ok"
-    tn._write_state(tmp_path, {"status": "error", "started_at": now, "message": "bad"})   # 옛 기록(task_id 없음)은 started_at 으로 맞춘다
+    atomic_json(tmp_path / tn.STATE_FILE, {"status": "error", "started_at": now, "message": "bad"})   # 옛 기록(task_id 없음)은 started_at 으로 맞춘다
     assert tn.task_status(T.ref("newspaper", now))["state"] == "failed"
 
 

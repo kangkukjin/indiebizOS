@@ -1522,6 +1522,14 @@ python_libraries:
   registered_at: '2026-09-05T13:46:00'
   registration_updated_at: '2026-11-03T08:03:26.940105+00:00'
   timeout: 900
+신문발행:
+  created_at: '2026-12-08T06:14:35.434950+00:00'
+  description: 신문 앱의 허브 발행 버튼. 설정한 제호와 키워드로 종합판 JSON·Markdown·HTML과 날짜별 아카이브를 저장한다.
+  file: newspaper_publish.py
+  interpreter: python
+  registered_at: '2026-12-08T06:14:35.434642+00:00'
+  registration_updated_at: '2026-12-08T06:14:35.434952+00:00'
+  timeout: 300
 압축:
   callable_contract:
     adapter:

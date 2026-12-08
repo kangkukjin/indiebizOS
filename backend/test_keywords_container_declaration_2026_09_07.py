@@ -12,9 +12,6 @@
 비용은 틀린 답이 아니라 **재타이핑**이다: 거절될 때마다 모델이 긴 content(강릉 보고서
 기억은 ~700자)를 통째로 다시 쳐서 keywords 표기만 바꿔 보냈다.
 
-부류 스윕에서 같은 모양이 하나 더 나왔다 — `publish_newspaper.keywords`
-(설명 "JSON 리스트도 허용", 구현 `_parse_keywords` 는 리스트를 먼저 받는데 타입은 string).
-
 실행: .venv/bin/python -m pytest -q backend/test_keywords_container_declaration_2026_09_07.py
 """
 import importlib.util
@@ -60,8 +57,7 @@ def test_gate_accepts_keyword_list():
 
 # ── ② 선언(단일 소스) ────────────────────────────────────────────────────
 def test_keyword_slots_declared_string_or_array():
-    for pkg, tool in (("memory", "memory_op"), ("web", "publish_newspaper")):
-        assert _props(pkg, tool)["keywords"].get("type") == ["string", "array"], (pkg, tool)
+    assert _props("memory", "memory_op")["keywords"]["type"] == ["string", "array"]
 
 
 def test_store_still_normalizes_both_notations():
@@ -69,9 +65,7 @@ def test_store_still_normalizes_both_notations():
     md = _load("_t_kwdecl_memory_db", os.path.join(_PKG, "memory", "memory_db.py"))
     assert md.normalize_keywords(["a", " b ", ""]) == "a, b"
     assert md.normalize_keywords("a, b") == "a, b"
-    np = _load("_t_kwdecl_newspaper", os.path.join(_PKG, "web", "tool_newspaper.py"))
-    assert np._parse_keywords(["a", "b"]) == ["a", "b"]
-    assert np._parse_keywords("a, b") == ["a", "b"]
+
 
 
 # ── ③ 부류 관문 — 사람이 고른 자리 대신 빌드가 잡는다 ────────────────────

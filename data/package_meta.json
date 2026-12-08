@@ -303,7 +303,6 @@
   "action_owner": {
     "engines:image_gemini": "media_producer",
     "engines:image_read": "media_producer",
-    "engines:newspaper": "web",
     "engines:render": "media_producer",
     "engines:web": "web-builder",
     "engines:web_component": "web-builder",

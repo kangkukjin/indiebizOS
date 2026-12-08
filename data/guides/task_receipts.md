@@ -17,12 +17,6 @@ $job = [self:script]{op: "run", id: "나레이션생성", args: {lecture_id: "x"
 $r = [self:task]{op: "wait", ref: $job.task_ref, timeout: 120}       # 끝나면 $r.result, 초과면 $r.timed_out == true(값 — 프로그램은 계속된다)
 $r.result                                                            # 다음 낱말에 값으로 잇는다
 ```
-```
-$a = [others:delegate]{agent_id: "조사", message: "…"}               # 접수증(kind: delegation)
-$b = [engines:newspaper]{}                                          # 접수증(kind: newspaper)
-$ra = [self:task]{op: "wait", ref: $a.task_ref, timeout: 240}; $rb = [self:task]{op: "wait", ref: $b.task_ref, timeout: 120}
-return {report: $ra.result, paper: $rb.result}                       # 둘을 기다려 합친다
-```
 - `status` 는 즉시 한 번 읽는다 — 실패한 작업도 **값**으로 답한다(`state: "failed"`, `failure`). 모르는 작업(`unknown`)만 호출 실패.
 - `wait` 는 유한(기본 60초·상한 240초). 세 갈래: 성공 → `result` · **시간 초과 → 값**(`timed_out: true`, 같은 ref 로 다시 `wait`) ·
   작업이 실패·취소·유실로 끝남 → 이 호출이 실패(`[catch]` 의 `$error.details.state`·`.failure`·`.task_ref` 로 사정을 읽는다).
@@ -41,7 +35,7 @@ return {report: $ra.result, paper: $rb.result}                       # 둘을 �
   "접수증을 받아 기다리는 프로그램"으로 나누면 이 문제가 생기지 않는다.
 - `cancel` 은 확인된 사실만 말한다 — **`state` 로 읽는다**. `cancelled`(멈춘 것을 확인) · `cancel_requested`(요청만 남음 — 같은 ref 로 `status`/`wait`) ·
   **이미 끝난 작업은 값**(그 종료 투영 그대로: `succeeded` 면 `result` 도 있다. 늦어서 취소하려는 순간 끝나 있는 것은 실패가 아니다) ·
-  살아 있는데 취소를 지원하지 않는 종류(렌더·신문·노트북)만 거절(`[catch]` 의 `$error.details.state` = 현재 상태).
+  살아 있는데 취소를 지원하지 않는 종류(렌더·노트북)만 거절(`[catch]` 의 `$error.details.state` = 현재 상태).
   지원: `script`(러너가 스크립트와 그 자손을 끝내고 `cancelled` 기록, 보통 1~2초)·`guestpc`(아직 안 가져간 명령)·`delegation`(개별 작업의 실행 종료 확인)·`ibl_run`(보존된 프로그램).
 ```
 $c = [self:task]{op: "cancel", ref: $job.task_ref}                     # 기다리다 늦은 일을 멈출 때

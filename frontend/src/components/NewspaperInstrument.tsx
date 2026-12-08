@@ -172,7 +172,7 @@ function loadKeywords(edKey: string): string[] {
 }
 
 // ── 서버 설정(제호·키워드) — outputs/newspaper_config.json 이 단일 소스 ─────────
-// [engines:newspaper](원격/폰 발행 버튼·자연어 발행)와 데스크탑 계기가 같은 설정을 읽고 쓴다 —
+// 등록 스크립트 신문발행(원격/폰 버튼)와 데스크탑 계기가 같은 설정을 읽고 쓴다 —
 // 어느 표면에서 발행해도 같은 신문(2026-07-23 localStorage → 서버 이전). localStorage 는
 // 서버 미응답 시 첫 렌더 폴백 캐시로만 유지.
 interface NewspaperConfig { [ed: string]: { title?: string; keywords?: string[] } }
@@ -667,7 +667,7 @@ export function NewspaperInstrument() {
     setTitle(localStorage.getItem(titleKey(key)) || editionOf(key).defaultTitle);
   }, [editionKey]);
 
-  // 서버 설정(단일 소스)을 로드해 로컬 캐시를 덮는다 — 원격/폰([engines:newspaper])에서 바뀐
+  // 서버 설정(단일 소스)을 로드해 로컬 캐시를 덮는다 — 원격/폰 신문 앱에서 바뀐
   // 키워드·제호가 데스크탑에도 반영. 파일 없으면(첫 발행 전) 로컬/기본값 유지.
   useEffect(() => {
     let alive = true;

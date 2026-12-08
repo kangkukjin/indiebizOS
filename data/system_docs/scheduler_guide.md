@@ -15,7 +15,7 @@ see_also: [architecture.md, communication.md, memory.md]
 > - `delegate_project` → `[others:delegate]{scope: "cross"}` (mode×scope 분기)
 > op 어휘는 `data/ibl_nodes_src/self.yaml`/`others.yaml` 의 `ops:`/params 참조.
 
-> **⚠️ 2026-06-04 trigger 생성 인터페이스 정리**: `[self:trigger]{op: "create"}`는 이제 `name`(트리거 이름) + `pipeline`(실행할 IBL 코드) 필수, schedule 타입이면 **표준 cron 문자열을 그대로** 받는다(`trigger_engine._cron_to_config`가 내부에서 calendar config로 해소). 예: `[self:trigger]{op: "create", name: "아침뉴스", type: "schedule", cron: "0 9 * * *", pipeline: "[engines:newspaper]"}`. cron 지원: 매일(`m h * * *`)·매주(`m h * * 요일`)·매월(`m h 일 * *`)·N시간 간격(`0 */N * * *`); 미지원 패턴은 명확한 에러 후 `config:{repeat,time,weekdays,...}` 직접 지정. get/update/delete 등은 `id`로 지정.
+> **⚠️ 2026-06-04 trigger 생성 인터페이스 정리**: `[self:trigger]{op: "create"}`는 이제 `name`(트리거 이름) + `pipeline`(실행할 IBL 코드) 필수, schedule 타입이면 **표준 cron 문자열을 그대로** 받는다(`trigger_engine._cron_to_config`가 내부에서 calendar config로 해소). 예: `[self:trigger]{op: "create", name: "아침기온", type: "schedule", cron: "0 9 * * *", pipeline: "[sense:weather]{city:\"청주\"}"}`. cron 지원: 매일(`m h * * *`)·매주(`m h * * 요일`)·매월(`m h 일 * *`)·N시간 간격(`0 */N * * *`); 미지원 패턴은 명확한 에러 후 `config:{repeat,time,weekdays,...}` 직접 지정. get/update/delete 등은 `id`로 지정.
 
 ## 개요
 사용자의 일정, 기념일, 반복 작업을 스케줄러에 등록하고 관리하는 도구입니다.
@@ -411,7 +411,7 @@ GET /scheduler/calendar/events/by-agent?project_id=투자&agent_id=researcher
 
 - **문장 자리의 이름은 `do`** (2026-08-15 통일): `trigger.pipeline`·`workflow.steps`·`schedule.pipeline`·`manage_events.event_action`·`delegate.steps` 가 전부 `do` 별칭을 흡수했다(핸들러 읽기키·저장 데이터 불변 — 기존 스케줄 무손상).
 - **반복·조건 달성형 요구("매일 아침 확인", "조건 충족까지")는 스케줄이 아니라 `[goal: "..."]{every, max_rounds, success_condition, strategy}` 블록이 정본** — 작성 전 `read_guide` 로 goal 가이드를 읽을 것(`max_rounds`/`max_cost` 필수 안전장치).
-- **신문 발행은 결정론 액션 `[engines:newspaper]{}`** 를 직접 스케줄에 건다(기본 백그라운드, `wait:true`=동기). 정기보고 '작성'은 본질이 LLM 글쓰기라 `[others:delegate]{scope:"system"}` 위임 유지.
+- 정기보고 '작성'은 본질이 LLM 글쓰기라 `[others:delegate]{scope:"system"}` 위임 유지.
 
 ---
 *변경 이력은 `git log`와 [changelog.log](changelog.log)를 따른다.*

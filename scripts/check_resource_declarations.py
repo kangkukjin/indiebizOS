@@ -30,7 +30,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # 동결 부채(2026-12-05 실측). 값 = 그 낱말에 남은 부채 글자(r·w·u 의 조합).
 # 선언을 붙여 부채가 줄면 여기서도 줄인다 — 가드가 알려 준다.
 BASELINE = {
-    "engines:newspaper": "w",
     "engines:web": "rw",
     "engines:web_component": "rw",
     "engines:web_site": "rw",

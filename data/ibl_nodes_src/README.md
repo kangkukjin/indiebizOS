@@ -22,7 +22,7 @@ python scripts/build_ibl_nodes.py
 | `self.yaml` | self 노드 (자아·내부 데이터) | yes |
 | `limbs.yaml` | limbs 노드 (사지·바깥 손길) | yes |
 | `others.yaml` | others 노드 (위임·채널) | yes |
-| `engines.yaml` | engines 노드 (생성 엔진 — 슬라이드·영상·이미지·신문·웹) | yes |
+| `engines.yaml` | engines 노드 (생성 엔진 — 슬라이드·영상·이미지·웹) | yes |
 | `table.yaml` | table 노드 (표·통화 변환 문법 — filter/sort/take/…/chart/spreadsheet/document/structure, 2026-06-30 engines에서 분리) | yes |
 
 소스 파일들은 모두 단독 yaml로 파싱 가능하다 (PyYAML/IDE/lint 모두 OK).

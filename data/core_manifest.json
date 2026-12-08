@@ -98,6 +98,7 @@
       "nethack_client.py",
       "nethack_runtime.py",
       "nethack_server.py",
+      "newspaper_publish.py",
       "pc_control.py",
       "process_control.py",
       "python_bridge_environment.py",

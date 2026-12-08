@@ -21,8 +21,8 @@
       "short_ko": "소통"
     },
     "engines": {
-      "en": "Pure media generation — images (generate + vision read/critique), icons, the morning newspaper, websites, web components. Slides and video moved to `self` in the 2026-08 consolidation",
-      "ko": "순수 미디어 생성 — 이미지(생성 + 비전 읽기/채점)·아이콘·아침 신문·웹사이트·웹 컴포넌트. 슬라이드와 영상은 2026-08 통합에서 `self`로 이사했습니다",
+      "en": "Pure media generation — images (generate + vision read/critique), icons, websites, web components. Slides and video moved to `self` in the 2026-08 consolidation",
+      "ko": "순수 미디어 생성 — 이미지(생성 + 비전 읽기/채점)·아이콘·웹사이트·웹 컴포넌트. 슬라이드와 영상은 2026-08 통합에서 `self`로 이사했습니다",
       "short_ko": "생성"
     },
     "table": {
@@ -186,7 +186,7 @@
     },
     "web": {
       "name": "Web Tools",
-      "description": "통합 검색 `[sense:search]{source: ddg/naver/gnews/hn/guardian}`(2026-08-05 어휘 압축 — 구 web-kr 네이버·study 가디언 흡수), 크롤링, RSS 피드, **신문 발행 `[engines:newspaper]`**(2026-08-15 스위치화 — prompt_hidden, 신문 계기 발행 버튼 전용). 2026-08-28 검색 통화 계약 둘: ①모든 소스가 **발행일 `date`(ISO 8601)** 를 싣는다(gnews=RFC2822 파싱·naver=news pubDate/blog postdate — 파싱 불능이면 필드를 달지 않는다, 모르는 날짜 미주장) → 신선도를 `[table:filter]` 술어로 세울 수 있다 ②`queries` 파라미터 선언이 `[string, array]` 유니온(핸들러가 이미 하던 배치 팬아웃을 문장 안에서 쓸 수 있게 — 선언이 능력보다 좁아 정직 거절되던 비대칭 수리). 가드 `backend/test_search_date_field.py` D1~D6"
+      "description": "통합 검색 `[sense:search]{source: ddg/naver/gnews/hn/guardian}`(2026-08-05 어휘 압축 — 구 web-kr 네이버·study 가디언 흡수), 크롤링, RSS 피드. 2026-08-28 검색 통화 계약 둘: ①모든 소스가 **발행일 `date`(ISO 8601)** 를 싣는다(gnews=RFC2822 파싱·naver=news pubDate/blog postdate — 파싱 불능이면 필드를 달지 않는다, 모르는 날짜 미주장) → 신선도를 `[table:filter]` 술어로 세울 수 있다 ②`queries` 파라미터 선언이 `[string, array]` 유니온(핸들러가 이미 하던 배치 팬아웃을 문장 안에서 쓸 수 있게 — 선언이 능력보다 좁아 정직 거절되던 비대칭 수리). 가드 `backend/test_search_date_field.py` D1~D6"
     },
     "web-builder": {
       "name": "Web Builder",

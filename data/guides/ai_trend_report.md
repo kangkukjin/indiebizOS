@@ -215,7 +215,7 @@
 
 ## 4. 출력 형식
 
-아래 골격으로 `[self:write]`해 §0 경로에 저장한다. AI가 직접 쓴다(`engines:newspaper` 위임 금지 — 신문이 아니라 분석 보고서다).
+아래 골격으로 `[self:write]`해 §0 경로에 저장한다. AI가 직접 쓴다.
 
 ```markdown
 # AI 동향 보고서 — YYYY-MM-DD

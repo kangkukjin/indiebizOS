@@ -219,7 +219,7 @@ return {collection:$수집,candidates:$선별}
 ---
 
 ## 5. 출력 형식
-`[self:write]`로 §0 경로에. AI가 직접 쓴다(`engines:newspaper` 위임 금지). **분량은 내용에 비례** — 재방문 무변동 날은 짧은 호가 정상.
+`[self:write]`로 §0 경로에. AI가 직접 쓴다. **분량은 내용에 비례** — 재방문 무변동 날은 짧은 호가 정상.
 
 ```markdown
 # 부동산 발굴 보고서 — YYYY-MM-DD — <오늘의 지역>

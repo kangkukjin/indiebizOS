@@ -1,6 +1,6 @@
 """
 web 패키지 핸들러
-웹 검색, 크롤링, 브라우저 자동화, 뉴스 검색, 신문 생성, 즐겨찾기 사이트 관리 통합
+웹 검색, 크롤링, 브라우저 자동화, 뉴스 검색, 즐겨찾기 사이트 관리 통합
 """
 
 from runtime_utils import live_state_path
@@ -1079,15 +1079,7 @@ def _execute(tool_input: dict, context):
         except Exception as e:
             return format_json({"success": False, "items": [], "error": f"http 탐침 오류: {e}"})
 
-    # 신문 발행 — 판 3파일 결정화([engines:newspaper]). 아래 search_gnews 배치 경로를
-    # 그대로 재사용(shim 컨텍스트로 자기 재호출) — 취재·편성 로직 중복 없음.
-    elif tool_name == "publish_newspaper":
-        from types import SimpleNamespace
-        tool_np = load_module("tool_newspaper")
-        _shim = SimpleNamespace(tool_name="search_gnews", project_path=project_path)
-        return format_json(tool_np.publish_newspaper(tool_input, lambda ti: execute(ti, _shim)))
-
-    # Google News 검색 (search source:gnews 내부 갈래 — 신문 발행 shim 도 이 갈래를 탄다)
+    # Google News 검색 (search source:gnews 내부 갈래)
     elif tool_name == "search_gnews":
         def _news(**kwargs):
             days = _days_window(tool_input)

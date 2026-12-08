@@ -228,6 +228,9 @@ catch/finally는 실패 직전까지 재대입한 값을 읽는다. 기존 변�
   until·고정 양수 횟수의 본문에서 모든 진행 경로가 정의한 값은 뒤에서 쓸 수 있다. 0회 가능 경로의 값은 미리 초기화한다.
 - `>>` 성공 값 전달, `&` 가지 순서 목록(자동 펼치기 없음), `??` 잡을 수 있는 실패만 폴백.
   우선순위는 괄호 > `&` > `>>` > `??`다. 빈 목록·빈 문자열·null은 폴백하지 않는다.
+  왼쪽이 낱말 호출 하나이고 그 호출이 덜 받은 값을 싣고 실패하면(`PARTIAL_SOURCE` 등 kind=partial) 오른쪽을 계산하지 않고
+  받은 값을 돌려준다. 실행 결과의 `source_complete:false`·`incomplete_sources`는 그대로 남는다. 인자·파이프·함수·each 안쪽에서
+  올라온 부분 실패와 값이 없는 실패(거절·404·시간 초과)는 오른쪽으로 간다.
 
 `[table:each]{mode:"map"}`가 기본이다. 각 입력당 결과 하나이며 반환 목록은 중첩 목록으로 남는다.
 `mode:"flat_map"`은 반드시 List를 반환하고 한 겹만 펼친다. `mode:"effect"`는 Unit을 반환한다.
@@ -254,6 +257,9 @@ each는 바깥 값을 읽을 수 있지만 재바인딩하지 못한다. `$it`, 
 | table:compute | items와 `set:($r)=>Record` → 새 필드를 합친 List<Record> |
 | table:sort | items, by(Text 또는 목록 — 다단계), descending(Bool, 선택) → List<Record> |
 | table:take | items, n(0 이상 정수) → List |
+| table:groupby | items, by(열·열 목록), agg `{새열:[op,열]}`(count·sum·avg·min·max) → `{items}` |
+| table:join | items(왼쪽), right, on, how → `{items}` |
+| table:reduce | items, init, step(Text 식, acc=누적) → `{value}` |
 | self:read | path → `{text:Text,blocks:List<Record>,data:Record}`. 확장자로 텍스트/PDF/Office를 해소한다. pages/tables/sheet/max_rows 등은 조회한 계약대로 지정하며 표·시트·이미지·범위 원문은 data에 보존한다. |
 | self:write | path, content(Text; 파이프 자리) → 파일 영수증 Record. 기존 쓰기 보호·outputs 경로 규칙 적용. |
 | self:list | path, pattern·hash 선택 → List<Record>. 로컬 mtime_ns는 정밀 시각(Text); hash:true는 파일 전체를 읽어 sha256 추가(중간 변경·읽기 실패는 오류). 기본은 내용 미읽기 |

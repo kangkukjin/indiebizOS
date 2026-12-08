@@ -170,7 +170,9 @@ def execution_block(framing, *, plan=None, research=None):
         "(확인된 사실·수치·상태와 막힌 것), progress 에 다음에 하려는 것을 적는다. " + checkpoint_chart_instruction(research),
         "답이 올 때까지 다음 작업을 시작하지 않는다. 답에는 방향에 대한 판단과 다음에 돌아올 지점이 들어 있다. "
         "남은 횟수만큼 그 지점에서 같은 방법으로 돌아간다.",
-        "판단은 지금 상태에 비춰 확인한다. 따르지 않으면 최종 보고에 이유를 적는다. "
+        "마지막 답에도 다음 지점이 적혀 있으면, 거기에 닿았을 때 같은 방법으로 한 번 더 돌아가 한 것과 본 것을 적는다. "
+        "그때는 방향 담당자가 답하지 않는다. 하네스가 기록하고 그 구간에서 센 것을 돌려준다.",
+        "판단은 지금 상태에 비춰 확인한다. 따르지 않았으면 다음에 돌아갈 때 이유를 함께 적는다. "
         "돌아가지 않고 오래 가면 돌아오라는 청을 받는다. 그래도 가지 않으면 하네스가 실행 기록으로 대신 되돌아본다.",
     ]
     return "\n".join(lines)
@@ -214,10 +216,11 @@ R1 = """실행자가 한 구간을 마쳤다. 아래는 그때까지 알게 된 
 [지금까지 알게 된 것 — {by}]
 {note}
 
-다음을 쓴다(전체 900자 안팎).
-1. 알게 된 것으로 지금까지의 생각과 달라진 점(깨진 가정, 새로 드러난 사실). 없으면 '없음'.
-2. 이 문제를 지금 처음 받았다면 갈 수 있는 서로 다른 길(2~4개). 길마다 얻는 것과 드는 것을 한 줄씩. 앞서 본 길 가운데 닫힌 것과, 알게 된 것 때문에 새로 열린 것을 표시한다. 막혀서 가지 못한 길도 닫힌 길로 적고, 무엇이 확인되면 다시 열 수 있는지 붙인다. 차트에 '길N'으로 적힌 길을 가리킬 때는 그 번호와 이름을 그대로 쓰고, 여기서 새로 꼽는 길에는 번호를 붙이지 않고 이름으로 적는다.
-3. 지금 가장 값진 다음 걸음 하나. 아직 확인하지 않은 사실 중, 그 결과에 따라 다음 행동이 달라지는 것이 있는가? 있다면 결과에 따라 무엇을 할지 적는다.
+다음을 쓴다(전체 1000자 안팎).
+1. 사용자가 이 요청으로 얻으려던 것이 지금 손에 있는가. 요청 원문과 완료 기준에서 읽는다. 산출물(보고서·파일)을 만드는 것과 그 산출물에 담으려던 것을 구분해서 답한다. 아직 없으면 무엇이 없는지 한 문장으로 적는다.
+2. 알게 된 것으로 지금까지의 생각과 달라진 점(깨진 가정, 새로 드러난 사실). 없으면 '없음'.
+3. 이 문제를 지금 처음 받았다면 갈 수 있는 서로 다른 길(2~4개). 길마다 얻는 것과 드는 것을 한 줄씩. 길의 상태는 셋뿐이다 — 가 봐서 안 된 길(닫음, 본 것을 근거로 적는다), 막혀서 못 간 길(닫음, 무엇이 확인되면 다시 열 수 있는지 붙인다), 아직 안 간 길. 드는 것이 크다는 것은 길을 닫는 이유가 아니다. 1번의 것이 아직 없으면 아직 안 간 길은 갈 순서를 붙여 남기고, 그것을 낼 수 있는데 차트에 없는 방법이 있으면 길에 넣는다. 차트에 '길N'으로 적힌 길을 가리킬 때는 그 번호와 이름을 그대로 쓰고, 여기서 새로 꼽는 길에는 번호를 붙이지 않고 이름으로 적는다.
+4. 지금 가장 값진 다음 걸음 하나. 아직 확인하지 않은 사실 중, 그 결과에 따라 다음 행동이 달라지는 것이 있는가? 있다면 결과에 따라 무엇을 할지 적는다. 그 걸음이 1번의 것을 내지 못하면 이어서 갈 아직 안 간 길을 적는다. 탐색을 정리하는 것은 1번의 것이 손에 있거나, 아직 안 간 길이 남지 않았거나, 남은 길이 그것을 내지 못한다는 근거를 보았을 때다.
 """
 
 R2 = """방금 알게 된 것만 놓고 문제를 다시 생각했다([다시 생각한 것]). 이제 실행자가 지금까지 한 일의 목록과 실행자가 다음에 하려는 것을 본다. 작업은 끝나지 않았고 실행자는 계속 일한다.
@@ -231,7 +234,7 @@ R2 = """방금 알게 된 것만 놓고 문제를 다시 생각했다([다시 �
 [다시 생각한 것]
 {r1}
 
-[지금까지 한 일 — 도구 호출 {k}회, 그중 실패 {errors}회]
+[지금까지 한 일 — 도구 호출 {k}회, 그중 실패 {errors}회{source_failures}]
 '실패'는 그 호출이 오류로 끝났다는 표시다. 결과의 일부는 돌아왔을 수 있어, 실패한 호출에는 실제로 돌아온 결과의 앞과 끝을 붙였다.
 {actions}
 
@@ -241,11 +244,11 @@ R2 = """방금 알게 된 것만 놓고 문제를 다시 생각했다([다시 �
 다음을 쓴다.
 1. 실행자가 가고 있는 길은 다시 생각한 길 가운데 어디에 해당하는가. 한두 문장.
 2. 옮기거나 새로 열 갈래: 있으면 항목마다 얻는 것 / 추가로 드는 것(도구 호출 수·시간의 대략) / 이 판단을 뒤집을 관측. 실행자가 어차피 하게 될 일은 적지 않는다. 없으면 '없음'.
-3. 실행자에게 물을 것: 값이 의심되는 일이 있으면 "이 일은 무엇에 쓰이는가" 꼴의 질문으로 적는다. 없으면 '없음'.
+3. 실행자에게 물을 것: 값이 의심되는 일이 있으면 "이 일은 무엇에 쓰이는가" 꼴의 질문으로 적는다. [다시 생각한 것]이 얻으려던 것이 아직 없다고 했으면, 아직 안 간 길로 들어가는 일은 여기에 적지 않는다. 없으면 '없음'.
 마지막 두 줄은 반드시 아래 형식으로 끝낸다.
 NEXT: {next_rule}
 VERDICT: KEEP 또는 SWITCH 또는 WRAP — 이유 한 문장
-KEEP=지금 길로 계속한다. SWITCH=다른 길로 옮기거나 새 갈래를 연다. WRAP=현재 탐색을 정리할 때다. 요청 결과를 점검하고, 실행 가능한 잔여 작업이 있으면 다음 행동을 NEXT에 적는다.
+KEEP=지금 길로 계속한다. SWITCH=다른 길로 옮기거나 새 갈래를 연다. WRAP=현재 탐색을 정리할 때다 — 얻으려던 것이 손에 있거나, 아직 안 간 길이 남지 않았거나, 남은 길이 그것을 내지 못한다는 근거를 보았을 때. 그렇지 않은데 실행자가 정리하려 하면 KEEP 이나 SWITCH 로 판정하고 이어서 갈 길을 NEXT 에 적는다. WRAP 이면 요청 결과를 점검하고, 실행 가능한 잔여 작업이 있으면 다음 행동을 NEXT에 적는다.
 """
 
 # R1 의 2번에 붙인 두 문장(2026-11-27, 넣은 것과 뺀 것을 실제 턴의 입력으로 견줘 정했다 — 설계 14절).
@@ -261,9 +264,17 @@ KEEP=지금 길로 계속한다. SWITCH=다른 길로 옮기거나 새 갈래를
 # 되돌아보기 89번 가운데 53번에서 이 줄이 버려졌다.)
 NEXT_RETURN = ("실행자가 무엇까지 확인하고 다시 돌아오면 되는지 한 문장. "
                "WRAP 으로 판정하면 돌아올 지점 대신 실행자가 끝내기 전에 확인할 것을 적는다")
-NEXT_CLOSING = "실행자가 끝내기 전에 확인할 것 한 문장. 없으면 '없음'"
-LAST_NOTE = " 마지막 차례라 이 답 뒤로 실행자는 다시 돌아오지 않는다."   # 형식 줄이 아니라 머리 문장에 붙인다
+NEXT_CLOSING = ("실행자가 끝내기 전에 확인할 것 한 문장. 얻으려던 것이 아직 없고 아직 안 간 길이 남았으면 "
+                "끝내기 전에 갈 길을 적는다. 없으면 '없음'")
+LAST_NOTE = (" 마지막 차례다. 실행자는 NEXT 에 적힌 것을 마치면 한 번 더 돌아와 적지만 그때는 당신이 답하지 않는다. "
+             "이 판정과 그 뒤 실행자가 한 일은 하네스가 길 기록에 나란히 남긴다.")   # 형식 줄이 아니라 머리 문장에 붙인다
 # (형식 줄에 이 사정을 같이 적었더니 의식이 그 문장까지 NEXT 에 옮겨 적었다 — 2026-11-18 예행 task_sysai_bd75233e.)
+# (2026-12-06: 마지막 구간에도 끝을 뒀다 — 닫는 점검. "이 답 뒤로 실행자는 다시 돌아오지 않는다"는 사실이 아니게 돼
+# LAST_NOTE 를 고쳤다. 의식의 판정이 달라지기를 기대하고 고친 문장이 아니다. NEXT_CLOSING 도 "…마지막으로 돌아와
+# 적으면 되는지"로 고쳤다가 되돌렸다 — 기록된 마지막 차례 다섯 곳에서 3회씩 돌리니 판정은 같았지만 NEXT 가 여러 줄로
+# 흩어진 답이 15회에 2회 나왔고(첫 줄만 전달된다), 대부분 "남은 일을 다 마친 뒤 돌아와 적는다"가 돼 돌아오는 지점이
+# 끝으로 밀렸다. LAST_NOTE 만 고친 조합은 판정·형식·NEXT 의 꼴이 고치기 전과 15회 모두 같았다
+# (docs/LAST_LEG_END_DESIGN_2026_12_06.md 11절, data/_backups/2026-12-06_last_leg_wording_test/).)
 
 
 # ── 상태와 작업 메모 ────────────────────────────────────────────────────────────
@@ -303,7 +314,9 @@ def _state(controller):
             "chart_revision": plan.get("chart_revision", 0), "question_offset": 0,
             "cfg": cfg, "depth": plan["depth"] if eligible else 0, "done": 0,
             "ordered": plan["ordered"], "last_calls": 0, "next": "", "memo": [],
-            "nudged_at": None, "busy": threading.Event()}
+            "nudged_at": None, "busy": threading.Event(),
+            # end = 의식이 더 돌아오지 않게 된 차례(마지막 차례·WRAP)의 판정. 닫는 점검이 여기에 적힌다.
+            "end": None, "last_at": None}
         if state["depth"] > state["done"]:
             controller.log("deep.started", role="harness", depth=state["depth"], done=state["done"],
                            ceilings=cfg["ceilings"])
@@ -474,6 +487,36 @@ def _decision_records(controller, state):
     return revision, pins
 
 
+def _observed(controller, state, since):
+    """R1 의 [지금까지 알게 된 것] 뒤에 붙는 두 구획 — 하네스가 센 조회 내역과 이 턴의 여력.
+
+    (2026-12-06, 12-01 매물찾기 회차: 실행자가 "검색어 5개, 판매완료 0건"이라고 적어 올렸고 의식은 "저등급
+    매물이 드물다"로 읽어 길을 닫았다. 가장 넓은 조회는 덜 받은 채 `??` 로 빈 목록이 돼 있었다. 계획은 매번
+    "조회 2~3회"였다 — 호출 수에도 시간에도 상한이 없다는 것을 의식은 몰랐다. 지문에 묻는 말을 더한 판은
+    6번 중 5번 같은 걸음을 냈고, 입력에 이 사실을 놓은 판은 근거가 약하다고 읽었다 — 설계 3절.)
+    지문은 고치지 않는다. 못 만들면 붙이지 않는다.
+    """
+    try:
+        import time
+        from observation_ledger import capacity, observed_since
+        parts = [observed_since(controller.store, since),
+                 capacity(controller.store, time.monotonic() - controller.started, state["depth"])]
+        return "".join("\n\n" + part for part in parts if part)
+    except Exception:
+        __import__("logging").getLogger(__name__).exception("조회 내역 구획을 만들지 못했다")
+        return ""
+
+
+def _source_failures(controller):
+    """R2 머리의 실패 수에 붙이는 원천 실패 수. 호출이 오류 없이 끝나도 그 안의 조회는 실패했을 수 있다."""
+    try:
+        from observation_ledger import source_failure_count
+        n = source_failure_count(controller.store)
+        return f". 오류 없이 끝난 호출 안에서 실패했거나 덜 받은 조회는 {n}건" if n else ""
+    except Exception:
+        return ""
+
+
 def _round(controller, state, *, note, by, stated="", records=None):
     """되돌아보기 한 번. 잠금은 부르는 쪽이 쥔다. note 가 None 이면 하네스가 실행 기록에서 대신 적는다."""
     state["done"] += 1  # 호출이 실패해도 같은 지점을 되풀이하지 않는다
@@ -483,17 +526,20 @@ def _round(controller, state, *, note, by, stated="", records=None):
     cfg, framing = state["cfg"], controller.framing or {}
     task = str(framing.get("task_framing") or "")
     k, errors, trace, actions = trace_of(controller, cfg, per_result=None if note is None else 0)
-    state["last_calls"] = k
+    since, state["last_calls"] = state["last_calls"], k
     chart = controller._framing_channel.chart
+    observed = ""
     try:
         if note is None:
             note = _ask(controller, NOTE.format(message=controller.message, framing=task, k=k, trace=trace))
+        observed = _observed(controller, state, since)
         # 이번 구간에 저장한 연구 질문 판본의 영수증은 차트의 걸음 자리에 실려 온다(_decision_memo 가 잇는다).
         rethink = _ask(controller, R1.format(message=controller.message, framing=task, criteria=_criteria_text(framing),
                                              memo=_decision_memo(controller, state, pending_round=state["done"]),
-                                             note=note,
+                                             note=note + observed,
                                              by="실행자가 적음" if by == "executor" else "하네스가 실행 기록에서 적음"))
         judgment = _ask(controller, R2.format(message=controller.message, r1=rethink, k=k, errors=errors,
+                                              source_failures=_source_failures(controller),
                                               actions=actions or "(아직 없음)", stated=stated or "(적지 않음)",
                                               round=state["done"], depth=state["depth"],
                                               last_note=LAST_NOTE if state["done"] >= state["depth"] else "",
@@ -515,10 +561,16 @@ def _round(controller, state, *, note, by, stated="", records=None):
     chart.add_map(row, state["depth"])   # 의식의 지도 — 다시 꼽은 길과 판정을 원문 그대로 차트에 쌓는다
     state["next"] = row["next"]
     state["nudged_at"] = None
+    state["last_at"] = time.monotonic()
+    if verdict == "WRAP" or row["round"] >= state["depth"]:
+        # 이 답 뒤로 의식은 돌아오지 않는다. 실행자가 한 번 더 돌아와 적는 닫는 점검이 이 판정 옆에 놓인다.
+        state["end"] = {"round": row["round"], "verdict": verdict, "reason": reason, "next": row["next"],
+                        "calls": k, "returned": False}
     save_chart(controller, "reflection")
     controller.log("deep.reflection", role="consciousness", round=row["round"], depth=state["depth"], calls=k,
                    by=by, verdict=verdict, reason=reason, next=row["next"],
-                   learned=controller.store.evidence(note), rethink=controller.store.evidence(rethink),
+                   learned=controller.store.evidence(note),
+                   **({"observed": controller.store.evidence(observed)} if observed else {}), rethink=controller.store.evidence(rethink),
                    judgment=controller.store.evidence(judgment))
     return row
 
@@ -546,17 +598,18 @@ def _closing(row, state):
 
 
 def _guidance(row, state, *, stated=""):
-    """실행자가 읽을 본문 — 판단, 의식이 적은 갈래와 질문, 다음 지점(또는 끝내기 전에 확인할 것), 남은 횟수.
+    """실행자가 읽을 본문 — 판단, 의식이 적은 갈래와 질문, 다음 지점, 남은 횟수.
 
     판단 본문(가고 있는 길·옮기거나 새로 열 갈래·실행자에게 물을 것)은 판정이 무엇이든 붙인다. 처음에는
     '계속'이면 사유 한 줄만 보냈다 — 에피소드 6192 에서 의식이 새 갈래 둘과 질문 둘을 적고 "그것은 지금 길
     위에서 조정하면 된다"며 '계속'으로 판정했는데, 실행자는 그 둘이 무엇인지 받지 못했다. 값이 의심되는 일은
     질문으로 전한다는 설계(4.5)와도 어긋났다.
 
-    의식이 마지막 줄(NEXT)에 적은 것은 차례가 무엇이든 전한다. 실행자가 다시 돌아오는 차례에는 '다음 지점'으로,
-    돌아오지 않는 차례(마지막 차례·WRAP)에는 '끝내기 전에 확인할 것'으로. 처음에는 돌아올 차례가 없다는 이유로
+    의식이 마지막 줄(NEXT)에 적은 것은 차례가 무엇이든 '다음 지점'으로 전한다. 처음에는 돌아올 차례가 없다는 이유로
     마지막 차례와 WRAP 에서 그 줄을 버렸는데, 의식은 바로 그 줄에 최종 전달문이 밝혀야 할 것을 적고 있었다
-    (에피소드 6220·6221).
+    (에피소드 6220·6221). 그 뒤 '끝내기 전에 확인할 것'으로 전했다가(2026-11-18), 마지막 구간에도 돌아와 적는 끝을
+    두면서 앞 차례와 같은 꼴로 맞췄다(2026-12-06, 아래 '마지막 구간의 끝'). 의식이 더 돌아오지 않는 차례에 돌아오는
+    곳은 하네스다.
     """
     left = state["depth"] - row["round"]
     head = {"KEEP": "지금 길로 계속한다.",
@@ -570,16 +623,161 @@ def _guidance(row, state, *, stated=""):
         lines.append("다음 지점: " + ("다음 구간에서 새로 알게 된 것이 생겼을 때" if _nothing(row["next"]) else row["next"])
                      + f" — 거기에 닿으면 reframe 도구를 kind=\"checkpoint\" 로 다시 부른다(남은 되돌아보기 {left}번).")
     else:
-        if row["verdict"] != "WRAP":
-            lines.append("되돌아보기를 모두 마쳤다. 끝까지 진행한다.")
         closing = _closing(row, state)
         if closing:
-            lines.append("끝내기 전에 확인할 것: " + closing)
+            # 앞 차례와 같은 꼴로 전한다. 실행자는 "다음 지점 — 닿으면 다시 부른다"로 받은 구간은 지시대로 하고 돌아왔고,
+            # "끝까지 진행한다. 끝내기 전에 확인할 것"으로 받은 새 조사는 줄였다(에피소드 7279). 돌아오는 곳은 하네스다.
+            lines.append("다음 지점: " + closing + " — 거기에 닿으면 reframe 도구를 kind=\"checkpoint\" 로 한 번 더 불러 "
+                         "한 것과 본 것을 evidence 에 적는다(남은 되돌아보기 0번 — 이번에는 방향 담당자가 답하지 않는다. "
+                         "하네스가 기록하고 이 구간에서 센 것을 돌려준다). 그 뒤에 마무리한다.")
+        elif row["verdict"] != "WRAP":
+            lines.append("되돌아보기를 모두 마쳤다. 끝까지 진행한다.")
         if not _nothing(stated) and stated != closing:
             lines.append("실행자가 점검 때 적은 다음 행동: " + stated
                          + "\n이 행동이 요청을 마치는 데 여전히 필요하고 실행 가능하면 제출 전에 수행한다.")
-    lines.append("이 판단은 지금 상태에 비춰 확인한다. 따르지 않으면 최종 보고에 이유를 적는다.")
+        if not closing:   # 돌아올 지점이 없다. 이유를 적을 곳은 최종 보고뿐이다
+            lines.append("이 판단은 지금 상태에 비춰 확인한다. 따르지 않으면 최종 보고에 이유를 적는다.")
+            return "\n".join(lines)
+    # 돌아올 지점이 있는 차례 — 이유는 돌아와 적는 글에 둔다. 보고서는 사람이 읽는 한 장이고 과정은 기록에 둔다(2026-11-29).
+    lines.append("이 판단은 지금 상태에 비춰 확인한다. 따르지 않았으면 다시 부를 때 이유를 함께 적는다.")
     return "\n".join(lines)
+
+
+# ── 마지막 구간의 끝 (2026-12-06, docs/LAST_LEG_END_DESIGN_2026_12_06.md) ─────────────────────────────
+# 앞 구간은 모두 "돌아와 적는다"로 끝난다. 그 호출에 걸음이 실려 차트에 남고, 하네스가 조회 내역을 세고, 의식이 읽는다.
+# 마지막 구간만 최종 답으로 끝나, 의식의 마지막 판정과 그 뒤에 일어난 일을 나란히 보는 자리가 없었다(심층실행 102턴
+# 어디에도 없었고, 마지막 되돌아보기 뒤에 호출이 있은 95턴의 69턴은 차트에 걸음이 없다). 에피소드 7279 에서 의식은
+# 마지막 차례에 "정리 전에 온비드 낙찰을 넓혀 맞춘다"고 판정했고 실행자는 이미 본 품목을 다시 조회한 뒤 정리했다.
+# 그래서 마지막 구간에도 같은 끝을 둔다 — 돌아오는 곳은 의식이 아니라 하네스다.
+# 2026-11-16 에 없앤 '끝내기 전 확인'과 다르다: 모델을 부르지 않고, 판정도 보완 요구도 내지 않고, 답을 막지 않는다.
+
+def _after(controller, since):
+    """since 번째 도구 호출 뒤 — (호출 수, 바깥을 본 호출 수, 바깥에 작용한 호출 수, 조회 내역 구획).
+
+    세지 못하면 (None, None, None, "").
+    """
+    try:
+        from observation_ledger import after
+        return after(controller.store, since)
+    except Exception:
+        __import__("logging").getLogger(__name__).exception("마지막 구간의 호출을 세지 못했다")
+        return None, None, None, ""
+
+
+def _write_ending(controller, state, *, closed):
+    """끝 기록 — 의식의 마지막 판정과 그 뒤에 일어난 일을 하네스가 차트에 나란히 적는다. 이루어진 되돌아보기가 없으면 None."""
+    last = next((row for row in reversed(state["memo"]) if not row.get("failed")), None)
+    if last is None:
+        return None
+    end = state.get("end") or {}
+    total, outside, acted, observed = _after(controller, last["calls"])
+    began = state.get("last_at")
+    elapsed = int(time.monotonic() - began) if began is not None else 0
+    if not closed and end:   # 지금이 닫는 점검이다. 여기까지의 수를 따로 남긴다 — 그 뒤의 정리에 쓴 호출과 섞이지 않게
+        end.update(closing_calls=total, closing_outside=outside, closing_acted=acted, closing_s=elapsed)
+    fields = {"round": last["round"], "depth": state["depth"], "verdict": last["verdict"], "reason": last["reason"],
+              "next": "" if _nothing(last["next"]) else str(last["next"]).strip(),
+              "terminal": bool(end), "returned": bool(end.get("returned")), "note": end.get("note", ""),
+              "stated": end.get("stated", ""), "closing_calls": end.get("closing_calls"),
+              "closing_outside": end.get("closing_outside"), "closing_acted": end.get("closing_acted"),
+              "closing_s": end.get("closing_s"),
+              "calls_after": total, "outside_after": outside, "acted_after": acted, "observed": observed,
+              "elapsed_s": elapsed, "closed": closed}
+    record = controller._framing_channel.chart.set_ending(fields)
+    return fields if record is not None else None
+
+
+def _closing_return(controller, state, learned, stated):
+    """닫는 점검 — 의식이 더 돌아오지 않는 구간의 끝에서 실행자가 한 번 돌아와 적었다. 모델을 부르지 않는다.
+
+    돌려주는 것은 사실 셋이다: 의식의 마지막 판정과 다음 지점 원문, 그 뒤 하네스가 센 호출, 이 뒤는 실행자가 정한다는 것.
+    """
+    from problem_chart import VERDICTS
+    end = state["end"]
+    end.update(returned=True, note=learned, stated="" if _nothing(stated) else stated)
+    fields = _write_ending(controller, state, closed=False) or {}
+    # 호출 번호는 되돌아보기와 같은 기준(도구 목록의 길이)으로 센다. 비용 집계의 수는 감독이 대신 실행한 호출을 빼서 어긋난다.
+    calls = (end["calls"] + fields["calls_after"] if fields.get("calls_after") is not None
+             else controller.store.cost["execution_calls"])
+    observed = fields.get("observed") or ""
+    save_chart(controller, "closing")
+    with _turn_context(controller):
+        controller.log("deep.closing", role="harness", round=end["round"], depth=state["depth"], calls=calls,
+                       verdict=end["verdict"], next=end["next"], learned=controller.store.evidence(learned),
+                       calls_after=fields.get("calls_after"), outside_after=fields.get("outside_after"),
+                       acted_after=fields.get("acted_after"),
+                       **({"observed": controller.store.evidence(observed)} if observed else {}))
+    counted = observed or (f"마지막 되돌아보기 뒤 도구 호출 {fields.get('calls_after')}회 가운데 바깥을 본 호출은 없다"
+                           " — 하네스가 센 것." if fields.get("calls_after") is not None else "")
+    reads = "다음 회차가 읽는다" + ("고, 사용자가 받는 답 끝에도 붙는다." if _tells_user(state) else ".")
+    lines = [f"[닫는 점검 · 되돌아보기 {end['round']}/{state['depth']} 뒤] 기록했다. 방향 담당자는 부르지 않았다.",
+             f"방향 담당자의 마지막 판정: {VERDICTS.get(end['verdict'], end['verdict'])}"
+             + (f" — {end['reason']}" if end.get("reason") else ""),
+             "그때 적은 다음 지점: " + ("(적지 않음)" if _nothing(end["next"]) else str(end["next"]).strip()),
+             *([counted] if counted else []),
+             "방향 담당자는 더 돌아오지 않는다. 더 갈지 여기서 정리할지는 실행자가 정한다. "
+             "위 판정과 지금 적은 것은 길 기록에 나란히 남아 " + reads]
+    return {"checkpoint": True, "closing": True, "round": f"{end['round']}/{state['depth']} 뒤",
+            "content": "\n".join(lines)}
+
+
+def _tells_user(state):
+    """답 끝에 한 줄을 붙이는 턴인가 — 사용자가 단계를 주문했고 그 단계가 둘 이상인 턴(설계 4.3)."""
+    return bool(state.get("ordered")) and state["depth"] >= 2
+
+
+def _footer(fields):
+    from problem_chart import VERDICTS, counted_after, outside_calls, took
+    used = f"{fields['round']}/{fields['depth']}"
+    lines = [f"하네스가 적은 것 — 의식의 마지막 되돌아보기({used}) 판정은 '{VERDICTS.get(fields['verdict'], fields['verdict'])}'"
+             f"이었고, 다음 지점은 이것이었습니다: {fields['next']}"]
+    counted = "마지막 되돌아보기 뒤 " + counted_after(fields)
+    if fields["returned"]:
+        # 실행자가 적은 글은 싣지 않는다 — 작업 메모이고 길 기록에 있다. 답에는 하네스가 센 것만 둔다: 시킨 걸음에 쓴 것과
+        # 그 뒤 정리에 쓴 것을 나눠서. (에피소드 7281: 메모 300자가 그대로 붙었고, 같은 내용을 실행자가 답 본문에 이미 썼다.)
+        where = "적은 글은 문제공간차트의 끝 기록에 있습니다."
+        if fields.get("closing_calls") is not None and fields.get("calls_after") is not None:
+            rest = max(0, fields["calls_after"] - fields["closing_calls"])
+            lines.append(f"그 뒤 실행자는 도구 호출 {fields['closing_calls']}회("
+                         f"{outside_calls(fields.get('closing_outside'), fields.get('closing_acted'))}, "
+                         f"{took(fields.get('closing_s'))}) 뒤에 닫는 점검으로 돌아와 적었고, "
+                         f"이어 {rest}회를 더 쓰고 답을 냈습니다. {where}")
+        else:
+            lines.append(f"그 뒤 실행자는 닫는 점검으로 돌아와 적었습니다. {where} ({counted})")
+    elif fields["terminal"]:
+        lines.append(f"그 뒤 실행자는 닫는 점검에 돌아오지 않았습니다. ({counted})")
+    else:
+        lines.append(f"주문한 되돌아보기 {fields['depth']}번 가운데 {fields['round']}번을 쓰고 끝났습니다. ({counted})")
+    return "\n\n---\n" + "\n".join(lines)
+
+
+def ending(controller):
+    """최종 답이 나왔다. 끝 기록을 차트에 적고, 답 끝에 붙일 글을 돌려준다(붙이지 않는 턴이면 빈 문자열).
+
+    관측용이다 — 여기서 난 오류가 답을 막지 않는다. 판정하지 않는다: 의식의 마지막 판정과 그 뒤의 일을 나란히 둘 뿐이다.
+    """
+    try:
+        state = getattr(controller, "_deep", None)   # 이미 돌던 상태만 읽는다. 끝나는 턴에 시작 기록을 남기지 않는다
+        if not state or state["depth"] <= 0:
+            return ""
+        fields = _write_ending(controller, state, closed=True)
+        if fields is None:
+            return ""
+        with _turn_context(controller):
+            controller.log("deep.ending", role="harness", round=fields["round"], depth=fields["depth"],
+                           verdict=fields["verdict"], next=fields["next"], terminal=fields["terminal"],
+                           returned=fields["returned"], calls_after=fields["calls_after"],
+                           outside_after=fields["outside_after"], acted_after=fields["acted_after"],
+                           elapsed_s=fields["elapsed_s"])
+        if not _tells_user(state) or not fields["next"]:
+            return ""
+        return _footer(fields)
+    except Exception as exc:
+        try:
+            controller.log("deep.error", role="harness", stage="ending", error=str(exc))
+        except Exception:
+            pass
+        return ""
 
 
 def checkpoint(controller, payload):
@@ -601,7 +799,8 @@ def checkpoint(controller, payload):
         if controller.cancelled() or controller.finalizing:
             return reply(checkpoint=False, directive="실행이 끝나는 중이다. 새 작업을 시작하지 않는다.")
         substitute = _unanswered(state)
-        finished = state["done"] >= state["depth"]
+        end = state.get("end")   # 마지막 차례나 WRAP 판정이 있었다 — 의식은 더 돌아오지 않는다
+        finished = state["done"] >= state["depth"] or end is not None
         research = research_turn(controller)
         chart_revision, pins = _decision_records(controller, state)
         unchanged = payload.get("unchanged_reason")
@@ -628,6 +827,8 @@ def checkpoint(controller, payload):
             substitute["answered"] = True
             return reply(checkpoint=True, round=f"{substitute['round']}/{state['depth']}",
                          verdict=substitute["verdict"], content=_guidance(substitute, state, stated=stated))
+        if end is not None and not end.get("returned"):
+            return reply(**_closing_return(controller, state, learned, stated))   # 닫는 점검. 한 번만 받는다
         if finished:
             return reply(checkpoint=False, directive="되돌아보기를 모두 마쳤다. 끝까지 진행한다.")
         if unchanged:
@@ -664,8 +865,8 @@ def tick(controller):
     """
     try:
         state = _state(controller)
-        if state["depth"] <= 0 or state["done"] >= state["depth"]:
-            return False
+        if state["depth"] <= 0 or state["done"] >= state["depth"] or state.get("end") is not None:
+            return False   # 횟수를 다 썼거나 의식이 정리로 판정했다. 닫는 점검은 재촉하지 않는다
         calls = controller.store.cost["execution_calls"]
         if calls - state["last_calls"] < _ceiling(state["cfg"], state["done"]):
             return False
@@ -738,7 +939,8 @@ def reflect(controller, state):
         return False
     state["busy"].set()  # run_tool 이 이 동안 실행자의 다음 도구 호출을 붙잡는다
     try:
-        if controller.finalizing or controller.cancelled() or state["done"] >= state["depth"]:
+        if (controller.finalizing or controller.cancelled() or state["done"] >= state["depth"]
+                or state.get("end") is not None):
             return False
         _drop_own_notice(controller)  # 청해 둔 것은 걷는다. 이제 대신 되돌아본다
         row = _round(controller, state, note=None, by="harness")

@@ -25,7 +25,7 @@ def projected(ibl, tmp_path, monkeypatch):
 
 
 FETCH_THEN_FLATTEN = ('$rows = ["가","나","다","라"] >> [table:each]{ $t = [self:time]{format:"%Y"}; '
-                      'return [{k:$it,year:$t,pad:"' + '자료' * 60 + '"},{k:$it,checked:true}] } >> [table:flatten]\n'
+                      'return [{k:$it,year:$t,pad:"' + '자료' * 60 + '"},{k:$it,checked:true}] } >> [table:flatten]{field:"rows"}\n'
                       'return $rows')
 
 
@@ -39,7 +39,7 @@ def test_lead_sits_right_after_error_and_recovers_without_new_calls(projected):
     assert '4건(self:time 4건)' in lead['note'] and '전부 다시 합니다' in lead['note']
     assert '다시 실행하지 말고' in lead['note']
     call = lead['failed_call']
-    assert call['action'] == 'table:flatten' and call['fields'] == {'items': 'List(4)'}
+    assert call['action'] == 'table:flatten' and call['fields'] == {'items': 'List(4)', 'field': 'Text(4자)'}
     assert '$입력.items 에서 시작해' in call['use'] and '조회 문장은 넣지 않습니다' in call['use']
     # 호스트가 오류 결과의 가운데를 잘라도 남는 자리(앞 5천 자) 안에 참조까지 들어 있다.
     text = json.dumps(view, ensure_ascii=False)

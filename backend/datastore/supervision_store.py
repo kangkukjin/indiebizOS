@@ -172,6 +172,7 @@ def tool_index_at(directory, limit=40):
                              "input": {"id": inp.get("id"), "excerpt": inp.get("excerpt", "")[:240]},
                              "result": {"id": result["id"], "chars": result.get("chars")},
                              "is_error": bool(event.get("is_error")),
+                             "elapsed_s": event.get("elapsed_s", 0), "source_failures": event.get("source_failures", 0),
                              **({'visual_evidence': event['visual_evidence']} if 'visual_evidence' in event else {}),
                              **({"check_rejected": True} if event.get("check_rejected") else {})})
     return rows[-limit:]

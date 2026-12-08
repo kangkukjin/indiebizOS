@@ -15,6 +15,10 @@ args (stdin JSON):
   agent        에이전트 이름 부분일치 필터
   include_test true 면 시험 주행(source='test')도 포함 (기본 false)
   mode         "episodes"(기본, 주행 한 줄씩) | "totals"(에이전트별 합계)
+               | "vocab"(어휘별 실제 호출·조합 참여·근거 실행 — 실행 영수증 기준, episode_vocab_mix.py)
+  since, until 주행 시작 시각 범위(로컬 ISO, 예 "2026-12-01" · until 은 미만). 주면 last 무시
+  evidence     vocab 모드에서 어휘마다 돌려줄 근거 실행 수 (기본 3)
+  vocab        vocab 모드에서 어휘 이름 부분일치 필터
 
 산출: {"items": [...], "message": "..."} — 행에 결과천자(모델이 도구 결과로 읽은
   문자수, 천 단위. 절단 표식의 숨긴 글자수까지 복원한 정확값 · 옛 '...' 행은 하한
@@ -552,14 +556,44 @@ def main():
     if args.get("agent"):
         where.append("e.agent LIKE ?")
         params.append(f"%{args['agent']}%")
+    # 기간(since·until)은 주행 시작 시각(로컬 ISO)과 글자 그대로 견준다. 주면 last 를 무시한다.
+    for key, op in (("since", ">="), ("until", "<")):
+        if args.get(key):
+            where.append(f"e.started_at {op} ?")
+            params.append(str(args[key]))
     if ids:
         if not isinstance(ids, list):
             ids = [ids]
         where.append("e.id IN (%s)" % ",".join("?" * len(ids)))
         params.extend([int(i) for i in ids])
         limit = len(ids)
+    elif args.get("since") or args.get("until"):
+        limit = -1
     else:
         limit = last
+
+    if args.get("mode") == "vocab":
+        # 어휘별 실제 호출·조합 참여·근거 실행 — 영수증 기준(관습은 episode_vocab_mix 머리말).
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import episode_vocab_mix
+        _load_backend()
+        try:
+            from ibl_run_journal import runs_root
+            root = runs_root()
+        except Exception:
+            root = REPO / "data" / "ibl_runs"
+        conn = sqlite3.connect(str(DB), timeout=10)
+        episodes = conn.execute(
+            f"SELECT e.id, e.started_at FROM episode_log e "
+            f"{'WHERE ' + ' AND '.join(where) if where else ''} ORDER BY e.id DESC LIMIT ?",
+            params + [limit]).fetchall()
+        out = episode_vocab_mix.vocab_mix(conn, episodes, root, evidence=int(args.get("evidence", 3)),
+                                          vocab=args.get("vocab"),
+                                          spill_root=REPO / "data" / "spill" / "supervision",
+                                          workflows=REPO / "data" / "workflows")
+        conn.close()
+        print(json.dumps(out, ensure_ascii=False))
+        return
 
     sql = f"""SELECT e.id, e.started_at, e.agent, e.user_message, e.log, e.total_ms,
                      s.hippocampus_score, s.unconscious_decision,

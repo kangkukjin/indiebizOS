@@ -1163,6 +1163,59 @@ python_libraries:
   interpreter: python
   registered_at: '2026-10-13T18:10:00'
   timeout: 60
+번개장터읽기:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    effects:
+    - read_external
+    enums:
+      op:
+      - 분류
+      - 목록
+      - 글
+      - 회전
+      상태:
+      - 판매중
+      - 판매완료
+    integers:
+    - 쪽수
+    minimum:
+      쪽수: 1
+    params:
+      op: Text
+      검색어: Text
+      검색어들: Unknown
+      번호: Unknown
+      분류: Text
+      상위: Text
+      상태: Text
+      이름: Text
+      제외: Unknown
+      쪽수: Number
+    required:
+    - op
+    result:
+      items: List<Record>
+      requests: Number
+      success: Bool
+    version: 1
+  created_at: '2026-12-08T05:24:24.972940+00:00'
+  description: '번개장터의 분류·목록·글·회전을 행으로 읽는다. op:"분류" = 상위(분류 id, 생략=맨 위)의 바로 아래 분류 또는
+    이름(부분일치) → items[id·title·count·parent·path]. op:"목록" = 검색어 또는 분류(id) 중 하나·상태(판매중 기본|판매완료)·쪽수(한
+    쪽 60건 안팎, 기본 1, 상한 10) → 최신순 items[pid·title·price·status·updated_at·ad·url·shop_uid]와 관측(관측
+    시각·정렬·범위·scanned)·total_count. op:"글" = 번호(상품번호 목록, 20건까지) → 본문 description·images·condition·category·posted_at(처음
+    올린 때)·updated_at·views. op:"회전" = 검색어들(10개까지)·쪽수(기본 3)·제외(제목에 들면 빼는 낱말, 기본 삽니다·구합니다·매입)
+    → 검색어마다 판매완료 건수 sold·판매중 글 수 selling_total·span_days·per30(30일 환산, 하한)·표시가 median·p25·p75·rows.
+    판매완료 값은 마지막 표시가이고 분류 목록에는 광고 글(ad:true)이 섞인다. 결과의 requests 가 보낸 요청 수다 — api.bunjang.co.kr
+    는 robots.txt 로 막혀 있고 쓰는 것은 운영자 결정이다(업무 기억 매물찾기 ~workspace/data/task_memory/매물찾기 의 장터/번개장터).
+    검색어 한 번의 조회는 [sense:used]{source:"bunjang"} 로 충분하다.'
+  file: 번개장터읽기.py
+  interpreter: python
+  origin: user
+  registered_at: '2026-12-08T05:24:24.972940+00:00'
+  registration_updated_at: '2026-12-08T05:24:24.972940+00:00'
+  timeout: 180
 보고서HTML:
   callable_contract:
     adapter:
@@ -1593,25 +1646,29 @@ python_libraries:
     - read_external
     params:
       agent: Text
+      evidence: Number
       ids: Unknown
       include_test: Bool
       last: Number
       mode: Text
+      since: Text
+      until: Text
+      vocab: Text
     read_resources:
       주행기록: []
     required: []
     result: Record
     version: 1
   created_at: null
-  description: '주행기록(에피소드) 집계 — args: last(기본10)·ids·agent·include_test·mode(episodes|totals).
+  description: '주행기록(에피소드) 집계 — args: last(기본10)·ids·agent·include_test·since·until(주행 시작 시각 범위, 주면 last 무시)·mode(episodes|totals|vocab).
     IBL 총호출을 실행·계약조회·결과열람·회수·빈호출·종류미상으로 구분하고, 조회는 문법오류로 세지 않는다. IBL 계수·실패·fn([fn:]
     호출 수)은 궤적(trajectory_event)이 정본, 코드 원문은 코퍼스(2026-09-07 — 로그 줄 쪼개짐과 무관), 조합 지표(문장·조합률·최대단계·seq/par/fb/블록/each)는
     실제 파서를 턴 변수 문맥 안에서 돌린 값. items 통화로. 조종실에서 자기 주행을 되돌아보는 유일한 IBL 경로 ★단순 조회(최근 N건·특정
-    열)는 [sense:sqlite] 로 — 이 스크립트는 집계 관습만'
+    열)는 [sense:sqlite] 로 — 이 스크립트는 집계 관습만 ★mode:"vocab" = 어휘별 실제 호출·조합 안 호출·의존 참여·근거 실행 ID(evidence 개, 기본 3)를 실행 영수증에서 센다. 등록 함수 안쪽 호출까지 포함, 재사용 호출 제외, 지워진 영수증은 감독 기록에서 복원, coverage 에 덮인 범위. vocab 으로 이름 필터'
   file: 에피소드통계.py
   interpreter: python
   registered_at: '2026-08-23T21:52:31'
-  registration_updated_at: '2026-12-05T05:30:49.984343+00:00'
+  registration_updated_at: '2026-12-08T05:03:31.721255+00:00'
   timeout: 300
 연구판단보기:
   callable_contract:
@@ -2163,6 +2220,41 @@ python_libraries:
   registered_at: '2026-11-06T18:00:00'
   timeout: 40
 한달장사:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    effects:
+    - read_external
+    params:
+      op: Text
+      개당_kg: Unknown
+      견줄선: Unknown
+      관세_부담: Text
+      구매자_배송비: Unknown
+      대행: Bool
+      들여오는길: Text
+      매입: Unknown
+      무게_g: Unknown
+      바꿔_넣기: Record
+      보내는길: Text
+      부품: Unknown
+      불량률: Unknown
+      사는곳: Text
+      월고정_분: Unknown
+      월주문수: Unknown
+      이름: Text
+      주문당_분: Unknown
+      지식: Text
+      파는곳: Text
+      판값: Unknown
+      포장: Unknown
+      한_상자_개수: Unknown
+    read_resources:
+      file: 지식
+    required:
+    - 지식
+    result: Record
+    version: 1
   created_at: '2026-11-29T02:54:07.038500+00:00'
   description: '사고파는 문장 하나(무엇을 어디서 사서 어느 길로 어디에 판다)의 한 달 장사를 계산한다 — 주문당 남는 돈·월 순이익·시간당
     순이익·견줄 선을 넘는 최소 판 값. 수수료·운임표·관세·환율은 스크립트에 없고 args.지식 이 가리키는 지식 트리의 장터/·경로/ 낱장

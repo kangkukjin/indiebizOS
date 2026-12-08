@@ -11,6 +11,7 @@
                 현역 세대와 정본의 차이가 기다리는 턴들의 확정 변경뿐이면 정본을 턴 전 내용으로 되돌리고
                 되돌림을 각인한다(시도본은 보관). 바깥 변경이 섞였으면 정본을 건드리지 않고 사실만 알린다.
   아직이다      둘 다 아니다(다른 턴이 쥐고 있거나 배출 대기) → 다음에 다시 본다.
+  교체가 없다    기다리는 경로가 어느 세대에도 실리지 않는다(시험 파일·무시되는 파일 — carried) → 그렇다고 알린다.
 
 통지는 대화의 늦은 결과로 간다(late_results) — 화면에 뜨고, 다음 턴의 실행자가 읽는다. 자동으로 이어 도는
 턴은 없다. 다시 고치려면 주인의 다음 말이 필요하다.
@@ -45,6 +46,38 @@ def commit_revert(repo, record, paths):
     return (done.get('items') or [{}])[0].get('커밋'), ''
 
 
+def live_files():
+    """현역 세대의 파일 지문 {상대 경로: sha256}. 읽지 못하면 빈 사전."""
+    import generation_store as gens
+    from restart_protocol import control_dir, read_json
+    from runtime_utils import get_base_path
+    try:
+        state = read_json(control_dir(get_base_path()) / 'state.json') or {}
+        manifest = gens.read_manifest(state['generation_dir']) if state.get('generation_dir') else None
+    except Exception:
+        return {}
+    return (manifest or {}).get('files') or {}
+
+
+def carried(repo, relatives, live=None):
+    """경로들 가운데 세대 교체로만 운영에 오르는 것 — 세대의 실행 입력(지금 정본의 재고)이거나 현역 세대에 든 경로.
+
+    봉인 나무 안에 있어도 세대에 실리지 않는 파일이 있다(시험 파일·git 이 무시하는 파일 — generation_store 의 재고가
+    정한다). 그런 경로는 어느 세대에도 오르지 않으므로 교체를 기다리면 끝이 없다. 확정(apply)이 기다림을 적을 때와
+    settle 이 결말을 정할 때 같은 이 함수를 쓴다. 재고를 읽지 못하면 전부 기다린다(옛 동작).
+    """
+    import generation_store as gens
+    relatives = list(relatives)
+    if not relatives:
+        return []
+    try:
+        inputs = gens.code_files(repo)
+    except Exception:
+        return relatives
+    live = live_files() if live is None else live
+    return [rel for rel in relatives if rel in inputs or rel in live]
+
+
 def deliver(record, text):
     """그 턴의 대화에 늦은 결과로 전달한다. 대화가 없는 턴(직접 표면 등)은 로그로만 남는다."""
     target = record.get('conversation')
@@ -71,8 +104,21 @@ def settle(repo, state, *, notify=deliver, commit=commit_revert, inventory=None)
             done.append(_revert(repo, record, record['swap'].get('failure') or '', notify, commit))
             continue
         if not all(live.get(rel) == sha for rel, sha in paths.items()):
-            pending.append(record)
-            continue
+            # 세대에 실리지 않는 경로는 기다릴 것이 아니다 — 실리는 경로만으로 다시 본다.
+            wanted = set(carried(repo, paths, live))
+            paths = {rel: sha for rel, sha in paths.items() if rel in wanted}
+            if not paths:
+                outside = sorted((record['swap'].get('paths') or {}))
+                turn_changes.settle_swap(repo, record['turn'], 'not_needed', outside=outside)
+                _notify(notify, record, (
+                    f"[세대 교체 없음] 이 대화의 턴이 교체를 기다린다고 적은 경로({_short(outside)})는 세대에 실리지 않는 "
+                    '파일(시험 파일 등)입니다. 세대 교체는 일어나지 않고 더 올 통지도 없습니다. 확정한 변경은 정본에 '
+                    '쓰인 그대로이며, 봉인 나무 밖의 변경은 쓴 때부터 반영돼 있습니다.'))
+                done.append((record['turn'], 'not_needed'))
+                continue
+            if not all(live.get(rel) == sha for rel, sha in paths.items()):
+                pending.append(record)
+                continue
         swap = record['swap']
         turn_changes.settle_swap(repo, record['turn'], 'active', generation=state.get('generation'))
         _notify(notify, record, (

@@ -96,6 +96,33 @@ def test_result_record_feeds_table_ops_without_naming_items():
     assert out["value"] == [{"request_index": 0, "text": "price 10"}]
 
 
+def test_error_column_is_selectable_on_success_rows():
+    """`_error`를 본문 열과 함께 고른다(2026-12-08, ep7372) — 성공 행에도 열이 있고 값은 null 이다."""
+    out, _ = execute(
+        [{"url": "good", "pattern": "price"}],
+        {"good": page("good", ["price 10"])},
+        '$r >> [table:select]{columns:["request_index","text","_error"]}')
+    assert out["success"], out
+    assert out["value"] == [{"request_index": 0, "text": "price 10", "_error": None}]
+
+
+def test_failed_row_names_how_to_keep_the_rest():
+    targets = [{"url": "good", "pattern": "price"}, {"url": "bad", "pattern": "price"}]
+    pages = {"good": page("good", ["price 10"]), "bad": Fault("CRAWL_FAILED", "fixture failure")}
+    out, _ = execute(targets, pages, '$r >> [table:select]{columns:["request_index","text","_error"]}')
+    assert not out["success"]
+    assert out["diagnostic"]["details"]["failed_row"] and "성공 행만" in out["error"], out
+    split = ('{ok:$r >> [table:filter]{where:($행)=>get($행,"_error",null)==null}'
+             ' >> [table:select]{columns:["request_index","text"]},'
+             'failed:$r >> [table:filter]{where:($행)=>get($행,"_error",null)!=null}'
+             ' >> [table:select]{columns:["request_index","_error"]}}')
+    out, _ = execute(targets, pages, split)
+    assert out["success"], out
+    assert out["value"]["ok"] == [{"request_index": 0, "text": "price 10"}]
+    assert [row["request_index"] for row in out["value"]["failed"]] == [1]
+    assert out["value"]["failed"][0]["_error"]
+
+
 def test_no_match_is_distinct_from_failed_source_with_partial_evidence():
     error = Fault("PARTIAL_SOURCE", "원문 일부 누락", kind="partial",
                   partial={"items": [{"url": "bad", "text": "남아 있는 원문"}]})

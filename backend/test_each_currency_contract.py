@@ -108,6 +108,21 @@ def test_C10_field_를_지목한_경우는_옛_문구_그대로(dops):
     assert "이미 평탄" not in r["error"] and "목록을 가진 행이 없습니다" in r["error"]
 
 
+def test_C11_목록의_목록은_field_없이_한_겹_편다():
+    """each 본문이 행 목록을 돌려준 결과(2026-12-08) — 객체 행 목록은 C9 대로 여전히 거절한다."""
+    from ibl_v2_adapters import load_registry
+    out = run('["a","b"] >> [table:each]{return [{k:$it},{k:$it,s:true}]} >> [table:flatten] >> [table:take]{n:3}',
+              registry=load_registry())
+    assert out["success"], out
+    assert out["value"] == [{"k": "a"}, {"k": "a", "s": True}, {"k": "b"}]
+
+
+def test_C12_스칼라_목록의_reduce_거절은_식_함수를_댄다():
+    from ibl_v2_adapters import load_registry
+    out = run('[1,2,3] >> [table:reduce]{init:0,step:"acc + value"}', registry=load_registry())
+    assert not out["success"] and "sum($목록)" in out["error"], out
+    assert run('sum([1,2,3])')["value"] == 6
+
 
 
 if __name__ == "__main__":

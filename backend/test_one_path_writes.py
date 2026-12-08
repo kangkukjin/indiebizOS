@@ -41,6 +41,8 @@ def body(tmp_path, monkeypatch):
     from tool_loader import load_tool_handler
     handler = load_tool_handler('write_file')
     monkeypatch.setattr(handler, '_REPO_ROOT', root)
+    import swap_notice
+    monkeypatch.setattr(swap_notice, 'live_files', lambda: {})      # 진짜 몸의 현역 세대 목록을 읽지 않는다
     return root, handler
 
 
@@ -359,3 +361,98 @@ def test_되돌림은_각인이_깨져도_결말을_적고_끊긴_되돌림은_�
     assert swap_notice.settle(repo, state, notify=notify, commit=lambda *_: ('c0ffee', '')) == [('t22', 'reverted')]
     assert notes[-1][0] == 't22' and '1건을 턴 전 내용으로 되돌렸습니다: backend/m.py' in notes[-1][1] and 'boot_failed' in notes[-1][1]
     assert swap_notice.settle(repo, state, notify=notify, commit=broken) == [] and len(notes) == 2
+
+
+def test_세대에_실리지_않는_경로는_교체를_기다리지_않는다(body, tmp_path):
+    """에피소드 7285(12-06) — 확정한 경로 가운데 봉인 나무의 것이 시험 파일 하나뿐이었는데 교체를 기다린다고 적혔다.
+    시험 파일은 어느 세대에도 실리지 않아서 교체도 통지도 오지 않았다."""
+    repo, handler = body
+    import generation_store as gens
+    import swap_notice
+
+    def generation(name):                        # 지금 정본을 봉인한 것처럼 꾸민 세대와 제어 상태
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / 'manifest.json').write_text(json.dumps({'generation': name,
+                                                          'files': gens.execution_inventory(repo)['files']}))
+        return {'generation': name, 'generation_dir': str(folder), 'failed_sources': {}}
+
+    notes = []
+    notify = lambda record, text: notes.append((record['turn'], text))
+    commit = lambda *_: ('c0ffee', '')
+    test_file, ignored = 'backend/test_m.py', 'data/packages/installed/tools/demo/cache.json'
+    assert sealed(test_file) and sealed(ignored)                    # 둘 다 봉인 나무 안이다
+    assert not {test_file, ignored} & set(gens.execution_inventory(repo)['files'])
+
+    with turn(repo, 't31'):                      # 시험 파일·무시되는 파일·평소 파일만 고쳤다
+        call(handler, 'write_file', repo, path=str(repo / test_file), content='def test_m():\n    assert True\n')
+        call(handler, 'write_file', repo, path=str(repo / ignored), content='{}\n')
+        call(handler, 'edit_file', repo, path='data/scripts/a.py', old_string='a v1', new_string='a v31')
+        done = call(handler, 'patch_op', repo, op='apply', reason='시험만')
+        assert done['success'] and not done['awaiting_swap'] and '세대 교체도 통지도 없다' in done['message'], done
+    tc.close_turn(repo, 't31', sealed=sealed)
+    assert (repo / test_file).exists() and tc.awaiting_swap(repo) == []       # 확정은 남고 기다림은 없다
+    assert swap_notice.settle(repo, generation('g1'), notify=notify, commit=commit) == [] and notes == []
+
+    with turn(repo, 't32'):                      # 세대에 실리는 경로와 섞이면 실리는 경로만 기다린다
+        call(handler, 'edit_file', repo, path='backend/m.py', old_string='X = 1', new_string='X = 32')
+        call(handler, 'edit_file', repo, path=test_file, old_string='True', new_string='1')
+        assert call(handler, 'patch_op', repo, op='apply', reason='둘 다')['awaiting_swap']
+    tc.close_turn(repo, 't32', sealed=sealed)
+    assert sorted(tc.awaiting_swap(repo)[0]['swap']['paths']) == ['backend/m.py']
+    assert swap_notice.settle(repo, generation('g2'), notify=notify, commit=commit) == [('t32', 'active')]
+    assert '변경 1건이 운영에 올랐습니다: backend/m.py' in notes[-1][1]
+
+
+def test_실리지_않는_경로를_기다리던_기록은_교체_없음으로_닫고_한_번_알린다(body, tmp_path):
+    """고치기 전의 확정이 남긴 기록 — 시험 파일을 기다린다고 적혀 있다. 교체가 와도 오지 않아도 끝나지 않던 것."""
+    repo, handler = body
+    import generation_store as gens
+    import swap_notice
+
+    def state(name, failed=False):
+        inventory = gens.execution_inventory(repo)
+        folder = tmp_path / name
+        if not failed:
+            folder.mkdir()
+            (folder / 'manifest.json').write_text(json.dumps({'generation': name, 'files': inventory['files']}))
+        return {'generation': name, 'generation_dir': str(folder), 'failed_sources': (
+            {inventory['digest']: {'outcome': 'boot_failed', 'note': 'ImportError'}} if failed else {})}
+
+    def old_style(name, paths):                  # 봉인 나무의 경로를 전부 기다린다고 적던 옛 기록
+        tc.mark_applied(repo, name, [], swap={'paths': {rel: tc.content_sha256(repo, rel) for rel in paths}, 'commit': 'abc'})
+
+    notes = []
+    notify = lambda record, text: notes.append((record['turn'], text))
+    commit = lambda *_: ('c0ffee', '')
+    with turn(repo, 't41'):
+        call(handler, 'write_file', repo, path=str(repo / 'backend/test_n.py'), content='def test_n():\n    assert True\n')
+        assert not call(handler, 'patch_op', repo, op='apply', reason='시험')['awaiting_swap']
+        old_style('t41', ['backend/test_n.py'])
+    tc.close_turn(repo, 't41', sealed=sealed)
+    active = state('g1')
+    assert [r['turn'] for r in tc.awaiting_swap(repo)] == ['t41']
+    assert swap_notice.settle(repo, active, notify=notify, commit=commit) == [('t41', 'not_needed')]
+    assert notes[-1][0] == 't41' and '세대 교체 없음' in notes[-1][1] and 'backend/test_n.py' in notes[-1][1]
+    assert tc.awaiting_swap(repo) == []
+    assert swap_notice.settle(repo, active, notify=notify, commit=commit) == [] and len(notes) == 1    # 통지는 한 번
+
+    with turn(repo, 't42'):                      # 실리는 경로와 섞인 옛 기록 — 실리는 경로가 오르면 닫힌다
+        call(handler, 'edit_file', repo, path='backend/m.py', old_string='X = 1', new_string='X = 42')
+        call(handler, 'edit_file', repo, path='backend/test_n.py', old_string='True', new_string='1')
+        assert call(handler, 'patch_op', repo, op='apply', reason='둘')['awaiting_swap']
+        old_style('t42', ['backend/m.py', 'backend/test_n.py'])
+    tc.close_turn(repo, 't42', sealed=sealed)
+    assert swap_notice.settle(repo, active, notify=notify, commit=commit) == []           # 아직 교체 전
+    assert swap_notice.settle(repo, state('g2'), notify=notify, commit=commit) == [('t42', 'active')]
+    assert '변경 1건이 운영에 올랐습니다: backend/m.py' in notes[-1][1]
+
+    with turn(repo, 't43'):                      # 남의 변경으로 후보가 실패해도, 시험 파일만 기다리던 턴의 탓으로 적지 않는다
+        call(handler, 'edit_file', repo, path='backend/test_n.py', old_string='assert 1', new_string='assert 2')
+        call(handler, 'patch_op', repo, op='apply', reason='시험 둘')
+        old_style('t43', ['backend/test_n.py'])
+    tc.close_turn(repo, 't43', sealed=sealed)
+    (repo / 'backend/m.py').write_text('X = broken\n')
+    failed = {**state('g2x', failed=True), 'generation': 'g2', 'generation_dir': str(tmp_path / 'g2')}
+    assert swap_notice.settle(repo, failed, notify=notify, commit=commit) == [('t43', 'not_needed')]
+    assert '실패' not in notes[-1][1] and (repo / 'backend/m.py').read_text() == 'X = broken\n'

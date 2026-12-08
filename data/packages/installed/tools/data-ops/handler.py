@@ -1180,10 +1180,14 @@ def _op_flatten(prev, params):
     valid_inputs = 0
     nested_honesty = []
     for row_index, r in enumerate(recs):
-        if not isinstance(r, dict):
+        if isinstance(r, list) and field == "_result":
+            # 목록의 목록(each 본문이 행 목록을 돌려준 결과)은 field 없이 한 겹 편다(2026-12-08).
+            v = r
+        elif not isinstance(r, dict):
             skipped.append(row_index)
             continue
-        v = _dig(r, field, row_index)
+        else:
+            v = _dig(r, field, row_index)
         if isinstance(v, str):
             # each 가 _result 를 JSON 문자열로 붙였을 수 있다 — 파싱 시도
             try:

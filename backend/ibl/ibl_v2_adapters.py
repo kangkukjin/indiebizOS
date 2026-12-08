@@ -123,6 +123,12 @@ def table_operation(operation, runtime, args):
                         if all(key in nested[0] for key in missing):
                             hint = (" 열은 행의 items 안에 있습니다. each에서 응답의 items를 반환하고 "
                                     'mode:"flat_map"으로 합친 뒤 select하세요.')
+                    if isinstance(row, dict) and row.get("_error") and "_error" not in missing:
+                        # 수집 결과의 실패 행에는 본문 열이 없다. 성공 행까지 버리지 않게 가르는 법을 댄다.
+                        details["failed_row"] = True
+                        hint = (" 이 행은 읽지 못한 원천의 실패 행(_error)입니다. "
+                                '[table:filter]{where:($행)=>get($행,"_error",null)==null}로 성공 행만 남긴 뒤 '
+                                "고르고, 실패 행은 같은 조건의 반대로 따로 보존하세요.")
                     raise Fault("MISSING_FIELD", f"select 입력 {index}번 행에 열이 없습니다: {missing}. "
                                 f"실제 필드: {available}.{hint}", details=details)
             return [{k: row[k] for k in columns} for row in rows]

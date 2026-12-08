@@ -155,6 +155,17 @@ def match_context(args):
     return envelope
 
 
+def with_error_column(items):
+    """모든 행에 `_error` 열을 둔다. 성공 행은 null 이다.
+
+    `_error`가 실패 행에만 있으면 "주소·본문·오류"를 한 번에 고르는 열 선택이 첫 성공 행에서
+    멈춘다(실행 기록 11-30~12-08, 15건). 성패는 `_error`가 null 인지로 가른다.
+    실패 행에 본문 열을 null 로 채우지는 않는다. `has($행,"text")`로 성공 행을 거르는 기존
+    쓰임이 실패 행을 통과시켜 빈 본문 행을 조용히 섞게 되기 때문이다.
+    """
+    return [row if '_error' in row else {**row, '_error': None} for row in items]
+
+
 def collect_values(args):
     """명시적으로 수집한 행 결과를 펼친다. 실행·재시도·구문 해석은 하지 않는다."""
     collected = rows(args['results'])
@@ -204,6 +215,7 @@ def collect_values(args):
                     renamed[key] = target
                 merged[target] = value
             items.append(merged)
+    items = with_error_column(items)
     out = {'items': items, 'count': len(items), 'total': len(items),
            'error_count': len(failures), 'errors': failures,
            'ok_count': len(collected) - len(failures),

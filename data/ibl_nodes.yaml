@@ -6165,8 +6165,8 @@ nodes:
           path: $path
         member_transform: member_documents:read_document
         path_audited:
-          at: '2026-12-05'
-          impl: 4d285319a47d7580
+          at: '2026-12-06'
+          impl: 75afdc9b25dda7a8
         target_key: path
         aliases:
           offset:
@@ -6183,8 +6183,8 @@ nodes:
           path: $path
         member_transform: member_documents:fill_document
         path_audited:
-          at: '2026-12-05'
-          impl: 4d285319a47d7580
+          at: '2026-12-06'
+          impl: 75afdc9b25dda7a8
         returns: items
         side_effect: true
         exempt: 템플릿 문서 경로 인자 필요(고정 fixture 부적합)
@@ -6262,8 +6262,8 @@ nodes:
           content: $content
         member_transform: member_documents:write
         path_audited:
-          at: '2026-12-05'
-          impl: 4d285319a47d7580
+          at: '2026-12-06'
+          impl: 75afdc9b25dda7a8
         target_key: path
       list:
         callable_contract:
@@ -7186,8 +7186,8 @@ nodes:
             '
         member_transform: script_ops:member_script
         path_audited:
-          at: '2026-12-05'
-          impl: 4d285319a47d7580
+          at: '2026-12-06'
+          impl: 75afdc9b25dda7a8
         pipe_in: true
         lands_on: body
         limb_op:
@@ -10645,7 +10645,7 @@ nodes:
           emits: scalar
         runs_on: anywhere
         scope: workspace
-        description: 통화 변환자(고차) — items 객체 행을 순회하며 한 줄 식으로 누적(fold). 객체 아닌 행은 위치와 함께 거절하고 빈 목록은 init을 보존한다. init 초기값, step 식(acc=누적값·i=행 번호·열 이름·col("열")), as 결과 이름. 합·최대·문자열 이어붙이기 같은 한 줄 누적만 — 그 이상은 [self:script].
+        description: 객체 행 목록을 한 줄 식 step으로 누적해 {value:…}로 반환한다. step 안에서 acc는 누적값, 열 이름은 그 행의 값이며 init이 시작값이다. 결과 값은 .value로 꺼낸다. 숫자 목록의 합·최대는 sum()·max() 식 함수, 묶음별 집계는 groupby, 그 이상은 [self:script].
         target_description: 'step(한 줄 식, 필수 — acc 가 누적값, 열 이름을 그대로 쓴다: "acc + 보증금", "max(acc, price)", "acc + title + \", \"") · init(초기값, 기본 0 — 문자열 누적이면 "") · as(결과 열 이름, 기본 value) · items(앞 통화 없이 직접 줄 때). 결과: value(스칼라)·message·items 1행 [{as: value}] — $변수로 받아 조건에 쓴다. 예: [sense:realty]{…} >> [table:reduce]{init: 0, step: "acc + 보증금", as: "총보증금"}'
         group: transform
         router: system
@@ -10885,7 +10885,7 @@ nodes:
           - by
         runs_on: anywhere
         scope: workspace
-        description: 통화 변환자 — items를 기준 필드(by)로 정렬(수치 인식, descending 옵션).
+        description: 행 목록을 by 열로 정렬해 List<Record>로 반환한다. by는 열 이름 또는 열 목록(다단계), descending은 Bool. 숫자·ISO 날짜는 값으로 비교한다.
         target_description: 'by(기준 필드 이름, 필수) · descending(내림차순 bool, 기본 false). 숫자는 수치로, ISO 8601 날짜는 시각으로, 아니면 문자열로 비교한다. 예: [{price:2},{price:1}] >> [table:sort]{by:"price",descending:true}. desc 는 descending 의 별칭(두 판본 공통 — 정본은 descending). by 에 목록을 주면 다단계 정렬이다(앞의 키가 먼저, 예 by:["학번","일자"]). 행 목록 자리에는 {items:[…]} 봉투도 그대로 넘길 수 있다.'
         group: transform
         router: handler
@@ -10992,7 +10992,7 @@ nodes:
           columns: reset
         runs_on: anywhere
         scope: workspace
-        description: 통화 변환자 — 긴 문자열 하나(크롤 본문·산문) 또는 본문 열이 있는 items(자막 구간 등)를 덩이 items 로 자른다(size 자 상한, by=paragraph|line|chars, overlap; items 는 행 경계). 긴 원문을 파이프 안에서 나눠 [table:each] 로 덩이마다 요약하고 다시 [table:brief] 로 종합하는 자리.
+        description: 긴 글 하나(Text) 또는 본문 열이 있는 행 목록을 size자 이하의 덩이로 잘라 {items:[{index,text,chars,start}]}로 반환한다. by는 paragraph·line·chars. 긴 원문을 나눠 [table:each]로 덩이마다 읽고 [table:brief]로 종합하는 자리.
         target_description: 'size(덩이 상한 자, 기본 20000) · by(paragraph|line|chars, 기본 paragraph) · overlap(겹침 자, chars 전용) · field(본문 키, 기본 text/transcript/content/message/body 순). 평문·items·text 인자를 받는다. 출력은 items 봉투이며 행은 {index,text,chars,start}, 행 입력이면 rows도 포함한다. 빈 문자열·목록은 0건 성공이고 누락·빈 본문 행은 rows_dropped·skipped_row_indices로 신고한다. 예: $본문 >> [table:chunk]{size:15000} >> [table:each]{return [table:brief]{items:[$it],instruction:"이 덩이의 팁만 불릿으로"}}. 합친 요약은 [table:brief]로 종합한다.'
         group: transform
         router: handler
@@ -11093,7 +11093,7 @@ nodes:
           - expr
         runs_on: anywhere
         scope: workspace
-        description: 통화 변환자 — 열끼리 계산해 파생 열 추가(비율·차이·증감률). 받은 숫자를 네가 다시 타이핑하지 말고 이걸로.
+        description: 행마다 set 람다가 돌려준 Record의 열을 더하거나 고쳐 List<Record>로 반환한다(비율·차이·증감률). 받은 숫자를 다시 타이핑하지 말고 이걸로 계산한다. 여러 행의 합·평균은 groupby.
         target_description_edition: 1
         target_description: 'set({새열: "식"} 필수, 여러 열 가능). 식=열 이름(식별자) 또는 col("열 이름(특수문자)") · 숫자 · + - * / // % ** · round/abs/min/max/int/float/len · 문자열 함수 split/replace/strip/upper/lower/contains/join(언어 개정 2026-08-27 — 예 split(name, " (")[0]) · 비교·조건식(a if c else b). 산술의 숫자 문자열("3,500")은 수치로 관측하고 단순 복사·str은 문자열 원형을 보존한다. 없는 열=정직 에러(실제 열 동봉), 0 나눗셈 등=그 행 None + note. 예: [sense:realty]{…} >> [table:compute]{set: {전세가율: "round(보증금 / 매매가 * 100, 1)"}} >> [table:sort]{by: "전세가율", descending: true}. 집계(합·평균)는 groupby. 문자열 포함은 contains(tip, "툴 콜"), 부정은 not contains(tip, "툴 콜")로 쓴다. Python의 in/not in 구문은 불가. 객체·목록 구성도 가능하다(예 source: "{''id'': video_id, ''url'': url}"). 키는 중복 없는 문자열 상수. 컴프리헨션·펼침·임의 호출은 불가. 일반 값 재구성은 each 블록의 $return=[{...}]로도 쓴다.'
         group: transform
@@ -11146,7 +11146,7 @@ nodes:
           - map
         runs_on: anywhere
         scope: workspace
-        description: 통화 변환자 — 열/필드 이름 바꾸기(관계대수 ρ). 소스가 다른 두 통화의 join 전 키 맞추기. 형태 보존 — items 입력은 items 로.
+        description: 행 목록의 열 이름을 map({옛이름:새이름})대로 바꿔 {items:[…]}로 반환한다. 출처가 다른 두 목록을 join하기 전에 키 이름을 맞춘다. 없는 열·겹치는 새 이름은 오류.
         target_description: 'map({옛이름: 새이름} 딕셔너리, 필수). items·table 둘 다. 같은 새 이름의 옛 이름들은 후보 집합: map:{파일:"file",path:"file"}는 입력 전체의 관측 열 중 정확히 하나를 file로 바꾼다. 후보 0개·2개 이상, 단일 옛 이름 부재, 기존 열 덮어쓰기는 명시 에러(값 무변경·비파괴). 행마다 다른 후보를 합치지 않는다. 관측 열 없는 빈 items는 판정 유보하며, 0행 table도 columns가 있으면 그 열로 판정한다. 예: [sense:realty]{source: "molit", region: "청주"} >> [table:rename]{map: {"아파트명": "단지명"}} — 이후 join{on: "단지명"} 이 성립.'
         group: transform
         router: handler
@@ -11198,8 +11198,8 @@ nodes:
           - field
         runs_on: anywhere
         scope: workspace
-        description: '통화 변환자 — 행 속 중첩 목록 필드를 펼쳐(unnest) 행들로. each 는 이미 평탄한 통화를 내므로 그 뒤에는 쓰지 않는다. 집합 재정의: 기존 total은 결과 행수로 갱신하고 상류의 실제 truncated만 보존한다.'
-        target_description: 'field(펼칠 중첩 목록 경로, 필수에 가까움. 점 표기 "payload.items" 가능, 값이 {items: [...]} 봉투면 자동 승격) · keep([부모 필드/점 경로] 배열 — 예 ["data.symbol"], 같은 경로 이름의 열로 승계하며 필요하면 rename. 기존 점 포함 리터럴 키 우선, 전체 자식 열과 충돌 시 _2부터 빈 접미사를 한 번 정해 모든 행에 적용). 빈 목록은 정상 0행. 목록 아닌 행의 생략은 rows_dropped·skipped_rows·skipped_row_indices(0부터)로 신고한다. 소비한 items 봉투의 실패·절단 근거는 row_honesty로 보존하며 현재 문법에서는 PARTIAL_SOURCE로 보고한다. 업무 행의 error/truncated 필드는 데이터로 유지한다. [table:each] 는 결과 통화를 그대로 내므로 flatten 없이 바로 다음 변환자로 잇는다. 예: 중첩 tags 열을 펴려면 ... >> [table:flatten]{field: "tags", keep: ["title"]}.'
+        description: 행 속의 목록을 펴서 행으로 만들고 {items:[…]}로 반환한다. field 없이 주면 목록의 목록을 한 겹 펴고(each 본문이 행 목록을 돌려준 결과), field를 주면 그 열의 목록을 펴며 keep의 부모 열을 함께 싣는다. 이미 객체 행인 목록에는 쓰지 않는다.
+        target_description: 'field(펼칠 중첩 목록 경로. 생략하면 목록의 목록을 한 겹 편다 — 행이 객체면 field가 필요하다. 점 표기 "payload.items" 가능, 값이 {items: [...]} 봉투면 자동 승격) · keep([부모 필드/점 경로] 배열 — 예 ["data.symbol"], 같은 경로 이름의 열로 승계하며 필요하면 rename. 기존 점 포함 리터럴 키 우선, 전체 자식 열과 충돌 시 _2부터 빈 접미사를 한 번 정해 모든 행에 적용). 빈 목록은 정상 0행. 목록 아닌 행의 생략은 rows_dropped·skipped_rows·skipped_row_indices(0부터)로 신고한다. 소비한 items 봉투의 실패·절단 근거는 row_honesty로 보존하며 현재 문법에서는 PARTIAL_SOURCE로 보고한다. 업무 행의 error/truncated 필드는 데이터로 유지한다. [table:each] 는 결과 통화를 그대로 내므로 flatten 없이 바로 다음 변환자로 잇는다. 예: 중첩 tags 열을 펴려면 ... >> [table:flatten]{field: "tags", keep: ["title"]}.'
         group: transform
         router: handler
         tool: data_flatten
@@ -11244,7 +11244,7 @@ nodes:
           - by
         runs_on: anywhere
         scope: workspace
-        description: '통화 변환자 — items에서 중복 제거(첫 항목 유지, 정규화 비교). 집합 재정의: 기존 total은 결과 행수로 갱신하고 상류의 실제 truncated만 보존한다.'
+        description: 행 목록에서 by 열(목록이면 조합)이 같은 행을 첫 행만 남기고 지워 {items:[…]}로 반환한다. 공백·대소문자를 정규화해 비교한다. 여러 검색을 합친 뒤에 쓴다.
         target_description: by(별칭 key; 중복 판정 키 필드/열 — 목록이면 그 열들의 조합이 같은 행을 중복으로 본다(복합키의 부분이 비면 그 행은 중복 판정 밖); 미지정 시 items=title, 표형 table 입력=첫 열). 공백·대소문자 정규화 후 동등 비교. 객체가 아닌 행이 섞이면 삭제하지 않고 오류를 반환한다. 여러 검색 합친 뒤 중복 제거에. (옛 newspaper 내부 dedup을 전 생산자 공용으로 끌어올림.)
         group: transform
         router: handler
@@ -11306,7 +11306,7 @@ nodes:
           by:
           - string
           - array
-        description: '통화 변환자(검침) — 지난 호출 이후 새로 나타난 행만 통과. 모든 items 생산자 × since = 감시자("새 것 있으면 알려줘"), 트리거와 조합하면 정기 감시가 한 문장. 집합 재정의: 기존 total은 결과 행수로 갱신하고 상류의 실제 truncated만 보존한다.'
+        description: 행 목록에서 같은 key로 부른 지난 호출 뒤에 새로 나타난 행만 {items:[…]}로 반환한다(첫 호출은 기준선만 세우고 빈 목록). watch의 열은 값이 바뀐 행도 낸다. 정기 실행과 이어 "새 것만 알려 줘"를 한 문장으로 쓴다.
         target_description: 'key(검침 스트림 이름, 필수 — 감시 파이프마다 고유하게) · by(행 식별 필드 — 목록이면 복합키, 생략=url/id/link/title 자동 선택) · watch(값 변화도 보고할 필드 배열, 예 ["price"] — 변화 행은 _since:"changed"+_since_prev 동반) · peek(true=기준선 안 올리고 미리보기). 첫 실행=빈 items+seeded(스팸 방지). 프로그램 안에서는 기준선 저장 대기(state_committed:null), 전체 성공·완전 원천일 때만 확정한다. 최종 실행 봉투 state_commit.status(committed/not_committed/partial/failed/pending)를 확인한다. peek은 저장하지 않는다. 예: [sense:feed]{url:...} >> [table:since]{key:"하다뉴스"}.'
         group: transform
         router: handler
@@ -11358,7 +11358,7 @@ nodes:
           - by
         runs_on: anywhere
         scope: workspace
-        description: 통화 변환자 — items를 키 필드로 그룹지어 집계(형태 보존 — 그룹 행도 items). agg=dict({새열:[op,원본열]}), op=count/sum/avg/min/max. 생략(또는 "count")은 그룹 행수, 명시 count(원본열)는 non-null 관측 수. 숫자 집계는 결측·null·비수치를 제외하며 숫자 관측이 없으면 null.
+        description: 행 목록을 by 열(목록이면 교차)로 묶어 묶음마다 한 행으로 집계하고 {items:[…]}로 반환한다. agg는 {새열:[op,원본열]}이며 op는 count·sum·avg·min·max, 생략하면 묶음별 행 수(count). 숫자 집계는 결측·비수치를 빼며 숫자가 없으면 null. 행은 .items로 꺼내거나 다음 table 낱말에 그대로 잇는다.
         target_description: 'by(그룹 키 열, 필수 — 목록이면 교차집계: ["아파트명", "계약유형"] 은 단지×유형을 한 문장으로. 키마다 제 열로 나와 하류 filter/sort 가 그 열을 그대로 쓴다) · agg({새열:[op,원본열]} 또는 {원본열:op}, op=count/sum/avg/min/max; 미지정 또는 agg:"count" = 그룹별 행수, 명시 count(원본열) = 필드의 non-null 관측 수. 행수를 새열 이름으로 내려면 {건수:["count"]} — 1원소 리스트 형). sum/avg/min/max는 결측·null·비수치를 제외하고 숫자 관측이 없으면 null. ★{원본열:op} 형태의 집계열 이름은 자동 명명 ''op_원본열''(예: {name: count}→count_name) — 하류 sort/select 는 그 이름을 써야 한다. 직접 정하려면 {새열명:[op,원본열]}. 객체가 아닌 행이 섞이면 삭제하지 않고 오류를 반환한다. 빈 표형 입력도 스키마를 가진 0행 결과로 처리한다. 그룹 키와 집계 출력 열 이름이 겹치면 오류이므로 다른 출력 이름을 지정한다. 반환 = [by열들, 집계열들]. 예: [...] >> [table:groupby]{by: 지역, agg: {평균가: [avg, 가격]}}. 집합 재정의: 기존 total은 결과 행수로 갱신하고 상류의 실제 truncated만 보존한다.'
         group: transform
         router: handler
@@ -11446,7 +11446,7 @@ nodes:
           - 'on'
         runs_on: anywhere
         scope: workspace
-        description: 통화 변환자(이항) — 두 입력을 공통 키(on)로 결합(how=inner/left/right/full/semi/anti). 서로 다른 소스를 한 키로 묶어 분석. & 병렬로 공급.
+        description: 두 행 목록을 공통 열 on으로 결합해 {items:[…]}로 반환한다. 파이프 입력 또는 left가 왼쪽, right가 오른쪽이고 how는 inner(기본)·left·right·full·semi·anti. 짝 없는 쪽 열은 null이며 defaults로 채운다. 키 이름이 다르면 먼저 rename.
         target_description: 'how(inner 기본, left=왼쪽 보존, right=오른쪽 보존, full=양쪽 보존, semi=키 기준 교집합(일치하는 왼쪽 행), anti=키 기준 차집합(불일치 왼쪽 행)). semi/anti는 오른쪽 중복으로 왼쪽 행을 복제하지 않는다. defaults({결과열:기본값})는 left/right/full에서 짝이 없는 쪽의 열에만 적용; 실제 null은 바꾸지 않는다. 빈 items에는 defaults로 빈 쪽 열을 선언할 수 있다. on(조인 키 이름, 양쪽에 존재, 필수 — 목록이면 복합키 조인이고 키 일부가 빈 행은 불일치 행으로 처리). 표형 table 입력=열 기준, items=필드 기준. null·필드 부재·빈/공백 문자열은 키 없음으로 제외(0·False는 유효 키). 결과=좌측 전체+우측(키 제외, 동명은 _2부터 빈 접미사). 충돌 이름은 입력 전체 열에서 한 번 정해 희소 행마다 달라지지 않는다. 표의 생략된 후행 셀은 null로 채워 열 위치를 보존한다. 주가의 date와 연도 자료를 바로 조인하지 말고, 연도 열을 만들고 연간 집계한 뒤 공통 키로 결합한다. 두 입력은 & 병렬로 공급 — 가지에 파이프가 필요하면(rename 등) 변수에 담아 left/right 로: $a = [A] >> [table:rename]{...} 후 [table:join]{left: "$a", right: "$b", on: ...}. ★1:N 조인은 왼쪽 값이 N행에 복제된다 — 조인 뒤 sum/avg 는 중복 합산이 되기 쉬우니 집계(groupby)는 조인 전에 하고 결과를 조인할 것.'
         group: transform
         router: handler
@@ -11564,7 +11564,7 @@ nodes:
           - array
           - object
           - string
-        description: 두 개 이상의 입력을 행 결합. 저장된 표는 $a & $b >> [table:union]{} 로 공급. 줄바꿈은 입력을 넘기지 않으며 with 인자는 미지원. 중복 제거는 뒤에 >> dedup. 효과 봉투는 1행(effect_rows 신고). items 끼리는 items, 명시 표형 분기가 있으면 표형 반환.
+        description: 둘 이상의 행 목록을 이어 붙여 {items:[…]}로 반환한다. $a & $b >> [table:union]{} 또는 inputs:[$a,$b]로 준다. 중복은 지우지 않는다(지우려면 merge 또는 뒤에 dedup).
         target_description: '표형 table 입력은 열 이름으로 통합(순서 보존, 한쪽에만 있는 열은 None), items는 단순 concat. 죽은 분기(실패 봉투)는 기본 건너뛰고 branches_skipped 로 신고(on_error:"skip"), on_error:"stop"=하나라도 실패면 전체 실패. 예: [A] & [B] >> [table:union]. items 합치며 중복까지 지우려면 table:merge. 효과 봉투(items/table 없는 success 봉투 — write·notify 결과)는 분기당 1행(그 봉투의 필드)으로 받고 effect_rows 에 원래 입력의 분기 번호를 신고한다(실패 분기를 제외해도 번호 유지)(2026-09-05) — 병렬 부수효과 문장을 union 으로 닫아도 된다. 부수효과만이면 맨몸 [A] & [B] 로 끝내도 되며(결과=분기 봉투 목록) union 은 그것을 표로 만든다.'
         group: transform
         router: handler
@@ -11617,7 +11617,7 @@ nodes:
           - by
         runs_on: anywhere
         scope: workspace
-        description: 통화 변환자(이항) — 두 입력을 합치되 by 키로 중복 제거. & 병렬로 공급. (단순 이어붙이기는 union.) 중복 제거 시 기존 total을 결과 행수로 갱신하며, 상류의 실제 truncated는 보존한다.
+        description: 둘 이상의 행 목록을 합치면서 by 열이 같은 행은 먼저 온 것만 남겨 {items:[…]}로 반환한다. $a & $b >> [table:merge]{by:"url"} 또는 inputs:[$a,$b]. by가 없으면 union과 같다.
         target_description: 'by(선택, 중복 제거 키 필드 — 목록이면 복합키; 미지정 시 단순 concat). 여러 검색 결과를 한 목록으로 모을 때. 죽은 분기(실패 봉투)는 기본 건너뛰고 branches_skipped 로 신고(on_error:"skip"), on_error:"stop"=하나라도 실패면 전체 실패. 표형 결합은 table:union. 예: [sense:search]{source: "gnews", ...} & [sense:search]{...} >> [table:merge]{by: title}.'
         group: transform
         router: handler

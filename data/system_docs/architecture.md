@@ -554,7 +554,7 @@ Cloudflare Tunnel을 통해 외부에서 IndieBiz OS를 제어합니다:
 - **쓰기 관문은 술어 하나**(`program_boundary.write_decision`, 입구 `write_gate`). 거절은 둘뿐이다. ①보호 목록 — 망가지면 되돌리기·교체·권한 판정 자체가 안 되는 것(신원·권한, 쓰기 관문, 턴 기록, 세대 교체, 기본 지침, 빌드·합격 스크립트, 표준 기능어 원천). 에이전트 턴은 누구의 명령이어도 못 고치고 바깥 개발 세션의 몫이다. ②봉인 세대의 원천(`backend`·`scripts`·`data/packages/installed`·`data/ibl_nodes_src`와 봉인 파일)과 화면 소스(`frontend`)는 **주인이 직접 시킨 턴**만 고친다(`write_gate.user_origin` = 주인의 턴 + 주인 주체 + `task_origin == 'user'`). 그 밖의 턴(예약·위임·자가점검·리허설)은 `[self:patch]{op:"propose"}`로 제안을 남긴다. 그 밖의 파일(문서·업무 원장·프로젝트·`data/scripts`)은 평소 파일이다.
   ★자격은 *채팅창을 탔다*가 아니라 **누가 말했는가**다(2026-09-18): 예약 주입문도 WS 채팅 핸들러를 타므로 핸들러는 `set_task_origin_for_author(utterance_author)`로 출처를 파생한다(owner 만 `'user'`). 새 진입점을 만들면 `set_task_origin("user")`를 붙이고, 그 표면이 `cognitive_stream`에 닿는지는 관문 `backend/test_user_surface_pipeline.py`가 묻는다.
 - **턴 기록과 되돌리기**(`turn_changes`, 상태 `data/system_ai_state/turn_changes/`). 몸이 경로를 아는 쓰기(파일 도구·Claude Code 네이티브 편집 훅 `supervision_hook`→`/ibl/turn/write`·Codex `apply_patch`의 사후 판정 `write_gate.native_change`)는 앞·뒤 내용을 그림자 객체 폴더에 남긴다(정본 `.git`은 건드리지 않는다). 셸이 바꾼 것은 주인을 모르는 변경(other)으로만 보이고, `paths`로 고를 때만 확정·되돌리기에 든다. `[self:patch]`의 연산은 넷이다: `status`(이 턴이 바꾼 것) · `apply`(확정) · `discard`(턴 전 내용으로) · `propose`(제안).
-- **확정과 세대 교체**. 운영 워커는 봉인 세대에서 돌므로 정본을 고쳐도 지금 도는 프로그램은 바뀌지 않는다. 봉인 세대의 원천은 턴 안에서 `apply` 해야 남는다 — 몸이 파생물 빌더를 돌리고(`derived_outputs`, 각인에 실릴 경로를 얹은 임시 색인으로), 남의 변경이 깔리지 않은 경로만 각인(`body_ops.op_commit`, 커밋 훅 통과)하고, "교체를 기다린다"를 턴 기록에 적는다. 확정하지 않고 닫힌 턴의 봉인 경로 변경은 턴 전 내용으로 돌아가고 시도본만 보관된다(`apply`에 `key`로 다시 꺼낸다). 감시는 열린 턴이 미확정 변경을 쥔 동안 후보 준비를 미루고(`turn_changes.holding`), 워커가 죽은 턴은 쓸어 되돌린다(`sweep_dead`).
+- **확정과 세대 교체**. 운영 워커는 봉인 세대에서 돌므로 정본을 고쳐도 지금 도는 프로그램은 바뀌지 않는다. 봉인 세대의 원천은 턴 안에서 `apply` 해야 남는다 — 몸이 파생물 빌더를 돌리고(`derived_outputs`, 각인에 실릴 경로를 얹은 임시 색인으로), 남의 변경이 깔리지 않은 경로만 각인(`body_ops.op_commit`, 커밋 훅 통과)하고, "교체를 기다린다"를 턴 기록에 적는다. 기다리는 것은 세대에 실리는 경로뿐이다 — 봉인 나무 안이어도 시험 파일처럼 세대에 실리지 않는 경로는 교체가 없으므로 기다림에 넣지 않고, 확정의 답이 그렇다고 말한다(`swap_notice.carried`). 확정하지 않고 닫힌 턴의 봉인 경로 변경은 턴 전 내용으로 돌아가고 시도본만 보관된다(`apply`에 `key`로 다시 꺼낸다). 감시는 열린 턴이 미확정 변경을 쥔 동안 후보 준비를 미루고(`turn_changes.holding`), 워커가 죽은 턴은 쓸어 되돌린다(`sweep_dead`).
 - **결과는 통지 한 번**(`swap_notice`). 교체가 올랐으면 그 대화에 늦은 결과로 알린다. 봉인 전 검사나 교체 뒤 부팅이 실패했고 현역과 정본의 차이가 그 턴들의 확정 변경뿐이면 워커가 정본을 턴 전 내용으로 되돌려 각인한다(바깥 변경이 섞였으면 건드리지 않고 사실만 알린다). 자동으로 이어 도는 턴은 없다 — 운영에서의 확인과 재시도는 다음 턴의 일이다.
 - **기계 안전판**은 평소 것 그대로다: 깨진 파이썬 파일은 쓰이기 전에 거절(`write_gate.content_refusal`), 세대 봉인 때 구문 검사, 교체 뒤 부팅 실패는 직전 세대 자동 복구(technical.md '재기동 조율'), 주간 미커밋 순찰(`scripts/check_red_drift.py`).
 
@@ -606,7 +606,7 @@ Cloudflare Tunnel을 통해 외부에서 IndieBiz OS를 제어합니다:
 
 <!-- IBL_STATS:START -->
 - 도구 패키지: **46개** (+ 백엔드 extensions **5개**), IBL: **6노드 160 액션** (sense 39·self 58·limbs 13·others 20·engines 8·table 22)
-- backend **.py 686개**(test 제외, git 추적 기준) — 층 디렉토리 `base 117 · datastore 91 · ibl 101 · cognition 90 · services 116 · surface 104`(+ common 33·providers 16·channels 4·drivers 3). 가이드 **109개**(guide_db 등록 **103**)
+- backend **.py 687개**(test 제외, git 추적 기준) — 층 디렉토리 `base 117 · datastore 91 · ibl 101 · cognition 91 · services 116 · surface 104`(+ common 33·providers 16·channels 4·drivers 3). 가이드 **109개**(guide_db 등록 **103**)
 - op 분기 액션 **86개** — 핸들러 구현은 전부 `_OP_DISPATCHERS` 표준(**33개 패키지**, 나머지는 패키지 밖 backend-native), `--check` 가 src↔tool.json↔handler 를 AST 정확 비교. 부작용 여부는 통화(`returns`)에서 분리된 `side_effect:` 선언(true 57·false 20·미선언 83)
 <!-- IBL_STATS:END -->
 - 활성 프로젝트: 24개 (시스템 프로젝트 수동모드·앱모드 포함), 에이전트 33개 (2026-10-04 실측)

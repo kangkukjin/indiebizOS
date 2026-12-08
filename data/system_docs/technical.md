@@ -452,7 +452,7 @@ PYTHONPATH=backend .venv/bin/python3 scripts/migrate_forage_evidence.py --backup
 
 <!-- IBL_STATS:START -->
 - `backend/`: 서버 소스 코드 — **층=디렉토리**(2026-08-05 물리 이동). 의존은 아래→위 한 방향:
-  `base`(117) → `datastore`(91) → `ibl`(101) → `cognition`(90) → `services`(116) → `surface`(104). `.py` 총 686개(test 제외).
+  `base`(117) → `datastore`(91) → `ibl`(101) → `cognition`(91) → `services`(116) → `surface`(104). `.py` 총 687개(test 제외).
   - ★**모듈 이름은 평면**(`import ibl_engine`) — `backend/boot_paths.py` 가 층 경로를 `sys.path` 에 얹는다.
   - 새 backend 모듈 = 층 폴더 바로 아래에 둔다. `scripts/check_backend_layers.py`가 실제 경로에서 소속을 파생하며 동명·중첩·잘못된 위치를 거절한다. 독립 스크립트는 맨 위에 `import boot_paths`.
   - 층 밖 공용: `backend/common/`(33) · `backend/providers/`(16, AI 프로바이더 스트리밍) · `backend/channels/`(4) · `backend/drivers/`(3)
@@ -573,6 +573,8 @@ macOS의 PID 출생 신원은 NTP 보정 전 커널 값으로 비교한다. 시�
 (`turn_changes.holding`), 후보를 봉인하기 직전에 워커가 죽은 턴의 미확정 변경을 턴 전 내용으로 되돌린다(`sweep_dead`).
 턴이 `[self:patch]{op:"apply"}`로 확정한 변경은 그 턴 기록에 "교체를 기다린다"로 남고, 교체 뒤 ACTIVE 의 워커가
 결말을 그 대화에 한 번 알린다(`swap_notice`: 올랐다 / 실패해 정본을 되돌렸다 / 바깥 변경이 섞여 사실만 알린다).
+기다리는 경로는 세대에 실리는 것만이다(`swap_notice.carried` — 정본의 실행 입력 재고 또는 현역 세대에 든 경로). 시험 파일처럼
+세대에 실리지 않는 경로만 확정한 턴은 기다리지 않고, 그런 경로를 기다리던 기록은 "교체 없음"(`not_needed`)으로 닫아 알린다.
 반영을 싣는 별도 단계(`PUBLISHING`)·수행자·수리 root 원장은 없다.
 명시적 콜드 시작은 새 제어자 신원과 `STARTING`·미정 세대를 한 번에 기록한 뒤 후보를 준비한다.
 준비 중 제어자가 죽으면 같은 의도를 회수하며, 준비 실패는 `start_prepare_failed`로 끝나고 워커를 띄우지 않는다.

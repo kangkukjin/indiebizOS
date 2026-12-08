@@ -52,17 +52,18 @@ $후보 >> [table:union]{} >> [table:dedup]{by:"url"} >> [table:select]{columns:
 검색·의미 판단·요약은 하지 않는다. 모든 주소에 같은 조건이면 기존 `주소마다읽기 → 본문에서찾기`도 쓸 수 있다.
 
 반환 `items`는 발췌 행과 실패 행을 함께 보존한다. 발췌에는 원문의 `url`·문단 위치와
-0부터 시작하는 `request_index`·`requested_url`·`pattern`이 붙고 실패 행에는 `_error`가 있다.
+0부터 시작하는 `request_index`·`requested_url`·`pattern`이 붙는다. `_error` 열은 모든 행에 있고
+성공 행은 null, 실패 행은 오류다(`주소마다읽기`도 같다).
 `sources`는 입력마다 성공 여부·`match_info`·오류를 남겨 **일치 0건과 읽기 실패를 구분**한다.
 `ok`는 모든 요청의 처리 성공이며 전수 열람·주장 검증을 뜻하지 않는다.
 `match_info.omitted_matches`·`truncations`·`row_honesty`와 실행 봉투의 `source_complete`도 확인한다.
 부분 실패 원문은 오류의 `partial`에 보존하며 자동으로 확정 근거에 합치지 않는다.
-후속 표 처리는 반환 객체 전체가 아닌 `.items`에 적용한다. 실패 행에는 `text`가 없으므로
-본문 필드를 고르기 전에 `has`로 거른다. `sources`와 `ok`를 함께 반환해 실패 근거를 보존한다.
+실패 행에는 `text` 같은 본문 열이 없으므로 본문 열을 고르기 전에 `_error`가 null 인 행만 남긴다.
+`sources`와 `ok`를 함께 반환해 실패 근거를 보존한다.
 
 ```ibl
 $발췌 = [fn:주소별발췌]{대상:$대상}
-$본문 = $발췌.items >> [table:filter]{where:($행)=>has($행,"text")}
+$본문 = $발췌.items >> [table:filter]{where:($행)=>$행._error==null}
 $행 = $본문 >> [table:select]{columns:["request_index","text"]}
 return {items:$행,ok:$발췌.ok,sources:$발췌.sources}
 ```

@@ -73,7 +73,9 @@ def _execute_table_reduce(params: dict, project_path: str, agent_id: str = None)
     invalid = [i for i, row in enumerate(rows) if not isinstance(row, dict)]
     if invalid:
         return {"success": False, "items": [],
-                "error": f"reduce: 입력은 객체 행이어야 합니다(0 기반 행 위치: {invalid}). 행을 제외한 합계를 만들지 않았습니다.",
+                "error": (f"reduce: 입력은 객체 행이어야 합니다(0 기반 행 위치: {invalid}). 행을 제외한 합계를 만들지 않았습니다."
+                          + (" 숫자·문자 목록은 식 함수로 바로 계산합니다 — 합 sum($목록), 최대 max($목록), 이어 붙이기 join(\", \",$목록)."
+                             if len(invalid) == len(rows) else "")),
                 "invalid_row_indices": invalid, "rows_done": 0}
     dict_rows = rows
     need = [n for n in names if n not in ("acc", "i")] + cols

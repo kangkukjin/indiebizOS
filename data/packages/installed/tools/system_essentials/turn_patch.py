@@ -39,6 +39,12 @@ def _sealed(relative):
     return sealed(relative)
 
 
+def _carried(repo, relatives):
+    """봉인 나무의 경로 가운데 세대에 실제로 실리는 것. 교체 통지(swap_notice)가 결말을 정할 때와 같은 함수다."""
+    import swap_notice
+    return swap_notice.carried(repo, relatives)
+
+
 def _relative(repo, raw):
     """정본 기준 상대 경로. 절대 경로는 정본 안이어야 하고, 상대 경로는 정본 루트 기준이다."""
     from runtime_utils import expand_body_path
@@ -287,20 +293,25 @@ def op_apply(ti):
                               "아직 확정되지 않았습니다.\n" + str(done.get("message") or done.get("error") or ""))}
         commit = (done.get("items") or [{}])[0].get("커밋")
 
-    # 4) 확정을 적는다. 봉인 세대의 원천이 들었으면 교체를 기다리는 턴으로 남긴다.
+    # 4) 확정을 적는다. 세대에 실리는 경로가 들었으면 교체를 기다리는 턴으로 남긴다.
+    #    봉인 나무 안이어도 세대에 실리지 않는 파일(시험 파일 등)은 교체가 없으므로 기다리지 않는다.
     sealed = [rel for rel in pending if _sealed(rel)]
-    swap = ({"paths": {rel: turn_changes.content_sha256(repo, rel) for rel in sealed}, "commit": commit}
-            if sealed else None)
+    waited = _carried(repo, sealed)
+    swap = ({"paths": {rel: turn_changes.content_sha256(repo, rel) for rel in waited}, "commit": commit}
+            if waited else None)
     turn_changes.mark_applied(repo, turn.task, pending, commit=commit, swap=swap)
     parts = [f"확정 {len(pending)}건" + (f", 각인 {commit}" if commit else ", 각인 없음")]
     if left:
         parts.append(f"각인에서 뺀 경로 {len(left)}건(정본에는 남아 있다)")
-    if sealed:
+    if waited:
         parts.append("봉인 세대의 원천이 들어 있다 — 이 턴이 끝나면 제어자가 세대를 교체하고(대개 1~2분, 그동안 접수가 잠깐 닫힌다) "
                      "결과가 이 대화에 통지로 온다. 지금 운영은 아직 옛 세대이므로 운영에서의 확인은 통지 뒤에 한다. "
                      "할 일이 남았으면 마저 하고 턴을 닫는다")
+    else:
+        parts.append("세대에 실리는 경로가 없다 — 세대 교체도 통지도 없다. 봉인 나무 밖의 변경은 쓴 때부터 반영돼 있으므로 "
+                     "운영에서의 확인은 지금 이 턴에서 한다")
     return {"success": True, "applied": pending, "commit": commit, "uncommitted": left,
-            "derived": built["adopted"], "awaiting_swap": bool(sealed), "message": " · ".join(parts)}
+            "derived": built["adopted"], "awaiting_swap": bool(waited), "message": " · ".join(parts)}
 
 
 def _sibling(name):

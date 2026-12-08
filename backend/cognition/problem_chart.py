@@ -137,6 +137,62 @@ def _indent(text):
     return "\n".join("   " + line for line in str(text).splitlines())
 
 
+ENDING_HEAD = "마지막 되돌아보기 뒤 · 하네스가 적음"
+
+
+def outside_calls(seen, acted):
+    """'그 가운데 바깥을 본 호출 N회' — 읽지는 않고 바깥에 작용한 호출(다른 몸·기기에 시킨 일)이 있으면 그 수를 잇는다.
+
+    (에피소드 7285: 마지막 되돌아보기 뒤 폰에 검색·재생을 시킨 호출 둘이 '바깥을 본 호출'에 들지 않아 2회로만 적혔다.)
+    """
+    return f"그 가운데 바깥을 본 호출 {seen}회" + (f"·바깥에 작용한 호출 {acted}회" if acted else "")
+
+
+def counted_after(record):
+    """마지막 되돌아보기 뒤를 센 글 — '도구 호출 N회, 그 가운데 바깥을 본 호출 M회, 걸린 시간'. 세지 못했으면 '세지 못했다'."""
+    total = record.get("calls_after")
+    if total is None:
+        return "세지 못했다"
+    return (f"도구 호출 {total}회, {outside_calls(record.get('outside_after'), record.get('acted_after'))}, "
+            f"{took(record.get('elapsed_s'))}")
+
+
+def ending_calls(record):
+    """끝 기록의 호출 줄 — 하네스가 센 것이다. 세는 기준(마지막 되돌아보기 뒤인지 닫는 점검 뒤인지)을 줄에 이름으로 적는다.
+
+    닫는 점검이 있었고 턴이 닫혔으면 닫는 점검 뒤의 몫을 먼저 적고 마지막 되돌아보기 뒤의 합을 잇는다.
+    (에피소드 7286: 닫는 점검 줄 아래에 '그 뒤의 호출(턴이 닫힐 때까지): 23회'로 적혀 닫는 점검 뒤에 23회를 쓴 것으로
+    읽혔다 — 마지막 되돌아보기 뒤의 합이었고 닫는 점검 뒤는 17회였다. 7285는 44회 뒤에 닫는 점검을 하고 곧 답했는데
+    '그 뒤 44회'로 적혔다.)
+    """
+    until = "턴이 닫힐 때까지" if record.get("closed") else "닫는 점검까지"
+    whole = counted_after(record)
+    if record.get("calls_after") is None or not record.get("closed") or record.get("closing_calls") is None:
+        return f"마지막 되돌아보기 뒤의 호출({until}): {whole}."
+    less = lambda total, part: max(0, int(record.get(total) or 0) - int(record.get(part) or 0))
+    rest = {"calls_after": less("calls_after", "closing_calls"), "outside_after": less("outside_after", "closing_outside"),
+            "acted_after": less("acted_after", "closing_acted"), "elapsed_s": less("elapsed_s", "closing_s")}
+    return f"닫는 점검 뒤의 호출(턴이 닫힐 때까지): {counted_after(rest)}. 마지막 되돌아보기 뒤를 합치면 {whole}."
+
+
+def took(seconds):
+    seconds = int(seconds or 0)
+    return f"{seconds // 60}분 {seconds % 60}초" if seconds >= 60 else f"{seconds}초"
+
+
+def closing_when(record):
+    """닫는 점검이 온 때 — 마지막 되돌아보기 뒤 거기까지의 호출 수와 시간. 그 뒤의 정리와 섞지 않고 따로 적는다.
+
+    (에피소드 7281: 끝 기록에는 턴이 닫힐 때까지의 합(13회·2분 59초)만 있어, 의식이 시킨 걸음에 쓴 것(5회·57초)과 그 뒤
+    정리에 쓴 것(8회)이 구분되지 않았다. 닫는 점검의 자리도 턴 전체의 호출 번호로 적었는데 세는 기준이 달라 하나 어긋났다.)
+    """
+    if record.get("closing_calls") is None:
+        return ""
+    return (f"마지막 되돌아보기 뒤 도구 호출 {record['closing_calls']}회, "
+            f"{outside_calls(record.get('closing_outside'), record.get('closing_acted'))}, "
+            f"{took(record.get('closing_s'))} 만에")
+
+
 def _clip(text, limit):
     text = re.sub(r"\s+", " ", str(text or "")).strip()
     return text if len(text) <= limit else text[:limit] + "…"
@@ -316,6 +372,31 @@ class Chart:
                 return last
             return self._append({"kind": "arrival", "text": head, "chars": len(text), "ts": time.time()})
 
+    def set_ending(self, fields):
+        """마지막 되돌아보기 뒤 — 하네스가 적는 끝 기록. 의식의 마지막 판정과 그 뒤에 일어난 일을 나란히 둔다.
+
+        턴에 하나다. 닫는 점검 때 처음 적고 턴을 닫을 때 그 뒤의 호출 수를 고친다. 도착보다 앞에 둔다.
+        (2026-12-06, docs/LAST_LEG_END_DESIGN_2026_12_06.md 4.2: 걸음은 돌아오는 호출에 실려 오는데 마지막 구간에는
+        돌아오는 호출이 없었다 — 심층실행 102턴 가운데 마지막 되돌아보기 뒤에 호출이 있은 95턴의 69턴에 걸음이 없다.
+        하네스가 아는 사실은 실행자에게 시키지 않고 하네스가 적는다.)
+        """
+        with self.lock:
+            if self.sealed:
+                return None
+            found = next((r for r in self.records if r["kind"] == "ending"), None)
+            if found is not None:
+                found.update(fields)
+                return found
+            record = {"kind": "ending", **fields, "ts": time.time()}
+            last = self.records[-1] if self.records else None
+            if last is not None and last["kind"] == "arrival":
+                record["n"], last["n"] = last["n"], last["n"] + 1
+                self.records.insert(len(self.records) - 1, record)
+            else:
+                record["n"] = len(self.records) + 1
+                self.records.append(record)
+            return record
+
     def mark_round(self, record, number):
         """점검과 함께 낸 걸음이 가리키는 되돌아보기. 그 관측문은 지도 기록에 한 번만 실린다."""
         with self.lock:
@@ -419,6 +500,25 @@ class Chart:
             lines = [head + " " + (record.get("reason") or "(이유를 적지 않음)")]
             lines += [_indent("교정: " + c) for c in record.get("corrections") or ()]
             return "\n".join(lines)
+        if kind == "ending":
+            verdict = VERDICTS.get(record.get("verdict"), str(record.get("verdict")))
+            where = f"되돌아보기 {record.get('round')}/{record.get('depth')}"
+            lines = [f"{n}. [{ENDING_HEAD}]",
+                     f"   의식의 마지막 판정({where} · {verdict}): {record.get('reason') or '(이유를 적지 않음)'}",
+                     "   그때의 다음 지점: " + (record.get("next") or "(정하지 않음)")]
+            if record.get("returned"):
+                when = closing_when(record)
+                lines += [f"   닫는 점검({when + ' ' if when else ''}실행자가 적음):", _indent(record.get("note", ""))]
+                if record.get("stated"):
+                    lines.append("   그때 적은 다음 행동: " + _clip(record["stated"], 300))
+            elif record.get("terminal"):
+                lines.append("   닫는 점검: 실행자는 돌아오지 않았다.")
+            else:
+                lines.append("   남은 되돌아보기를 쓰지 않고 끝났다.")
+            lines.append("   " + ending_calls(record))
+            if record.get("observed"):
+                lines.append(_indent(record["observed"]))
+            return "\n".join(lines)
         if kind == "arrival":
             whole = int(record.get("chars") or 0)
             cut = f" (앞 {len(record.get('text', ''))}자. 전문 {whole}자는 이 턴의 최종 답변 문서)" \
@@ -447,6 +547,9 @@ class Chart:
             return f"{n}. [의식의 지도 · {where} · {verdict}] {_clip(row.get('reason', ''), 160)}"
         if kind == "reframe":
             return f"{n}. [재규정 {record.get('no')}] 깨진 것: {_clip(record.get('broken', ''), 140)}"
+        if kind == "ending":
+            came = ("닫는 점검: " + _clip(record.get("note", ""), 120)) if record.get("returned") else "닫는 점검 없음"
+            return f"{n}. [{ENDING_HEAD}] 다음 지점: {_clip(record.get('next', ''), 120)} → {came}"
         if kind == "arrival":
             return f"{n}. [도착 · 최종 답변] {_clip(record.get('text', ''), 160)}"
         if kind == "review":
@@ -605,6 +708,7 @@ def digest(text, limit=DIGEST_CHARS):
               for i, m in enumerate(heads)]
     last_map = max((i for i, (kind, _) in enumerate(blocks) if kind.startswith("의식의 지도")), default=None)
     arrival = max((i for i, (kind, _) in enumerate(blocks) if kind.startswith("도착")), default=None)
+    ending = max((i for i, (kind, _) in enumerate(blocks) if kind == ENDING_HEAD), default=None)
 
     def one_line(index):
         kind, block = blocks[index]
@@ -619,6 +723,9 @@ def digest(text, limit=DIGEST_CHARS):
                       "실었다. 뺀 기록은 없다.)"]
         if arrival is not None:
             parts += ["", "## 닿은 곳", blocks[arrival][1]]
+        if ending is not None:
+            # 의식의 마지막 판정과 그 뒤에 일어난 일. 다음 회차가 못 간 걸음을 여기서 읽는다 — 줄이지 않는다.
+            parts += ["", "## 마지막 되돌아보기 뒤 (원문)", blocks[ending][1]]
         if state:
             parts += ["", state]
         if whole_map and last_map is not None:

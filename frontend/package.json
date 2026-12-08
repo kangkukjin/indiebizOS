@@ -250,6 +250,7 @@
           "!scripts/ls102_normalize.py",
           "!scripts/ls103_normalize.py",
           "!scripts/공매노트낙찰.py",
+          "!scripts/번개장터읽기.py",
           "!scripts/야후옥션낙찰.py",
           "!scripts/이베이리서치행.py",
           "!scripts/한달장사.py",

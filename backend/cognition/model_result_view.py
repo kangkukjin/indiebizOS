@@ -1046,6 +1046,25 @@ def execution_evidence_summary(result):
     return summary
 
 
+def _sources_first(out, result):
+    """실패했거나 덜 받은 조회를 값보다 앞에 둔다 — 어느 조회인지(대상)와 대체값이 덮었는지를 함께.
+
+    (2026-12-06, 12-01 매물찾기 18번째 호출: 결과는 `success:true`, `value.a:{items:[]}` 로 시작했고 실패
+    표지는 4천 자 값 뒤에 낱말 이름만으로 왔다. 대체값이 만든 빈 목록과 원천이 준 빈 목록이 값의 자리에서
+    구별되지 않았고, 실행자는 다시 부르지 않았다.) 필드를 더할 뿐 값과 뒤의 요약은 그대로다.
+    """
+    try:
+        from observation_ledger import incomplete_sources
+        failed, omitted = incomplete_sources(result)
+    except Exception:
+        return out
+    if not failed:
+        return out
+    note = {"failed_or_partial_calls": failed, **({"omitted": omitted} if omitted else {})}
+    head = {k: out[k] for k in ("success", "error") if k in out}   # 실패한 실행은 error·recover 가 먼저다
+    return {**head, "incomplete_sources": note, **{k: v for k, v in out.items() if k not in head}}
+
+
 def project_v2_result(result):
     """Typed values keep their meaning; verbose execution evidence stays on disk."""
     raw = json.dumps(result, ensure_ascii=False, default=str)
@@ -1063,6 +1082,7 @@ def project_v2_result(result):
         out['source_observation_refs'] = source_refs[:64]
         out['source_observations_omitted'] = max(0, len(source_refs) - 64)
     out["evidence_summary"] = execution_evidence_summary(result)
+    out = _sources_first(out, result)
     from image_envelopes import harvest_images
     # Harvest before string/depth previews can destroy base64. The stored original
     # retains typed values; only this display copy loses duplicate wire bytes.

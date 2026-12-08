@@ -135,6 +135,7 @@ def test_executor_is_told_the_first_step_and_how_to_come_back():
     assert 'kind="checkpoint"' in block and "evidence" in block and "progress" in block
     # 준비만 마치고 돌아오면 의식이 다시 볼 것이 없다(에피소드 6115·6117·6119). 첫 걸음의 끝은 첫 결과다.
     assert "준비만 마친 때는 아직 돌아갈 때가 아니다" in block and "첫 결과" in block
+    assert "마지막 답에도 다음 지점이 적혀 있으면" in block and "한 번 더 돌아가" in block   # 닫는 점검(2026-12-06)
     assert de.execution_block({"task_framing": "x", "deep_research": True}) == ""
     assert de.execution_block({}) == ""
 
@@ -152,11 +153,14 @@ def test_executor_comes_back_and_gets_direction_before_continuing(tmp_path, monk
     assert "inspect" in second and "합성음을 더 다듬으려 한다" in second
     assert told["checkpoint"] is True and told["round"] == "1/1" and told["verdict"] == "SWITCH"
     assert "음원 후보 조사" in told["content"] and "VERDICT" not in told["content"]
-    assert "되돌아보기를 모두 마쳤다" in told["content"]
+    assert "다음 지점: 후보 두 개의 이용 조건을 확인하면 돌아온다" in told["content"]   # 마지막 차례도 돌아와 적을 지점을 받는다
+    assert "한 번 더 불러" in told["content"] and "남은 되돌아보기 0번" in told["content"]
     memo = (controller.store.directory / "problem_chart.md").read_text(encoding="utf-8")   # 작업 메모 = 문제공간차트
     assert "먼저 현황을 본다" in memo and "실행자가 적음" in memo and "판정: SWITCH" in memo
     again = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "더 알게 된 것"}))
-    assert again["checkpoint"] is False and len(seen) == 2            # 주문한 횟수를 넘겨 부르지 않는다
+    assert again["closing"] is True and len(seen) == 2                # 닫는 점검은 기록만 한다. 의식은 주문한 횟수를 넘겨 부르지 않는다
+    third = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "또 알게 된 것"}))
+    assert third["checkpoint"] is False and len(seen) == 2            # 닫는 점검은 한 번만 받는다
     work(controller, 2, 6)
     controller.tick()
     assert len(seen) == 2 and controller.pending is None              # 다 썼으면 하네스도 끼어들지 않는다
@@ -174,7 +178,7 @@ def test_three_rounds_accumulate_one_memo_and_set_the_next_point(tmp_path, monke
     assert two["round"] == "2/3" and "남은 되돌아보기 1번" in two["content"]
     assert "첫 번째로 알게 된 것" in seen[2][1] and "판정: KEEP" in seen[2][1]   # 지난 되돌아보기를 메모에서 읽는다
     three = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "세 번째로 알게 된 것", "unchanged_reason": "예정한 확인을 이어간다"}))
-    assert three["round"] == "3/3" and "되돌아보기를 모두 마쳤다" in three["content"]
+    assert three["round"] == "3/3" and "남은 되돌아보기 0번" in three["content"]
     assert len(seen) == 6 and len(controller._deep["memo"]) == 3
 
 
@@ -231,7 +235,9 @@ def test_executor_arriving_after_harness_substitute_gets_that_judgment(tmp_path,
     assert told["checkpoint"] is True and told["round"] == "1/1" and told["verdict"] == "KEEP"
     assert "지금 길로 계속한다" in told["content"] and len(seen) == 3  # 모델을 다시 부르지 않는다
     again = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "더 알게 된 것"}))
-    assert again["checkpoint"] is False and "모두 마쳤다" in again["directive"]
+    assert again["closing"] is True and len(seen) == 3                # 청하지 않았어도 돌아와 적으면 닫는 점검으로 받는다
+    third = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "또 알게 된 것"}))
+    assert third["checkpoint"] is False and "모두 마쳤다" in third["directive"]
 
 def test_keep_at_the_last_round_stays_silent(tmp_path, monkeypatch, scope):
     runner, controller = make(tmp_path, monkeypatch, scope)
@@ -255,7 +261,7 @@ def test_keep_still_carries_the_branches_and_questions(tmp_path, monkeypatch, sc
     told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "요구를 확인했다", "unchanged_reason": "예정한 확인을 이어간다"}))
     assert told["verdict"] == "KEEP" and "지금 길로 계속한다" in told["content"]
     assert "입력 출처 예비" in told["content"] and "회의록 Q&A는 과업의 어느 항목에 쓰이는가?" in told["content"]
-    assert "모두 마쳤다. 끝까지 진행한다." in told["content"] and "확인받는다" not in told["content"]
+    assert "다음 지점: 정답 세트가 나오면 돌아온다" in told["content"] and "확인받는다" not in told["content"]
     assert "NEXT:" not in told["content"] and "VERDICT:" not in told["content"]
 
 
@@ -482,15 +488,16 @@ def test_last_round_carries_what_to_confirm_before_finishing(tmp_path, monkeypat
     seen = script(monkeypatch, {"reflect": ["길 하나", KEEP, "길 둘", WRAP_WITH_CLOSING]})
     work(controller, 1, 1)
     one = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "첫 결과", "unchanged_reason": "예정한 확인을 이어간다"}))
-    assert "다음 지점: 초안이 나오면 돌아온다" in one["content"] and "끝내기 전에 확인할 것" not in one["content"]
+    assert "다음 지점: 초안이 나오면 돌아온다" in one["content"] and "남은 되돌아보기 1번" in one["content"]
     work(controller, 2, 1)
     two = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "예시 6개를 완성했다",
                                          "progress": "자료가 있는 다음 문항을 작성한다",
                                          "unchanged_reason": "예정한 확인을 이어간다"}))
     assert "실행자가 점검 때 적은 다음 행동: 자료가 있는 다음 문항을 작성한다" in two["content"]
     assert two["verdict"] == "WRAP" and "실행 가능한 잔여 작업은 같은 턴에서 이어간다" in two["content"]
-    assert "끝내기 전에 확인할 것: 전달문에 설계 완성과 납품 완성의 구분" in two["content"]
-    assert "계획 234개·완성 예시 6개" in two["content"] and "다음 지점" not in two["content"]
+    # 2026-12-06: 그 줄은 앞 차례와 같은 꼴('다음 지점')로 가고, 실행자는 그것을 마친 뒤 한 번 더 돌아와 적는다(닫는 점검).
+    assert "다음 지점: 전달문에 설계 완성과 납품 완성의 구분" in two["content"]
+    assert "계획 234개·완성 예시 6개" in two["content"] and "남은 되돌아보기 0번" in two["content"]
     assert "NEXT:" not in two["content"] and "VERDICT:" not in two["content"]
     # 지문은 차례에 맞게 묻는다 — 돌아오는 차례에는 돌아올 지점을, 마지막 차례에는 끝내기 전에 확인할 것을
     first_r2, last_r2 = seen[1][1], seen[3][1]
@@ -504,16 +511,17 @@ def test_last_round_keep_also_delivers_the_closing_check(tmp_path, monkeypatch, 
     script(monkeypatch, {"reflect": ["길", KEEP_WITH_CLOSING]})
     work(controller, 1, 1)
     told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "표를 만들었다", "unchanged_reason": "예정한 확인을 이어간다"}))
-    assert told["round"] == "1/1" and "되돌아보기를 모두 마쳤다. 끝까지 진행한다." in told["content"]
-    assert "끝내기 전에 확인할 것: 표의 합계가 본문 수치와 같은지 확인한다" in told["content"]
-    # 확인할 것이 '없음'이면 그 줄은 붙지 않는다
+    assert told["round"] == "1/1" and "다음 지점: 표의 합계가 본문 수치와 같은지 확인한다" in told["content"]
+    assert "한 번 더 불러" in told["content"] and "방향 담당자가 답하지 않는다" in told["content"]
+    # 확인할 것이 '없음'이면 돌아와 적으라는 줄은 붙지 않는다
     state = {"depth": 1}
     row = {"round": 1, "verdict": "KEEP", "reason": "그대로", "judgment": "1. 같은 길\n2. 없음\n3. 없음", "next": "없음."}
-    assert "끝내기 전에 확인할 것" not in de._guidance(row, state)
-    assert "끝내기 전에 확인할 것" not in de._guidance({**row, "next": ""}, state)
+    none = de._guidance(row, state)
+    assert "다음 지점" not in none and "되돌아보기를 모두 마쳤다. 끝까지 진행한다." in none
+    assert "다음 지점" not in de._guidance({**row, "next": ""}, state)
     # 돌아올 차례가 남은 WRAP 도 실행자가 끝내려는 차례다 — 의식이 적은 것을 그대로 전한다
     early = de._guidance({**row, "verdict": "WRAP", "next": "남은 한계를 보고에 적었는지 본다"}, {"depth": 3})
-    assert "끝내기 전에 확인할 것: 남은 한계를 보고에 적었는지 본다" in early and "다음 지점" not in early
+    assert "다음 지점: 남은 한계를 보고에 적었는지 본다" in early and "한 번 더 불러" in early
 
 
 def test_harness_substitute_delivers_a_last_round_closing_check(tmp_path, monkeypatch, scope):
@@ -522,7 +530,7 @@ def test_harness_substitute_delivers_a_last_round_closing_check(tmp_path, monkey
     script(monkeypatch, {"reflect": ["알게 된 것", "길", KEEP_WITH_CLOSING]})
     work(controller, 1, 2)
     assert de.reflect(controller, de._state(controller)) is True
-    assert controller.pending and "끝내기 전에 확인할 것: 표의 합계가 본문 수치와 같은지 확인한다" in json.dumps(
+    assert controller.pending and "다음 지점: 표의 합계가 본문 수치와 같은지 확인한다" in json.dumps(
         controller.pending, ensure_ascii=False)
 
 
@@ -641,3 +649,239 @@ def test_research_checkpoint_uses_committed_decisions_from_its_run(tmp_path, mon
             assert not json.loads(controller.reframe(evidence))['checkpoint']
         monkeypatch.setattr('research_runner._search', None)
         assert pin['revision_digest'] in _context(store, store.thread(tid), '다음 조사')
+
+
+# ── 마지막 구간의 끝 (2026-12-06, docs/LAST_LEG_END_DESIGN_2026_12_06.md) ─────────────────────────────
+
+def chart_text(controller):
+    return (controller.store.directory / "problem_chart.md").read_text(encoding="utf-8")
+
+
+def test_last_leg_ends_with_a_closing_return_that_calls_no_model(tmp_path, monkeypatch, scope):
+    """에피소드 7279: 의식은 마지막 차례에 '정리 전에 새 영역을 받아 맞춘다'고 판정했고, 실행자는 이미 본 품목을 다시
+    조회한 뒤 정리했다. 그 판정과 그 뒤의 일을 나란히 보는 자리가 없었다. 마지막 구간도 '돌아와 적는다'로 끝난다 —
+    돌아오는 곳은 하네스다. 의식을 부르지 않고 판정도 보완 요구도 내지 않는다(2026-11-16 에 없앤 끝 확인과 다르다)."""
+    runner, controller = make(tmp_path, monkeypatch, scope, framing={"task_framing": "문제", "deep_execution": 2})
+    seen = script(monkeypatch, {"reflect": ["길 하나", KEEP, "길 둘", SWITCH]})
+    work(controller, 1, 1)
+    controller.reframe({"kind": "checkpoint", "evidence": "첫 결과", "unchanged_reason": "예정한 확인을 이어간다"})
+    work(controller, 2, 1)
+    last = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "둘째 결과", "unchanged_reason": "예정한 확인을 이어간다"}))
+    assert last["round"] == "2/2" and "다음 지점: 후보 두 개의 이용 조건을 확인하면 돌아온다" in last["content"]
+    work(controller, 3, 2)
+    told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "후보 하나의 조건만 확인했다. 둘째는 접근이 막혔다",
+                                          "progress": "정리한다"}))
+    assert told["closing"] is True and told["round"] == "2/2 뒤" and len(seen) == 4   # 모델을 부르지 않았다
+    assert "verdict" not in told                                                      # 판정을 내지 않는다
+    assert "방향 담당자의 마지막 판정: 방향 전환 — 음원부터 찾아본다" in told["content"]
+    assert "그때 적은 다음 지점: 후보 두 개의 이용 조건을 확인하면 돌아온다" in told["content"]
+    assert "도구 호출 2회 가운데 바깥을 본 호출은 없다" in told["content"]             # 하네스가 센 것
+    assert "더 갈지 여기서 정리할지는 실행자가 정한다" in told["content"]
+    assert "사용자가 받는 답 끝에도 붙는다" in told["content"]                        # 단계를 주문한 턴이다
+    row = logged(controller, "deep.closing")
+    assert len(row) == 1 and row[0]["calls_after"] == 2 and row[0]["outside_after"] == 0
+    assert row[0]["calls"] == 4                                                       # 되돌아보기와 같은 기준으로 센 호출 번호
+    text = chart_text(controller)
+    assert "[마지막 되돌아보기 뒤 · 하네스가 적음]" in text and "닫는 점검(마지막 되돌아보기 뒤 도구 호출 2회, 그 가운데 바깥을 본 호출 0회, " in text
+    assert "후보 하나의 조건만 확인했다. 둘째는 접근이 막혔다" in text and "그때 적은 다음 행동: 정리한다" in text
+    work(controller, 5, 6)
+    controller.tick()
+    assert controller.pending is None and not logged(controller, "deep.nudged")       # 닫는 점검 뒤로는 끼어들지 않는다
+    # 답 끝의 줄: 실행자의 메모는 싣지 않고, 시킨 걸음에 쓴 호출과 그 뒤 정리에 쓴 호출을 나눠 적는다(에피소드 7281)
+    final = [e["content"] for e in controller.finalize("정리했습니다.", [], lambda ev: None) if e["type"] == "final"][0]
+    assert "그 뒤 실행자는 도구 호출 2회(그 가운데 바깥을 본 호출 0회, " in final
+    assert "뒤에 닫는 점검으로 돌아와 적었고, 이어 6회를 더 쓰고 답을 냈습니다. 적은 글은 문제공간차트의 끝 기록에 있습니다." in final
+    assert "후보 하나의 조건만 확인했다" not in final and "후보 하나의 조건만 확인했다" in chart_text(controller)
+
+
+def test_ending_record_and_the_line_for_the_user_when_the_executor_does_not_come_back(tmp_path, monkeypatch, scope):
+    """실행자가 닫는 점검에 돌아오지 않아도 재촉하지 않고 답을 막지 않는다. 턴이 닫힐 때 하네스가 그 사실을 적는다.
+    사용자가 단계를 주문한 턴이면 답 끝에 두 줄이 붙는다 — 더 갈지는 까닭을 쥔 사용자가 정한다."""
+    runner, controller = make(tmp_path, monkeypatch, scope, framing={"task_framing": "문제", "deep_execution": 2})
+    seen = script(monkeypatch, {"reflect": ["길 하나", KEEP, "길 둘", SWITCH]})
+    work(controller, 1, 1)
+    controller.reframe({"kind": "checkpoint", "evidence": "첫 결과", "unchanged_reason": "예정한 확인을 이어간다"})
+    work(controller, 2, 1)
+    controller.reframe({"kind": "checkpoint", "evidence": "둘째 결과", "unchanged_reason": "예정한 확인을 이어간다"})
+    work(controller, 3, 3)
+    controller.tick()
+    assert controller.pending is None and not logged(controller, "deep.nudged")       # 닫는 점검은 재촉하지 않는다
+    events = list(controller.finalize("보고서를 만들었습니다.", [], lambda ev: None))
+    final = [e["content"] for e in events if e["type"] == "final"][0]
+    assert final.startswith("보고서를 만들었습니다.") and len(seen) == 4               # 끝에서 의식을 부르지 않는다
+    assert "하네스가 적은 것 — 의식의 마지막 되돌아보기(2/2) 판정은 '방향 전환'" in final
+    assert "후보 두 개의 이용 조건을 확인하면 돌아온다" in final
+    assert "닫는 점검에 돌아오지 않았습니다. (마지막 되돌아보기 뒤 도구 호출 3회, 그 가운데 바깥을 본 호출 0회" in final
+    assert controller.store.text == final                                             # 전달한 글과 저장한 글이 같다(지문 대조)
+    row = logged(controller, "deep.ending")
+    assert len(row) == 1 and row[0]["terminal"] is True and row[0]["returned"] is False and row[0]["calls_after"] == 3
+    controller.close()
+    text = chart_text(controller)
+    assert "닫는 점검: 실행자는 돌아오지 않았다." in text and "마지막 되돌아보기 뒤의 호출(턴이 닫힐 때까지): 도구 호출 3회" in text
+    assert text.index("[마지막 되돌아보기 뒤 · 하네스가 적음]") < text.index("[도착 · 최종 답변]")   # 끝 기록이 도착보다 앞이다
+
+
+def test_default_one_level_turn_gets_the_record_but_no_line_in_the_answer(tmp_path, monkeypatch, scope):
+    """말이 없어 1단계로 돈 턴(102턴 가운데 77턴)의 답에는 줄을 붙이지 않는다. 기록은 차트에 남는다."""
+    runner, controller = make(tmp_path, monkeypatch, scope)
+    script(monkeypatch, {"reflect": ["길", KEEP_WITH_CLOSING]})
+    work(controller, 1, 1)
+    controller.reframe({"kind": "checkpoint", "evidence": "표를 만들었다", "unchanged_reason": "예정한 확인을 이어간다"})
+    work(controller, 2, 1)
+    told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "합계가 본문과 같다"}))
+    assert told["closing"] is True and "사용자가 받는 답 끝" not in told["content"]
+    events = list(controller.finalize("표를 만들었습니다.", [], lambda ev: None))
+    assert [e["content"] for e in events if e["type"] == "final"] == ["표를 만들었습니다."]
+    controller.close()
+    text = chart_text(controller)
+    assert "[마지막 되돌아보기 뒤 · 하네스가 적음]" in text and "합계가 본문과 같다" in text
+
+
+def test_wrap_before_the_last_round_ends_the_returns_of_consciousness(tmp_path, monkeypatch, scope):
+    """정리 판정은 주문한 횟수가 남아 있어도 의식이 돌아오는 차례의 끝이다(단계는 상한이지 목표가 아니다).
+    그 뒤의 점검 호출은 닫는 점검이고, 하네스는 돌아오라고 청하지도 대신 되돌아보지도 않는다."""
+    runner, controller = make(tmp_path, monkeypatch, scope, framing={"task_framing": "문제", "deep_execution": 3})
+    seen = script(monkeypatch, {"reflect": ["길 하나", WRAP_WITH_CLOSING]})
+    work(controller, 1, 1)
+    one = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "예시 6개를 완성했다", "unchanged_reason": "예정한 확인을 이어간다"}))
+    assert one["verdict"] == "WRAP" and "다음 지점: 전달문에 설계 완성과 납품 완성의 구분" in one["content"]
+    work(controller, 2, 6)
+    controller.tick()
+    assert controller.pending is None and not logged(controller, "deep.nudged")
+    assert de.reflect(controller, de._state(controller)) is False and len(seen) == 2
+    told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "전달문에 구분을 적었다"}))
+    assert told["closing"] is True and told["round"] == "1/3 뒤" and len(seen) == 2
+    events = list(controller.finalize("완성안을 전달합니다.", [], lambda ev: None))
+    final = [e["content"] for e in events if e["type"] == "final"][0]
+    assert "의식의 마지막 되돌아보기(1/3) 판정은 '마무리'" in final and "닫는 점검으로 돌아와 적었고, 이어 0회를 더 쓰고" in final
+
+
+def test_turn_that_ends_with_rounds_left_says_so(tmp_path, monkeypatch, scope):
+    runner, controller = make(tmp_path, monkeypatch, scope, framing={"task_framing": "문제", "deep_execution": 3})
+    script(monkeypatch, {"reflect": ["길 하나", KEEP]})
+    work(controller, 1, 1)
+    controller.reframe({"kind": "checkpoint", "evidence": "첫 결과", "unchanged_reason": "예정한 확인을 이어간다"})
+    work(controller, 2, 1)
+    events = list(controller.finalize("끝냈습니다.", [], lambda ev: None))
+    final = [e["content"] for e in events if e["type"] == "final"][0]
+    assert "주문한 되돌아보기 3번 가운데 1번을 쓰고 끝났습니다." in final
+    controller.close()
+    assert "남은 되돌아보기를 쓰지 않고 끝났다." in chart_text(controller)
+
+
+def test_turn_without_a_reflection_leaves_no_ending_record(tmp_path, monkeypatch, scope):
+    runner, controller = make(tmp_path, monkeypatch, scope)
+    work(controller, 1, 1)
+    events = list(controller.finalize("바로 끝냈습니다.", [], lambda ev: None))
+    assert [e["content"] for e in events if e["type"] == "final"] == ["바로 끝냈습니다."]
+    assert not logged(controller, "deep.ending") and de.ending(controller) == ""
+
+
+def test_other_turns_read_the_ending_record_whole_in_the_digest():
+    """다른 턴이 이 턴의 길을 읽을 때 받는 줄인 글에 끝 기록은 원문으로 실린다 — 다음 회차가 못 간 걸음을 여기서 읽는다."""
+    from problem_chart import Chart, digest
+    chart = Chart()
+    chart.begin({"task_framing": "문제", "first_step": "먼저 현황을 본다"})
+    for number in (1, 2, 3):
+        chart.add_map({"round": number, "by": "executor", "calls": number * 5, "learned": f"알게 된 것 {number} " + "가" * 2500,
+                       "rethink": "다시 생각한 것 " + "나" * 800, "verdict": "SWITCH", "reason": f"이유 {number}",
+                       "judgment": "1. 길", "next": f"다음 지점 {number}"}, 3)
+    chart.set_ending({"round": 3, "depth": 3, "verdict": "SWITCH", "reason": "이유 3", "next": "새 분류를 받아 맞춘다",
+                      "terminal": True, "returned": False, "note": "", "stated": "",
+                      "calls_after": 19, "outside_after": 2, "observed": "[지난 되돌아보기 뒤 바깥을 본 호출]\n- [sense:used] 6회",
+                      "elapsed_s": 223, "closed": True})
+    chart.end("최종 답")
+    text = chart.render({"task_framing": "문제"})
+    assert text.index("[마지막 되돌아보기 뒤 · 하네스가 적음]") < text.index("[도착 · 최종 답변]")
+    out = digest(text, limit=6000)
+    assert len(text) > 6000 and len(out) <= 6000
+    assert "## 마지막 되돌아보기 뒤 (원문)" in out and "그때의 다음 지점: 새 분류를 받아 맞춘다" in out
+    assert "닫는 점검: 실행자는 돌아오지 않았다." in out
+    assert "마지막 되돌아보기 뒤의 호출(턴이 닫힐 때까지): 도구 호출 19회, 그 가운데 바깥을 본 호출 2회, 3분 43초." in out
+    assert "- [sense:used] 6회" in out
+    # 도착이 이미 실린 뒤에 적어도 도착보다 앞에 놓인다
+    late = Chart()
+    late.begin({"task_framing": "문제"})
+    late.add_map({"round": 1, "by": "executor", "calls": 1, "learned": "가", "rethink": "나", "verdict": "KEEP",
+                  "reason": "그대로", "judgment": "", "next": "없음"}, 1)
+    late.end("답")
+    late.set_ending({"round": 1, "depth": 1, "verdict": "KEEP", "reason": "그대로", "next": "", "terminal": True,
+                     "returned": False, "calls_after": 0, "outside_after": 0, "observed": "", "elapsed_s": 3, "closed": True})
+    assert [r["kind"] for r in late.records] == ["map", "ending", "arrival"] and [r["n"] for r in late.records] == [1, 2, 3]
+
+
+def test_reason_for_not_following_goes_where_the_executor_comes_back(tmp_path, monkeypatch, scope):
+    """돌아올 지점이 있는 차례에는 따르지 않은 이유를 돌아와 적는 글에 둔다(보고서는 사람이 읽는 한 장이다, 2026-11-29).
+    돌아올 지점이 없는 마지막 차례에만 최종 보고에 적는다."""
+    runner, controller = make(tmp_path, monkeypatch, scope, framing={"task_framing": "문제", "deep_execution": 3})
+    script(monkeypatch, {"reflect": ["길 하나", KEEP, "길 둘", SWITCH, "길 셋", KEEP_LAST]})
+    assert "따르지 않았으면 다음에 돌아갈 때 이유를 함께 적는다" in de.execution_block({"task_framing": "문제", "deep_execution": 3},
+                                                                              research=False)
+    told = []
+    for number in (1, 2, 3):
+        work(controller, number, 1)
+        told.append(json.loads(controller.reframe({"kind": "checkpoint", "evidence": f"결과 {number}",
+                                                    "unchanged_reason": "예정한 확인을 이어간다"}))["content"])
+    assert all("따르지 않았으면 다시 부를 때 이유를 함께 적는다" in text and "최종 보고에 이유" not in text for text in told[:2])
+    assert "되돌아보기를 모두 마쳤다. 끝까지 진행한다." in told[2] and "따르지 않으면 최종 보고에 이유를 적는다" in told[2]
+    assert "한 번 더 불러" not in told[2]
+
+
+def test_research_turn_takes_the_closing_return_and_keeps_one_response_fingerprint(tmp_path, monkeypatch, scope):
+    """연구 자료실이 붙은 턴: 닫는 점검은 새 판단 기록을 요구하지 않고(의식이 읽지 않는다), 답 끝의 줄은 저장한 응답 안에
+    들어가 검수 기록의 지문과 전달하는 글의 지문이 같다(다르면 research_context.finish_review 가 거절한다)."""
+    import hashlib
+    import research_context
+    from research_threads import project_operation
+    from research_store import ResearchStore
+    from thread_context import get_goal_eval_outcome
+
+    folder = tmp_path / 'project'
+    folder.mkdir()
+    store = ResearchStore(folder, 'research-ending')
+    tid = store.create_thread('배송 방법')['id']
+    run, _ = store.begin_run(tid, '납기 비교', 'request')
+    identity = dict(path=str(folder), project_uid=store.uid, project_id='project', thread_id=tid,
+                    run_id=run, epoch=store.epoch, attached=True)
+    with research_context.scope(identity):
+        _, controller = make(tmp_path, monkeypatch, scope, framing={'task_framing': '납기 비교', 'deep_execution': 2})
+        seen = script(monkeypatch, {'reflect': ['재고 확인', KEEP, '다른 길', SWITCH]})
+        row = {'text': '기한에 맞는 방법은?', 'expected_revision': 0, 'provisional_answer': '픽업부터 본다',
+               'next_probes': ['픽업 재고 조회'], 'change': {'nodes': [
+                   {'id': 'pick', 'kind': 'judgment', 'subject': '픽업', 'field': 'provisional_answer'}], 'links': []}}
+        project_operation(dict(op='thread_update', project_ref=store.uid, thread_ref=tid, questions=[row]))
+        evidence = {'kind': 'checkpoint', 'evidence': '배송표에서 택배 3일·픽업 당일을 확인', 'progress': '픽업 재고 조회'}
+        assert json.loads(controller.reframe(evidence))['round'] == '1/2'
+        assert json.loads(controller.reframe({**evidence, 'unchanged_reason': '재고 회신만 기다린다'}))['round'] == '2/2'
+        work(controller, 1, 2)
+        told = json.loads(controller.reframe({'kind': 'checkpoint', 'evidence': '후보 하나의 조건만 확인했다'}))
+        assert told['closing'] is True and len(seen) == 4                 # 새 판단 기록 없이 받는다. 모델도 부르지 않는다
+        events = list(controller.finalize('픽업으로 정했습니다.', [], lambda ev: None))
+        final = [e['content'] for e in events if e['type'] == 'final'][0]
+        assert '닫는 점검으로 돌아와 적었고' in final and '후보 하나의 조건만 확인했다' not in final
+        outcome = get_goal_eval_outcome()
+        assert outcome['response_hash'] == hashlib.sha256(final.encode()).hexdigest()
+        assert research_context.finish_review(final, outcome, [])['response_hash'] == outcome['response_hash']
+
+
+def test_ending_lines_name_calls_that_acted_on_the_outside():
+    """끝 기록과 답 끝의 줄 — 읽지는 않고 바깥에 작용한 호출이 있으면 그 수를 잇고, 없으면 글이 그대로다."""
+    import problem_chart as pc
+    base = {"calls_after": 44, "outside_after": 2, "elapsed_s": 799, "closed": True,
+            "closing_calls": 44, "closing_outside": 2, "closing_s": 782}
+    assert pc.ending_calls(base) == ("닫는 점검 뒤의 호출(턴이 닫힐 때까지): 도구 호출 0회, 그 가운데 바깥을 본 호출 0회, 17초. "
+                                     "마지막 되돌아보기 뒤를 합치면 도구 호출 44회, 그 가운데 바깥을 본 호출 2회, 13분 19초.")
+    # 에피소드 7286: 닫는 점검까지 6회, 그 뒤 17회 — 합 23회를 '그 뒤'로 적지 않는다
+    split = {"calls_after": 23, "outside_after": 3, "elapsed_s": 213, "closed": True,
+             "closing_calls": 6, "closing_outside": 2, "closing_s": 54}
+    assert pc.ending_calls(split) == ("닫는 점검 뒤의 호출(턴이 닫힐 때까지): 도구 호출 17회, 그 가운데 바깥을 본 호출 1회, 2분 39초. "
+                                      "마지막 되돌아보기 뒤를 합치면 도구 호출 23회, 그 가운데 바깥을 본 호출 3회, 3분 33초.")
+    assert pc.ending_calls({**split, "closed": False}).startswith("마지막 되돌아보기 뒤의 호출(닫는 점검까지): 도구 호출 23회")
+    assert pc.ending_calls({"closed": True}) == "마지막 되돌아보기 뒤의 호출(턴이 닫힐 때까지): 세지 못했다."
+    acted = {**base, "acted_after": 2, "closing_acted": 2}
+    assert "그 가운데 바깥을 본 호출 2회·바깥에 작용한 호출 2회, 13분 19초." in pc.ending_calls(acted)
+    assert pc.closing_when(acted) == "마지막 되돌아보기 뒤 도구 호출 44회, 그 가운데 바깥을 본 호출 2회·바깥에 작용한 호출 2회, 13분 2초 만에"
+    fields = {**acted, "round": 1, "depth": 2, "verdict": "KEEP", "next": "폰에서 확인한다", "returned": True,
+              "terminal": True}
+    assert "도구 호출 44회(그 가운데 바깥을 본 호출 2회·바깥에 작용한 호출 2회, 13분 2초) 뒤에 닫는 점검으로" in de._footer(fields)
+    assert "도구 호출 44회(그 가운데 바깥을 본 호출 2회, 13분 2초) 뒤에 닫는 점검으로" in de._footer({**fields, "closing_acted": 0})

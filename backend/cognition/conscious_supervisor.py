@@ -1077,8 +1077,14 @@ class Supervisor:
         from supervisor_runtime import parse_decision
         from final_evaluator import invoke, prepare, snapshot_error
         from thread_context import set_goal_eval_outcome
+        from deep_execution import ending as deep_ending
+        # 심층실행의 끝 기록: 의식의 마지막 판정과 그 뒤에 일어난 일을 하네스가 차트에 나란히 적는다(모델을 부르지 않는다).
+        # 사용자가 단계를 주문한 턴이면 답 끝에 붙일 두 줄이 돌아온다. 독립 검토가 도는 턴에는 붙이지 않는다 — 평가자는
+        # 이 기록을 받지 않고, 검수한 응답과 전달하는 응답의 지문이 같아야 한다(docs/LAST_LEG_END_DESIGN_2026_12_06.md 4.3).
+        closing_note = deep_ending(self)
         if not self.evaluation_enabled:
             # 실행자가 확인한 결과를 전달한다. 독립 검토 미실행을 승인으로 기록하지 않는다.
+            response += closing_note
             self.store.put_response(response)
             set_goal_eval_outcome(status="NOT_RUN", review_status="NOT_RUN",
                                   reason="실행 AI의 응답으로 종료; 독립 검토 미선택",

@@ -357,7 +357,15 @@ class Runtime(ExpressionEvaluator):
             except Fault as exc:
                 if not exc.catchable:
                     raise
-                eid = self.event(node, "recovered", exc.evidence, error=projection(exc.view(self.plan.source)))
+                # 왼쪽이 낱말 호출 하나이고 바로 그 호출이 부분 값을 싣고 실패했으면 대체값 대신 받은 값을 돌려준다
+                # (2026-12-06 언어 개정 — ibl.md '폴백'). 안쪽에서 올라온 부분 값은 왼쪽 식의 타입이 아니라
+                # 돌려주지 않는다. 불완전 표지(tool_failure)는 그대로 근거에 남는다.
+                kept = getattr(exc, "kept_partial", None)
+                kept = kept if kept is not None and kept[0] == id(d["left"]) else None
+                eid = self.event(node, "recovered", exc.evidence, error=projection(exc.view(self.plan.source)),
+                                 **({"partial_kept": True, **kept[2]} if kept else {}))
+                if kept:
+                    return Binding(kept[1], frozenset({eid}))
                 result = sub(d["right"])
                 return result.with_roots(result.evidence | {eid})
         if kind == "parallel":
@@ -1012,6 +1020,16 @@ class Runtime(ExpressionEvaluator):
             exc.evidence = [failure]
             if stateful:
                 self.foreign_evidence = frozenset({failure})
+            if exc.kind == "partial" and exc.partial is not UNIT:
+                # 이 호출이 실어 온 부분 값 — 성공 경로와 같은 정규화·반환 검사를 통과할 때만 `??` 가 살린다.
+                try:
+                    from ibl_v2_ir import unpack as _unpack
+                    kept = _unpack(pack(exc.partial))
+                    guard(kept, contract["result"], f"{key} 반환")
+                    rows = kept.get("items") if isinstance(kept, dict) else kept
+                    exc.kept_partial = (id(node), kept, {"partial_rows": len(rows)} if isinstance(rows, list) else {})
+                except Exception:
+                    pass
             return exc
 
         route, mapped_node, call_id = self.call_coordinate(node, advance=True)

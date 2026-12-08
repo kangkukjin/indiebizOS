@@ -2,11 +2,27 @@
 import asyncio
 import json
 import os
+from pathlib import Path
 from fastapi import Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 
-def install(app, get_scratch, _save_audio_to_phone):
+def _newspaper_hub_buttons():
+    """기본 신문 앱이 허브에 맡긴 무입력 버튼의 판본과 원문."""
+    from api_launcher_web import _load_standalone_instruments
+    from runtime_utils import get_base_path
+
+    path = get_base_path() / "data/instruments/newspaper.yaml"
+    return {
+        button["action"]: mode.get("edition", app["edition"])
+        for _, app in _load_standalone_instruments([str(path)])
+        for mode in app.get("modes", []) if mode.get("button_host") == "hub"
+        for button in mode.get("buttons", []) if isinstance(button.get("action"), str)
+    }
+
+
+def install(app, get_scratch, _save_audio_to_phone, *, mac_post_json=None):
+    hub_buttons = _newspaper_hub_buttons() if mac_post_json else {}
     # Local library streams use the phone filesystem and the same source-path
     # checks/authentication as the desktop router. No hub proxy.
     from api_music import router as music_router
@@ -37,6 +53,26 @@ def install(app, get_scratch, _save_audio_to_phone):
         code = body.get("code", "")
         if not code:
             return JSONResponse({"success": False, "error": "code 파라미터가 필요합니다."})
+
+        # 앱이 배포한 고정 버튼만 허브에 맡긴다. 입력·함수 정의·프로젝트 경로를 중계하지 않는다.
+        if (body.get("project_id") == "앱모드" and body.get("surface") == "web"
+                and isinstance(code, str) and code in hub_buttons):
+            allowed = {"code", "edition", "project_id", "project_path", "surface", "inputs",
+                       "declared_inputs", "check", "origin"}
+            if (body.get("edition") != hub_buttons[code] or set(body) - allowed
+                    or type(body.get("check", False)) is not bool
+                    or body.get("inputs") or body.get("declared_inputs")):
+                return JSONResponse({"success": False, "error": "신문 앱 버튼의 실행 계약과 다릅니다."}, status_code=400)
+            from thread_context import ISOLATED_ORIGINS
+            payload = {"code": code, "edition": hub_buttons[code], "project_id": "앱모드",
+                       "surface": "web", "agent_id": "phone", "check": body.get("check") is True}
+            if isinstance(body.get("origin"), str) and body["origin"] in ISOLATED_ORIGINS:
+                payload["origin"] = body["origin"]
+            response = await mac_post_json("/ibl/execute", payload)
+            if response is None:
+                return JSONResponse({"success": False, "error": "허브 응답을 확인하지 못했습니다. 발행 상태를 확인하세요."},
+                                    status_code=503)
+            return Response(response.content, status_code=response.status_code, media_type="application/json")
 
         # 빌림은 호출하는 주체가 액션 주체(설계결정 §6.4): 맥→폰 위임(forward_to_phone)이 호출자
         # 신원을 실어 보내면 그걸로 기록하고, 폰 자체 표면 호출(미동봉)이면 폰-자아("phone")로 떨어진다.

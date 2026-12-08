@@ -1,15 +1,6 @@
-"""폰 로컬 백엔드 — 맥미니 없이 앱모드 UI + **실제 IBL 엔진**을 폰에서 서빙.
+"""폰 로컬 백엔드와 앱 표면. BaseBundle의 정본 트리를 읽고 로컬 IBL을 실행한다.
 
-M2 본작업: /ibl/execute 가 weather 직접디스패치가 아니라 정본 엔진
-(ibl_parser → ibl_engine/ibl_routing → 실제 패키지 핸들러)을 그대로 돈다.
-
-번들: BaseBundle(Kotlin)이 indiebiz_base.zip 정본 트리를 filesDir 로 추출 →
-serve(port, base_path) 가 sys.path 에 base/backend 추가 + INDIEBIZ_BASE_PATH 설정.
-그러면 api_launcher_web 의 정본 상대경로(ibl_nodes.yaml)와 핸들러의 common 홉이
-전부 정본대로 해소된다(폰 전용 override 불필요 — 드리프트 0).
-
-응답 봉투: 런처 JS 는 VIEW_CTX.data = (/ibl/execute 응답)으로 view 를 해석하므로
-PC /ibl/execute(api_ibl.py)와 동일하게 — 문자열이면 json.loads, 아니면 그대로 — 최상위 반환.
+허브에서 발행하는 신문 버튼은 폰 실행 라우트에 인증된 허브 연결을 전달한다.
 """
 import os
 import sys
@@ -1426,7 +1417,7 @@ def serve(port=8765, base_path=None, android_context=None):
     # 실행·음악 라우트는 트리 모듈(api_music 등)을 물므로 sys.path 가 준비된 _init_base 뒤에 단다.
     # install_media 앞에 둬야 그쪽이 catch-all 을 맨 뒤로 다시 옮겨 이 라우트들을 가리지 않는다.
     from phone_execution_routes import install as install_execution_routes
-    install_execution_routes(app, lambda: _scratch, lambda obj: _save_audio_to_phone(obj))
+    install_execution_routes(app, lambda: _scratch, _save_audio_to_phone, mac_post_json=_mac_post_json)
     from phone_media import install as install_media
     install_media(app)
 

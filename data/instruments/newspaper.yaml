@@ -21,6 +21,7 @@ modes:
         action: '$d = [self:read]{path: "outputs/newspaper_current.html"}@hub; [limbs:phone]{op: "share", content: $d.text, filename: "newspaper.html", mime: "text/html"}'
 
   - name: 발행
+    button_host: hub  # 폰 로컬 사전에도 없는 발행·상태 프로그램은 허브에서 검사하고 실행한다.
     buttons:
       - label: 📰 새 신문 발행
         action: '[self:script]{op: "run", id: "신문발행", background: true}@hub'

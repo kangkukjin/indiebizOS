@@ -10,6 +10,10 @@ from playwright.sync_api import expect, sync_playwright
 @pytest.fixture
 def browser_chat():
     from launcher_surface_remote import launcher_html
+    from surface_assets import source_build
+
+    with source_build():
+        html = launcher_html()
 
     sent = []
     errors = []
@@ -21,9 +25,12 @@ def browser_chat():
     def route(r):
         path = urlsplit(r.request.url).path
         if path == '/launcher/app':
-            r.fulfill(content_type='text/html', body=launcher_html())
+            r.fulfill(content_type='text/html', body=html)
             return
-        if path.endswith('/analysis-prompt'):
+        if path == '/world-pulse/episodes':
+            data = {'episodes': [{'id': 122, 'user_message': '이전 주행'},
+                                 {'id': 123, 'user_message': '선택한 주행'}]}
+        elif path == '/world-pulse/episodes/123/analysis-prompt':
             data = {'prompt': prompt}
         elif path == '/ibl/actions/catalog':
             data = {'nodes':{'sense':{'actions':{'weather':{}}}}}
@@ -165,11 +172,36 @@ def test_pdf_picker_to_agent_document_input(browser_chat, tmp_path, monkeypatch)
     assert phrase in _process_documents(body['documents'], body['message'])
 
 
+def click_analysis(page):
+    page.locator('#t-manual').click()
+    page.locator('#jHeadBtn').click()
+    page.locator('#jBody button[onclick="jAnalyze(123)"]').click()
+
+
+def test_analysis_click_sends_selected_run_once_and_shows_answer(browser_chat):
+    page, sent, prompt = browser_chat
+    click_analysis(page)
+    reply = page.locator('#apMsgs .msg.assistant')
+    expect(reply).to_be_visible()
+    expect(reply).to_contain_text('응답 완료')
+    # 한 차례 더 폴링해도 선택한 주행은 다시 전송되지 않는다.
+    with page.expect_response('**/chat-sessions/system?*'):
+        pass
+    [(path, body)] = sent
+    assert path == '/chat-sessions/system/messages'
+    assert body['target'] == 'system_ai' and body['message'] == prompt and body['request_id']
+    expect(page.locator('#apInput')).to_have_value('')
+
+
 def test_analysis_draft_cannot_leak_to_agent(browser_chat):
     page, sent, prompt = browser_chat
-    page.evaluate('jAnalyze(123)')
+    held = []
+    page.route('**/chat-sessions?target=system_ai', lambda route: held.append(route))
+    click_analysis(page)
     expect(page.locator('#apInput')).to_have_value(prompt)
+    assert held
     page.evaluate('apExitChat(); apPickAgent(0)')
+    held.pop().fulfill(json={'sessions': [{'id': 'system'}]})
     expect(page.locator('#apInput')).to_have_value('')
     page.locator('#apInput').press_sequentially('현재 사용자 메시지')
     page.locator('#apSend').click()
@@ -180,11 +212,18 @@ def test_analysis_draft_cannot_leak_to_agent(browser_chat):
 
 
 def test_analysis_has_no_delayed_write_into_next_chat(browser_chat):
-    page, _, _ = browser_chat
-    page.evaluate("async()=>{await jAnalyze(123); apPickAgent(0); document.getElementById('apInput').value='새 초안';}")
-    # 기존 80ms 지연 콜백이 다른 상대의 새 초안을 덮어쓰던 경로.
-    page.wait_for_timeout(150)
+    page, sent, prompt = browser_chat
+    held = []
+    page.route('**/123/analysis-prompt', lambda route: held.append(route))
+    click_analysis(page)
+    page.locator('#t-autopilot').click()
+    page.evaluate('apPickAgent(1)')
+    page.locator('#apInput').fill('새 초안')
+    with page.expect_response('**/123/analysis-prompt'):
+        held.pop().fulfill(json={'prompt': prompt})
+    expect(page.locator('#apSessionTitle')).to_have_text('기존 대화')
     expect(page.locator('#apInput')).to_have_value('새 초안')
+    assert not sent
 
 
 

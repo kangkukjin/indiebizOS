@@ -132,9 +132,9 @@ function seedAction(seed){
    /world-pulse/episodes/{id}/analysis-prompt. 이 셋은 is_public_remote_path 목록에
    없으므로 외부(터널)에서는 런처 세션 쿠키가 있어야 통과한다 — 주행기록이 무인가
    접근에 열리지 않는다는 뜻이고, 새 인증 경계를 만들지 않았다는 뜻이기도 하다.
-   데스크탑은 Electron 창을 열어 분석하지만 여기엔 창이 없으므로, 같은 프롬프트를
-   자율주행 탭의 시스템 AI 입력칸에 실어 준다(보내기는 사용자가 누른다). */
+   분석 요청은 자율주행 탭의 시스템 AI 세션이 준비되면 한 번 전송한다. */
 let jOpen=false, jRows=null, jExpanded=null, jLogs={}, jTimer=null;
+let jAnalysisRequest=0;
 function jRel(iso){
   if(!iso) return '';
   const t=Date.parse(iso); if(isNaN(t)) return '';
@@ -225,18 +225,20 @@ async function jToggleLog(id){
   jRender();
 }
 async function jAnalyze(id){
+  const request=++jAnalysisRequest;
   try{
     const r=await jfetch('/world-pulse/episodes/'+id+'/analysis-prompt');
     if(!r.ok) throw new Error('HTTP '+r.status);
     const d=await r.json();
+    if(request!==jAnalysisRequest||surface!=='manual')return;
     if(typeof setSurface!=='function'||typeof apPickSystem!=='function'){
       alert('이 표면에는 시스템 AI 채팅이 없습니다.'); return;
     }
+    if(typeof d.prompt!=='string'||!d.prompt.trim())throw Error('분석 요청문이 비어 있습니다.');
     setSurface('autopilot'); apPickSystem();
-    // 채팅 열기는 동기 처리다. 지연 콜백은 그 사이 열린 다른 상대의 초안을 덮어쓴다.
-    const inp=document.getElementById('apInput');
-    if(inp){ inp.value=d.prompt||''; inp.focus(); }
-  }catch(e){ alert('분석 준비 실패: '+e.message); }
+    apSessionContext.initialMessage=d.prompt;
+    document.getElementById('apInput').value=d.prompt;
+  }catch(e){ if(request===jAnalysisRequest)alert('분석 준비 실패: '+e.message); }
 }
 
 /* 조종실 정보는 데스크톱과 같은 API의 관측값을 읽는다. 세션/표면이 보일 때만 폴링한다. */

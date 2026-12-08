@@ -59,14 +59,14 @@ async function apSelectSession(id,preserveDraft=false){
  const s=apSessionContext;if(!s)return;
  apStopVoice();apCloseSessionHistory();s.generation=(s.generation||0)+1;s.id=id;s.messages=[];s.loaded=false;s.running=false;s.older=false;s.reading=false;s.snapshot=null;s.signature='';s.rendered=false;
  try{localStorage.setItem(s.key,id)}catch(e){}
- if(!preserveDraft){document.getElementById('apInput').value='';apImages=[];apDocuments=[];apRenderChips();}document.getElementById('apMsgs').replaceChildren();
+ if(!preserveDraft){s.initialMessage=null;document.getElementById('apInput').value='';apImages=[];apDocuments=[];apRenderChips();}document.getElementById('apMsgs').replaceChildren();
  s.errors.clear();document.getElementById('apSessionError').textContent='';
  apRenderSessionList();apSessionControls(s);
  await apSessionSnapshot(s,id);
 }
 async function apNewSession(){
  if(apChat.type==='research'){await apThreadCreate();return}
- const s=apSessionContext;if(!s||s.creating)return;s.creating=true;apSessionControls(s);
+ const s=apSessionContext;if(!s||s.creating)return;s.initialMessage=null;s.creating=true;apSessionControls(s);
  const previous=s.id,generation=s.generation;
  try{const row=await apSessionRequest(s,'','POST');if(!apSessionLive(s))return;s.items.unshift(row);apRenderSessionList();if(s.id===previous&&s.generation===generation)await apSelectSession(row.id)}
  catch(e){apSessionError(s,'create',e,generation)}finally{s.creating=false;apSessionControls(s)}
@@ -91,6 +91,7 @@ async function apSessionSend(){
  const generation=s.generation,id=s.id,input=document.getElementById('apInput'),text=input.value;
  const photos=apImages.slice(),docs=apDocuments.slice(),attachments=[...photos,...docs];
  if(!text.trim()&&!attachments.length)return;
+ s.initialMessage=null;
  s.pending.add(id);apSessionControls(s);
  try{
   // 응답을 잃고 다시 누른 전송이 새 턴(과 전화 같은 외부 효과)을 만들지 않게, 같은 글에는 같은 요청 키를 쓴다.
@@ -141,6 +142,12 @@ async function apStartSessions(){
     let saved='';try{saved=localStorage.getItem(s.key)||''}catch(e){}
     const row=s.items.find(x=>x.id===saved)||s.items[0];
     await apSelectSession(row.id,true);
+   }
+   // 선택한 대화가 준비된 뒤 원래 분석 요청만 보낸다. 수정된 초안·첨부는 사용자가 전송한다.
+   if(apSessionLive(s)&&s.initialMessage&&s.loaded&&!s.running&&!s.creating){
+    const unchanged=document.getElementById('apInput').value===s.initialMessage&&!apImages.length&&!apDocuments.length;
+    s.initialMessage=null;
+    if(unchanged)await apSessionSend();
    }
   }
   if(apSessionLive(s))s.timer=setTimeout(poll,1500);

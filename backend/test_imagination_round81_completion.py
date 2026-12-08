@@ -99,7 +99,7 @@ def test_callback_fault_retains_row_and_field(op, argument):
 def test_schema_enum_reaches_current_compiler():
     from ibl_v2_adapters import load_registry
     from ibl_v2_compile import compile_program
-    report = compile_program('[engines:tts]{text:"fixture",engine:"qwen3"}', load_registry()).report()
+    report = compile_program('[self:script]{id:"tts",args:{text:"fixture",engine:"qwen3"}}', load_registry()).report()
     assert report['status'] == 'invalid'
     assert any('engine' in str(issue) for issue in report['issues'])
 

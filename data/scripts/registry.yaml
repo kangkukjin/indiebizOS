@@ -2268,3 +2268,25 @@ python_libraries:
   registered_at: '2026-11-29T02:54:07.038495+00:00'
   registration_updated_at: '2026-11-29T02:54:07.038501+00:00'
   timeout: 300
+tts:
+  description: 영상 나레이션이나 오디오 브리핑 대본을 MP3로 저장한다. 기본 Gemini 화자는 Charon이며 style로 낭독을 지시한다. Edge는 rate와 pitch를 받는다. path와 duration(초)을 반환한다.
+  file: tts.py
+  interpreter: python
+  timeout: 300
+  callable_contract:
+    version: 1
+    adapter:
+      protocol: registered-json/1
+    effects: [write_external]
+    write_resources: {file: output_filename}
+    params:
+      text: Text
+      engine: Text
+      voice: Text
+      style: Text
+      rate: Text
+      pitch: Text
+      output_filename: Text
+    required: [text]
+    enums: {engine: [gemini, edge]}
+    result: Record

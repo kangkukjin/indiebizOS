@@ -38,6 +38,8 @@ IMPL_READ_ALLOW: dict[str, set[str]] = {
     # 3차(대장 전량 상환): 은퇴 갈래의 나머지 키 + on_progress(콜백 — IBL 문장에
     # 실을 수 없는 함수 객체) + seed(generate_ai_image — 디스패치에 없는 도달 불가).
     "media_producer": {"scenes", "narration_texts", "narration_audio_paths",
+                       # 독립 TTS는 등록 스크립트. 이 키는 덱 영상의 함수층 호출에서만 읽는다.
+                       "engine", "voice", "style", "rate", "pitch", "output_filename",
                        "scene_files", "narration_files",
                        "slides", "style_reference_images", "aesthetic", "composition",
                        "content", "critique", "critique_rounds", "design_system",

@@ -2,6 +2,18 @@
 
 강의 덱·스피커 노트·음성으로 MP4를 제작하거나 렌더를 재개할 때 쓴다. 슬라이드만 만들 때는 [slides.md](slides.md), 자막 구간과 싱크를 검수할 때는 [video_subtitle.md](video_subtitle.md)를 연다.
 
+## 나레이션을 만드는 방법
+
+- **덱의 스피커 노트를 기본 화자로 읽는 영상**은 `[self:deck]{op:"video", lecture_id}` 한 번으로 렌더한다. 장별 음성 합성과 화면 길이 맞춤이 포함된다.
+- **내 목소리로 읽는 영상**은 등록 스크립트 `나레이션생성`으로 장별 WAV를 준비한다. 덱 렌더는 준비된 장의 WAV를 사용한다. [내 목소리 나레이션 가이드](voice_narration.md)
+- **장면 편집이나 오디오 브리핑에 쓸 MP3가 따로 필요할 때**는 등록 스크립트 `tts`를 실행한다. 아래 예시는 현재 프로젝트의 outputs에 저장하고 파일 경로(`path`)와 길이(`duration`, 초)를 반환한다.
+
+```ibl
+[self:script]{id:"tts", args:{text:"오늘의 첫 소식입니다.", output_filename:"opening.mp3"}}
+```
+
+기본 화자는 Gemini의 `Charon`이다. Gemini는 `voice`와 자연어 낭독 지시 `style`을 받는다. Edge를 쓰려면 `args`에 `engine:"edge"`를 넣고, 필요하면 `voice`, `rate`, `pitch`를 지정한다.
+
 ## 반복 제작의 기본 경로
 
 `영상제작파이프라인` 등록 스크립트는 이 가이드의 덱 제작법을 버전 있는 절차로 묶는다.

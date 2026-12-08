@@ -66,12 +66,11 @@ def execute(tool_input: dict, context) -> str:
         tool_input["input_image"] = ([context.resolve_path(p) for p in images]
                                     if isinstance(images, list) else context.resolve_path(images))
     output_base = context.output_dir()
-    output_key = "output_filename" if tool_name == "create_tts" else "output_path"
-    if tool_input.get(output_key):
-        resolved = context.resolve_output_path(tool_input[output_key])
+    if tool_input.get("output_path"):
+        resolved = context.resolve_output_path(tool_input["output_path"])
         if resolved.get("error"):
             return _err(resolved["error"])
-        tool_input[output_key] = resolved["path"]
+        tool_input["output_path"] = resolved["path"]
         if tool_name == "render_artifact":
             output_base = os.path.dirname(resolved["path"])
     if tool_name == "render_artifact" and tool_input.get("html"):
@@ -110,8 +109,6 @@ def execute(tool_input: dict, context) -> str:
                                "error": f"알 수 없는 op '{op}' — read(시각 QA·OCR) | critic(의도 정합 채점)"},
                               ensure_ascii=False)
         return fn(tool_input, output_base)
-    elif tool_name == "create_tts":
-        return create_tts(tool_input, output_base)
     # create_shadcn_slides/create_slide 도구 갈래는 2026-08-05 어휘 압축에서 은퇴 —
     # 슬라이드 생성은 [self:slide]{op:"create"}(lecture_workspace, 스크래치 덱)로 일원화.
     # 렌더러 모듈(shadcn_slides.py·slide_native.py)은 lecture_workspace·REST 표면이 함수층에서 계속 쓴다.
@@ -120,30 +117,6 @@ def execute(tool_input: dict, context) -> str:
     # 계획은 인지(가이드+추론)지 액션 아님 (ibl_design_philosophy Mode C).
 
     return json.dumps({"success": False, "error": f"알 수 없는 도구: {tool_name}"}, ensure_ascii=False)
-
-def _normalize_tts_text(text):
-    """TTS 낭독 품질용 보수적 텍스트 정규화.
-
-    모델(edge-tts=Azure 뉴럴)의 원본 음질은 이미 좋다 — 화자를 헷갈리게 하는
-    *서식 잡음*만 걷어낸다. 한국어 본문·숫자·퍼센트·문장 구조는 건드리지 않는다
-    (edge-tts 가 이미 자연스럽게 읽으므로 손대면 오히려 위험).
-
-    제거 대상: 마크다운 링크/강조/코드 기호, 줄머리 목록·헤더 기호, 날 URL,
-    잉여 공백. 영어 약어·티커의 한글 음차는 대본 작성자(가이드 규칙)의 몫 —
-    여기서 결정적으로 바꾸면 문맥 오독 위험이 크다.
-    """
-    if not text:
-        return text
-    import re
-    t = text
-    t = re.sub(r'\[([^\]]+)\]\([^)]*\)', r'\1', t)   # [텍스트](url) → 텍스트
-    t = re.sub(r'https?://\S+', ' ', t)               # 날 URL 제거 (읽으면 재앙)
-    t = re.sub(r'(?m)^\s*[-*•·▪◦>#]+\s*', '', t)      # 줄머리 목록/헤더 기호
-    t = re.sub(r'[*_`]{1,3}', '', t)                  # 강조/코드 기호(별표·언더스코어·백틱)
-    t = re.sub(r'[ \t]+', ' ', t)                     # 가로 공백 정리
-    t = re.sub(r'\n{2,}', '\n', t)                    # 빈 줄 축소
-    return t.strip()
-
 
 # TTS 엔진 층은 tts_engines.py (2026-08-10 분리 — 1500줄 규칙).
 # vision_read 와 같은 sys.modules 미등록 spec-load(싱글턴 임포트 레이스 없음).
@@ -154,33 +127,8 @@ tts_engines = _ilu_tts.module_from_spec(_tts_spec)
 _tts_spec.loader.exec_module(tts_engines)
 
 
-async def generate_tts(text, output_path, voice=None, rate="+0%", pitch="+0Hz",
-                       engine=None, style=None):
-    """텍스트 → 음성 파일. 엔진 분기는 tts_engines.resolve 가 단독 결정.
+generate_tts = tts_engines.generate_tts
 
-    2026-08-10부터 기본은 Gemini(Charon). voice 만 `ko-KR-…` 로 주면 Edge 로 자동 회귀하고,
-    engine 을 명시하면 그게 이긴다. 반환값 = 엔진 메타(dict) — 호출측 보고용.
-    """
-    text = _normalize_tts_text(text)  # 서식 잡음 제거 — 모든 tts 호출(브리핑·영상 나레이션) 공통
-    eng, resolved_voice = tts_engines.resolve(engine, voice)
-
-    if eng == "gemini":
-        # rate/pitch 는 Gemini 에 없는 축 — 조용히 먹지 않고 호출측에 알린다.
-        ignored = [k for k, v, d in (("rate", rate, "+0%"), ("pitch", pitch, "+0Hz")) if v and v != d]
-        meta = tts_engines.synthesize_gemini(text, output_path, voice=resolved_voice, style=style)
-        meta["engine"] = "gemini"
-        if ignored:
-            meta["ignored"] = ignored
-        return meta
-
-    import edge_tts  # 지연 import — 폰엔 없음(tts는 pc_only라 폰선 호출 안 됨)
-    if (style or "").strip():
-        # 연기 지시는 Gemini 전용 축 — Edge 에서 조용히 사라지면 "왜 반영이 안 되지"가 된다.
-        print(f"[tts] engine=edge 라 style 지시는 무시됩니다: {style[:60]}")
-    communicate = edge_tts.Communicate(text, resolved_voice, rate=rate, pitch=pitch)
-    await communicate.save(output_path)
-    return {"engine": "edge", "voice": resolved_voice, "rate": rate, "pitch": pitch,
-            "styled": False, "ignored": (["style"] if (style or "").strip() else [])}
 
 def _prepare_scene_html(html, base_path, video_width, video_height):
     """씬 HTML을 렌더링 가능하도록 전처리 (이미지 Base64 변환, 뷰포트 설정)"""
@@ -939,51 +887,6 @@ render_op_pdf = _ra.render_op_pdf
 render_op_svg = _ra.render_op_svg
 render_op_xlsx = _ra.render_op_xlsx
 _html_from_prev = _ra._html_from_prev  # V21-1 회귀 테스트가 mp._html_from_prev 를 본다
-
-
-def create_tts(tool_input, output_base):
-    """텍스트를 음성 파일(MP3)로 변환합니다. (기본 Gemini TTS, engine:"edge" 로 무과금 회귀)"""
-    text = tool_input.get("text")
-    if not text:
-        return _err("text는 필수입니다.")
-
-    voice = tool_input.get("voice")
-    engine = tool_input.get("engine")
-    style = tool_input.get("style")
-    rate = tool_input.get("rate", "+0%")
-    pitch = tool_input.get("pitch", "+0Hz")
-    output_filename = tool_input.get("output_filename")
-
-    if output_filename:
-        output_path = os.path.join(output_base, output_filename)
-    else:
-        output_path = os.path.join(output_base, f"tts_{uuid.uuid4().hex[:8]}.mp3")
-
-    os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
-
-    try:
-        meta = asyncio.run(generate_tts(text, output_path, voice, rate, pitch,
-                                        engine=engine, style=style)) or {}
-
-        # 길이 측정
-        from moviepy import AudioFileClip as MpAudioClip
-        clip = MpAudioClip(output_path)
-        duration = clip.duration
-        clip.close()
-
-        abs_path = os.path.abspath(output_path)
-        lines = [f"TTS 생성 완료: {abs_path}",
-                 f"길이: {duration:.1f}초",
-                 f"엔진: {meta.get('engine', '?')} / 음성: {meta.get('voice', voice)}"]
-        if meta.get("styled"):
-            lines.append("연기 지시 반영됨")
-        if meta.get("ignored"):
-            # 이 엔진에 없는 축을 받았으면 조용히 먹지 않고 말한다.
-            lines.append(f"※ 이 엔진에 없는 축이라 무시됨: {', '.join(meta['ignored'])}")
-        return {"success": True, "path": abs_path, "duration": duration,
-                **meta, "message": "\n".join(lines)}
-    except Exception as e:
-        return _err(f"TTS 생성 중 오류 발생: {str(e)}")
 
 
 def render_html_video(tool_input, output_base):

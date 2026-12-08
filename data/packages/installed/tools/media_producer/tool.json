@@ -148,54 +148,6 @@
       }
     },
     {
-      "name": "create_tts",
-      "description": "텍스트를 음성 파일(MP3)로 변환합니다. 기본 Gemini TTS(engine:\"edge\"로 무과금 회귀). 나레이션 생성용.",
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "text": {
-            "type": "string",
-            "description": "음성으로 변환할 텍스트"
-          },
-          "engine": {
-            "type": "string",
-            "enum": [
-              "gemini",
-              "edge"
-            ],
-            "description": "TTS 엔진 — gemini(기본): 화자 30종·자연어 연기 지시·문자 수 과금 / edge: 무과금·한국어 화자 3종",
-            "default": "gemini"
-          },
-          "voice": {
-            "type": "string",
-            "description": "화자. gemini: Charon(기본, 정보전달)·Sulafat(따뜻함)·Achird(친근함) 등 / edge: ko-KR-SunHiNeural(여)·ko-KR-InJoonNeural(남)·ko-KR-HyunsuMultilingualNeural",
-            "default": "Charon"
-          },
-          "style": {
-            "type": "string",
-            "description": "gemini 전용 — 자연어 연기 지시 (예: \"차분하고 신뢰감 있는 강의 나레이션 톤으로, 또박또박 읽어줘\"). edge에는 없는 축."
-          },
-          "rate": {
-            "type": "string",
-            "description": "edge 전용 — 말하기 속도 (예: +0%, -10%, +20%). gemini는 이 축이 없어 무시되고 그 사실을 알려줍니다.",
-            "default": "+0%"
-          },
-          "pitch": {
-            "type": "string",
-            "description": "edge 전용 — 목소리 톤/피치 (예: +0Hz, -5Hz, +10Hz). gemini는 이 축이 없습니다.",
-            "default": "+0Hz"
-          },
-          "output_filename": {
-            "type": "string",
-            "description": "저장할 파일명 (예: narration_01.mp3)"
-          }
-        },
-        "required": [
-          "text"
-        ]
-      }
-    },
-    {
       "name": "read_image",
       "description": "이미지 읽기·채점 (실행 모델 우선, 이미지 입력 미지원·미확인 시 별도 비전 모델). read(기본)=질문에 자유서술로 답함(시각 QA·OCR·검증), critic=의도 정합 채점(JSON {passed, score, issues, notes, tier} + 사람 가독 요약).",
       "input_schema": {

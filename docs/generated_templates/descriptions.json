@@ -21,8 +21,8 @@
       "short_ko": "소통"
     },
     "engines": {
-      "en": "Pure media generation — images (generate + vision read/critique), icons, the morning newspaper, websites, web components, TTS. Slides and video moved to `self` in the 2026-08 consolidation",
-      "ko": "순수 미디어 생성 — 이미지(생성 + 비전 읽기/채점)·아이콘·아침 신문·웹사이트·웹 컴포넌트·TTS. 슬라이드와 영상은 2026-08 통합에서 `self`로 이사했습니다",
+      "en": "Pure media generation — images (generate + vision read/critique), icons, the morning newspaper, websites, web components. Slides and video moved to `self` in the 2026-08 consolidation",
+      "ko": "순수 미디어 생성 — 이미지(생성 + 비전 읽기/채점)·아이콘·아침 신문·웹사이트·웹 컴포넌트. 슬라이드와 영상은 2026-08 통합에서 `self`로 이사했습니다",
       "short_ko": "생성"
     },
     "table": {

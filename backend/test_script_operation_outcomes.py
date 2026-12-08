@@ -37,7 +37,7 @@ def ops(tmp_path, monkeypatch):
     monkeypatch.setattr(module, '_JOB_DIR', tmp_path / 'jobs')
     monkeypatch.setattr(module, '_read_registry', lambda: {'check': {'file': 'check.py', 'interpreter': 'python'}})
     monkeypatch.setattr(module, '_update_state', lambda *a, **kw: None)
-    monkeypatch.setattr(module, '_child_env', lambda mode: {})
+    monkeypatch.setattr(module, '_child_env', lambda mode, project_path=None: {})
     return module
 
 

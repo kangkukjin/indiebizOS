@@ -6165,8 +6165,8 @@ nodes:
           path: $path
         member_transform: member_documents:read_document
         path_audited:
-          at: '2026-12-06'
-          impl: 75afdc9b25dda7a8
+          at: '2026-12-08'
+          impl: 0dbaa689bc607dfc
         target_key: path
         aliases:
           offset:
@@ -6183,8 +6183,8 @@ nodes:
           path: $path
         member_transform: member_documents:fill_document
         path_audited:
-          at: '2026-12-06'
-          impl: 75afdc9b25dda7a8
+          at: '2026-12-08'
+          impl: 0dbaa689bc607dfc
         returns: items
         side_effect: true
         exempt: 템플릿 문서 경로 인자 필요(고정 fixture 부적합)
@@ -6262,8 +6262,8 @@ nodes:
           content: $content
         member_transform: member_documents:write
         path_audited:
-          at: '2026-12-06'
-          impl: 75afdc9b25dda7a8
+          at: '2026-12-08'
+          impl: 0dbaa689bc607dfc
         target_key: path
       list:
         callable_contract:
@@ -7186,8 +7186,8 @@ nodes:
             '
         member_transform: script_ops:member_script
         path_audited:
-          at: '2026-12-06'
-          impl: 75afdc9b25dda7a8
+          at: '2026-12-08'
+          impl: 0dbaa689bc607dfc
         pipe_in: true
         lands_on: body
         limb_op:
@@ -10251,27 +10251,6 @@ nodes:
     - 소통
   engines:
     actions:
-      tts:
-        returns: effect
-        runs_on: pc_only
-        description: 텍스트를 음성 MP3로 변환 (기본 Gemini TTS, 한국어 지원). 동영상 나레이션용.
-        target_description: '음성으로 만들 텍스트. engine: gemini(기본, 화자 Charon·style로 연기 지시) | edge(무과금, ko-KR-SunHiNeural 등 한국어 3종). voice로 화자 선택.'
-        group: media_produce
-        router: handler
-        tool: create_tts
-        implementation: Gemini TTS(기본, interactions API·raw PCM→ffmpeg) 또는 edge-tts(engine:"edge")로 텍스트→MP3 변환
-        target_key: text
-        keywords:
-        - speech
-        - voice
-        - 음성
-        - 읽어줘
-        - narration
-        - text to speech
-        - 목소리
-        - 텍스트음성
-        - TTS
-        - 나레이션
       image_gemini:
         write_resources:
           file: output_path
@@ -10579,7 +10558,7 @@ nodes:
         - 카탈로그
         - shadcn
         - UI
-    description: '작업장: 미디어 생성 — 신문, 슬라이드, 영상, 이미지, 음성(TTS), 웹사이트. (표·통화 변환 문법은 table 노드.)'
+    description: '작업장: 미디어 생성 — 신문, 슬라이드, 영상, 이미지, 웹사이트. (표·통화 변환 문법은 table 노드.)'
     tags:
     - 생성
     - 제작

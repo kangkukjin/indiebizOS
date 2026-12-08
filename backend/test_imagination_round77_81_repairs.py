@@ -147,10 +147,6 @@ def test_op_effect_variants_use_source_declaration():
 def test_media_path_resolution_before_dispatch(monkeypatch, tmp_path):
     from tool_context import ToolContext
     mod = module('media_producer')
-    monkeypatch.setattr(mod, 'create_tts', lambda args, base: {'args': args, 'base': base})
-    ctx = ToolContext(str(tmp_path), 'create_tts')
-    got = mod.execute({'output_filename': 'narr/a.mp3'}, ctx)
-    assert got['args']['output_filename'] == str(tmp_path / 'narr/a.mp3')
     monkeypatch.setitem(mod._OP_DISPATCHERS['render_artifact'], 'html', lambda args, base: {'args': args, 'base': base})
     got = mod.execute({'path': 'input.html', 'output_path': 'review/page.png'}, ToolContext(str(tmp_path), 'render_artifact'))
     assert got['args']['path'] == str(tmp_path / 'input.html')
@@ -158,14 +154,31 @@ def test_media_path_resolution_before_dispatch(monkeypatch, tmp_path):
 
 
 def test_tts_receipt_is_composable(monkeypatch, tmp_path):
-    mod = module('media_producer')
-    async def generate(text, path, *a, **k):
+    spec = importlib.util.spec_from_file_location('registered_tts', ROOT / 'data/scripts/tts.py')
+    tts = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tts)
+
+    async def generate(text, path, *args, **kwargs):
         Path(path).write_bytes(b'fixture')
         return {'engine': 'edge', 'voice': 'fixture'}
-    monkeypatch.setattr(mod, 'generate_tts', generate)
-    monkeypatch.setitem(sys.modules, 'moviepy', SimpleNamespace(AudioFileClip=lambda _: SimpleNamespace(duration=1.5, close=lambda: None)))
-    value = decode(mod.create_tts({'text': 'fixture', 'output_filename': 'narr/a.mp3'}, str(tmp_path)))
-    assert value['duration'] == 1.5 and Path(value['path']).exists()
+
+    from contextlib import nullcontext
+    monkeypatch.setattr(tts, 'generate_tts', generate)
+    monkeypatch.setitem(sys.modules, 'moviepy', SimpleNamespace(
+        AudioFileClip=lambda _: nullcontext(SimpleNamespace(duration=1.5))))
+    args = {'text': 'fixture', 'output_filename': 'narr/a.mp3'}
+    value = tts.narrate(args, str(tmp_path))
+    target = tmp_path / 'narr/a.mp3'
+    assert value['duration'] == 1.5 and value['path'] == str(target)
+    assert target.read_bytes() == b'fixture'
+
+    async def fail(*args, **kwargs):
+        raise RuntimeError('synthesis failed')
+
+    monkeypatch.setattr(tts, 'generate_tts', fail)
+    with pytest.raises(RuntimeError, match='synthesis failed'):
+        tts.narrate(args, str(tmp_path))
+    assert list(target.parent.iterdir()) == [target] and target.read_bytes() == b'fixture'
 
 
 def test_missing_image_is_unavailable_even_with_prescreen():

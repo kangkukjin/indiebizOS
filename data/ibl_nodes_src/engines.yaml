@@ -1,6 +1,6 @@
   engines:
     actions:
-    description: '작업장: 미디어 생성 — 신문, 슬라이드, 영상, 이미지, 음성(TTS), 웹사이트. (표·통화 변환 문법은 table 노드.)'
+    description: '작업장: 미디어 생성 — 신문, 슬라이드, 영상, 이미지, 웹사이트. (표·통화 변환 문법은 table 노드.)'
     tags:
     - 생성
     - 제작

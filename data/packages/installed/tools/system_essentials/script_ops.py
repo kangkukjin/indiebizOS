@@ -93,12 +93,16 @@ SCRIPT_MODE_ENV = "INDIEBIZ_SCRIPT_MODE"
 SCREEN_CONTEXT_ENV = "INDIEBIZOS_SCREEN_CONTEXT"   # control_conditions.screen_context() JSON — 자식 부품의 needs_front 검사 근거
 
 
-def _child_env(mode):
+def _child_env(mode, project_path=None):
     """자식 스크립트의 환경 — 검수 작업대(있으면) + 실행 방식(foreground|background).
 
     ep3855(2026-09-18): 수리 턴이 8분짜리 전수 시험을 전경으로 돌리고 끝나기를 30여 호출로 폴링했다. 오래 걸리는 일을
     전경으로 받을지는 스크립트가 제일 잘 안다 — 그래서 실행 방식을 알려 주고, 거절은 스크립트가 자기 말로 한다(시험.py)."""
     env = dict(_review_environment() or os.environ)
+    if project_path:
+        env["INDIEBIZOS_PROJECT_PATH"] = str(project_path)
+    else:
+        env.pop("INDIEBIZOS_PROJECT_PATH", None)
     env[SCRIPT_MODE_ENV] = mode
     from conversation_sessions import current, effect_current
     from dataclasses import asdict
@@ -654,7 +658,8 @@ def op_run(tool_input):
     log_path = _path("_RUN_DIR") / f"{sid}-{uuid.uuid4().hex}.log"
     interp, interp_note = _resolve_interpreter(entry.get("interpreter"), p.suffix)
     if tool_input.get("background"):
-        job = _run_background(sid, entry, p, stdin_data, timeout, interp, interp_note, v2=v2)
+        job = _run_background(sid, entry, p, stdin_data, timeout, interp, interp_note, v2=v2,
+                              project_path=tool_input.get("_project_path"))
         return {**job, "value": job} if v2 else job
     started = time.time()
     try:
@@ -666,7 +671,7 @@ def op_run(tool_input):
                 [interp, str(p)],
                 (stdin_data or '').encode('utf-8'),
                 timeout=timeout, cwd=str(p.parent),
-                env=_child_env("foreground"),
+                env=_child_env("foreground", tool_input.get("_project_path")),
             )
         exit_code, stdout, stderr = proc['exit_code'], proc['stdout'], proc['stderr']
         timed_out = proc['timed_out']
@@ -782,7 +787,8 @@ def _progress_tail(log_path, n=_PROGRESS_LINES):
     return lines[-n:]
 
 
-def _run_background(sid, entry, script_path, stdin_data, timeout, interp, interp_note=None, *, v2=False):
+def _run_background(sid, entry, script_path, stdin_data, timeout, interp, interp_note=None, *, v2=False,
+                    project_path=None):
     """별도 프로세스로 실행 — 즉시 job_id 반환. 상태는 data/script_runs/jobs/<job_id>.json."""
     _path("_JOB_DIR").mkdir(parents=True, exist_ok=True)
     job_id = f"{sid}-{time.strftime('%Y%m%d_%H%M%S')}-{uuid.uuid4().hex}"
@@ -797,7 +803,7 @@ def _run_background(sid, entry, script_path, stdin_data, timeout, interp, interp
     # 공용 spawn_detached 에 맡긴다(유닉스=새 세션 / 윈도우=DETACHED_PROCESS, 세션 개념 없음).
     try:
         command = [sys.executable or "python3", str(_BG_RUNNER), str(job_path)]
-        environment = _child_env("background")
+        environment = _child_env("background", project_path)
         runner = platform_utils.spawn_detached(
             command,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

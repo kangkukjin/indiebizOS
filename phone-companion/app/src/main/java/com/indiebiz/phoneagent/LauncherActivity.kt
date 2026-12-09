@@ -11,6 +11,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.view.ViewGroup
+import android.webkit.PermissionRequest
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -63,6 +64,7 @@ class LauncherActivity : Activity() {
             conversation = !conversation
             preferences.edit().putBoolean("conversation", conversation).apply()
             voice.detach()
+            web.settings.mediaPlaybackRequiresUserGesture = !conversation
             applyMode()
             switching = true
             tries = 0
@@ -115,6 +117,7 @@ class LauncherActivity : Activity() {
             )
             settings.apply {
                 javaScriptEnabled = true
+                mediaPlaybackRequiresUserGesture = !conversation
                 domStorageEnabled = true        // 앱모드 계기 상태(localStorage)
                 useWideViewPort = true
                 loadWithOverviewMode = true
@@ -163,6 +166,14 @@ class LauncherActivity : Activity() {
                 }
             }
             webChromeClient = object : WebChromeClient() {
+                override fun onPermissionRequest(request: PermissionRequest) {
+                    val origin = request.origin
+                    if (conversation && web.url == launcherUrl && voice.allowsWebMicrophone() &&
+                        origin.scheme == "http" && origin.host == "127.0.0.1" && origin.port == 8765 &&
+                        PermissionRequest.RESOURCE_AUDIO_CAPTURE in request.resources) {
+                        request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                    } else request.deny()
+                }
                 // ★기본 WebChromeClient 는 onShowFileChooser 가 false 를 돌려줘 <input type=file>
                 // 이 **아무 반응도 하지 않는다**. 직접 구현해야 갤러리/파일 선택창이 뜬다
                 // (공유창고 '파일 올리기' = 폰 사진을 집 창고로 넣는 경로).

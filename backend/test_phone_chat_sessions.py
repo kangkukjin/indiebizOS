@@ -27,7 +27,7 @@ def test_phone_request_import_and_image_limit(version, monkeypatch):
 
 
 @pytest.fixture
-def phone(tmp_path, monkeypatch):
+def phone(tmp_path, monkeypatch, request):
     import system_ai_memory as memory
     import chat_session_service as service
     import conversation_db
@@ -37,6 +37,7 @@ def phone(tmp_path, monkeypatch):
     monkeypatch.setattr(service, 'project_manager', None)
     memory.init_memory_db()
     (tmp_path / 'agents.yaml').write_text('agents:\n- id: a\n  name: phone agent\n')
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "phone-companion/app/src/main/python"))
     spec = importlib.util.spec_from_file_location('phone_chat_sessions', Path(__file__).resolve().parents[1] / 'phone-companion/app/src/main/python/phone_chat_sessions.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -61,7 +62,7 @@ def phone(tmp_path, monkeypatch):
         def get_project_path(self, pid):
             return tmp_path if pid == 'p' else None
     app = FastAPI()
-    app.include_router(module.create_router(PM, system, agent))
+    app.include_router(module.create_router(PM, system, agent, getattr(request, "param", None)))
     with TestClient(app) as client:
         yield client, seen, started, release
     release.set()
@@ -114,6 +115,54 @@ def test_phone_cancel_does_not_cancel_other_session(phone):
     assert client.post(f'/chat-sessions/{a}/cancel', json={}).json()['cancelled']
     assert finished(client, a, {})['turn']['state'] == 'cancelled'
     assert finished(client, b, {})['turn']['state'] == 'completed'
+
+
+@pytest.mark.parametrize("target", [{}, {"target":"agent", "project_id":"p", "agent_id":"a"}])
+def test_phone_voice_transcript_and_delegation_share_session(phone, target, monkeypatch):
+    import launcher_chat_voice as live
+    client, seen, _, _ = phone
+    sid = client.post("/chat-sessions", json=target).json()["id"]
+    root = "/chat-sessions/" + sid
+    async def connect(offer, recent, instructions):
+        assert offer == "fixture offer" and recent == [] and "폰" in instructions
+        return {"sdp": "answer"}
+    monkeypatch.setattr(live, "negotiate", connect)
+    assert client.post(root+"/voice", json={**target, "sdp":"fixture offer"}).json() == {"sdp":"answer"}
+    for role, word in [("user","안녕"), ("assistant","반가워요")]:
+        for _ in range(2):
+            assert client.post(root+"/voice-transcript", json={
+                **target,"segment":role,"role":role,"text":word}).is_success
+    assert not seen
+    message = {**target,"message":"현재 시각","request_id":"voice-fixture"}
+    receipt = client.post(root+"/messages", json=message).json()
+    assert client.post(root+"/messages", json=message).json()["turn_id"] == receipt["turn_id"]
+    snapshot = finished(client,sid,target)
+    assert [m["content"] for m in snapshot["messages"]] == ["안녕","반가워요","현재 시각","reply 현재 시각"]
+    status = client.get(root+"/voice-state",params={**target,"turn_id":receipt["turn_id"]}).json()
+    assert status == {"turn_id":receipt["turn_id"],"state":"completed","detail":"reply 현재 시각"}
+    assert client.get(root+"/voice-state",params={**target,"turn_id":"other"}).json()["state"] == "idle"
+
+
+async def phone_voice_broker(path, payload, **options):
+    import httpx
+    assert path == "/chat-sessions/phone-voice"
+    assert set(payload) == {"sdp", "recent"}
+    assert payload["recent"] == [{"role":"user", "text":"안녕"}]
+    return httpx.Response(200, json={"sdp":"hub answer"})
+
+
+@pytest.mark.parametrize("phone", [phone_voice_broker], indirect=True)
+def test_phone_without_key_borrows_only_sdp_for_selected_history(phone, monkeypatch):
+    client, seen, _, _ = phone
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("INDIEBIZ_MAC_URL", "https://hub.test")
+    monkeypatch.setenv("INDIEBIZ_MAC_PASSWORD", "fixture")
+    root = "/chat-sessions/" + client.post("/chat-sessions", json={}).json()["id"]
+    assert client.post(root+"/voice-transcript", json={"segment":"a","role":"user","text":"안녕"}).is_success
+    assert client.post(root+"/voice", json={"sdp":"fixture offer"}).json() == {"sdp":"hub answer"}
+    monkeypatch.setenv("INDIEBIZ_MAC_URL", "http://hub.test")
+    assert client.post(root+"/voice", json={"sdp":"fixture offer"}).status_code == 503
+    assert seen == []
 
 
 def test_phone_agent_adapter_uses_isolated_stream_runner(tmp_path, monkeypatch):

@@ -1,4 +1,6 @@
 """폰 자체 AI도 공통 세션 저장 계약을 쓴다. 추론은 폰의 기존 실행자를 유지한다."""
+import hashlib
+import json
 import threading
 from typing import Any
 from fastapi import APIRouter, HTTPException
@@ -12,11 +14,13 @@ class SessionRequest(BaseModel):
     message: str = Field(default="", max_length=200000)
     # Android는 Pydantic 1.x: 목록 길이는 max_items로 제한해야 부팅 가능하다.
     images: list[Any] = Field(default_factory=list, max_items=20)
+    turn_id: str = Field(default="", max_length=128)
+    request_id: str = Field(default="", max_length=128)
     voice: bool = False
     title: str = Field(default="새 세션", max_length=120)
 
 
-def create_router(project_manager, system_runner, agent_runner):
+def create_router(project_manager, system_runner, agent_runner, hub_post=None):
     router = APIRouter(prefix="/chat-sessions")
     running = {}
     lock = threading.RLock()
@@ -31,6 +35,9 @@ def create_router(project_manager, system_runner, agent_runner):
             return service.store_for(target, project_id, agent_id)
         except ValueError as exc:
             raise HTTPException(404, str(exc)) from exc
+
+    from phone_chat_voice import register
+    register(router, store_for, hub_post)
 
     @router.get("")
     def listing(target: str = "system_ai", project_id: str = "", agent_id: str = ""):
@@ -76,7 +83,9 @@ def create_router(project_manager, system_runner, agent_runner):
                 store.finish(binding, state, error)
             finally:
                 with lock:
-                    running.pop((store.path, binding.session_id), None)
+                    key = (store.path, binding.session_id)
+                    if running.get(key) == (binding.turn_id, cancel):
+                        running.pop(key)
 
     @router.post("/{sid}/messages", status_code=202)
     def send(sid: str, req: SessionRequest):
@@ -84,15 +93,20 @@ def create_router(project_manager, system_runner, agent_runner):
             raise HTTPException(422, "메시지를 입력하세요")
         store, config = store_for(req.target, req.project_id, req.agent_id)
         try:
-            binding = store.begin(sid)
+            digest = hashlib.sha256(json.dumps(dict(req), sort_keys=True).encode()).hexdigest() if req.request_id else None
+            binding, fresh = store.begin_request(sid, req.request_id, digest)
+            if not fresh:
+                return {"session_id": sid, "turn_id": binding.turn_id, "replayed": True}
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
         cancel = threading.Event()
         with lock:
-            running[(store.path, sid)] = cancel
+            running[(store.path, sid)] = (binding.turn_id, cancel)
         try:
             threading.Thread(target=work, args=(store, config, binding, req, cancel), daemon=True).start()
         except Exception as exc:
+            with lock:
+                running.pop((store.path, sid), None)
             store.finish(binding, "failed", str(exc))
             with lock:
                 running.pop((store.path, sid), None)
@@ -108,8 +122,9 @@ def create_router(project_manager, system_runner, agent_runner):
             raise HTTPException(404, str(exc)) from exc
         with lock:
             event = running.get((store.path, sid))
-            if event:
-                event.set()
-        return {"cancelled": bool(event)}
+            matched = bool(event and (not req.turn_id or req.turn_id == event[0]))
+            if matched:
+                event[1].set()
+        return {"cancelled": matched}
 
     return router

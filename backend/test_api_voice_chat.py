@@ -7,6 +7,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+import launcher_chat_voice as live
 import api_voice_chat as voice
 import api_chat_sessions as chat_api
 import chat_session_service as service
@@ -89,7 +90,7 @@ def test_voice_selects_available_live_model(voice_client, monkeypatch, models, f
             assert request.url.path == '/v1/models'
             lookups.append(request.url)
             return httpx.Response(200, json={'data': [{'id': model} for model in models]})
-        assert request.method == 'POST' and str(request.url) == voice.LIVE_URL
+        assert request.method == 'POST' and str(request.url) == live.LIVE_URL
         payload = json.loads(request.content)
         assert payload['session']['audio']['output']['voice'] == 'noeul'
         assert payload['session']['delegation'] == {'type': 'client'}
@@ -100,7 +101,7 @@ def test_voice_selects_available_live_model(voice_client, monkeypatch, models, f
         return httpx.Response(200, json={'transport': {'sdp': 'fixture answer'}})
 
     monkeypatch.setenv('OPENAI_API_KEY', 'fixture')
-    monkeypatch.setattr(voice.httpx, 'AsyncClient', partial(httpx.AsyncClient, transport=httpx.MockTransport(upstream)))
+    monkeypatch.setattr(live.httpx, 'AsyncClient', partial(httpx.AsyncClient, transport=httpx.MockTransport(upstream)))
     response = client.post('/chat-sessions/' + store.create()['id'] + '/voice', json={'sdp': 'v=0 fixture offer'})
     assert response.status_code == status
     assert len(lookups) == 1 and attempted == expected
@@ -120,9 +121,26 @@ def test_new_voice_session_picks_up_new_release(voice_client, monkeypatch):
         return httpx.Response(200, json={'transport': {'sdp': 'fixture answer'}})
 
     monkeypatch.setenv('OPENAI_API_KEY', 'fixture')
-    monkeypatch.setattr(voice.httpx, 'AsyncClient', partial(httpx.AsyncClient, transport=httpx.MockTransport(upstream)))
+    monkeypatch.setattr(live.httpx, 'AsyncClient', partial(httpx.AsyncClient, transport=httpx.MockTransport(upstream)))
     url = '/chat-sessions/' + store.create()['id'] + '/voice'
     assert client.post(url, json={'sdp': 'v=0 fixture offer'}).is_success
     models.extend(['gpt-live-2', 'gpt-live-transcribe'])
     assert client.post(url, json={'sdp': 'v=0 fixture offer'}).is_success
     assert selected == ['gpt-live-1.1', 'gpt-live-2']
+
+
+def test_phone_borrows_only_negotiation_through_authenticated_launcher(voice_client, monkeypatch):
+    import api_launcher_web as launcher
+    _, client = voice_client
+    observed = []
+    async def negotiate(sdp, recent, instructions):
+        observed.append((sdp, recent, instructions))
+        return {"sdp":"answer"}
+    monkeypatch.setattr(live, "negotiate", negotiate)
+    monkeypatch.setattr(launcher, "sessions", {"phone-session":{}})
+    offer = {"sdp":"phone fixture offer", "recent":[{"role":"user","text":"안녕"}]}
+    url = "/chat-sessions/phone-voice"
+    assert client.post(url, json=offer).status_code == 401
+    assert observed == []
+    assert client.post(url, json=offer, headers={"X-Launcher-Session":"phone-session"}).json() == {"sdp":"answer"}
+    assert observed == [(offer["sdp"],offer["recent"],live.PHONE_INSTRUCTIONS)]

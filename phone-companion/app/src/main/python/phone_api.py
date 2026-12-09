@@ -1298,7 +1298,7 @@ async def agent_command(project_id: str, agent_id: str, request: Request):
 
 
 from phone_chat_sessions import create_router as _chat_router
-app.include_router(_chat_router(_phone_pm, _run_local_harness, _run_phone_agent))
+app.include_router(_chat_router(_phone_pm, _run_local_harness, _run_phone_agent, _mac_post_json))
 
 
 @app.get("/output/{name}")

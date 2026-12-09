@@ -1,9 +1,25 @@
 /* WebRTC and foreground chat control shared by the remote HTML and desktop React hosts.
    The bound request function always targets the chat selected at call creation. */
-function createChatVoice(request, changed) {
+function createChatVoice(request, changed, observer = {}) {
   let closed = false, ready = false, pc, stream, channel, audio, timer, handshakeTimer;
   let pending = Promise.resolve(), consumed = -1;
   const fragments = [], seen = new Set(), delegations = new Set(), watching = new Map();
+  let dispatches = 0;
+  const busy = () => observer.busy?.(dispatches > 0 || watching.size > 0);
+  const energy = new Map();
+  async function audioActive() {
+    if (!ready || closed) return false;
+    const stats = await pc.getStats();
+    let active = false;
+    stats.forEach(row => {
+      if (row.kind !== 'audio' || !['inbound-rtp','media-source'].includes(row.type)) return;
+      const previous = energy.get(row.id);
+      energy.set(row.id, row);
+      const duration = row.totalSamplesDuration - previous?.totalSamplesDuration;
+      if (duration > 0 && (row.totalAudioEnergy - previous.totalAudioEnergy) / duration > 0.00012) active = true;
+    });
+    return active;
+  }
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
   function stop(error = '') {
@@ -46,6 +62,7 @@ function createChatVoice(request, changed) {
       if (status.state !== 'running') {
         watching.delete(turn);
         tellResult(id, status);
+        busy();
       }
     }
     if (!closed) timer = setTimeout(() => poll().catch(failed), 1200);
@@ -114,15 +131,17 @@ function createChatVoice(request, changed) {
       if (data.event_id) seen.add(data.event_id);
       if (typeof data.delta !== 'string' || !Number.isFinite(data.start_ms)) return;
       fragments.push({text:data.delta,user:data.type === 'session.input_transcript.delta',start:data.start_ms,end:data.end_ms});
+      observer.transcript?.(fragments.at(-1));
       if (fragments.length > 1200) fragments.shift();
     } else if (data.type === 'session.delegation.created' && data.delegation?.target === 'client') {
       const id = data.delegation.id;
       if (!id || delegations.has(id) || !Number.isFinite(data.offset_ms)) return;
       delegations.add(id);
+      dispatches++; busy();
       pending = pending.then(() => dispatch(id,data.offset_ms)).catch(error => {
         const message = error?.message || '요청 접수 여부를 확인하지 못했습니다.';
         if (!closed) { changed('on',message); say(id, Array.from(message).slice(0,100).join('')); }
-      });
+      }).finally(() => { dispatches--; if (!closed) busy(); });
     }
   }
   async function start() {
@@ -159,7 +178,7 @@ function createChatVoice(request, changed) {
       failed(error.name === 'NotAllowedError' ? Error('마이크 권한을 허용해 주세요.') : error);
     }
   }
-  return {start, stop};
+  return {start, stop, audioActive};
 }
 /* --- ESM export (classic-script hosts omit only this tail) --- */
 export {createChatVoice};

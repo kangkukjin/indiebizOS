@@ -31,7 +31,7 @@ internal class WakeListener(private val context: Context) {
             } catch (e: Exception) {
                 "호출 대기를 시작할 수 없습니다 · ${e.localizedMessage}"
             }
-            // capture has already released the microphone before the dictation service starts.
+            // capture has already released the microphone before the WebRTC capture starts.
             if (active.get()) finished(error)
         }
     }

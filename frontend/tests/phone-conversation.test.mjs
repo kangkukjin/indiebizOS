@@ -3,74 +3,87 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import fs from 'node:fs';
 
-const code = fs.readFileSync(new URL('../surfaces/phone/phone_setsurface_js.js',import.meta.url),'utf8');
+const src = name => fs.readFileSync(new URL('../surfaces/'+name,import.meta.url),'utf8');
+const code = src('shared/chat-voice.js').split('/* --- ESM export')[0] + src('phone/phone_setsurface_js.js');
+const tick = () => new Promise(resolve => setImmediate(resolve));
 
 function setup() {
-  const s = {id:'selected', loaded:true, messages:[], snapshot:{}};
-  const commands = [], requests = [], status = {}, timers = new Map();
-  let clock = 0, timerId = 0, connect;
-  const page = {addEventListener: (_,fn) => { connect = fn; }};
-  const port = {postMessage: text => commands.push(JSON.parse(text))};
-  vm.runInNewContext(code,{
-    window:page, document:{documentElement:{classList:{contains:()=>true}},getElementById:()=>status},
-    Date:{now:()=>clock}, setTimeout:(fn,ms)=>{timers.set(++timerId,{fn,at:clock+ms});return timerId;},
-    clearTimeout:id=>timers.delete(id), apSessionLive:ctx=>ctx===s,
-    apSessionRequest:async (ctx,path,method,body)=>{
-      assert.equal(ctx,s); assert.equal(path,'/selected/messages'); assert.equal(method,'POST'); assert.equal(body.voice,true);
-      requests.push(body.message);return {session_id:s.id,turn_id:'turn'+requests.length};
-    },apSessionSnapshot:async()=>{}
-  });
-  connect({data:'indiebiz-phone-voice',source:null,ports:[port]});
-  const event = (name,fields={}) => port.onmessage({data:JSON.stringify({event:name,token:commands.at(-1)?.token,...fields})});
-  event('resume');
-  const snapshot = ()=>page.phoneConversation.snapshot(s);
-  snapshot();
-  const advance = ms => {
-    const end=clock+ms;
-    while (true) {
-      const first=[...timers.entries()].sort((a,b)=>a[1].at-b[1].at)[0];
-      if (!first || first[1].at>end) break;
-      clock=first[1].at;timers.delete(first[0]);first[1].fn();
+  let time = 0, serial = 0, attach, channel, completed = false;
+  const timers = new Map(), commands = [], requests = [], packets = [], tracks = [];
+  const session = {id:'selected',loaded:true};
+  const document = {documentElement:{classList:{contains:()=>true}}, getElementById:()=>({}),
+    body:{append(){}},createElement:()=>({pause(){},remove(){}}),addEventListener(){},removeEventListener(){}};
+  class Peer {
+    iceGatheringState = 'complete';
+    createDataChannel() {
+      channel = {readyState:'open',send:value=>packets.push(JSON.parse(value))};
+      return channel;
     }
-    clock=end;
-  };
-  return {s,commands,requests,event,snapshot,advance};
+    async createOffer() { return {sdp:'offer'}; }
+    async setLocalDescription(offer) { this.localDescription = offer; }
+    async setRemoteDescription(answer) { assert.equal(answer.sdp,'answer'); }
+    async getStats() { return new Map(); }
+    addTrack() {}
+    close() {}
+  }
+  const page = {RTCPeerConnection:Peer,addEventListener:(event,fn)=>{if(event==='message')attach=fn;},removeEventListener(){}};
+  const port = {postMessage:value=>commands.push(JSON.parse(value))};
+  vm.runInNewContext(code,{window:page, document, RTCPeerConnection:Peer, crypto,
+    navigator:{mediaDevices:{getUserMedia:async()=>{
+      const track={stopped:false,stop(){this.stopped=true;}};tracks.push(track);return {getTracks:()=>[track]};
+    }}}, apSessionLive:(s,id)=>s===session && (!id || id===s.id),
+    apSessionRequest:async(s,path,method,body)=>{
+      assert.equal(s,session);assert.ok(path.startsWith('/selected/'));
+      requests.push({path,method,body});
+      if(path.endsWith('/voice'))return {sdp:'answer'};
+      if(path.endsWith('/voice-intent'))return {kind:'new',message:body.utterance};
+      if(path.endsWith('/messages'))return {turn_id:'clock'};
+      if(path.endsWith('/voice-state'))return body.turn_id?{state:completed?'completed':'running',detail:'오후 세 시'}:{state:'idle'};
+      return {};
+    },Date:{now:()=>time},setTimeout:(fn,ms)=>{timers.set(++serial,{fn,at:time+ms});return serial;},clearTimeout:id=>timers.delete(id)
+  });
+  async function advance(ms) {
+    const end=time+ms;
+    while(true) {
+      const entry=[...timers].sort((a,b)=>a[1].at-b[1].at)[0];
+      if(!entry || entry[1].at>end)break;
+      time=entry[1].at;timers.delete(entry[0]);entry[1].fn();await tick();
+    }
+    time=end;await tick();
+  }
+  attach({data:'indiebiz-phone-voice',source:null,ports:[port]});
+  const native=event=>port.onmessage({data:JSON.stringify({event,token:commands.at(-1)?.token})});
+  const server=(type,extra={})=>channel.onmessage({data:JSON.stringify({type,...extra})});
+  const speech=(role,text,start)=>server('session.'+role+'_transcript.delta',{delta:text,start_ms:start,end_ms:start+100});
+  native('resume');page.phoneConversation.snapshot(session);
+  return {commands,requests,packets,tracks,native,server,speech,advance,finish:()=>{completed=true;}};
 }
 
-test('selected phone session owns each result; silence runs only on the user’s turn',async()=>{
-  const {s,commands,requests,event,snapshot,advance}=setup();
+test('wake opens one voice model, casual speech stays there, a delegated turn returns to that model',async()=>{
+  const {commands,requests,packets,tracks,native,server,speech,advance,finish}=setup();
   assert.equal(commands.at(-1).op,'wake');
-  event('detected');
-  for (const [i,request] of ['몇 시야','배터리 잔량은'].entries()) {
-    assert.equal(commands.at(-1).op,'listen'); assert.equal(commands.at(-1).chime,true);
-    event('ready'); event('speech');
-    event('result',{text:request});
-    event('result',{text:request});  // a provider repeats its final callback
-    await new Promise(resolve=>setImmediate(resolve));
-    assert.equal(requests.length,i+1);
-    s.snapshot={turn:{state:'running',id:'turn'+(i+1)}};
-    snapshot();const count=commands.length;
-    advance(90000);assert.equal(commands.length,count);
-    s.messages.push({role:'assistant',turn_id:'unrelated',content:'다른 답'},
-      {role:'assistant',turn_id:s.snapshot.turn.id,content:'저장된 결과 '+i});
-    s.snapshot.turn.state='completed';snapshot();
-    assert.equal(commands.at(-1).op,'speak');assert.equal(commands.at(-1).text,'저장된 결과 '+i);
-    advance(60000);snapshot();assert.equal(commands.length,count+1);
-    event('done');
-  }
-  event('ready');advance(5000);event('empty');advance(300);
-  assert.equal(commands.at(-1).chime,false);event('ready');
-  advance(24700);assert.equal(commands.at(-1).op,'wake');
-  event('detected');assert.equal(commands.at(-1).op,'listen');
-  assert.deepEqual(requests,['몇 시야','배터리 잔량은']);
+  native('detected');await tick();server('session.started');
+  assert.equal(commands.at(-1).op,'chime');
+  speech('input','안녕',0);speech('output','반가워요',400);await advance(2000);
+  assert.deepEqual(requests.filter(r=>r.path.endsWith('/voice-transcript')).map(r=>r.body.text),['안녕','반가워요']);
+  assert.equal(requests.filter(r=>r.path.endsWith('/messages')).length,0);
+  speech('input','폰 시각을 확인해 줘',3000);
+  const event={delegation:{id:'d1',target:'client'},offset_ms:3120};
+  server('session.delegation.created',event);server('session.delegation.created',event);
+  await tick();await advance(62000);
+  assert.equal(tracks[0].stopped,false);
+  assert.deepEqual(requests.filter(r=>r.path.endsWith('/messages')).map(r=>r.body.message),['폰 시각을 확인해 줘']);
+  finish();await advance(1500);
+  assert.ok(packets.some(p=>p.delegation_id==='d1' && p.content.includes('오후 세 시')));
+  speech('output','오후 세 시예요',66500);await advance(29700);
+  assert.equal(tracks[0].stopped,false);
+  await advance(800);assert.equal(tracks[0].stopped,true);
+  assert.equal(commands.at(-1).op,'wake');
+  native('detected');await tick();assert.equal(tracks.length,2);
 });
 
-test('background invalidates previous recognizer callbacks and timers',()=>{
-  const {event,commands,advance,requests}=setup();
-  event('detected');event('ready');
-  const token=commands.at(-1).token;
-  event('pause');advance(90000);event('result',{token,text:'늦은 결과'});
-  event('resume');assert.equal(commands.at(-1).op,'wake');
-  event('result',{token,text:'늦은 결과'});
-  assert.equal(requests.length,0);
+test('pause releases WebRTC capture and resume returns to wake detection',async()=>{
+  const {commands,tracks,native,server}=setup();
+  native('detected');await tick();server('session.started');native('pause');
+  assert.equal(tracks[0].stopped,true);native('resume');assert.equal(commands.at(-1).op,'wake');
 });

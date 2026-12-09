@@ -14,135 +14,100 @@ function setSurface(s){
 window.phoneConversation = (() => {
   const enabled = document.documentElement.classList.contains('phone-conversation');
   const idleMs = 30000;
-  let port, foreground = false, phase = 'opening', token = 0, session, pending;
-  let idleTimer, retryTimer, deadline = 0, needsChime = true;
-
+  let port, foreground = false, token = 0, session, selected, active, waking = false;
   function label(text) { document.getElementById('phoneVoiceStatus').textContent = text; }
-  function command(op, extra = {}) { port?.postMessage(JSON.stringify({op, token: ++token, ...extra})); }
-  function clearTimers() { clearTimeout(idleTimer); clearTimeout(retryTimer); }
-  function waitForWake(note = '') {
-    clearTimers();
-    phase = 'waiting';
-    if (!foreground || !session?.loaded || session.running || pending) return;
-    phase = 'waking';
+  function command(op) { port?.postMessage(JSON.stringify({op, token: ++token})); }
+  function wake(note) {
+    if (!foreground || !session?.loaded || !apSessionLive(session, selected) || active || waking) return;
+    waking = true;
     label(note || '“바둑아”라고 불러 주세요');
     command('wake');
   }
-  function armDeadline() {
-    clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => {
-      if (phase === 'listening') waitForWake();
-    }, Math.max(0, deadline - Date.now()));
-  }
-  function listen(first = false) {
-    if (!foreground) return;
-    phase = 'listening';
-    if (first) { deadline = 0; needsChime = true; }
-    command('listen', {chime: needsChime});
-    if (deadline) armDeadline();
-  }
-  function error(message) {
-    clearTimers();
-    phase = 'error';
-    command('stop');
-    label(message);
-  }
-  async function submit(text) {
-    clearTimers();
-    const s = session, id = s?.id;
-    if (!s || !apSessionLive(s,id) || !text.trim() || pending || s.running) {
-      waitForWake(); return;
+  function start() {
+    if (!waking || active) return;
+    waking = false;
+    const s = session, id = selected;
+    const request = (path, method, body) => {
+      if (!apSessionLive(s,id)) throw Error('대화가 변경되었습니다.');
+      if (path === '/steer') return Promise.resolve({accepted:false, reason:'폰에서는 실행 중인 작업을 수정할 수 없어요.'});
+      return apSessionRequest(s,'/'+encodeURIComponent(id)+path,method,
+        path === '/messages' ? {...body,voice:true} : body);
+    };
+    let lastActive = Date.now(), working = false, idleTimer, flushTimer, segment;
+    let writes = Promise.resolve();
+    function flush() {
+      clearTimeout(flushTimer);
+      if (!segment) return;
+      const row = segment;
+      segment = null;
+      // Save to the original session even if the screen has since selected another one.
+      if (row.text.trim()) writes = writes.then(() =>
+        apSessionRequest(s,'/'+encodeURIComponent(id)+'/voice-transcript','POST',row)
+      ).catch(e => {
+        if (foreground && apSessionLive(s,id)) label('음성 기록 저장 실패 · '+e.message);
+      });
     }
-    const job = {id, turn: null, previous: s.snapshot?.turn?.id};
-    pending = job; phase = 'working'; label('명령을 처리하고 있습니다');
-    try {
-      const receipt = await apSessionRequest(s,'/'+encodeURIComponent(id)+'/messages','POST',{message:text,voice:true});
-      if (pending !== job || !apSessionLive(s,id)) return;
-      if (receipt.session_id !== id || !receipt.turn_id) throw Error('명령 접수 결과를 확인할 수 없습니다.');
-      job.turn = receipt.turn_id;
-      await apSessionSnapshot(s,id);
-      snapshot(s);
-    } catch (e) {
-      if (pending !== job) return;
-      pending = null;
-      waitForWake('접수 확인 실패 · '+e.message+' · 기록을 확인한 뒤 다시 불러 주세요');
+    const observer = {
+      busy(value) {
+        working = value;
+        lastActive = Date.now();
+        if (value) flush();
+      },
+      transcript(fragment) {
+        lastActive = Date.now();
+        const role = fragment.user ? 'user' : 'assistant';
+        if (segment && (segment.role !== role || segment.text.length + fragment.text.length > 15000)) flush();
+        if (!segment) segment = {role, text:'', segment:crypto.randomUUID()};
+        segment.text += fragment.text;
+        clearTimeout(flushTimer);
+        flushTimer = setTimeout(flush, 1400);
+      }
+    };
+    async function checkIdle() {
+      if (active !== call) return;
+      try {
+        if (await call.audioActive() || working) lastActive = Date.now();
+      } catch { /* transcript activity still counts if WebRTC stats are unavailable */ }
+      if (active !== call) return;
+      if (!working && Date.now() - lastActive >= idleMs) { call.stop(); return; }
+      idleTimer = setTimeout(checkIdle, 400);
     }
-  }
-  function spoken(text) {
-    const paragraphs = text.trim().split(/\n\s*\n/);
-    const lead = paragraphs.find(p => !/^\s*(?:#{1,6} |```|\|)/.test(p)) || text;
-    const plain = lead.replace(/```[\s\S]*?(?:```|$)/g,' ').replace(/!?(?:\[([^\]]+)\])\([^)]+\)/g,'$1')
-      .replace(/https?:\/\/\S+/g,'').replace(/^[\s#>*|\-]+/gm,'').replace(/[*_`|]/g,'')
-      .replace(/\s+/g,' ').trim();
-    if (!plain) return '결과를 화면에서 확인해 주세요.';
-    if (plain.length <= 240) return plain;
-    const first = plain.slice(0,220), end = Math.max(first.lastIndexOf('. '),first.lastIndexOf('? '),first.lastIndexOf('! '));
-    return (end > 15 ? first.slice(0,end+1) : first.slice(0,first.lastIndexOf(' ') > 0 ? first.lastIndexOf(' ') : 220))+' 자세한 내용은 화면에 있습니다.';
+    const call = createChatVoice(request, (phase, message) => {
+      if (active !== call) return;
+      if (phase === 'off') {
+        active = null;
+        clearTimeout(idleTimer);
+        flush();
+        wake(message ? message+' · 다시 부르려면 “바둑아”' : '');
+      } else if (phase === 'starting') label('음성모델에 연결하고 있습니다');
+      else if (message) label(message);
+      else {
+        command('chime');
+        label('듣고 있습니다');
+        lastActive = Date.now();
+        idleTimer = setTimeout(checkIdle,400);
+      }
+    }, observer);
+    active = call;
+    void call.start();
   }
   function snapshot(s) {
     if (!enabled || !s.loaded || !apSessionLive(s)) return;
-    session = s;
-    if (!foreground) return;
-    if (pending?.turn) {
-      const turn = s.snapshot?.turn;
-      if (!turn || turn.id === pending.previous || (turn.id === pending.turn && turn.state === 'running')) return;
-      const row = s.messages.filter(r => r.role === 'assistant' && r.turn_id === pending.turn).pop();
-      if (turn.id !== pending.turn) {
-        pending = null;
-        waitForWake('다른 작업이 시작됐습니다. 이전 명령 결과는 대화 기록에서 확인해 주세요.');
-        return;
-      }
-      // history and turn state are read in sequence. If completion landed between the two reads,
-      // allow the next snapshot to bring in the saved assistant message.
-      if (turn.state === 'completed' && !row && !pending.checkedEmpty) {
-        pending.checkedEmpty = true;
-        return;
-      }
-      pending = null;
-      const reply = turn.state === 'completed' ? row?.content : (turn.error || '작업이 중단됐습니다.');
-      phase = 'speaking'; label('답변을 읽고 있습니다');
-      command('speak',{text:spoken(reply || '저장된 답변이 없습니다. 대화 기록을 확인해 주세요.')});
-    } else if (!pending && ['opening','waiting'].includes(phase)) waitForWake();
+    if (selected !== s.id || session !== s) {
+      session = s; selected = s.id; waking = false;
+      active?.stop();
+    }
+    wake();
   }
   function receive(message) {
     if (message.event === 'pause') {
-      foreground = false; clearTimers(); ++token;
-      phase = pending ? 'working' : 'waiting'; return;
+      foreground = false; waking = false; ++token; active?.stop(); return;
     }
-    if (message.event === 'resume') {
-      foreground = true;
-      if (pending && session) snapshot(session); else waitForWake();
-      return;
-    }
-    if (message.event === 'unavailable') { error(message.message); return; }
+    if (message.event === 'resume') { foreground = true; wake(); return; }
+    if (message.event === 'unavailable') { label(message.message); return; }
     if (!foreground || message.token !== token) return;
-    switch (message.event) {
-      case 'detected':
-        if (phase === 'waking') { label('마이크를 준비하고 있습니다'); listen(true); }
-        break;
-      case 'ready':
-        if (phase !== 'listening') break;
-        needsChime = false;
-        if (!deadline) deadline = Date.now()+idleMs;
-        label('듣고 있습니다'); armDeadline(); break;
-      case 'speech':
-        if (phase === 'listening') { deadline = Date.now()+idleMs; armDeadline(); }
-        break;
-      case 'speechEnd': clearTimeout(idleTimer); break;
-      case 'empty':
-        if (!deadline) deadline = Date.now()+idleMs;
-        if (Date.now() >= deadline) waitForWake();
-        else retryTimer = setTimeout(() => listen(),300);
-        break;
-      case 'result':
-        if (phase === 'listening') { ++token; void submit(message.text); }
-        break;
-      case 'done': if (phase === 'speaking') listen(true); break;
-      case 'error':
-        if (phase === 'listening' || phase === 'speaking') waitForWake(message.message+' · 다시 부르려면 “바둑아”');
-        else error(message.message);
-        break;
-    }
+    if (message.event === 'detected') start();
+    if (message.event === 'error') label(message.message);
   }
   if (enabled) window.addEventListener('message', event => {
     if (event.source != null || event.data !== 'indiebiz-phone-voice' || !event.ports[0] || port) return;

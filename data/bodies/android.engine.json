@@ -574,6 +574,7 @@
     "surface/launcher_app_manual",
     "surface/launcher_app_sessions",
     "surface/launcher_app_warehouse",
+    "surface/launcher_chat_voice",
     "surface/launcher_layout",
     "surface/launcher_lite",
     "surface/launcher_react",
@@ -639,8 +640,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 628,
-    "engine": 601,
+    "total": 629,
+    "engine": 602,
     "blocklist": 27
   }
 }

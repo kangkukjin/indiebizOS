@@ -133,8 +133,10 @@ def test_executor_is_told_the_first_step_and_how_to_come_back():
     block = de.execution_block({"task_framing": "x", "deep_execution": 2, "first_step": "현황부터 본다"})
     assert "심층실행 2단계" in block and "현황부터 본다" in block
     assert 'kind="checkpoint"' in block and "evidence" in block and "progress" in block
-    # 준비만 마치고 돌아오면 의식이 다시 볼 것이 없다(에피소드 6115·6117·6119). 첫 걸음의 끝은 첫 결과다.
-    assert "준비만 마친 때는 아직 돌아갈 때가 아니다" in block and "첫 결과" in block
+    # 준비만 마치고 돌아오면 의식이 다시 볼 것이 없다(에피소드 6115·6117·6119). 첫 걸음의 끝은 의식이 그 걸음으로
+    # 알아 오라고 적은 것이다 — "첫 표본·첫 후보"라는 예시는 사례 하나를 고르게 해 뺐다(2026-12-09).
+    assert "준비만 마친 때는 아직 돌아갈 때가 아니다" in block and "알아 오기로 한 것을 얻은 때" in block
+    assert "첫 표본" not in block
     assert "마지막 답에도 다음 지점이 적혀 있으면" in block and "한 번 더 돌아가" in block   # 닫는 점검(2026-12-06)
     assert de.execution_block({"task_framing": "x", "deep_research": True}) == ""
     assert de.execution_block({}) == ""

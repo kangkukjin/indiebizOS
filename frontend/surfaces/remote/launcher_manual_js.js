@@ -338,7 +338,21 @@ function cpBindModelTier(form,fields){
   const codex=fields.querySelector('.cp-codex');
   const message=form.querySelector('[role=status]');
   const retry=form.querySelector('[type=button]');
-  let config, remembered, currentProvider, choices=[];
+  let config, remembered, currentProvider, choices=[], offered=null;
+  /* 서버가 제공자 목록을 주면(폰 몸: 그 몸에서 실제로 도는 제공자만) 그것으로 고른다. */
+  const suggestions=document.createElement('datalist');
+  suggestions.id='cpModels'+form.dataset.endpoint.replace(/\W/g,'');
+  fields.append(suggestions);
+  function offer(providers){
+    offered=providers;
+    provider.length=0;
+    for(const item of providers) provider.add(new Option(item.label,item.id));
+    model.setAttribute('list',suggestions.id);
+  }
+  function suggest(){
+    suggestions.replaceChildren(...((offered||[]).find(item=>item.id===provider.value)?.models||[])
+      .map(name=>new Option(name,name)));
+  }
 
   function syncChoice(){
     const [name,level='']=model.value.trim().split(':');
@@ -354,6 +368,10 @@ function cpBindModelTier(form,fields){
   async function showProvider(){
     currentProvider=provider.value;
     model.value=remembered[currentProvider]||'';
+    suggest();
+    if(offered && !(offered.find(item=>item.id===currentProvider)||{}).hasKey){
+      message.textContent='이 몸에 이 제공자의 키가 없습니다.';
+    }
     codex.hidden=true;
     if(currentProvider!=='codex') return;
     choices=await cpCodexChoices();
@@ -377,9 +395,10 @@ function cpBindModelTier(form,fields){
     message.textContent='불러오는 중…';
     try{
       const data=await cpRequest(form.dataset.endpoint);
+      if(data.providers) offer(data.providers);
+      message.textContent='';
       showConfig(data.config);
       fields.disabled=false;
-      message.textContent='';
     }catch(error){
       message.textContent=error.message;
       retry.hidden=false;
@@ -411,6 +430,7 @@ function cpBindModelTier(form,fields){
     try{
       const data=await cpRequest(form.dataset.endpoint,{method:'PUT',
         body:JSON.stringify({provider:provider.value,model:name,enabled:config.enabled})});
+      if(data.providers) offer(data.providers);
       showConfig(data.config);
       message.textContent='저장했습니다.';
       loadGear();
@@ -418,5 +438,73 @@ function cpBindModelTier(form,fields){
       message.textContent=error.message;
     }finally{ fields.disabled=false; }
   };
+  load();
+}
+
+/* 음성 대화 모델 — 같은 /voice-settings 계약을 표면의 몸이 답한다:
+   폰 앱이면 폰 자신의 설정(폰이 자기 키로 직접 연결), 원격런처면 허브(PC)의 설정. */
+function cpOpenVoice(panel){
+  if(panel.dataset.ready) return;
+  panel.dataset.ready='1';
+  const form=panel.querySelector('form'), fields=form.querySelector('fieldset');
+  const status=form.querySelector('[role=status]'), retry=form.querySelector('[type=button]');
+  const {provider,model,voiceChoice,voice,api_key}=form.elements;
+  const keyState=form.querySelector('[data-key-state]');
+  let state=null, seq=0;
+  const info=()=>(state.providers||[]).find(item=>item.id===provider.value)||{};
+  function pick(select,value){
+    if(value && !Array.from(select.options).some(option=>option.value===value)) select.add(new Option(value,value));
+    select.value=value||'';
+  }
+  async function options(keepModel,keepVoice){
+    const mine=++seq, meta=info(), gemini=provider.value==='gemini';
+    api_key.value='';
+    if(meta.has_key) keyState.textContent='등록된 키를 씁니다. 새 키를 넣으면 교체됩니다.';
+    else keyState.textContent='이 공급자의 키가 없습니다. 키를 넣어 주세요.';
+    model.length=1; voiceChoice.length=1;
+    voiceChoice.hidden=!gemini; voice.hidden=gemini;
+    status.textContent='목록을 불러오는 중…';
+    let data;
+    try{ data=await cpRequest('/voice-settings/options?provider='+encodeURIComponent(provider.value)); }
+    catch(error){ data={models:[],voices:[],error:error.message}; }
+    if(mine!==seq) return;
+    for(const name of data.models||[]) model.add(new Option(name,name));
+    pick(model,keepModel);
+    for(const item of data.voices||[]) voiceChoice.add(new Option(item.label,item.id));
+    if(gemini) pick(voiceChoice,keepVoice); else voice.value=keepVoice||'';
+    status.textContent=data.error||'';
+  }
+  function show(saved){
+    state=saved;
+    provider.length=0;
+    for(const item of saved.providers||[]) provider.add(new Option(item.label,item.id));
+    provider.value=saved.provider;
+    return options(saved.model,saved.voice);
+  }
+  provider.onchange=()=>{
+    const same=provider.value===state.provider;
+    options(same?state.model:'',same?state.voice:'');
+  };
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(fields.disabled) return;
+    fields.disabled=true;
+    status.textContent='저장 중…';
+    try{
+      const saved=await cpRequest('/voice-settings',{method:'PUT',body:JSON.stringify({
+        provider:provider.value, model:model.value,
+        voice:provider.value==='gemini'?voiceChoice.value:voice.value.trim(), api_key:api_key.value.trim()})});
+      await show(saved);
+      status.textContent='저장했습니다. 다음에 여는 음성대화부터 적용됩니다.';
+    }catch(error){ status.textContent=error.message; }
+    finally{ fields.disabled=false; }
+  };
+  async function load(){
+    retry.hidden=true;
+    status.textContent='불러오는 중…';
+    try{ const saved=await cpRequest('/voice-settings'); fields.disabled=false; await show(saved); }
+    catch(error){ status.textContent=error.message; retry.hidden=false; }
+  }
+  retry.onclick=load;
   load();
 }

@@ -1420,6 +1420,8 @@ def serve(port=8765, base_path=None, android_context=None):
     # install_media 앞에 둬야 그쪽이 catch-all 을 맨 뒤로 다시 옮겨 이 라우트들을 가리지 않는다.
     from phone_execution_routes import install as install_execution_routes
     install_execution_routes(app, lambda: _scratch, _save_audio_to_phone, mac_post_json=_mac_post_json)
+    from phone_model_settings import install as install_model_settings  # 조종실 '기어 모델 설정'
+    install_model_settings(app, _gear_reset_providers)
     from phone_media import install as install_media
     install_media(app)
 

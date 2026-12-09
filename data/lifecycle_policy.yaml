@@ -69,3 +69,9 @@ adopted_daemons:
     argv: [--indiebiz-owned-session]
   - name: adb
     argv: [fork-server, server]   # adb 클라이언트가 처음 불릴 때 fork 하는 서버(`adb -L tcp:5037 fork-server server …`)
+  # 폰 앱 빌드(`./gradlew …`)가 띄우는 빌드 데몬(2026-12-09). 빌드가 끝나도 몇 시간 쉬어야 스스로 꺼져
+  # 그동안 재기동을 deferred 로 붙들었다. 데몬은 다음 빌드에 재사용될 뿐 이 도구 호출의 일이 아니다.
+  - name: java
+    argv: [org.gradle.launcher.daemon.bootstrap.GradleDaemon]
+  - name: java
+    argv: [org.jetbrains.kotlin.daemon.KotlinCompileDaemon]

@@ -123,10 +123,12 @@ def test_phone_voice_transcript_and_delegation_share_session(phone, target, monk
     client, seen, _, _ = phone
     sid = client.post("/chat-sessions", json=target).json()["id"]
     root = "/chat-sessions/" + sid
-    async def connect(offer, recent, instructions):
+    async def connect(offer, recent, instructions, model, voice):
         assert offer == "fixture offer" and recent == [] and "폰" in instructions
+        assert (model, voice) == ("", "noeul")
         return {"sdp": "answer"}
     monkeypatch.setattr(live, "negotiate", connect)
+    monkeypatch.setenv("OPENAI_API_KEY", "phone-key")
     assert client.post(root+"/voice", json={**target, "sdp":"fixture offer"}).json() == {"sdp":"answer"}
     for role, word in [("user","안녕"), ("assistant","반가워요")]:
         for _ in range(2):
@@ -146,6 +148,7 @@ def test_phone_voice_transcript_and_delegation_share_session(phone, target, monk
 async def phone_voice_broker(path, payload, **options):
     import httpx
     assert path == "/chat-sessions/phone-voice"
+    assert payload.pop("provider") == "openai" and payload.pop("voice") == "noeul" and payload.pop("model") == ""
     assert set(payload) == {"sdp", "recent"}
     assert payload["recent"] == [{"role":"user", "text":"안녕"}]
     return httpx.Response(200, json={"sdp":"hub answer"})
@@ -206,3 +209,58 @@ def test_phone_agent_adapter_uses_isolated_stream_runner(tmp_path, monkeypatch):
 if __name__ == "__main__":
     import pytest
     raise SystemExit(pytest.main([__file__]))
+
+
+async def phone_gemini_broker(path, payload, **options):
+    import httpx
+    assert path == "/chat-sessions/phone-voice"
+    # no SDP: the hub mints a Gemini token for the phone's own choice
+    assert payload == {"recent": [], "provider": "gemini", "model": "gemini-3.8-live", "voice": "Kore"}
+    return httpx.Response(200, json={"provider": "gemini", "token": "auth_tokens/x", "url": "wss://live",
+                                     "model": "gemini-3.8-live", "key": "never forwarded"})
+
+
+@pytest.mark.parametrize("phone", [phone_gemini_broker], indirect=True)
+def test_phone_owns_its_voice_settings_and_calls_the_model_directly(phone, monkeypatch, tmp_path):
+    """폰 조종실의 음성 설정은 폰 것이다. 키가 있으면 폰이 직접 열고, 없을 때만 허브 키를 빌린다."""
+    import launcher_chat_voice as live
+    client, _, _, _ = phone
+    base = tmp_path / "files" / "indiebiz_base"
+    monkeypatch.setenv("INDIEBIZ_BASE_PATH", str(base))
+    monkeypatch.setenv("INDIEBIZ_USERDATA", str(tmp_path / "files" / "userdata"))
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    root = "/chat-sessions/" + client.post("/chat-sessions", json={}).json()["id"]
+    assert client.get("/voice-settings").json()["provider"] == "openai"
+    assert client.get(root+"/voice-config").json() == {"provider": "openai"}
+    saved = client.put("/voice-settings", json={"provider": "gemini", "model": "gemini-3.8-live"}).json()
+    assert saved["provider"] == "gemini" and not saved["providers"][1]["has_key"]
+    assert (tmp_path / "files/userdata/voice_settings.json").exists()  # 앱 갱신에 지워지지 않는 자리
+    assert client.get(root+"/voice-config").json() == {"provider": "gemini"}
+    # 키 없음 + 허브 연결 없음 → 무엇을 해야 하는지 말한다
+    monkeypatch.setenv("INDIEBIZ_MAC_URL", "")
+    missing = client.post(root+"/voice-token", json={})
+    assert missing.status_code == 503 and "키" in missing.json()["detail"]
+    # 키 없음 + 허브 → 폰의 선택으로 빌린다. 허브 키는 오지 않는다.
+    monkeypatch.setenv("INDIEBIZ_MAC_URL", "https://hub.test")
+    monkeypatch.setenv("INDIEBIZ_MAC_PASSWORD", "fixture")
+    assert client.post(root+"/voice-token", json={}).json() == {
+        "provider": "gemini", "token": "auth_tokens/x", "url": "wss://live", "model": "gemini-3.8-live"}
+    # 폰에 키를 넣으면 폰이 직접 연다
+    opened = []
+    async def own(recent, instructions, model, voice):
+        opened.append((model, voice, "폰" in instructions))
+        return {"provider": "gemini", "token": "auth_tokens/own", "url": "wss://live", "model": model}
+    monkeypatch.setattr(live, "gemini_session", own)
+    saved = client.put("/voice-settings", json={"provider": "gemini", "model": "gemini-3.8-live",
+                                                "api_key": "phone-gemini"}).json()
+    assert saved["providers"][1]["has_key"] and "phone-gemini" not in str(saved)
+    keys = __import__("json").loads((tmp_path / "files/secrets/keys.json").read_text())
+    assert keys == {"GEMINI_API_KEY": "phone-gemini"}
+    assert client.post(root+"/voice-token", json={}).json()["token"] == "auth_tokens/own"
+    assert opened == [("gemini-3.8-live", "Kore", True)]
+    # 연결 종류가 설정과 다르면 돈이 드는 세션을 열지 않는다
+    assert client.post(root+"/voice", json={"sdp": "fixture offer"}).status_code == 409
+    assert client.put("/voice-settings", json={"provider": "gemini", "voice": "x y"}).status_code == 400
+    assert client.put("/voice-settings", json={"provider": "gemini", "api_key": "a b"}).status_code == 400
+    assert keys == __import__("json").loads((tmp_path / "files/secrets/keys.json").read_text())

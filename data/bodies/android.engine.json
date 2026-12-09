@@ -507,6 +507,7 @@
     "services/swap_notice",
     "services/sync_exchange",
     "services/tv_transport",
+    "services/voice_project",
     "services/warehouse_adapters",
     "services/warehouse_admin",
     "services/warehouse_feed",
@@ -603,6 +604,7 @@
     "surface/response_images",
     "surface/surface_assets",
     "surface/surface_display",
+    "surface/voice_settings",
     "surface/warehouse_likes"
   ],
   "blocklist": {
@@ -640,8 +642,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 629,
-    "engine": 602,
+    "total": 631,
+    "engine": 604,
     "blocklist": 27
   }
 }

@@ -8,7 +8,7 @@ const code = src('shared/chat-voice.js').split('/* --- ESM export')[0] + src('ph
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 function setup() {
-  let time = 0, serial = 0, attach, channel, completed = false;
+  let time = 0, serial = 0, attach, channel, completed = false, opened = 0;
   const timers = new Map(), commands = [], requests = [], packets = [], tracks = [];
   const session = {id:'selected',loaded:true};
   const document = {documentElement:{classList:{contains:()=>true}}, getElementById:()=>({}),
@@ -32,6 +32,8 @@ function setup() {
     navigator:{mediaDevices:{getUserMedia:async()=>{
       const track={stopped:false,stop(){this.stopped=true;}};tracks.push(track);return {getTracks:()=>[track]};
     }}}, apSessionLive:(s,id)=>s===session && (!id || id===s.id),
+    // 부를 때마다 폰 '대화' 프로젝트의 새 세션을 연다(여기서는 같은 화면 문맥을 돌려준다).
+    apOpenVoiceSession:async()=>{opened++;return session;},
     apSessionRequest:async(s,path,method,body)=>{
       assert.equal(s,session);assert.ok(path.startsWith('/selected/'));
       requests.push({path,method,body});
@@ -56,13 +58,14 @@ function setup() {
   const server=(type,extra={})=>channel.onmessage({data:JSON.stringify({type,...extra})});
   const speech=(role,text,start)=>server('session.'+role+'_transcript.delta',{delta:text,start_ms:start,end_ms:start+100});
   native('resume');page.phoneConversation.snapshot(session);
-  return {commands,requests,packets,tracks,native,server,speech,advance,finish:()=>{completed=true;}};
+  return {commands,requests,packets,tracks,native,server,speech,advance,finish:()=>{completed=true;},opened:()=>opened};
 }
 
 test('wake opens one voice model, casual speech stays there, a delegated turn returns to that model',async()=>{
-  const {commands,requests,packets,tracks,native,server,speech,advance,finish}=setup();
+  const {commands,requests,packets,tracks,native,server,speech,advance,finish,opened}=setup();
   assert.equal(commands.at(-1).op,'wake');
-  native('detected');await tick();server('session.started');
+  native('detected');await tick();await tick();server('session.started');
+  assert.equal(opened(),1);
   assert.equal(commands.at(-1).op,'chime');
   speech('input','안녕',0);speech('output','반가워요',400);await advance(2000);
   assert.deepEqual(requests.filter(r=>r.path.endsWith('/voice-transcript')).map(r=>r.body.text),['안녕','반가워요']);
@@ -79,11 +82,12 @@ test('wake opens one voice model, casual speech stays there, a delegated turn re
   assert.equal(tracks[0].stopped,false);
   await advance(800);assert.equal(tracks[0].stopped,true);
   assert.equal(commands.at(-1).op,'wake');
-  native('detected');await tick();assert.equal(tracks.length,2);
+  native('detected');await tick();await tick();assert.equal(tracks.length,2);
+  assert.equal(opened(),2);  // 끊긴 뒤 다시 부르면 새 세션
 });
 
 test('pause releases WebRTC capture and resume returns to wake detection',async()=>{
   const {commands,tracks,native,server}=setup();
-  native('detected');await tick();server('session.started');native('pause');
+  native('detected');await tick();await tick();server('session.started');native('pause');
   assert.equal(tracks[0].stopped,true);native('resume');assert.equal(commands.at(-1).op,'wake');
 });

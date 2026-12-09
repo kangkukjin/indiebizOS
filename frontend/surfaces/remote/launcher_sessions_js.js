@@ -59,7 +59,6 @@ async function apSelectSession(id,preserveDraft=false){
  const s=apSessionContext;if(!s)return;
  apStopVoice();apCloseSessionHistory();s.generation=(s.generation||0)+1;s.id=id;s.messages=[];s.loaded=false;s.running=false;s.older=false;s.reading=false;s.snapshot=null;s.signature='';s.rendered=false;
  try{localStorage.setItem(s.key,id)}catch(e){}
- window.phoneConversation?.remember(s.target);
  if(!preserveDraft){s.initialMessage=null;document.getElementById('apInput').value='';apImages=[];apDocuments=[];apRenderChips();}document.getElementById('apMsgs').replaceChildren();
  s.errors.clear();document.getElementById('apSessionError').textContent='';
  apRenderSessionList();apSessionControls(s);
@@ -159,16 +158,38 @@ async function apStartSessions(){
 }
 
 
-let apVoiceCall = null;
+let apVoiceCall = null, apVoiceOpening = false;
 function apStopVoice() {
   apVoiceCall?.stop();
   apVoiceCall = null;
   document.getElementById('apVoiceNotice').textContent = '';
 }
-function apToggleVoice() {
+/* 음성대화는 이 몸의 '대화' 프로젝트에서 한다. 음성 연결마다 새 세션을 열고 화면도 그 세션으로 옮긴다
+   (끊겼다 이어도 실행 문맥이 쌓이지 않게 — 이어지는 것은 기억과 직전 말 4개). 열린 세션 문맥을 돌려준다. */
+async function apOpenVoiceSession() {
+  const r = await jfetch('/chat-sessions/voice-start', {method:'POST', body:'{}'});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw Error(d.detail || ('HTTP ' + r.status));
+  const target = {target:'agent', project_id:d.project_id, agent_id:String(d.agent_id)};
+  try { localStorage.setItem('remote-conversation:' + JSON.stringify(target), d.session.id); } catch (e) {}
+  apChat = {type:'agent', projectId:d.project_id, agentId:String(d.agent_id), agentName:d.project_id};
+  apOpenChat(d.project_id + ' · 음성대화', '');
+  for (let i = 0; i < 150; i++) {
+    const s = apSessionContext;
+    if (s && s.id === d.session.id && s.loaded) return s;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  throw Error('대화 세션을 열지 못했습니다.');
+}
+async function apToggleVoice() {
   if (apVoiceCall) {apStopVoice(); return;}
-  const s = apSessionContext;
-  if (!s || !s.id || !s.loaded) return;
+  if (apVoiceOpening) return;
+  apVoiceOpening = true;
+  let s;
+  try { s = await apOpenVoiceSession(); }
+  catch (e) { document.getElementById('apVoiceNotice').textContent = e.message; return; }
+  finally { apVoiceOpening = false; }
+  if (apVoiceCall) return;
   const id = s.id;
   const call = createChatVoice((path, method, body) => {
     if (!apSessionLive(s,id)) throw Error('대화가 변경되었습니다.');

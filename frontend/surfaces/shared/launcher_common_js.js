@@ -121,8 +121,14 @@ async function showApp(){
   //  로그아웃은 표면에 상주할 만큼 자주 쓰지 않는다. 세션 해제는 브라우저 데이터 삭제.)
   try{ const r=await jfetch('/launcher/config'); if(r.ok){ const c=await r.json();
     IS_PHONE=(c.host==='phone-local');
+    /* 기어 모델 설정은 두 표면 모두 연다. 폰에서는 폰 몸 자신의 모델이다(허브 설정과 따로). */
     const modelTiers=document.getElementById('cpModelTiers');
-    if(modelTiers) modelTiers.hidden=IS_PHONE;
+    if(modelTiers){
+      modelTiers.hidden=false;
+      if(IS_PHONE) modelTiers.querySelector('p').textContent='이 폰이 스스로 생각할 때 쓰는 모델입니다. PC의 모델 설정과는 따로입니다.';
+    }
+    const voiceNote=document.getElementById('cpVoiceNote'), phoneVoiceNote=document.getElementById('cpVoicePhoneNote');
+    if(voiceNote && phoneVoiceNote){ voiceNote.hidden=IS_PHONE; phoneVoiceNote.hidden=!IS_PHONE; }
     /* 허브 OS — 붙여넣기 안내 키에만 쓴다. 폰 네이티브가 받는 config 는 폰 자신의 것이라
        허브 OS 를 모른다 → 그때는 두 키를 다 보여준다(라벨은 어차피 OS 중립). */
     if(c.platform==='mac') PASTE_KEY='⌘V';

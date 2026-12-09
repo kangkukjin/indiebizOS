@@ -123,3 +123,48 @@ def test_chat_scroll_survives_poll_and_new_messages(chat_ui_url, target):
                 assert title.locator('#project-actions').evaluate('e => getComputedStyle(e).webkitAppRegion') == 'no-drag'
         finally:
             browser.close()
+
+
+def test_voice_opens_a_fresh_session_in_the_voice_project(chat_ui_url):
+    """2026-12-09: 음성대화는 '대화' 프로젝트의 새 세션에서 한다 — 그 세션 창이 열리고 그 세션으로 음성이 시작된다."""
+    from playwright.sync_api import sync_playwright, expect
+    seen = []
+
+    def api(route):
+        url = urlparse(route.request.url)
+        path, payload, status = url.path, {}, 200
+        seen.append((route.request.method, path, url.query))
+        room = {'id': 'room1', 'title': '새 세션', 'updated_at': '2026-12-09T00:00:00Z'}
+        if path == '/chat-sessions' and 'project_id' in url.query:
+            payload = {'sessions': [room]}
+        elif path == '/chat-sessions':
+            payload = {'sessions': [{'id': 'sample', 'title': '시스템 대화', 'updated_at': '2026-12-09T00:00:00Z'}]}
+        elif path == '/chat-sessions/voice-start':
+            payload = {'target': 'agent', 'project_id': '대화', 'agent_id': 'agent_001', 'session': room}
+        elif path in ('/chat-sessions/sample', '/chat-sessions/room1'):
+            payload = {'revision': 1, 'messages': [], 'has_older': False, 'turn': None, 'events': []}
+        elif path == '/chat-sessions/room1/voice-config':
+            payload = {'provider': 'openai'}
+        elif path == '/switches':
+            payload = {'switches': []}
+        route.fulfill(status=status, json=payload,
+                      headers={'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*'})
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True, args=['--use-fake-ui-for-media-stream',
+                                                         '--use-fake-device-for-media-stream'])
+        try:
+            page = browser.new_page(viewport={'width': 900, 'height': 850})
+            page.route('http://127.0.0.1:8765/**', api)
+            page.goto(chat_ui_url + '/#/system-ai')
+            page.get_by_role('button', name='음성대화 시작').first.click()
+            # 대화 프로젝트의 새 세션 창이 열리고, 그 세션으로 음성이 시작된다(시험 기기에서는 연결 중에 멈춘다)
+            dialog = page.locator('.fixed.inset-0')
+            expect(dialog.get_by_text('대화에게 메시지를 보내보세요')).to_be_visible(timeout=10000)
+            expect(dialog.get_by_role('button', name='연결 취소')).to_be_visible()
+            config = next(q for m, path, q in seen if path == '/chat-sessions/room1/voice-config')
+            assert 'target=agent' in config and 'agent_id=agent_001' in config
+            assert not any(path.startswith('/chat-sessions/sample/voice') for _, path, _ in seen)
+            assert dialog.count() == 1
+        finally:
+            browser.close()

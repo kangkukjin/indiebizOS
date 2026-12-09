@@ -14,19 +14,28 @@ function setSurface(s){
 window.phoneConversation = (() => {
   const enabled = document.documentElement.classList.contains('phone-conversation');
   const idleMs = 30000;
-  let port, foreground = false, token = 0, session, selected, active, waking = false;
+  let port, foreground = false, token = 0, session, selected, active, waking = false, opening = false;
   function label(text) { document.getElementById('phoneVoiceStatus').textContent = text; }
   function command(op) { port?.postMessage(JSON.stringify({op, token: ++token})); }
   function wake(note) {
-    if (!foreground || !session?.loaded || !apSessionLive(session, selected) || active || waking) return;
+    if (!foreground || !session?.loaded || !apSessionLive(session, selected) || active || waking || opening) return;
     waking = true;
     label(note || '“바둑아”라고 불러 주세요');
     command('wake');
   }
-  function start() {
-    if (!waking || active) return;
+  async function start() {
+    if (!waking || active || opening) return;
     waking = false;
-    const s = session, id = selected;
+    // 부를 때마다 폰 '대화' 프로젝트의 새 세션에서 연다 — 끊겼다 이어도 실행 문맥이 쌓이지 않는다.
+    opening = true;
+    label('대화를 여는 중입니다');
+    let s;
+    try { s = await apOpenVoiceSession(); }
+    catch (e) { opening = false; wake('대화를 열지 못했습니다 · ' + e.message); return; }
+    opening = false;
+    if (!foreground || active) return;
+    session = s; selected = s.id;
+    const id = selected;
     const request = (path, method, body) => {
       if (!apSessionLive(s,id)) throw Error('대화가 변경되었습니다.');
       if (path === '/steer') return Promise.resolve({accepted:false, reason:'폰에서는 실행 중인 작업을 수정할 수 없어요.'});
@@ -114,29 +123,13 @@ window.phoneConversation = (() => {
     port = event.ports[0];
     port.onmessage = e => receive(JSON.parse(e.data));
   });
-  const lastTargetKey = 'phone-conversation-target';
-  function remember(target) {
-    try { localStorage.setItem(lastTargetKey,JSON.stringify(target)); } catch {}
-  }
+  // 대화 모드는 폰 '대화' 프로젝트를 연다(빈 세션은 다시 쓰므로 열기만 해서는 쌓이지 않는다).
   async function open() {
     setSurface('autopilot');
-    let last;
-    try { last = JSON.parse(localStorage.getItem(lastTargetKey)); } catch {}
-    if (last?.target === 'agent' && last.project_id && last.agent_id) {
-      try {
-        const response = await jfetch('/chat-sessions?'+new URLSearchParams(last));
-        if (response.ok) {
-          apChat = {type:'agent',projectId:last.project_id,agentId:last.agent_id,agentName:null};
-          apOpenChat('프로젝트 대화','');
-          return;
-        }
-        if (response.status !== 404) throw Error('HTTP '+response.status);
-      } catch (e) {
-        label('이전 대화를 열 수 없습니다 · '+e.message);
-        return;
-      }
-    }
-    apPickSystem();
+    opening = true;
+    try { await apOpenVoiceSession(); }
+    catch (e) { label('대화를 열지 못했습니다 · ' + e.message); }
+    finally { opening = false; wake(); }
   }
-  return {enabled, open, remember, snapshot};
+  return {enabled, open, snapshot};
 })();

@@ -46,7 +46,7 @@ def cockpit(request, browser):
         result = {}
         status = 200
         if path == '/launcher/config':
-            result = {'has_password': False, 'host': 'desktop'}
+            result = {'has_password': False, 'host': state.get('host', 'desktop')}
         elif path == '/projects':
             result = {'projects': []}
         elif path == '/launcher/instruments':
@@ -78,8 +78,8 @@ def test_information_panels_mobile_and_desktop(cockpit, tmp_path):
     page.locator('#t-manual').click()
     expect(page.locator('#cpHealthSummary')).to_have_text('IBL 주의')
     assert page.locator('#p-manual .wrap').evaluate("el=>el.firstElementChild.classList.contains('dash-head')")
-    assert page.locator('#p-manual .wrap').evaluate("el=>Array.from(el.children).slice(-3).map(x=>x.id)") == ['cpLimbs', 'cpStatus', 'cpModelTiers']
-    assert page.locator('#p-manual .cockpit-info').count() == 3
+    assert page.locator('#p-manual .wrap').evaluate("el=>Array.from(el.children).slice(-4).map(x=>x.id)") == ['cpLimbs', 'cpStatus', 'cpModelTiers', 'cpVoice']
+    assert page.locator('#p-manual .cockpit-info').count() == 4
     for removed in ('cpActive', 'cpStructure', 'cpLogs', 'cpBody', 'cpPursuits', 'cpRecall', 'cpHistory'):
         expect(page.locator('#'+removed)).to_have_count(0)
     expect(page.locator('#gearLever')).to_be_attached()
@@ -166,6 +166,111 @@ def test_remote_tier_model_selection(cockpit):
     page.set_viewport_size({'width': 320, 'height': 844})
     assert panel.evaluate('el=>el.scrollWidth<=el.clientWidth')
     assert not any(method == 'PUT' for _, method, _ in calls)
+    assert not errors
+
+
+def test_phone_cockpit_sets_the_phone_bodys_own_models(cockpit):
+    """2026-12-09: 폰 조종실도 기어 모델 설정을 연다. 고르는 것은 폰 몸에서 실제로 도는 제공자뿐이다."""
+    from playwright.sync_api import expect
+    page, _, errors, _, state = cockpit
+    state['host'] = 'phone-local'
+    providers = [{'id': 'deepseek_http', 'label': 'DeepSeek', 'hasKey': True, 'models': ['deepseek-flash', 'deepseek-v4-pro']},
+                 {'id': 'gemini_http', 'label': 'Google Gemini', 'hasKey': False, 'models': ['gemini-3.5-flash']}]
+    configs = {path: {'enabled': True, 'provider': 'deepseek_http', 'model': 'deepseek-v4-pro', 'providerModels': {}}
+               for path in ['/lightweight-ai', '/midtier-ai', '/system-ai']}
+    writes = []
+
+    def tier_route(route):
+        path = urlsplit(route.request.url).path
+        if route.request.method == 'PUT':
+            writes.append((path, route.request.post_data_json))
+            configs[path].update(route.request.post_data_json)
+        route.fulfill(json={'config': configs[path], 'providers': providers})
+
+    for path in configs:
+        page.route('**' + path, tier_route)
+    page.route('**/model-gear', lambda route: route.fulfill(json={'axes': {'실행': {'tier': '고급'}}}))
+    page.reload()
+    page.locator('#t-manual').click()
+    page.locator('#gearLever [data-act=models]').click()
+    panel = page.locator('#cpModelTiers')
+    expect(panel).to_contain_text('이 폰이 스스로 생각할 때 쓰는 모델입니다')
+    row = panel.locator('form[data-endpoint="/system-ai"]')
+    expect(row.locator('[name=model]')).to_have_value('deepseek-v4-pro')
+    options = row.locator('[name=provider] option')
+    assert options.evaluate_all('o=>o.map(x=>[x.value,x.textContent])') == [
+        ['deepseek_http', 'DeepSeek'], ['gemini_http', 'Google Gemini']]
+    expect(row.get_by_role('status')).to_have_text('')
+    listed = row.locator('datalist option')
+    assert listed.evaluate_all('o=>o.map(x=>x.value)') == ['deepseek-flash', 'deepseek-v4-pro']
+    row.locator('[name=provider]').select_option('gemini_http')
+    assert listed.evaluate_all('o=>o.map(x=>x.value)') == ['gemini-3.5-flash']
+    expect(row.get_by_role('status')).to_have_text('이 몸에 이 제공자의 키가 없습니다.')
+    row.locator('[name=model]').fill('gemini-3.5-flash')
+    row.locator('[type=submit]').click()
+    expect(row.get_by_role('status')).to_have_text('저장했습니다.')
+    assert writes == [('/system-ai', {'provider': 'gemini_http', 'model': 'gemini-3.5-flash', 'enabled': True})]
+    expect(row.locator('[name=provider]')).to_have_value('gemini_http')
+    page.set_viewport_size({'width': 320, 'height': 844})
+    assert panel.evaluate('el=>el.scrollWidth<=el.clientWidth')
+    assert not errors
+
+
+def test_phone_cockpit_chooses_its_own_voice_model(cockpit):
+    """2026-12-09: 폰 조종실에서 음성모델(OpenAI·Gemini)·모델·목소리·키를 고른다. 키 값은 되돌아오지 않는다."""
+    from playwright.sync_api import expect
+    page, _, errors, _, state = cockpit
+    state['host'] = 'phone-local'
+    saved = {'provider': 'openai', 'model': '', 'voice': '', 'providers': [
+        {'id': 'openai', 'label': 'OpenAI GPT-Live', 'default_voice': 'noeul', 'key_env': 'OPENAI_API_KEY', 'has_key': False},
+        {'id': 'gemini', 'label': 'Google Gemini Live', 'default_voice': 'Kore', 'key_env': 'GEMINI_API_KEY', 'has_key': True}]}
+    options = {'openai': {'models': [], 'voices': [], 'error': 'API 키가 등록되어 있지 않습니다.'},
+               'gemini': {'models': ['gemini-4-live', 'gemini-3.8-live'], 'error': '',
+                          'voices': [{'id': 'Kore', 'label': 'Kore · 다국어 기본'},
+                                     {'id': 'ko-kr-assistant-7', 'label': 'ko-kr-assistant-7 · 여성'}]}}
+    writes = []
+
+    def settings_route(route):
+        if route.request.method == 'PUT':
+            body = route.request.post_data_json
+            writes.append(body)
+            saved.update(provider=body['provider'], model=body['model'], voice=body['voice'])
+        route.fulfill(json=saved)
+
+    def options_route(route):
+        provider = urlsplit(route.request.url).query.split('provider=')[1]
+        route.fulfill(json={'provider': provider, **options[provider]})
+
+    page.route('**/voice-settings', settings_route)
+    page.route('**/voice-settings/options?*', options_route)
+    page.reload()
+    page.locator('#t-manual').click()
+    panel = page.locator('#cpVoice')
+    panel.locator('summary').click()
+    expect(panel.locator('#cpVoicePhoneNote')).to_be_visible()
+    expect(panel.locator('#cpVoiceNote')).to_be_hidden()
+    status = panel.get_by_role('status')
+    expect(status).to_have_text('API 키가 등록되어 있지 않습니다.')
+    provider = panel.locator('[name=provider]')
+    assert provider.locator('option').evaluate_all('o=>o.map(x=>x.textContent)') == [
+        'OpenAI GPT-Live', 'Google Gemini Live']
+    expect(panel.locator('[data-key-state]')).to_have_text('이 공급자의 키가 없습니다. 키를 넣어 주세요.')
+    expect(panel.locator('[name=voice]')).to_be_visible()
+    provider.select_option('gemini')
+    expect(panel.locator('[name=model] option')).to_have_count(3)
+    expect(panel.locator('[name=voice]')).to_be_hidden()
+    expect(panel.locator('[data-key-state]')).to_have_text('등록된 키를 씁니다. 새 키를 넣으면 교체됩니다.')
+    assert panel.locator('[name=voiceChoice] option').evaluate_all('o=>o.map(x=>x.value)') == ['', 'Kore', 'ko-kr-assistant-7']
+    panel.locator('[name=model]').select_option('gemini-3.8-live')
+    panel.locator('[name=voiceChoice]').select_option('ko-kr-assistant-7')
+    panel.locator('[name=api_key]').fill('typed-key')
+    panel.locator('[type=submit]').click()
+    expect(status).to_have_text('저장했습니다. 다음에 여는 음성대화부터 적용됩니다.')
+    assert writes == [{'provider': 'gemini', 'model': 'gemini-3.8-live', 'voice': 'ko-kr-assistant-7', 'api_key': 'typed-key'}]
+    expect(panel.locator('[name=api_key]')).to_have_value('')
+    expect(panel.locator('[name=voiceChoice]')).to_have_value('ko-kr-assistant-7')
+    page.set_viewport_size({'width': 320, 'height': 844})
+    assert panel.evaluate('el=>el.scrollWidth<=el.clientWidth')
     assert not errors
 
 

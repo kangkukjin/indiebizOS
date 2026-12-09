@@ -452,7 +452,7 @@ PYTHONPATH=backend .venv/bin/python3 scripts/migrate_forage_evidence.py --backup
 
 <!-- IBL_STATS:START -->
 - `backend/`: 서버 소스 코드 — **층=디렉토리**(2026-08-05 물리 이동). 의존은 아래→위 한 방향:
-  `base`(117) → `datastore`(91) → `ibl`(102) → `cognition`(91) → `services`(116) → `surface`(105). `.py` 총 689개(test 제외).
+  `base`(117) → `datastore`(91) → `ibl`(102) → `cognition`(91) → `services`(117) → `surface`(106). `.py` 총 691개(test 제외).
   - ★**모듈 이름은 평면**(`import ibl_engine`) — `backend/boot_paths.py` 가 층 경로를 `sys.path` 에 얹는다.
   - 새 backend 모듈 = 층 폴더 바로 아래에 둔다. `scripts/check_backend_layers.py`가 실제 경로에서 소속을 파생하며 동명·중첩·잘못된 위치를 거절한다. 독립 스크립트는 맨 위에 `import boot_paths`.
   - 층 밖 공용: `backend/common/`(33) · `backend/providers/`(16, AI 프로바이더 스트리밍) · `backend/channels/`(4) · `backend/drivers/`(3)
@@ -528,7 +528,7 @@ AnyIO는 각 함수 제출을 실제 종료까지 추적하고, 다른 루프로
 finalizer로 보호한다. [상주 수명 분리와 검증](../../docs/RUNTIME_SERVICE_LIFETIME_2026_09_12.md).
 도구 프로세스는 부모가 끝나도 발견한 자손이 살아 있는 동안 미완료로 센다. 예외는
 `data/lifecycle_policy.yaml` 의 `adopted_daemons`(실행 파일 이름 + 연속 인자열)에 선언된 상주 데몬뿐이다 —
-adb 서버처럼 도구가 부수적으로 띄우고 끝나지 않는 프로세스는 영수증(`processes/*.json`)의 `adopted` 로
+adb 서버·Gradle/Kotlin 빌드 데몬(2026-12-09)처럼 도구가 부수적으로 띄우고 끝나지 않는 프로세스는 영수증(`processes/*.json`)의 `adopted` 로
 옮겨 적혀 drain 대기와 재기동 정지 대상에서 빠진다(2026-10-11, 선언 밖 자손은 그대로 센다).
 도구 프로세스 환경에는 `INDIEBIZ_TOOL_PROCESS` 표식이 실린다 — 부모가 관측 주기(0.2초) 안에 자식을 띄우고 끝나
 트리에서 사라진 자손을 구성원 사망 때마다 이 표식으로 다시 찾는다(환경을 지운 자손은 찾지 못한다).

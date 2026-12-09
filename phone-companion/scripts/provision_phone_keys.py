@@ -48,6 +48,8 @@ PHONE_KEYS = [
     # 2026-08-13 폰 두뇌 = deepseek_http (사용자 결정: 경량·중급 flash / 고급 pro).
     # 맥 .env 에 이 키가 있어야 신선 설치 시 config apiKey="" 의 env 폴백이 작동한다.
     "DEEPSEEK_API_KEY",
+    # 2026-12-09 폰 음성대화가 자기 키로 직접 연결(GPT-Live). Gemini Live 는 위 GEMINI_API_KEY.
+    "OPENAI_API_KEY",
 ]
 
 # 분산 IBL 위임 설정 — 폰 자율주행 표면이 맥 백엔드로 프록시할 대상.
@@ -107,6 +109,16 @@ def main() -> int:
         print("[provision] adb 디바이스 미연결.", file=sys.stderr)
         return 1
 
+    # 폰 조종실에서 직접 넣은 키(예: 음성대화 키)는 .env 에 없을 수 있다 — 덮어써 지우지 않는다.
+    # .env 에 있는 값이 이긴다.
+    current = subprocess.run(["adb", "shell", f"run-as {PKG} cat files/secrets/keys.json"],
+                             capture_output=True, text=True)
+    try:
+        kept = json.loads(current.stdout) if current.returncode == 0 else {}
+    except ValueError:
+        kept = {}
+    if isinstance(kept, dict):
+        keys = {**{k: v for k, v in kept.items() if isinstance(v, str) and v}, **keys}
     payload = json.dumps(keys, ensure_ascii=False, indent=2)
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tf:
         tf.write(payload)

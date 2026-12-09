@@ -6,17 +6,19 @@ import { SettingsFrame } from '../../SettingsFrame';
  * 탭별 서브 컴포넌트:
  *   SettingsChannelsTab.tsx - 통신채널 설정
  *   SettingsRemoteTab.tsx   - 원격 Finder / 원격 런처 / Cloudflare 터널
+ *   SettingsVoiceTab.tsx    - 음성대화의 실시간 음성모델(OpenAI·Gemini)
  */
 import { BACKEND_ORIGIN } from '../../../lib/backend-origin';
 
 import { useCallback, useState, useRef } from 'react';
-import { X, Settings, Brain, Save, Radio, Package, CheckCircle, AlertCircle, HardDrive, Download, Upload, Monitor, Cloud, FileText, Edit3, Globe, RefreshCw, KeyRound } from 'lucide-react';
+import { X, Settings, Brain, Save, Radio, Package, CheckCircle, AlertCircle, HardDrive, Download, Upload, Monitor, Cloud, FileText, Edit3, Globe, RefreshCw, KeyRound, Mic } from 'lucide-react';
 import type { SystemAISettings, LightweightAISettings, MidtierAISettings } from '../types';
 import { api } from '../../../lib/api';
 import { useRetryingLoad } from '../../../lib/use-retrying-load';
 import { SettingsChannelsTab } from './SettingsChannelsTab';
 import { SettingsRemoteTab } from './SettingsRemoteTab';
 import { SettingsEnvTab } from './SettingsEnvTab';
+import { SettingsVoiceTab } from './SettingsVoiceTab';
 
 interface PromptTemplate {
   id: string;
@@ -61,7 +63,7 @@ export function SettingsDialog({
   onSave,
   onClose,
 }: SettingsDialogProps) {
-  const [activeTab, setActiveTab] = useState<'models' | 'apikeys' | 'persona' | 'channels' | 'data' | 'nas' | 'launcher' | 'tunnel' | 'world'>('models');
+  const [activeTab, setActiveTab] = useState<'models' | 'voice' | 'apikeys' | 'persona' | 'channels' | 'data' | 'nas' | 'launcher' | 'tunnel' | 'world'>('models');
 
   // 데이터 내보내기/가져오기 상태
   const [isExporting, setIsExporting] = useState(false);
@@ -231,6 +233,7 @@ export function SettingsDialog({
         <div className="flex overflow-x-auto border-b border-gray-200 bg-gray-50 shrink-0">
           {([
             { key: 'models', icon: Brain, label: '모델 설정' },
+            { key: 'voice', icon: Mic, label: '음성 대화' },
             { key: 'apikeys', icon: KeyRound, label: 'API 키' },
             { key: 'persona', icon: FileText, label: '시스템 AI 역할' },
             { key: 'channels', icon: Radio, label: '통신채널' },
@@ -418,6 +421,10 @@ export function SettingsDialog({
           )}
 
           {/* 통신채널 탭 */}
+          {activeTab === 'voice' && (
+            <SettingsVoiceTab show={show} />
+          )}
+
           {activeTab === 'apikeys' && (
             <SettingsEnvTab show={show} />
           )}

@@ -1,10 +1,20 @@
-"""실시간 음성모델은 선택한 폰 대화의 기록과 실행 결과만 본다."""
+"""실시간 음성모델은 선택한 폰 대화의 기록과 실행 결과만 본다.
+
+어느 음성모델(GPT-Live·Gemini Live)·모델·목소리를 쓸지는 폰 자신의 설정이다(조종실 '음성 대화 모델',
+userdata/voice_settings.json — 앱 갱신에 지워지지 않는다). 연결은 폰이 자기 키로 직접 연다:
+OpenAI 는 SDP 협상, Gemini 는 한 번만 쓰는 임시 토큰. 폰에 그 공급자의 키가 없을 때만 인증된
+런처(허브)에 같은 공급자·모델·목소리로 연결을 빌린다 — 허브의 키는 폰으로 오지 않는다.
+"""
 import asyncio
+import json
 import os
+from pathlib import Path
 from typing import Literal
 
-from fastapi import HTTPException
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
+
+KEY_ENV = {"openai": "OPENAI_API_KEY", "gemini": "GEMINI_API_KEY"}
 
 
 class Target(BaseModel):
@@ -29,7 +39,70 @@ class Transcript(Target):
     segment: str = Field(min_length=1, max_length=128)
 
 
-def register(router, store_for, hub_post):
+def _phone_settings():
+    import voice_settings
+    settings = voice_settings.load()
+    return settings, voice_settings.voice_for(settings)
+
+
+def _save_phone_key(name, value):
+    """폰의 키 보관소(filesDir/secrets/keys.json — APK·엔진 트리 밖, 앱 전용)에 넣고 지금 프로세스에도 싣는다."""
+    base = os.environ.get("INDIEBIZ_BASE_PATH") or ""
+    if not base:
+        raise HTTPException(503, "폰 키 보관소 위치를 알 수 없습니다.")
+    path = Path(base).parent / "secrets" / "keys.json"
+    try:
+        keys = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except ValueError:
+        keys = {}
+    if not isinstance(keys, dict):
+        keys = {}
+    keys[name] = value
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(keys, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+    os.environ[name] = value
+
+
+class PhoneVoiceSettings(BaseModel):
+    provider: Literal["openai", "gemini"]
+    model: str = Field(default="", max_length=100)
+    voice: str = Field(default="", max_length=100)
+    api_key: str = Field(default="", max_length=400)
+
+
+def settings_router():
+    """조종실 '음성 대화 모델' — 허브(/voice-settings)와 같은 계약, 대상은 이 폰의 설정."""
+    router = APIRouter(prefix="/voice-settings")
+
+    @router.get("")
+    def read():
+        import voice_settings
+        return voice_settings.public()
+
+    @router.put("")
+    def write(req: PhoneVoiceSettings):
+        import voice_settings
+        key = req.api_key.strip()
+        if key and (any(c.isspace() for c in key) or len(key) > 400):
+            raise HTTPException(400, "API 키 형식이 올바르지 않습니다.")
+        saved = voice_settings.save(req.provider, req.model, req.voice)  # 이름 검증이 먼저 — 실패면 키도 안 쓴다
+        if key:
+            _save_phone_key(KEY_ENV[req.provider], key)
+            saved = voice_settings.public()
+        return saved
+
+    @router.get("/options")
+    async def options(provider: str):
+        import voice_settings
+        return await voice_settings.options(provider)
+
+    return router
+
+
+def register(router, store_for, hub_post, project_manager=None):
     def checked(sid, req):
         from conversation_sessions import connection
         store, config = store_for(req.target, req.project_id, req.agent_id)
@@ -40,18 +113,21 @@ def register(router, store_for, hub_post):
             raise HTTPException(404, str(exc)) from exc
         return store, config
 
-    @router.post("/{sid}/voice")
-    async def connect(sid: str, req: Offer):
-        import launcher_chat_voice
-        store, _ = await asyncio.to_thread(checked, sid, req)
-        recent = await launcher_chat_voice.recent_messages(store, sid)
-        if os.environ.get("OPENAI_API_KEY") or hub_post is None:
-            return await launcher_chat_voice.negotiate(req.sdp, recent, launcher_chat_voice.PHONE_INSTRUCTIONS)
-        if not os.environ.get("INDIEBIZ_MAC_URL", "").startswith("https://") or not os.environ.get("INDIEBIZ_MAC_PASSWORD"):
-            raise HTTPException(503, "폰의 OpenAI 키 또는 인증된 HTTPS 런처 연결을 설정해 주세요.")
-        reply = await hub_post("/chat-sessions/phone-voice", {"sdp": req.sdp, "recent": recent}, timeout=30)
+    def hub_ready():
+        return (hub_post is not None and os.environ.get("INDIEBIZ_MAC_URL", "").startswith("https://")
+                and bool(os.environ.get("INDIEBIZ_MAC_PASSWORD")))
+
+    async def borrow(settings, voice, recent, sdp=None):
+        """폰에 키가 없을 때: 허브가 자기 키로 폰이 고른 공급자·모델·목소리의 연결을 연다."""
+        label = "OpenAI" if settings["provider"] == "openai" else "Gemini"
+        if not hub_ready():
+            raise HTTPException(503, f"폰에 {label} 키가 없습니다. 조종실 '음성 대화 모델'에서 키를 넣어 주세요.")
+        payload = {"recent": recent, "provider": settings["provider"], "model": settings["model"], "voice": voice}
+        if sdp is not None:
+            payload["sdp"] = sdp
+        reply = await hub_post("/chat-sessions/phone-voice", payload, timeout=30)
         if reply is None:
-            raise HTTPException(503, "등록된 런처에 연결할 수 없습니다.")
+            raise HTTPException(503, f"폰에 {label} 키가 없고 등록된 런처에도 연결할 수 없습니다.")
         if reply.status_code == 404:
             raise HTTPException(503, "등록된 런처의 폰 음성 연결 업데이트가 필요합니다.")
         try:
@@ -60,9 +136,59 @@ def register(router, store_for, hub_post):
             result = {}
         if not isinstance(result, dict):
             result = {}
-        if not reply.is_success or not isinstance(result.get("sdp"), str):
+        if not reply.is_success:
             raise HTTPException(502, result.get("detail") or "런처가 음성 연결을 열지 못했습니다.")
+        return result
+
+    @router.post("/voice-start")
+    def voice_start():
+        """폰의 음성대화는 폰 자신의 '대화' 프로젝트 새 세션에서 한다(PC 와 같은 계약)."""
+        import voice_project
+        if project_manager is None:
+            raise HTTPException(503, "폰 프로젝트 관리자가 없습니다.")
+        try:
+            return voice_project.open_session(project_manager())
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @router.get("/{sid}/voice-config")
+    async def config(sid: str, target: str = "system_ai", project_id: str = "", agent_id: str = ""):
+        await asyncio.to_thread(checked, sid, Target(target=target, project_id=project_id, agent_id=agent_id))
+        return {"provider": _phone_settings()[0]["provider"]}
+
+    @router.post("/{sid}/voice")
+    async def connect(sid: str, req: Offer):
+        """OpenAI GPT-Live — 폰이 자기 키로 SDP 를 협상한다."""
+        import launcher_chat_voice
+        store, _ = await asyncio.to_thread(checked, sid, req)
+        settings, voice = _phone_settings()
+        if settings["provider"] != "openai":
+            raise HTTPException(409, "음성모델 설정이 바뀌었습니다. 음성대화를 다시 시작해 주세요.")
+        recent = await launcher_chat_voice.recent_messages(store, sid)
+        if os.environ.get("OPENAI_API_KEY"):
+            return await launcher_chat_voice.negotiate(req.sdp, recent, launcher_chat_voice.PHONE_INSTRUCTIONS,
+                                                       settings["model"], voice)
+        result = await borrow(settings, voice, recent, req.sdp)
+        if not isinstance(result.get("sdp"), str):
+            raise HTTPException(502, "런처가 음성 연결을 열지 못했습니다.")
         return {"sdp": result["sdp"]}
+
+    @router.post("/{sid}/voice-token")
+    async def token(sid: str, req: Target):
+        """Gemini Live — 폰이 자기 키로 한 번만 쓰는 임시 토큰을 만든다. 키 자체는 웹 화면에 가지 않는다."""
+        import launcher_chat_voice
+        store, _ = await asyncio.to_thread(checked, sid, req)
+        settings, voice = _phone_settings()
+        if settings["provider"] != "gemini":
+            raise HTTPException(409, "음성모델 설정이 바뀌었습니다. 음성대화를 다시 시작해 주세요.")
+        recent = await launcher_chat_voice.recent_messages(store, sid)
+        if os.environ.get("GEMINI_API_KEY"):
+            return await launcher_chat_voice.gemini_session(recent, launcher_chat_voice.PHONE_INSTRUCTIONS,
+                                                            settings["model"], voice)
+        result = await borrow(settings, voice, recent)
+        if not all(isinstance(result.get(k), str) for k in ("token", "url", "model")):
+            raise HTTPException(502, "런처가 음성 연결을 열지 못했습니다.")
+        return {"provider": "gemini", **{k: result[k] for k in ("token", "url", "model")}}
 
     @router.post("/{sid}/voice-intent")
     async def intent(sid: str, req: Intent):

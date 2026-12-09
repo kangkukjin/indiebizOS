@@ -1,25 +1,12 @@
-/* WebRTC and foreground chat control shared by the remote HTML and desktop React hosts.
+/* Realtime voice and foreground chat control shared by the remote HTML, phone and desktop React hosts.
+   The hub's voice settings pick the transport: OpenAI GPT-Live over WebRTC or Gemini Live over WebSocket.
    The bound request function always targets the chat selected at call creation. */
 function createChatVoice(request, changed, observer = {}) {
-  let closed = false, ready = false, pc, stream, channel, audio, timer, handshakeTimer;
+  let closed = false, ready = false, timer, handshakeTimer, transport = null, stream;
   let pending = Promise.resolve(), consumed = -1;
   const fragments = [], seen = new Set(), delegations = new Set(), watching = new Map();
   let dispatches = 0;
   const busy = () => observer.busy?.(dispatches > 0 || watching.size > 0);
-  const energy = new Map();
-  async function audioActive() {
-    if (!ready || closed) return false;
-    const stats = await pc.getStats();
-    let active = false;
-    stats.forEach(row => {
-      if (row.kind !== 'audio' || !['inbound-rtp','media-source'].includes(row.type)) return;
-      const previous = energy.get(row.id);
-      energy.set(row.id, row);
-      const duration = row.totalSamplesDuration - previous?.totalSamplesDuration;
-      if (duration > 0 && (row.totalAudioEnergy - previous.totalAudioEnergy) / duration > 0.00012) active = true;
-    });
-    return active;
-  }
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
   function stop(error = '') {
@@ -30,26 +17,26 @@ function createChatVoice(request, changed, observer = {}) {
     window.removeEventListener('pagehide', leave);
     document.removeEventListener('visibilitychange', visibility);
     stream?.getTracks().forEach(track => track.stop());
-    if (audio) { audio.pause(); audio.srcObject = null; audio.remove(); }
-    if (channel?.readyState === 'open') {
-      channel.send(JSON.stringify({type:'session.close'}));
-      setTimeout(() => pc?.close(), 1200);
-    } else pc?.close();
+    transport?.close();
     changed('off', error);
   }
   function leave() { stop(); }
   function visibility() { if (document.hidden) stop(); }
-
-  function append(type, id, content) {
-    if (closed || !ready || channel?.readyState !== 'open') return;
-    channel.send(JSON.stringify({type, event_id:crypto.randomUUID(), delegation_id:id, content}));
+  function failed(error) { stop(error?.message || '음성 연결이 끊어졌습니다.'); }
+  function opened() {
+    if (ready || closed) return;
+    ready = true; clearTimeout(handshakeTimer); changed('on','');
+    poll().catch(failed);
   }
-  function say(id, text) { append('session.commentary.append', id, text); }
+
+  function say(id, text) { transport?.say(id, text); }
+  function data(id, text) { transport?.data(id, text); }
   function tellResult(id, status) {
-    // Bound every append (provider limit 500 tokens), preserving the conclusion of long reports.
+    // Bound every append (OpenAI limit 500 tokens per append), preserving the conclusion of long reports.
     const chars = Array.from(status.detail || '');
-    for (let i = 0; i < chars.length; i += 100) {
-      append('session.thinking.append', id, '작업 결과 자료: ' + chars.slice(i, i + 100).join(''));
+    const size = transport?.chunk || 100;
+    for (let i = 0; i < chars.length; i += size) {
+      data(id, '작업 결과 자료: ' + chars.slice(i, i + size).join(''));
     }
     const states = {running:'실행 중', failed:'실패', cancelled:'취소', interrupted:'중단', completed:'응답 도착', idle:'진행 중인 작업 없음'};
     say(id, '작업 상태: ' + (states[status.state] || status.state) +
@@ -67,11 +54,17 @@ function createChatVoice(request, changed, observer = {}) {
     }
     if (!closed) timer = setTimeout(() => poll().catch(failed), 1200);
   }
-  function failed(error) { stop(error?.message || '음성 연결이 끊어졌습니다.'); }
-  async function dispatch(id, offset) {
-    // Delegations contain an offset and ID only. Give delayed transcript packets time to arrive.
+  function heard(text, user, start, end) {
+    fragments.push({text, user, start, end});
+    observer.transcript?.(fragments.at(-1));
+    if (fragments.length > 1200) fragments.shift();
+  }
+  async function dispatch(id, position, hint = '') {
+    // Delegations carry a position in the conversation, not the words. Give delayed transcripts time to arrive.
     await delay(450);
     if (closed) return;
+    // Gemini transcripts carry no timestamps, so its position is read after the wait.
+    const offset = typeof position === 'function' ? position() : position;
     const timeline = fragments.filter(f => f.start <= offset).sort((a,b) => a.start - b.start);
     const fresh = timeline.filter(f => f.user && f.start > consumed);
     // Use prior turns as context; only the latest speech group may initiate an action.
@@ -81,15 +74,18 @@ function createChatVoice(request, changed, observer = {}) {
       if (previous && timeline.some(other => !other.user && other.start >= previous.end && other.end <= f.start)) newest.length = 0;
       newest.push(f);
     }
-    if (!newest.length) { say(id,'명령을 확인하지 못했어요. 다시 말씀해 주세요.'); return; }
-    const utterance = newest.map(f => f.text).join('').trim();
-    if (!utterance || utterance.length > 2400) { say(id,'지시를 짧게 다시 말씀해 주세요.'); return; }
+    // Gemini also names the request; it is a fallback for missing transcripts, never a substitute for the user's words.
+    const utterance = (newest.map(f => f.text).join('').trim() || hint).trim();
+    if (!utterance) { say(id,'명령을 확인하지 못했어요. 다시 말씀해 주세요.'); return; }
+    if (utterance.length > 2400) { say(id,'지시를 짧게 다시 말씀해 주세요.'); return; }
     const history = [];
-    for (const f of timeline.filter(f => f.start < newest[0].start)) {
+    for (const f of timeline.filter(f => !newest.length || f.start < newest[0].start)) {
       if (history.at(-1)?.user === f.user) history.at(-1).text += f.text;
       else history.push({user:f.user, text:f.text});
     }
-    const context = history.map(f => (f.user ? '사용자 ' : 'AI ') + f.text).join('\n').slice(-2400);
+    let context = history.map(f => (f.user ? '사용자 ' : 'AI ') + f.text).join('\n');
+    if (hint && newest.length) context += '\n음성모델이 정리한 요청: ' + hint;
+    context = context.slice(-2400);
     consumed = offset;
     const state = await request('/voice-state', 'GET', {});
     const turn = state.state === 'running' ? state.turn_id : '';
@@ -105,7 +101,7 @@ function createChatVoice(request, changed, observer = {}) {
       if (turn) { say(id,'이 대화에서 다른 작업을 수행 중입니다. 새 작업을 시작하려면 새 대화를 열어 주세요.'); return; }
       const result = await request('/messages','POST',{message:decision.message,request_id:'voice-'+id});
       watching.set(result.turn_id,id);
-      append('session.thinking.append',id,'에이전트가 작업을 접수했다. 실행 결과는 아직 없다.');
+      data(id,'에이전트가 작업을 접수했다. 실행 결과는 아직 없다.');
     } else if (!turn) {
       say(id,'변경할 실행 중인 작업이 없습니다.');
     } else if (decision.kind === 'steer') {
@@ -117,68 +113,253 @@ function createChatVoice(request, changed, observer = {}) {
       say(id,result.cancelled ? '작업에 중단을 요청했습니다.' : '대상 작업이 이미 끝났습니다.');
     }
   }
-  function event(data) {
-    if (data.type === 'session.closed') { stop(); pc?.close(); return; }
-    if (closed) return;
-    if (data.type === 'error' || data.type === 'session.error') { failed(Error('OpenAI 음성 세션 오류: ' + (data.error?.code || '연결을 다시 시작해 주세요.'))); return; }
-    if (data.type === 'session.started' && !ready) {
-      ready = true; clearTimeout(handshakeTimer); changed('on','');
-      poll().catch(failed); return;
-    }
-    if (!ready) return;
-    if (data.type === 'session.input_transcript.delta' || data.type === 'session.output_transcript.delta') {
-      if (data.event_id && seen.has(data.event_id)) return;
-      if (data.event_id) seen.add(data.event_id);
-      if (typeof data.delta !== 'string' || !Number.isFinite(data.start_ms)) return;
-      fragments.push({text:data.delta,user:data.type === 'session.input_transcript.delta',start:data.start_ms,end:data.end_ms});
-      observer.transcript?.(fragments.at(-1));
-      if (fragments.length > 1200) fragments.shift();
-    } else if (data.type === 'session.delegation.created' && data.delegation?.target === 'client') {
-      const id = data.delegation.id;
-      if (!id || delegations.has(id) || !Number.isFinite(data.offset_ms)) return;
-      delegations.add(id);
-      dispatches++; busy();
-      pending = pending.then(() => dispatch(id,data.offset_ms)).catch(error => {
-        const message = error?.message || '요청 접수 여부를 확인하지 못했습니다.';
-        if (!closed) { changed('on',message); say(id, Array.from(message).slice(0,100).join('')); }
-      }).finally(() => { dispatches--; if (!closed) busy(); });
-    }
+  function delegate(id, offset, hint) {
+    if (!id || delegations.has(id) || !(typeof offset === 'function' || Number.isFinite(offset))) return;
+    delegations.add(id);
+    dispatches++; busy();
+    pending = pending.then(() => dispatch(id,offset,hint)).catch(error => {
+      const message = error?.message || '요청 접수 여부를 확인하지 못했습니다.';
+      if (!closed) { changed('on',message); say(id, Array.from(message).slice(0,100).join('')); }
+    }).finally(() => { transport?.settle?.(id); dispatches--; if (!closed) busy(); });
   }
+
+  /* ---- OpenAI GPT-Live: WebRTC media + data channel events ---- */
+  function openaiTransport() {
+    let pc, channel, audio;
+    const energy = new Map();
+    function append(type, id, content) {
+      if (closed || !ready || channel?.readyState !== 'open') return;
+      channel.send(JSON.stringify({type, event_id:crypto.randomUUID(), delegation_id:id, content}));
+    }
+    function event(message) {
+      if (message.type === 'session.closed') { stop(); pc?.close(); return; }
+      if (closed) return;
+      if (message.type === 'error' || message.type === 'session.error') { failed(Error('OpenAI 음성 세션 오류: ' + (message.error?.code || '연결을 다시 시작해 주세요.'))); return; }
+      if (message.type === 'session.started') { opened(); return; }
+      if (!ready) return;
+      if (message.type === 'session.input_transcript.delta' || message.type === 'session.output_transcript.delta') {
+        if (message.event_id && seen.has(message.event_id)) return;
+        if (message.event_id) seen.add(message.event_id);
+        if (typeof message.delta !== 'string' || !Number.isFinite(message.start_ms)) return;
+        heard(message.delta, message.type === 'session.input_transcript.delta', message.start_ms, message.end_ms);
+      } else if (message.type === 'session.delegation.created' && message.delegation?.target === 'client') {
+        delegate(message.delegation.id, message.offset_ms, '');
+      }
+    }
+    return {
+      chunk: 100,
+      say(id, text) { append('session.commentary.append', id, text); },
+      data(id, text) { append('session.thinking.append', id, text); },
+      async audioActive() {
+        if (!ready || closed) return false;
+        const stats = await pc.getStats();
+        let active = false;
+        stats.forEach(row => {
+          if (row.kind !== 'audio' || !['inbound-rtp','media-source'].includes(row.type)) return;
+          const previous = energy.get(row.id);
+          energy.set(row.id, row);
+          const duration = row.totalSamplesDuration - previous?.totalSamplesDuration;
+          if (duration > 0 && (row.totalAudioEnergy - previous.totalAudioEnergy) / duration > 0.00012) active = true;
+        });
+        return active;
+      },
+      close() {
+        if (audio) { audio.pause(); audio.srcObject = null; audio.remove(); }
+        if (channel?.readyState === 'open') {
+          channel.send(JSON.stringify({type:'session.close'}));
+          setTimeout(() => pc?.close(), 1200);
+        } else pc?.close();
+      },
+      async open() {
+        if (!window.RTCPeerConnection) throw Error('HTTPS로 원격런처를 열고 마이크 사용을 허용해 주세요.');
+        pc = new RTCPeerConnection();
+        audio = document.createElement('audio'); audio.autoplay = true; audio.hidden = true; document.body.append(audio);
+        pc.ontrack = e => {
+          if (closed) return;
+          audio.srcObject = e.streams[0] || new MediaStream([e.track]);
+          audio.play().catch(() => failed(Error('음성 재생이 차단되었습니다. 다시 시작해 주세요.')));
+        };
+        pc.onconnectionstatechange = () => {
+          if (['failed','disconnected','closed'].includes(pc.connectionState) && !closed) failed(Error('음성 연결이 끊어졌습니다.'));
+        };
+        for (const track of stream.getTracks()) pc.addTrack(track,stream);
+        channel = pc.createDataChannel('oai-events');
+        channel.onmessage = e => { try {event(JSON.parse(e.data));} catch {failed(Error('음성 서버 응답을 읽을 수 없습니다.'));} };
+        channel.onclose = () => {if (!closed) failed(Error('음성 연결이 종료되었습니다.'));};
+        await pc.setLocalDescription(await pc.createOffer());
+        const until = Date.now() + 5000;
+        while (!closed && pc.iceGatheringState !== 'complete' && Date.now() < until) await delay(50);
+        if (closed) return;
+        const result = await request('/voice','POST',{sdp:pc.localDescription.sdp});
+        if (!closed) await pc.setRemoteDescription({type:'answer',sdp:result.sdp});
+      }
+    };
+  }
+
+  /* ---- Gemini Live: WebSocket with 16 kHz PCM up and 24 kHz PCM down ---- */
+  function geminiTransport() {
+    let ws, input, output, source, processor, sink, nextPlay = 0, lastVoice = 0, queued = [];
+    const calls = new Map(), notes = new Map(), playing = new Set();
+    const t0 = Date.now();
+    const clock = () => Date.now() - t0;
+    function send(message) { if (ws?.readyState === 1) ws.send(JSON.stringify(message)); }
+    function respond(id, text, scheduling) {
+      calls.delete(id);
+      send({toolResponse:{functionResponses:[{id, name:'delegate', response:{result:text, scheduling}}]}});
+    }
+    function pcm(floats, rate) {
+      // Resample to 16 kHz little-endian int16 (box-averaged, so high frequencies do not fold back) and base64 it.
+      const ratio = rate / 16000, length = Math.floor(floats.length / ratio);
+      const out = new Int16Array(length);
+      let energy = 0;
+      for (let i = 0; i < length; i++) {
+        const from = Math.floor(i * ratio), to = Math.max(from + 1, Math.floor((i + 1) * ratio));
+        let sum = 0;
+        for (let j = from; j < to; j++) sum += floats[j] || 0;
+        const v = Math.max(-1, Math.min(1, sum / (to - from)));
+        energy += v * v;
+        out[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+      }
+      if (length && Math.sqrt(energy / length) > 0.02) lastVoice = Date.now();
+      const bytes = new Uint8Array(out.buffer);
+      let text = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      return btoa(text);
+    }
+    function capture(floats) {
+      if (!ready || closed) return;
+      queued.push(floats);
+      if (queued.reduce((n, f) => n + f.length, 0) < input.sampleRate / 10) return;
+      const joined = new Float32Array(queued.reduce((n, f) => n + f.length, 0));
+      let at = 0;
+      for (const f of queued) { joined.set(f, at); at += f.length; }
+      queued = [];
+      send({realtimeInput:{audio:{data:pcm(joined, input.sampleRate), mimeType:'audio/pcm;rate=16000'}}});
+    }
+    function play(base64) {
+      const raw = atob(base64), samples = new Int16Array(raw.length >> 1);
+      for (let i = 0; i < samples.length; i++) samples[i] = (raw.charCodeAt(2 * i) | raw.charCodeAt(2 * i + 1) << 8) << 16 >> 16;
+      if (!samples.length) return;
+      const buffer = output.createBuffer(1, samples.length, 24000), channel = buffer.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) channel[i] = samples[i] / 0x8000;
+      const node = output.createBufferSource();
+      node.buffer = buffer; node.connect(output.destination);
+      const at = Math.max(output.currentTime + 0.03, nextPlay);
+      node.start(at); nextPlay = at + buffer.duration;
+      playing.add(node); node.onended = () => playing.delete(node);
+    }
+    function silence() {
+      for (const node of playing) { try { node.stop(); } catch {} }
+      playing.clear(); nextPlay = 0;
+    }
+    function event(message) {
+      if (closed) return;
+      if (message.setupComplete) { opened(); return; }
+      if (!ready) return;
+      const content = message.serverContent;
+      if (content) {
+        if (content.interrupted) silence();
+        for (const part of content.modelTurn?.parts || []) if (part.inlineData?.data) play(part.inlineData.data);
+        const now = clock();
+        if (content.inputTranscription?.text) heard(content.inputTranscription.text, true, now, now);
+        if (content.outputTranscription?.text) heard(content.outputTranscription.text, false, now, now);
+      }
+      for (const call of message.toolCall?.functionCalls || []) {
+        if (call.name !== 'delegate' || !call.id) continue;
+        calls.set(call.id, true);
+        delegate(call.id, clock, typeof call.args?.request === 'string' ? call.args.request.slice(0, 2400) : '');
+      }
+      if (message.goAway) failed(Error('음성 연결 시간이 다 되었어요. 다시 시작해 주세요.'));
+    }
+    async function microphone() {
+      const Context = window.AudioContext || window.webkitAudioContext;
+      if (!Context) throw Error('이 화면에서는 음성 재생을 쓸 수 없습니다.');
+      input = new Context(); output = new Context();
+      await Promise.all([input.resume(), output.resume()]);
+      if (output.state !== 'running') throw Error('음성 재생이 차단되었습니다. 다시 시작해 주세요.');
+      source = input.createMediaStreamSource(stream);
+      sink = input.createGain(); sink.gain.value = 0; sink.connect(input.destination);
+      try {
+        const code = 'class P extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor("indiebiz-pcm",P)';
+        const url = URL.createObjectURL(new Blob([code], {type:'application/javascript'}));
+        try { await input.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
+        processor = new AudioWorkletNode(input, 'indiebiz-pcm');
+        processor.port.onmessage = e => capture(e.data);
+      } catch {
+        // Hosts without AudioWorklet (or whose CSP refuses blob modules) fall back to the older processor.
+        processor = input.createScriptProcessor(4096, 1, 1);
+        processor.onaudioprocess = e => capture(new Float32Array(e.inputBuffer.getChannelData(0)));
+      }
+      source.connect(processor); processor.connect(sink);
+    }
+    return {
+      chunk: 4000,
+      say(id, text) {
+        const content = (notes.get(id) || '') + text;
+        notes.delete(id);
+        if (calls.has(id)) respond(id, content, 'WHEN_IDLE');
+        else send({clientContent:{turns:[{role:'user', parts:[{text:'[작업 상태 알림] ' + content}]}], turnComplete:true}});
+      },
+      data(id, text) { notes.set(id, (notes.get(id) || '') + text + '\n'); },
+      settle(id) {
+        // Every function call is answered once. Results that arrive later are sent as status notices.
+        if (!calls.has(id)) return;
+        respond(id, (notes.get(id) || '').trim() || '처리했습니다.', 'SILENT');
+        notes.delete(id);
+      },
+      async audioActive() {
+        return !closed && ready && (Date.now() - lastVoice < 600 || (output && output.currentTime < nextPlay));
+      },
+      close() {
+        silence();
+        try { source?.disconnect(); processor?.disconnect(); } catch {}
+        input?.close().catch(() => {}); output?.close().catch(() => {});
+        if (ws && ws.readyState <= 1) ws.close(1000);
+      },
+      async open() {
+        if (!window.WebSocket) throw Error('이 화면에서는 Gemini 음성 연결을 쓸 수 없습니다.');
+        await microphone();
+        if (closed) return;
+        const session = await request('/voice-token','POST',{});
+        if (closed) return;
+        ws = new WebSocket(session.url + '?access_token=' + encodeURIComponent(session.token));
+        ws.binaryType = 'arraybuffer';
+        ws.onopen = () => send({setup:{model:'models/' + session.model}});
+        ws.onmessage = e => {
+          try {
+            event(JSON.parse(typeof e.data === 'string' ? e.data : new TextDecoder().decode(e.data)));
+          } catch { failed(Error('음성 서버 응답을 읽을 수 없습니다.')); }
+        };
+        ws.onerror = () => {};
+        ws.onclose = e => {
+          if (closed) return;
+          const reason = (e.reason || '').slice(0, 120);
+          failed(Error(reason ? 'Gemini 음성 연결 종료: ' + reason : '음성 연결이 종료되었습니다.'));
+        };
+      }
+    };
+  }
+
   async function start() {
     try {
       changed('starting','');
-      if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection)
+      if (!navigator.mediaDevices?.getUserMedia)
         throw Error('HTTPS로 원격런처를 열고 마이크 사용을 허용해 주세요.');
       window.addEventListener('pagehide', leave);
       document.addEventListener('visibilitychange', visibility);
-      stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
-      if (closed) {stream.getTracks().forEach(track => track.stop()); return;}
-      pc = new RTCPeerConnection();
-      audio = document.createElement('audio'); audio.autoplay = true; audio.hidden = true; document.body.append(audio);
-      pc.ontrack = e => {
-        if (closed) return;
-        audio.srcObject = e.streams[0] || new MediaStream([e.track]);
-        audio.play().catch(() => failed(Error('음성 재생이 차단되었습니다. 다시 시작해 주세요.')));
-      };
-      pc.onconnectionstatechange = () => {
-        if (['failed','disconnected','closed'].includes(pc.connectionState) && !closed) failed(Error('음성 연결이 끊어졌습니다.'));
-      };
-      for (const track of stream.getTracks()) pc.addTrack(track,stream);
-      channel = pc.createDataChannel('oai-events');
-      channel.onmessage = e => { try {event(JSON.parse(e.data));} catch {failed(Error('음성 서버 응답을 읽을 수 없습니다.'));} };
-      channel.onclose = () => {if (!closed) failed(Error('음성 연결이 종료되었습니다.'));};
-      handshakeTimer = setTimeout(() => failed(Error('음성 연결 시간이 초과되었습니다.')),35000);
-      await pc.setLocalDescription(await pc.createOffer());
-      const until = Date.now() + 5000;
-      while (!closed && pc.iceGatheringState !== 'complete' && Date.now() < until) await delay(50);
+      // Older hubs and phones have no config route; they only speak OpenAI.
+      const config = await request('/voice-config','GET',{}).catch(() => ({}));
       if (closed) return;
-      const result = await request('/voice','POST',{sdp:pc.localDescription.sdp});
-      if (!closed) await pc.setRemoteDescription({type:'answer',sdp:result.sdp});
+      transport = config.provider === 'gemini' ? geminiTransport() : openaiTransport();
+      stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+      if (closed) {stream.getTracks().forEach(track => track.stop()); return;}
+      handshakeTimer = setTimeout(() => failed(Error('음성 연결 시간이 초과되었습니다.')),35000);
+      await transport.open();
     } catch(error) {
       failed(error.name === 'NotAllowedError' ? Error('마이크 권한을 허용해 주세요.') : error);
     }
   }
-  return {start, stop, audioActive};
+  return {start, stop, audioActive: () => transport ? transport.audioActive() : Promise.resolve(false)};
 }
 /* --- ESM export (classic-script hosts omit only this tail) --- */
 export {createChatVoice};

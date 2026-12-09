@@ -1,4 +1,5 @@
-"""로그인한 대화의 GPT-Live 연결. 음성 연결의 종료와 에이전트 작업 수명은 독립이다."""
+"""로그인한 대화의 실시간 음성모델 연결(GPT-Live·Gemini Live)과 그 설정.
+음성 연결의 종료와 에이전트 작업 수명은 독립이다."""
 import asyncio
 import json
 from typing import Literal
@@ -12,6 +13,57 @@ from chat_session_service import visible_turn
 from conversation_sessions import connection
 
 router = APIRouter(prefix="/chat-sessions")
+# 설정은 대화 경로(/chat-sessions/{sid})와 겹치지 않게 따로 둔다. 원격에선 런처 로그인 뒤에만 열린다.
+settings_router = APIRouter(prefix="/voice-settings")
+
+
+class VoiceSettings(BaseModel):
+    provider: Literal["openai", "gemini"]
+    model: str = Field(default="", max_length=100)
+    voice: str = Field(default="", max_length=100)
+    api_key: str = Field(default="", max_length=400)
+
+
+@settings_router.get("")
+def read_settings():
+    import voice_settings
+    return voice_settings.public()
+
+
+@settings_router.put("")
+def write_settings(req: VoiceSettings):
+    import voice_settings
+    return voice_settings.save(req.provider, req.model, req.voice, req.api_key)
+
+
+@settings_router.get("/options")
+async def settings_options(provider: str):
+    import voice_settings
+    return await voice_settings.options(provider)
+
+
+CHANGED = "음성모델 설정이 바뀌었습니다. 음성대화를 다시 시작해 주세요."
+
+
+async def _open(recent, instructions="", sdp=None, mismatch=CHANGED, settings=None):
+    """설정된 공급자로 음성 연결을 연다 — OpenAI 는 SDP 협상, Gemini 는 임시 토큰.
+    클라이언트가 연 전송(SDP 유무)이 설정과 다르면 돈이 드는 세션을 열지 않고 거절한다.
+    settings 를 주면(폰이 자기 설정으로 빌릴 때) 허브 설정 대신 그것을 쓴다."""
+    import voice_settings
+    settings = settings or voice_settings.load()
+    voice = voice_settings.voice_for(settings)
+    if settings["provider"] == "gemini":
+        if sdp is not None:
+            raise HTTPException(409, mismatch)
+        return await launcher_chat_voice.gemini_session(recent, instructions, settings["model"], voice)
+    if sdp is None:
+        raise HTTPException(409, CHANGED)
+    return await launcher_chat_voice.negotiate(sdp, recent, instructions, settings["model"], voice)
+
+
+def _config():
+    import voice_settings
+    return {"provider": voice_settings.load()["provider"]}
 
 
 class Offer(Target):
@@ -34,11 +86,25 @@ def check_owner(sid, req):
     return store
 
 
+@router.get("/{sid}/voice-config")
+def voice_config(sid: str, target: str = "system_ai", project_id: str = "", agent_id: str = ""):
+    """클라이언트가 어느 전송(WebRTC·WebSocket)을 열지 먼저 묻는다. 키·모델은 내주지 않는다."""
+    check_owner(sid, Target(target=target, project_id=project_id, agent_id=agent_id))
+    return _config()
+
+
 @router.post("/{sid}/voice")
 async def create_voice(sid: str, req: Offer):
     store = await asyncio.to_thread(check_owner, sid, req)
     recent = await launcher_chat_voice.recent_messages(store, sid)
-    return await launcher_chat_voice.negotiate(req.sdp, recent)
+    return await _open(recent, sdp=req.sdp)
+
+
+@router.post("/{sid}/voice-token")
+async def create_voice_token(sid: str, req: Target):
+    store = await asyncio.to_thread(check_owner, sid, req)
+    recent = await launcher_chat_voice.recent_messages(store, sid)
+    return await _open(recent)
 
 
 class SpokenMessage(BaseModel):
@@ -47,18 +113,45 @@ class SpokenMessage(BaseModel):
 
 
 class PhoneOffer(BaseModel):
-    sdp: str = Field(min_length=10, max_length=65536)
+    sdp: str = Field(default="", max_length=65536)
     recent: list[SpokenMessage] = Field(max_length=4)
+    # 폰 자신의 음성 설정(폰에 그 공급자 키가 없어 허브 키를 빌릴 때). 없으면(옛 폰) 허브 설정.
+    provider: Literal["openai", "gemini"] | None = None
+    model: str = Field(default="", max_length=100, pattern=r"^$|^[A-Za-z0-9][A-Za-z0-9._-]*$")
+    voice: str = Field(default="", max_length=100, pattern=r"^$|^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
+def _phone_session(request):
+    from api_launcher_web import verify_session
+    if not verify_session(request):
+        raise HTTPException(401, "등록된 런처로 로그인해 주세요.")
 
 
 @router.post("/phone-voice")
 async def connect_phone(req: PhoneOffer, request: Request):
-    """인증된 폰의 SDP만 협상한다. 허브 대화·실행을 열지 않는다."""
-    from api_launcher_web import verify_session
-    if not verify_session(request):
-        raise HTTPException(401, "등록된 런처로 로그인해 주세요.")
-    return await launcher_chat_voice.negotiate(
-        req.sdp, [message.model_dump() for message in req.recent], launcher_chat_voice.PHONE_INSTRUCTIONS)
+    """폰에 그 공급자 키가 없을 때 인증된 폰의 음성 연결만 연다(SDP 협상 또는 Gemini 임시 토큰).
+    허브 대화·실행을 열지 않고, 허브 키는 폰으로 보내지 않는다."""
+    _phone_session(request)
+    if req.sdp and len(req.sdp) < 10:
+        raise HTTPException(422, "SDP가 올바르지 않습니다.")
+    chosen = ({"provider": req.provider, "model": req.model, "voice": req.voice}
+              if req.provider else None)
+    return await _open([message.model_dump() for message in req.recent],
+                       launcher_chat_voice.PHONE_INSTRUCTIONS, req.sdp or None,
+                       "Gemini 음성모델을 쓰려면 폰의 인디비즈 앱을 업데이트해 주세요.", chosen)
+
+
+@router.post("/voice-start")
+def voice_start():
+    """음성대화는 이 몸의 '대화' 프로젝트 새 세션에서 한다 — 음성 연결마다 새 세션(문맥이 쌓이지 않게)."""
+    import chat_session_service as service
+    import voice_project
+    if not service.project_manager:
+        raise HTTPException(503, "프로젝트 관리자가 아직 준비되지 않았습니다.")
+    try:
+        return voice_project.open_session(service.project_manager)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @router.post("/{sid}/voice-intent")

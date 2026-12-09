@@ -1,0 +1,78 @@
+"""원격런처의 음성대화는 '대화' 프로젝트의 새 세션으로 옮겨 가서 시작한다(2026-12-09)."""
+import boot_paths  # noqa: F401
+import json
+from urllib.parse import urlsplit, parse_qs
+
+from surface_assets import source_build
+
+
+def test_remote_voice_moves_to_a_fresh_voice_project_session():
+    from playwright.sync_api import sync_playwright, expect
+    from launcher_web_shell import load_shell_html
+    from launcher_web_app import load_app_js
+    from launcher_web_render import load_render_js
+    with source_build():
+        html = load_shell_html() + load_app_js() + load_render_js()
+    calls, rooms = [], iter(['room1', 'room2'])
+    state = {'room': None}
+
+    def respond(route):
+        url = urlsplit(route.request.url)
+        path, query = url.path, parse_qs(url.query)
+        if path == '/launcher/app':
+            route.fulfill(content_type='text/html', body=html)
+            return
+        calls.append((route.request.method, path, query))
+        body = {}
+        if path == '/launcher/config':
+            body = {'has_password': False, 'host': 'desktop'}
+        elif path == '/chat-sessions/voice-start':
+            state['room'] = next(rooms)
+            body = {'target': 'agent', 'project_id': '대화', 'agent_id': 'agent_001',
+                    'session': {'id': state['room'], 'title': '새 세션', 'updated_at': '2026-12-09T00:00:00Z'}}
+        elif path == '/chat-sessions':
+            if query.get('project_id') == ['대화']:
+                body = {'sessions': [{'id': state['room'], 'title': '새 세션', 'updated_at': '2026-12-09T00:00:00Z'}]}
+            else:
+                body = {'sessions': [{'id': 'sample', 'title': '시스템 대화', 'updated_at': '2026-12-09T00:00:00Z'}]}
+        elif path.startswith('/chat-sessions/') and path.count('/') == 2:
+            body = {'revision': 1, 'messages': [], 'has_older': False, 'turn': None}
+        elif path.endswith('/voice-config'):
+            body = {'provider': 'openai'}
+        elif path.endswith('/voice'):
+            route.fulfill(status=503, content_type='application/json',
+                          body=json.dumps({'detail': '시험에서는 음성 연결을 열지 않습니다.'}))
+            return
+        elif path == '/projects':
+            body = {'projects': []}
+        route.fulfill(content_type='application/json', body=json.dumps(body))
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True, args=['--use-fake-ui-for-media-stream',
+                                                          '--use-fake-device-for-media-stream'])
+        try:
+            page = browser.new_page(viewport={'width': 390, 'height': 844})
+            page.add_init_script("localStorage.setItem('indiebiz_ui_locale','ko');window.WebSocket=class {close(){}};")
+            errors = []
+            page.on('pageerror', lambda error: errors.append(str(error)))
+            page.route('**/*', respond)
+            page.goto('https://remote.test/launcher/app')
+            expect(page.locator('#app')).to_have_class('app on')
+            page.wait_for_load_state('networkidle')  # 부팅이 대화 화면을 다시 그리기 전에 열면 닫힌다
+            page.evaluate('apPickSystem()')
+            voice = page.locator('#apVoice')
+            expect(voice).to_be_visible(timeout=15000)
+            voice.click()
+            expect(page.locator('#apTitle')).to_have_text('대화 · 음성대화')
+            page.wait_for_function("() => apSessionContext && apSessionContext.id === 'room1' && apSessionContext.loaded")
+            expect(page.locator('#apVoiceNotice')).to_have_text('시험에서는 음성 연결을 열지 않습니다.', timeout=15000)
+            config = next(q for m, path, q in calls if path == '/chat-sessions/room1/voice-config')
+            assert config['target'] == ['agent'] and config['project_id'] == ['대화'] and config['agent_id'] == ['agent_001']
+            assert not any(path.startswith('/chat-sessions/sample/voice') for _, path, _ in calls)
+            # 끊긴 뒤 다시 시작하면 또 새 세션
+            voice.click()
+            page.wait_for_function("() => apSessionContext && apSessionContext.id === 'room2'")
+            assert [path for m, path, _ in calls if path == '/chat-sessions/voice-start'] == ['/chat-sessions/voice-start'] * 2
+            assert not errors
+        finally:
+            browser.close()

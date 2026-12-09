@@ -131,5 +131,25 @@
           <button class="btn2" type="button" hidden>다시 시도</button>
         </template>
       </details>
+      <details class="card cockpit-info" id="cpVoice" ontoggle="if(this.open) cpOpenVoice(this)">
+        <summary>음성 대화 모델</summary>
+        <p class="muted" id="cpVoiceNote">PC의 음성대화 설정입니다. 데스크톱 대화창과 이 원격런처의 음성대화가 이 설정을 따릅니다.</p>
+        <p class="muted" id="cpVoicePhoneNote" hidden>이 폰의 음성대화(호출어 대화 포함)에 쓰는 실시간 음성모델입니다. 폰이 자기 키로 직접 연결하고, 키가 없으면 PC의 키를 빌립니다. PC 설정과는 따로입니다.</p>
+        <form>
+          <fieldset disabled>
+            <label><span>음성모델 공급자</span><select class="field" name="provider"></select></label>
+            <label><span>모델</span><select class="field" name="model"><option value="">자동 — 가장 새 모델</option></select></label>
+            <label><span>목소리</span>
+              <select class="field" name="voiceChoice" hidden><option value="">기본 목소리</option></select>
+              <input class="field" name="voice" autocomplete="off" spellcheck="false" placeholder="비워 두면 기본 목소리">
+            </label>
+            <label><span>API 키</span><input class="field" name="api_key" type="password" autocomplete="off" spellcheck="false"></label>
+            <p class="muted" data-key-state></p>
+            <button class="btn2" type="submit">저장</button>
+          </fieldset>
+          <p class="muted" role="status"></p>
+          <button class="btn2" type="button" hidden>다시 시도</button>
+        </form>
+      </details>
     </div>
   </div>

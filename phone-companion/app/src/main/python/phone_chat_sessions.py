@@ -37,7 +37,7 @@ def create_router(project_manager, system_runner, agent_runner, hub_post=None):
             raise HTTPException(404, str(exc)) from exc
 
     from phone_chat_voice import register
-    register(router, store_for, hub_post)
+    register(router, store_for, hub_post, project_manager)
 
     @router.get("")
     def listing(target: str = "system_ai", project_id: str = "", agent_id: str = ""):
@@ -127,4 +127,8 @@ def create_router(project_manager, system_runner, agent_runner, hub_post=None):
                 event[1].set()
         return {"cancelled": matched}
 
-    return router
+    from phone_chat_voice import settings_router
+    outer = APIRouter()
+    outer.include_router(router)
+    outer.include_router(settings_router())  # 조종실 '음성 대화 모델'(/voice-settings)
+    return outer

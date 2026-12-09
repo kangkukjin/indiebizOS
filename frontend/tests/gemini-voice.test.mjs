@@ -1,0 +1,130 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import fs from 'node:fs';
+
+const code = fs.readFileSync(new URL('../surfaces/shared/chat-voice.js', import.meta.url), 'utf8')
+  .split('/* --- ESM export')[0] + '\nthis.createChatVoice = createChatVoice;';
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+function setup({intent = utterance => ({kind:'new', message:utterance})} = {}) {
+  let time = 0, serial = 0, socket, completed = false, rejectModule = true;
+  const timers = new Map(), requests = [], sent = [], phases = [], played = [], tracks = [];
+  class Socket {
+    constructor(url) { this.url = url; this.readyState = 1; socket = this; }
+    send(value) { sent.push(JSON.parse(value)); }
+    close() { this.readyState = 3; }
+  }
+  class Context {
+    sampleRate = 48000; state = 'running'; currentTime = 0; destination = {};
+    audioWorklet = {addModule: async () => { if (rejectModule) throw Error('csp'); }};
+    async resume() {}
+    async close() {}
+    createMediaStreamSource() { return {connect() {}, disconnect() {}}; }
+    createGain() { return {gain:{}, connect() {}}; }
+    createScriptProcessor() { const node = {connect() {}, disconnect() {}}; this.processor = node; return node; }
+    createBuffer(_, length, rate) { const data = new Float32Array(length); return {duration:length / rate, getChannelData:() => data}; }
+    createBufferSource() { return {connect() {}, start(at) { played.push(at); }, stop() {}}; }
+  }
+  const contexts = [];
+  const window = {WebSocket:Socket, addEventListener() {}, removeEventListener() {},
+    AudioContext: function () { const c = new Context(); contexts.push(c); return c; }};
+  const context = {window, WebSocket:Socket, crypto, TextDecoder, Blob, URL, btoa, atob, Date:{now:() => time},
+    document:{hidden:false, addEventListener() {}, removeEventListener() {}},
+    navigator:{mediaDevices:{getUserMedia:async () => {
+      const track = {stopped:false, stop() { this.stopped = true; }}; tracks.push(track); return {getTracks:() => [track]};
+    }}},
+    setTimeout:(fn, ms) => { timers.set(++serial, {fn, at:time + ms}); return serial; }, clearTimeout:id => timers.delete(id)};
+  vm.runInNewContext(code, context);
+  const request = async (path, method, body) => {
+    requests.push({path, method, body});
+    if (path === '/voice-config') return {provider:'gemini'};
+    if (path === '/voice-token') return {provider:'gemini', url:'wss://live.example/ws', token:'auth_tokens/one', model:'gemini-4-live'};
+    if (path === '/voice-intent') return intent(body.utterance);
+    if (path === '/messages') return {turn_id:'clock'};
+    if (path === '/voice-state') return body.turn_id ? {state:completed ? 'completed' : 'running', detail:'오후 세 시'} : {state:'idle'};
+    return {};
+  };
+  const call = context.createChatVoice(request, (phase, message) => phases.push([phase, message]));
+  async function advance(ms) {
+    const end = time + ms;
+    while (true) {
+      const entry = [...timers].sort((a, b) => a[1].at - b[1].at)[0];
+      if (!entry || entry[1].at > end) break;
+      time = entry[1].at; timers.delete(entry[0]); entry[1].fn(); await tick();
+    }
+    time = end; await tick();
+  }
+  const server = message => socket.onmessage({data:new TextEncoder().encode(JSON.stringify(message)).buffer});
+  return {call, requests, sent, phases, played, tracks, contexts, advance, server,
+    socket:() => socket, finish:() => { completed = true; }};
+}
+
+async function connected(env) {
+  void env.call.start();
+  for (let i = 0; i < 10; i++) await env.advance(0);
+  env.socket().onopen();
+  env.server({setupComplete:{}});
+  await env.advance(0);
+}
+
+test('gemini setting opens a WebSocket with the hub token, not WebRTC, and streams 16 kHz PCM', async () => {
+  const env = setup();
+  await connected(env);
+  assert.deepEqual(env.requests.slice(0, 2).map(r => r.path), ['/voice-config', '/voice-token']);
+  assert.equal(env.socket().url, 'wss://live.example/ws?access_token=auth_tokens%2Fone');
+  assert.deepEqual(env.sent[0], {setup:{model:'models/gemini-4-live'}});
+  assert.deepEqual(env.phases.at(-1), ['on', '']);
+  // 0.1 s of 48 kHz input becomes 1600 int16 samples = 3200 bytes.
+  env.contexts[0].processor.onaudioprocess({inputBuffer:{getChannelData:() => new Float32Array(4800).fill(0.5)}});
+  const audio = env.sent.at(-1).realtimeInput.audio;
+  assert.equal(audio.mimeType, 'audio/pcm;rate=16000');
+  assert.equal(Buffer.from(audio.data, 'base64').length, 3200);
+  env.server({serverContent:{modelTurn:{parts:[{inlineData:{data:Buffer.alloc(4800).toString('base64')}}]}}});
+  assert.equal(env.played.length, 1);
+});
+
+test('a gemini delegation sends the user words to the agent, answers the call once, and reports the result later', async () => {
+  const env = setup();
+  await connected(env);
+  env.server({serverContent:{inputTranscription:{text:'안녕'}}});
+  env.server({serverContent:{outputTranscription:{text:'안녕하세요'}}});
+  await env.advance(2000);
+  env.server({serverContent:{inputTranscription:{text:'폰 시각을 '}}});
+  env.server({toolCall:{functionCalls:[{id:'c1', name:'delegate', args:{request:'폰의 현재 시각 확인'}}]}});
+  env.server({serverContent:{inputTranscription:{text:'확인해 줘'}}});  // arrives after the call
+  await env.advance(0); await env.advance(1000);
+  const messages = env.requests.filter(r => r.path === '/messages');
+  assert.deepEqual(messages.map(r => r.body.message), ['폰 시각을 확인해 줘']);
+  const intent = env.requests.find(r => r.path === '/voice-intent');
+  assert.match(intent.body.context, /음성모델이 정리한 요청: 폰의 현재 시각 확인/);
+  const answers = env.sent.filter(m => m.toolResponse);
+  assert.equal(answers.length, 1);
+  assert.deepEqual(answers[0].toolResponse.functionResponses[0].id, 'c1');
+  assert.equal(answers[0].toolResponse.functionResponses[0].response.scheduling, 'SILENT');
+  env.finish(); await env.advance(1500);
+  const notice = env.sent.filter(m => m.clientContent).at(-1);
+  assert.ok(notice.clientContent.turnComplete);
+  assert.match(notice.clientContent.turns[0].parts[0].text, /오후 세 시/);
+  assert.equal(env.sent.filter(m => m.toolResponse).length, 1);
+});
+
+test('an immediate spoken reply answers the pending call instead of starting a new turn', async () => {
+  const env = setup({intent:() => ({kind:'clarify', message:'어느 폰을 말씀하시나요?'})});
+  await connected(env);
+  env.server({serverContent:{inputTranscription:{text:'그거 확인해 줘'}}});
+  env.server({toolCall:{functionCalls:[{id:'c2', name:'delegate', args:{request:'확인'}}]}});
+  await env.advance(0); await env.advance(1000);
+  const answer = env.sent.find(m => m.toolResponse).toolResponse.functionResponses[0];
+  assert.equal(answer.response.scheduling, 'WHEN_IDLE');
+  assert.match(answer.response.result, /어느 폰/);
+  assert.equal(env.sent.filter(m => m.clientContent).length, 0);
+});
+
+test('server close reasons reach the user and release the microphone', async () => {
+  const env = setup();
+  await connected(env);
+  env.socket().onclose({reason:'No matching speaker voice found for name: x'});
+  assert.match(env.phases.at(-1)[1], /No matching speaker voice/);
+  assert.equal(env.tracks[0].stopped, true);
+});

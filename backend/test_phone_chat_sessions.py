@@ -96,6 +96,9 @@ def test_phone_sessions_are_resumable_and_context_isolated(phone, target):
     assert all('separate' not in row['content'] for row in seen[2][1])
     rows = client.get('/chat-sessions/' + a, params=target).json()['messages']
     assert [r['content'] for r in rows] == ['first', 'reply first', 'resume', 'reply resume']
+    assert rows[0]['turn_id'] == rows[1]['turn_id']
+    assert rows[2]['turn_id'] == rows[3]['turn_id']
+    assert rows[0]['turn_id'] and rows[0]['turn_id'] != rows[2]['turn_id']
     assert client.get('/chat-sessions/' + a, params={'target': 'appmaker'}).status_code == 404
 
 

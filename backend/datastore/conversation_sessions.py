@@ -442,6 +442,7 @@ class SessionStore:
                         parsed = parsed.astimezone() if self.table == "conversations" else parsed.replace(tzinfo=timezone.utc)
                     timestamp = parsed.isoformat()
                 messages.append({"id": str(r["id"]), "content": r["content"],
+                    "turn_id": r.get("request_turn_id"),
                     "role": r.get("role", "user" if r.get("from_agent_id") == human else "assistant"),
                     "timestamp": timestamp,
                     "images": json.loads(r["images"]) if r.get("images") else []})

@@ -1120,7 +1120,7 @@ async def switch_execute(switch_id: str, request: Request):
 # 남는 경로 호출은 catch-all 이 census 에 적고 404 — 잔존 UI 가 있으면 거기서 드러난다.
 
 
-def _run_local_harness(message: str, images: list, cancel_check=None):
+def _run_local_harness(message: str, images: list, cancel_check=None, *, voice=False):
     """폰-자아 로컬 하네스 추론 (process_system_ai_message). 폰이 자기 정체성(world_pulse
     폴백=detect_body)으로 추론하고, 모델은 3티어(경량 gemini_http 직접 / 중급·본격 claude_code_remote
     맥 렌트)로 빌리며, IBL 실행은 폰 로컬(빌린 액션만 맥 위임). 실패 시 None."""
@@ -1143,7 +1143,10 @@ def _run_local_harness(message: str, images: list, cancel_check=None):
         history = get_history_for_ai(limit=7)
         save_conversation("user", message, source="phone", images=images_data)
         response_text, _tool_images = process_system_ai_message(
-            message=message, history=history, images=images_data, cancel_check=cancel_check
+            message=message, history=history, images=images_data, cancel_check=cancel_check,
+            extra_role=("폰 대화모드입니다. 최종 답변의 첫 문단에는 사용자가 들어야 할 핵심 결과와 "
+                        "중요한 실패·미확인을 짧은 한국어 문장으로 적으세요. 자세한 자료는 다음 문단에 적으세요."
+                        if voice else "")
         )
         # AI 응답 저장 → 과거 대화 뷰 + 다음 turn 기억의 소스.
         if response_text:

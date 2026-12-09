@@ -22,6 +22,14 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import com.chaquo.python.Python
 import android.graphics.Color
+import android.view.Menu
+import android.view.View
+import android.view.Gravity
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.PopupMenu
+import android.widget.Button
+import com.indiebiz.phoneagent.voice.ConversationAudio
 
 /**
  * indiebizOS 런처 3표면(자율주행/수동/앱)을 폰 안에 띄우는 WebView.
@@ -33,6 +41,12 @@ class LauncherActivity : Activity() {
     private lateinit var web: WebView
     private val handler = Handler(Looper.getMainLooper())
     private var tries = 0
+    private val preferences by lazy { getSharedPreferences("launcher", MODE_PRIVATE) }
+    private var conversation = false
+    private lateinit var voice: ConversationAudio
+    private lateinit var overflow: Button
+    private var switching = false
+    private val launcherUrl get() = Config.LAUNCHER_URL + if (conversation) "?mode=conversation" else ""
 
     /** <input type=file> 결과를 WebView 로 돌려줄 콜백 (공유창고 '파일 올리기' 등). */
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
@@ -40,6 +54,21 @@ class LauncherActivity : Activity() {
     private companion object { const val FILE_CHOOSER_REQUEST = 1001 }
 
     override fun onCreateOptionsMenu(menu: android.view.Menu): Boolean {
+        populateMenu(menu)
+        return true
+    }
+
+    private fun populateMenu(menu: Menu) {
+        menu.add(if (conversation) "노말모드" else "대화모드").setOnMenuItemClickListener {
+            conversation = !conversation
+            preferences.edit().putBoolean("conversation", conversation).apply()
+            voice.detach()
+            applyMode()
+            switching = true
+            tries = 0
+            web.loadUrl(launcherUrl)
+            true
+        }
         menu.add("폴더 읽기 허용").setOnMenuItemClickListener {
             startActivity(Intent(this, FolderReadActivity::class.java))
             true
@@ -50,7 +79,19 @@ class LauncherActivity : Activity() {
                 true
             }
         }
-        return true
+    }
+
+    private fun applyMode() {
+        val flags = WindowManager.LayoutParams.FLAG_FULLSCREEN or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if (conversation) {
+            window.addFlags(flags)
+            actionBar?.hide()
+        } else {
+            window.clearFlags(flags)
+            actionBar?.show()
+        }
+        overflow.visibility = if (conversation || actionBar == null) View.VISIBLE else View.GONE
+        invalidateOptionsMenu()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -64,6 +105,8 @@ class LauncherActivity : Activity() {
         window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or
             android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
 
+        conversation = preferences.getBoolean("conversation", false)
+        voice = ConversationAudio(this)
         surfaceUpdates = SurfaceUpdates(this, "phone", automatic = true)
         web = WebView(this).apply {
             layoutParams = ViewGroup.LayoutParams(
@@ -78,7 +121,15 @@ class LauncherActivity : Activity() {
                 cacheMode = WebSettings.LOAD_DEFAULT
             }
             webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView, url: String?) { surfaceUpdates.pageReady() }
+                override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                    voice.detach()
+                }
+                override fun onPageFinished(view: WebView, url: String?) {
+                    if (url != launcherUrl || view.url != url) return
+                    if (switching) { view.clearHistory(); switching = false }
+                    surfaceUpdates.pageReady()
+                    if (conversation) voice.attach(view)
+                }
                 // 런처 자신(127.0.0.1)만 WebView 안에서. 외부 사이트(즐겨찾기 등)는 시스템 브라우저로
                 // → 런처 SPA 가 안 깨지고 뒤로가기도 정상(외부는 별도 앱).
                 override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
@@ -107,7 +158,7 @@ class LauncherActivity : Activity() {
                     // 백엔드 소켓이 아직 안 떴으면 잠시 후 재시도(메인 프레임만).
                     if (req?.isForMainFrame == true && tries < 30) {
                         tries++
-                        handler.postDelayed({ view.loadUrl(Config.LAUNCHER_URL) }, 400)
+                        handler.postDelayed({ view.loadUrl(launcherUrl) }, 400)
                     }
                 }
             }
@@ -141,8 +192,23 @@ class LauncherActivity : Activity() {
         }
         // 중앙의 세션 요청이 필요한 네이티브 화면을 준비한다. 런처에는 대기 버튼을 두지 않는다.
         surfaceUpdates.bind(web)
-        setContentView(web)
-        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+        val size = (48 * resources.displayMetrics.density).toInt()
+        overflow = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+            text = "⋮"
+            textSize = 22f
+            contentDescription = "앱 메뉴"
+            setTextColor(Color.DKGRAY)
+            setPadding(0,0,0,0)
+            setOnClickListener {
+                PopupMenu(this@LauncherActivity, this).apply { populateMenu(menu); show() }
+            }
+        }
+        setContentView(FrameLayout(this).apply {
+            addView(web)
+            addView(overflow, FrameLayout.LayoutParams(size, size, Gravity.TOP or Gravity.END))
+        })
+        applyMode()
+        if (!conversation && android.os.Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             val preferences = getSharedPreferences("media_setup", MODE_PRIVATE)
             if (!preferences.getBoolean("notification_asked", false)) {
@@ -207,7 +273,7 @@ class LauncherActivity : Activity() {
         } catch (_: Throwable) { false }
 
         if (serving || tries >= 30) {
-            web.loadUrl(Config.LAUNCHER_URL)   // 소켓 지연은 onReceivedError 가 재시도
+            web.loadUrl(launcherUrl)   // 소켓 지연은 onReceivedError 가 재시도
         } else {
             tries++
             handler.postDelayed({ loadWhenReady() }, 300)
@@ -216,9 +282,16 @@ class LauncherActivity : Activity() {
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (web.canGoBack()) web.goBack() else super.onBackPressed()
+        if (!conversation && web.canGoBack()) web.goBack() else super.onBackPressed()
+    }
+    override fun onResume() { super.onResume(); voice.resume() }
+    override fun onPause() { voice.pause(); super.onPause() }
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        if (code == ConversationAudio.MICROPHONE) voice.permissionResult()
     }
     override fun onDestroy() {
+        voice.close()
         surfaceUpdates.close()
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()

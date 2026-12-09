@@ -5,6 +5,7 @@ let apThreads=[]; let apThreadProject=null;
 let apImages=[];
 let apDocuments=[];
 async function apLoad(){
+  if (IS_PHONE && window.phoneConversation?.enabled) { window.phoneConversation.open(); return; }
   try{ await apLoadProjects(); await apLoadSwitches(); apBrowseRoot(); }
   catch(e){
     apShowBrowse();

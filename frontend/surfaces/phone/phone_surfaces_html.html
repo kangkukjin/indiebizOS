@@ -6,3 +6,17 @@
     <button class="surf-tab" id="t-app" onclick="setSurface('app')">
       <span class="em">📱</span><span>앱</span><span class="hint">속도·주권</span></button>
   </div>
+  <style>
+    #phoneVoiceStatus { display: none }
+    .phone-conversation .top, .phone-conversation .surfaces, .phone-conversation .ap-head,
+    .phone-conversation #apSessions, .phone-conversation #apComposer,
+    .phone-conversation #apMsgs > .empty, .phone-conversation #apVoiceControls { display: none !important }
+    .phone-conversation #phoneVoiceStatus {
+      display: block; min-height: 48px; padding: 14px 52px 12px 16px; color: var(--dim); border-bottom: 1px solid var(--line);
+    }
+  </style>
+  <script>
+    if (new URLSearchParams(location.search).get('mode') === 'conversation')
+      document.documentElement.classList.add('phone-conversation');
+  </script>
+  <div id="phoneVoiceStatus" role="status" aria-live="polite">대화를 여는 중…</div>

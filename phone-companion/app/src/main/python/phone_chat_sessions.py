@@ -12,6 +12,7 @@ class SessionRequest(BaseModel):
     message: str = Field(default="", max_length=200000)
     # Android는 Pydantic 1.x: 목록 길이는 max_items로 제한해야 부팅 가능하다.
     images: list[Any] = Field(default_factory=list, max_items=20)
+    voice: bool = False
     title: str = Field(default="새 세션", max_length=120)
 
 
@@ -53,7 +54,8 @@ def create_router(project_manager, system_runner, agent_runner):
         try:
             with scope(binding):
                 if req.target == "system_ai":
-                    system_runner(req.message, req.images, cancel_check=cancel.is_set)
+                    options = {"voice": True} if req.voice else {}
+                    system_runner(req.message, req.images, cancel_check=cancel.is_set, **options)
                 else:
                     from conversation_db import ConversationDB
                     db = ConversationDB(store.path)

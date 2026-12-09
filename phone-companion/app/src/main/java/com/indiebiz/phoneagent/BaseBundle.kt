@@ -17,6 +17,17 @@ object BaseBundle {
     private const val ASSET = "indiebiz_base.zip"
     private const val DIR = "indiebiz_base"
 
+    /**
+     * 링크를 따라가지 않고 지운다. File.deleteRecursively 는 폴더 링크를 따라 들어가 대상의 내용을
+     * 지운다 — 부팅이 filesDir/secrets 를 가리키게 놓은 링크 때문에 Gmail 토큰이 지워졌다(2026-12-10).
+     */
+    private fun deleteTree(f: File) {
+        if (java.nio.file.Files.isDirectory(f.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            f.listFiles()?.forEach { deleteTree(it) }
+        }
+        f.delete()
+    }
+
     fun ensure(ctx: Context): String {
         val target = File(ctx.filesDir, DIR)
         val marker = File(target, ".version")
@@ -29,7 +40,7 @@ object BaseBundle {
             return target.absolutePath
         }
 
-        if (target.exists()) target.deleteRecursively()
+        if (target.exists()) deleteTree(target)
         target.mkdirs()
         val canonicalRoot = target.canonicalPath + File.separator
 

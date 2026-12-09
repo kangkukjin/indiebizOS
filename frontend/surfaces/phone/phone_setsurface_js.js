@@ -38,7 +38,8 @@ window.phoneConversation = (() => {
     const id = selected;
     const request = (path, method, body) => {
       if (!apSessionLive(s,id)) throw Error('대화가 변경되었습니다.');
-      if (path === '/steer') return Promise.resolve({accepted:false, reason:'폰에서는 실행 중인 작업을 수정할 수 없어요.'});
+      // 폰 실행자는 진행 중 수정을 받지 않는다 — 고친 요청은 지금 작업이 끝나면 이어서 맡긴다.
+      if (path === '/steer') return Promise.resolve({accepted:false, after_turn:true});
       return apSessionRequest(s,'/'+encodeURIComponent(id)+path,method,
         path === '/messages' ? {...body,voice:true} : body);
     };

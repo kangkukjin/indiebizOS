@@ -73,7 +73,7 @@ tool_json:
           description: '날짜 범위 (예: ''2010:2022'')'
         per_page:
           type: integer
-          description: 페이지당 결과 수 (기본 50)
-          default: 50
+          description: 페이지당 결과 수 (기본 1000 — 한 나라 전 연도가 한 번에 온다)
+          default: 1000
       required:
       - indicator

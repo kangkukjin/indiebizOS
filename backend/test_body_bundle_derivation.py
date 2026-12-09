@@ -194,3 +194,41 @@ def test_retired_world_material_is_archived_without_runtime_registration():
     assert not {"cognition/catalog_recall", "datastore/world_recall_store",
                 "datastore/knowledge_catalog", "datastore/knowledge_graph",
                 "cognition/world_context", "base/selfbuild_gate"} & set(manifest["engine_modules"])
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 몸-가이드 파생 (2026-12-09) — 폰 에이전트가 가이드 없이 돌던 것을, 이 몸이 부를 수 있는
+# 액션을 가르치는 가이드만 싣는 것으로 닫았다. PC 일을 가르치는 가이드는 빠져야 하고,
+# 판정이 틀리는 것은 프로파일의 예외 선언으로만 바뀐다.
+# ─────────────────────────────────────────────────────────────────────────────
+
+def test_body_guides_keep_what_this_body_can_call(bbb, tmp_path, monkeypatch):
+    import yaml
+    data = tmp_path / "data"
+    (data / "guides" / "examples").mkdir(parents=True)
+    (data / "bodies").mkdir(parents=True)
+    (data / "ibl_nodes.yaml").write_text(yaml.safe_dump({"nodes": {
+        "sense": {"actions": {"restaurant": {}, "weather": {}}},
+        "self": {"actions": {"slide": {}, "deck": {}, "health": {}, "script": {}}}}}), encoding="utf-8")
+    (data / "phone_manifest.json").write_text(json.dumps({"runnable_actions": [
+        "sense:restaurant", "sense:weather", "self:health"]}), encoding="utf-8")
+    guides = {"food.md": "[sense:restaurant] 뒤 [sense:weather], 예시는 examples/food.json",
+              "slides.md": "[self:slide] 로 만들고 [self:deck] 으로 묶고 [sense:weather]",
+              "health.md": "[self:health] 기록, 차트는 [self:script] [self:deck]",
+              "plain.md": "액션을 부르지 않는 글"}
+    for name, text in guides.items():
+        (data / "guides" / name).write_text(text, encoding="utf-8")
+    (data / "guides" / "examples" / "food.json").write_text("{}", encoding="utf-8")
+    (data / "guides" / "examples" / "other.json").write_text("{}", encoding="utf-8")
+    (data / "guide_db.json").write_text(json.dumps({"description": "d", "driver_components": {},
+        "guides": [{"file": n, "id": n} for n in guides]}), encoding="utf-8")
+    (data / "bodies" / "fake.json").write_text(json.dumps({
+        "guide_include": {"health.md": "주제가 이 몸에 있음"}}), encoding="utf-8")
+    monkeypatch.setattr(bbb, "ROOT", tmp_path)
+    monkeypatch.setattr(bbb, "BODIES", data / "bodies")
+
+    out, path = bbb.derive_guides("fake")
+    assert [g["file"] for g in out["guides"]] == ["food.md", "health.md", "plain.md"]
+    assert "slides.md" in out["_dropped"] and "1/3" in out["_dropped"]["slides.md"]
+    assert out["_files"] == ["food.md", "health.md", "plain.md", "examples/food.json"]
+    assert json.loads(path.read_text(encoding="utf-8"))["guides"] == out["guides"]

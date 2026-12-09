@@ -1669,13 +1669,13 @@ nodes:
         side_effect: false
         exempt: 출발/도착 좌표 쌍 필요
         description: 길찾기 — mode=driving(기본 카카오 자동차)/transit(ODsay 도시내 대중교통). 환승·도보·시간 비교는 transit items를 table로.
-        target_description: origin/destination=장소명 또는 '경도,위도'. mode=driving 기존 자동차 경로 / transit 도시내 대중교통 items(duration_min,walking_distance_m,fare_krw,transfer_count,segments). ODSAY_API_KEY 필요, 장소명 해소에는 KAKAO_REST_API_KEY도 필요. transit은 실시간 도착·시각 지정·도시간 완전 경로 미지원(부분 경로 신고). 자동차 옵션 waypoints/avoid/priority는 transit에서 거절.
+        target_description: origin/destination=장소명 또는 '경도,위도'. mode=driving 기존 자동차 경로 / transit 대중교통 items(duration_min,walking_distance_m,fare_krw,transfer_count,segments). 도시간은 기차·버스 구간에 터미널 연결을 이어 붙인 완전 경로(kind:intercity, legs). ODSAY_API_KEY 필요, 장소명 해소에는 KAKAO_REST_API_KEY도 필요. transit은 실시간 도착·시각 지정·출발 대기 미포함. 자동차 옵션 waypoints/avoid/priority는 transit에서 거절.
         params:
           mode: string
         group: places
         router: handler
         tool: kakao_navigation
-        implementation: handler.py 자동차 경로 또는 transit_routes.py ODsay v1.8 도시내 경로. 도시간 응답은 incomplete_route.
+        implementation: handler.py 자동차 경로 또는 transit_routes.py ODsay v1.8 경로. 도시간 응답은 터미널까지/부터 도시내 경로를 따로 찾아 이어 붙이고, 연결을 못 찾으면 incomplete_route.
         target_key: destination
         keywords:
         - 길찾기
@@ -2703,8 +2703,8 @@ nodes:
               - queries
         lands_on: hub
         path_audited:
-          at: '2026-12-08'
-          impl: 21e9429e5426a696
+          at: '2026-12-09'
+          impl: 86bfb332713ad3ea
         aliases:
           limit:
           - count
@@ -2822,8 +2822,8 @@ nodes:
               items: List<Record>
         lands_on: hub
         path_audited:
-          at: '2026-12-08'
-          impl: 21e9429e5426a696
+          at: '2026-12-09'
+          impl: 86bfb332713ad3ea
         returns: items
         side_effect: false
         fixture: '[sense:crawl]{url: "https://example.com"}'

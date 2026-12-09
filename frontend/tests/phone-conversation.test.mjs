@@ -7,8 +7,8 @@ const src = name => fs.readFileSync(new URL('../surfaces/'+name,import.meta.url)
 const code = src('shared/chat-voice.js').split('/* --- ESM export')[0] + src('phone/phone_setsurface_js.js');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-function setup() {
-  let time = 0, serial = 0, attach, channel, completed = false, opened = 0;
+function setup(intents = []) {
+  let time = 0, serial = 0, attach, channel, completed = false, opened = 0, turns = 0;
   const timers = new Map(), commands = [], requests = [], packets = [], tracks = [];
   const session = {id:'selected',loaded:true};
   const document = {documentElement:{classList:{contains:()=>true}}, getElementById:()=>({}),
@@ -38,9 +38,10 @@ function setup() {
       assert.equal(s,session);assert.ok(path.startsWith('/selected/'));
       requests.push({path,method,body});
       if(path.endsWith('/voice'))return {sdp:'answer'};
-      if(path.endsWith('/voice-intent'))return {kind:'new',message:body.utterance};
-      if(path.endsWith('/messages'))return {turn_id:'clock'};
-      if(path.endsWith('/voice-state'))return body.turn_id?{state:completed?'completed':'running',detail:'오후 세 시'}:{state:'idle'};
+      if(path.endsWith('/voice-intent'))return {kind:intents.shift()||'new',message:body.utterance};
+      if(path.endsWith('/messages')){turns++;return {turn_id:turns===1?'clock':'turn'+turns};}
+      if(path.endsWith('/voice-state'))return body.turn_id?{state:completed?'completed':'running',detail:'오후 세 시'}
+        :(turns && !completed?{state:'running',turn_id:'clock'}:{state:'idle'});
       return {};
     },Date:{now:()=>time},setTimeout:(fn,ms)=>{timers.set(++serial,{fn,at:time+ms});return serial;},clearTimeout:id=>timers.delete(id)
   });
@@ -90,4 +91,25 @@ test('pause releases WebRTC capture and resume returns to wake detection',async(
   const {commands,tracks,native,server}=setup();
   native('detected');await tick();await tick();server('session.started');native('pause');
   assert.equal(tracks[0].stopped,true);native('resume');assert.equal(commands.at(-1).op,'wake');
+});
+
+test('a correction is never dropped: queued while the phone runs a task, sent as new once it ends',async()=>{
+  const {requests,native,server,speech,advance,finish}=setup(['new','steer','steer']);
+  native('detected');await tick();await tick();server('session.started');
+  speech('input','부산 중국집 알려줘',0);
+  server('session.delegation.created',{delegation:{id:'d1',target:'client'},offset_ms:120});
+  await advance(1500);
+  speech('input','아니 부산이 아니라 오송',2000);
+  server('session.delegation.created',{delegation:{id:'d2',target:'client'},offset_ms:2120});
+  await advance(3000);
+  const sent=()=>requests.filter(r=>r.path.endsWith('/messages')).map(r=>r.body.message);
+  assert.deepEqual(sent(),['부산 중국집 알려줘']);  // 폰은 진행 중 수정을 못 받는다 — 기다린다
+  assert.equal(requests.filter(r=>r.path.endsWith('/steer')).length,0);
+  finish();await advance(3000);
+  assert.deepEqual(sent(),['부산 중국집 알려줘','아니 부산이 아니라 오송']);
+  // 앞 작업이 끝난 뒤의 정정은 곧바로 새 요청
+  speech('input','오송 제2산단 근처로',9000);
+  server('session.delegation.created',{delegation:{id:'d3',target:'client'},offset_ms:9120});
+  await advance(1500);
+  assert.deepEqual(sent().at(-1),'오송 제2산단 근처로');
 });

@@ -233,6 +233,7 @@ def test_transit_normalization_retains_segments():
 
 @pytest.mark.parametrize('payload,kind', [
     ({'error': {'code': -99}}, 'no_route'), ({'error': {'code': 500}}, 'provider_error'),
+    ({'error': [{'code': '429', 'message': 'Daily quota exceeded'}]}, 'rate_limited'),
     ({}, 'invalid_response'), ([], 'invalid_response'),
     ({'result': {'searchType': 0, 'path': []}}, 'no_route'),
     ({'result': {'searchType': 1, 'path': [{'info': {'totalTime': 60}}]}}, 'incomplete_route'),
@@ -322,3 +323,59 @@ def test_sheet_structural_rejection(workbook, kind):
 if __name__ == '__main__':
     import sys
     raise SystemExit(pytest.main([__file__, *sys.argv[1:]]))
+
+
+def intercity():
+    return {'result': {'searchType': 1, 'path': [
+        {'pathType': 11, 'info': {'totalTime': 41, 'totalPayment': 16900, 'firstStartStation': '서울', 'lastEndStation': '오송'},
+         'subPath': [{'trafficType': 4, 'sectionTime': 41, 'startX': 126.9707, 'startY': 37.5545,
+                      'endX': 127.3276, 'endY': 36.6201}]},
+        {'pathType': 12, 'info': {'totalTime': 90, 'totalPayment': 9000, 'firstStartStation': '남부터미널', 'lastEndStation': '세종'},
+         'subPath': [{'trafficType': 5, 'sectionTime': 90, 'startX': 127.0156, 'startY': 37.4850,
+                      'endX': 127.2890, 'endY': 36.4800}]}]}}
+
+
+def test_intercity_route_is_joined_to_its_terminals(monkeypatch):
+    mod = load('transit_routes', 'location-services')
+    monkeypatch.setattr(mod, 'check_api_key', lambda s: (True, ''))
+    calls = []
+
+    def search(sx, sy, ex, ey):
+        calls.append((sx, sy, ex, ey))
+        if len(calls) == 1:
+            return intercity()
+        if (sx, sy) == (126.9707, 37.5541):              # 출발지 → 서울역 터미널: 700m 이내
+            return {'error': {'code': '-98', 'msg': '700m 이내'}} if ex == 126.9707 else urban()
+        return urban()                                    # 터미널 → 목적지: 도시 안 경로
+    monkeypatch.setattr(mod, '_search', search)
+    out = mod.route({'origin': '126.9707,37.5541', 'destination': '127.30,36.60'}, lambda _: None)
+    assert out['success'] and out['items'][0]['complete'] and out['items'][0]['kind'] == 'intercity'
+    best = out['items'][0]
+    assert best['board'] == '서울' and best['legs']['access_min'] == 1 and best['legs']['egress_min'] == 40
+    assert best['duration_min'] == 1 + 41 + 40 and best['fare_krw'] == 16900 + 1550
+    assert best['segments'][0]['estimated'] and best['segments'][1]['trafficType'] == 4
+    assert '대기' in out['note'] and len(calls) == 1 + 4 == len(set(calls))   # 터미널 연결마다 한 번씩
+
+
+def test_intercity_without_terminal_links_stays_an_honest_partial(monkeypatch):
+    mod = load('transit_routes', 'location-services')
+    monkeypatch.setattr(mod, 'check_api_key', lambda s: (True, ''))
+    answers = iter([intercity()])
+    monkeypatch.setattr(mod, '_search', lambda *a: next(answers, {'error': {'code': 500}}))
+    out = mod.route({'origin': '126.97,37.55', 'destination': '127.30,36.60'}, lambda _: None)
+    assert not out['success'] and out['error_type'] == 'incomplete_route' and out['rejected']
+    assert all(not row['complete'] for row in out['items'])
+
+
+def test_intercity_candidates_weigh_the_trip_to_the_terminal(monkeypatch):
+    mod = load('transit_routes', 'location-services')
+    monkeypatch.setattr(mod, 'check_api_key', lambda s: (True, ''))
+    far = [{'pathType': 11, 'info': {'totalTime': 35 + k, 'totalPayment': 15000, 'firstStartStation': f'먼역{k}'},
+            'subPath': [{'trafficType': 4, 'startX': 127.10 + k / 100, 'startY': 37.48, 'endX': 127.3276, 'endY': 36.6201}]}
+           for k in range(5)]
+    near = {'pathType': 11, 'info': {'totalTime': 41, 'totalPayment': 16900, 'firstStartStation': '서울'},
+            'subPath': [{'trafficType': 4, 'startX': 126.9707, 'startY': 37.5545, 'endX': 127.3276, 'endY': 36.6201}]}
+    answers = iter([{'result': {'searchType': 1, 'path': far + [near]}}])
+    monkeypatch.setattr(mod, '_search', lambda *a: next(answers, urban()))
+    out = mod.route({'origin': '126.9707,37.5541', 'destination': '127.33,36.62'}, lambda _: None)
+    assert out['success'] and '서울' in [r['board'] for r in out['items']]

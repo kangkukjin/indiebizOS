@@ -27,6 +27,7 @@ import ast
 import json
 import sys
 import fnmatch
+import re
 from pathlib import Path
 from iblbuild_common import atomic_write_text
 
@@ -215,6 +216,59 @@ def derive_nodes_registry(body):
     return kept, path
 
 
+_ACTION_REF = re.compile(r"\[([a-z_]+:[a-z_]+)\]")
+
+
+def derive_guides(body):
+    """몸-가이드 파생 — 가이드 목록(guide_db)에서 이 몸이 쓸 수 있는 가이드만 남긴다.
+
+    판정 = 가이드 본문이 부르는 IBL 액션(사전에 있는 이름만 셈) 가운데 절반 이상이 이 몸의
+    어휘에 있으면 싣는다. 액션을 하나도 부르지 않는 가이드도 싣는다(몸에 매인 근거가 없다).
+    절반 미만이면 그 가이드는 다른 몸(PC)의 일을 가르치는 것이라 싣지 않는다 — 폰 에이전트가
+    없는 낱말을 배워 헛호출하지 않게. 판정이 틀리는 것은 프로파일의 guide_include /
+    guide_exclude 에 사유와 함께 적는다(손-리스트가 아니라 예외 선언).
+    출력: data/bodies/<body>.guides.json — 폰 번들의 data/guide_db.json 이 된다(build.gradle).
+    """
+    import yaml
+    profile = json.loads((BODIES / f"{body}.json").read_text(encoding="utf-8"))
+    include = profile.get("guide_include") or {}
+    exclude = profile.get("guide_exclude") or {}
+    full = yaml.safe_load((ROOT / "data" / "ibl_nodes.yaml").read_text(encoding="utf-8"))
+    every = {f"{n}:{a}" for n, c in (full.get("nodes") or {}).items() for a in ((c or {}).get("actions") or {})}
+    manifest = json.loads((ROOT / "data" / "phone_manifest.json").read_text(encoding="utf-8"))
+    mine = set(manifest.get("runnable_actions") or [])
+    # 추적되는 목록만 본다 — guide_db.local.json(개인 가이드)은 저장소 밖이라 번들에 싣지 않는다.
+    catalog = json.loads((ROOT / "data" / "guide_db.json").read_text(encoding="utf-8"))
+    guides_dir = ROOT / "data" / "guides"
+    kept, dropped = [], {}
+    for entry in catalog.get("guides") or []:
+        name = entry["file"]
+        path = guides_dir / name
+        if not path.exists():
+            dropped[name] = "파일 없음"
+            continue
+        named = {m for m in _ACTION_REF.findall(path.read_text(encoding="utf-8")) if m in every}
+        here = named & mine
+        if name in exclude:
+            dropped[name] = f"guide_exclude: {exclude[name]}"
+        elif name in include or not named or len(here) * 2 >= len(named):
+            kept.append(entry)
+        else:
+            dropped[name] = f"이 몸에 없는 액션을 주로 가르침 ({len(here)}/{len(named)}: " \
+                            f"{', '.join(sorted(named - mine)[:4])})"
+    files = {e["file"] for e in kept}
+    texts = "\n".join((guides_dir / f).read_text(encoding="utf-8") for f in sorted(files))
+    examples = sorted(p.relative_to(guides_dir).as_posix() for p in (guides_dir / "examples").glob("*")
+                      if p.is_file() and p.relative_to(guides_dir).as_posix() in texts)
+    out = {"description": catalog.get("description", ""),
+           "_doc": f"build_body_bundle.py 가 data/guide_db.json 에서 {body} 몸의 가이드만 파생. 직접 편집 금지.",
+           "_body": body, "guides": kept, "driver_components": catalog.get("driver_components") or {},
+           "_files": sorted(files) + examples, "_dropped": dropped}
+    path = BODIES / f"{body}.guides.json"
+    atomic_write_text(path, json.dumps(out, ensure_ascii=False, indent=2))
+    return out, path
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     check = "--check" in sys.argv
@@ -240,6 +294,10 @@ def main():
     atomic_write_text(out_path, json.dumps(derived, ensure_ascii=False, indent=2))
     kept, npath = derive_nodes_registry(body)
     print(f"✓ {npath.relative_to(ROOT)} 파생: 몸-사전 {kept}개 어휘 (남의 어휘 미탑재)")
+    guides, gpath = derive_guides(body)
+    print(f"✓ {gpath.relative_to(ROOT)} 파생: 가이드 {len(guides['guides'])}개 탑재 / {len(guides['_dropped'])}개 제외")
+    for name, why in guides["_dropped"].items():
+        print(f"    guide 제외  {name:28s} {why}")
     c = derived["counts"]
     print(f"✓ {out_path.relative_to(ROOT)} 파생: 엔진 {c['engine']} / blocklist {c['blocklist']} / 전체 {c['total']}"
           f"  (글롭 제외 규칙 {derived['blocklist_globs']} — 전개하지 않음)")

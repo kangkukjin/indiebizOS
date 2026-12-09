@@ -168,3 +168,18 @@ def test_gemini_sdk_final_config_is_checked_before_client_call():
     p.request_limits = {'bytes': 1}
     with pytest.raises(InputTooLarge):
         GeminiProvider._create_stream_with_retry(p, [{'text': '가'}], {'system_instruction': '정책'})
+
+
+def test_tool_result_preview_scales_with_the_calling_models_window():
+    """100만 토큰 모델에게도 1.2만 자만 보여 줘 식당 30곳 중 11곳만 보이던 일(2026-12-09)."""
+    from types import SimpleNamespace
+    from model_context import active_window
+    from model_result_view import display_policy
+    assert display_policy()["prose_chars"] == 12000                      # 창을 모르는 호출 = 정책 하한
+    with active_window(SimpleNamespace(context_window_tokens=1_000_000)):
+        assert display_policy()["prose_chars"] == 50000
+    with active_window(SimpleNamespace(context_window_tokens=10_000_000)):
+        assert display_policy()["prose_chars"] == 60000                  # read_result 한 쪽을 넘지 않는다
+    with active_window(SimpleNamespace(context_window_tokens=128_000)):
+        assert display_policy()["prose_chars"] == 12000                  # 작은 창은 하한 그대로
+    assert display_policy()["prose_chars"] == 12000

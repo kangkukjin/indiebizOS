@@ -5,8 +5,10 @@ function createChatVoice(request, changed, observer = {}) {
   let closed = false, ready = false, timer, handshakeTimer, transport = null, stream;
   let pending = Promise.resolve(), consumed = -1;
   const fragments = [], seen = new Set(), delegations = new Set(), watching = new Map();
+  // 실행 중인 작업이 끝나면 맡길 요청(정정·새 요청). 버리지 않고 순서대로 넘긴다.
+  const queued = [];
   let dispatches = 0;
-  const busy = () => observer.busy?.(dispatches > 0 || watching.size > 0);
+  const busy = () => observer.busy?.(dispatches > 0 || watching.size > 0 || queued.length > 0);
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
   function stop(error = '') {
@@ -42,6 +44,15 @@ function createChatVoice(request, changed, observer = {}) {
     say(id, '작업 상태: ' + (states[status.state] || status.state) +
       (chars.length ? '. 방금 받은 자료의 확인된 핵심만 한 문장으로 알려주세요.' : '. 추가로 확인한 결과는 없습니다.'));
   }
+  async function submit(id, message) {
+    const result = await request('/messages','POST',{message,request_id:'voice-'+id});
+    watching.set(result.turn_id,id);
+    data(id,'에이전트가 작업을 접수했다. 실행 결과는 아직 없다.');
+  }
+  function enqueue(id, message) {
+    queued.push({id, message}); busy();
+    data(id,'지금 실행 중인 작업이 끝나면 이 요청을 이어서 에이전트에게 맡긴다. 아직 접수 전이고 결과도 없다.');
+  }
   async function poll() {
     for (const [turn, id] of watching) {
       const status = await request('/voice-state', 'GET', {turn_id:turn});
@@ -49,6 +60,15 @@ function createChatVoice(request, changed, observer = {}) {
       if (status.state !== 'running') {
         watching.delete(turn);
         tellResult(id, status);
+        busy();
+      }
+    }
+    if (queued.length && !closed) {
+      const state = await request('/voice-state', 'GET', {});
+      if (closed) return;
+      if (state.state !== 'running') {
+        const next = queued.shift();
+        await submit(next.id, next.message);
         busy();
       }
     }
@@ -97,17 +117,18 @@ function createChatVoice(request, changed, observer = {}) {
       tellResult(id,status); return;
     }
     if (decision.kind === 'clarify') { say(id, Array.from(decision.message).slice(0,100).join('')); return; }
-    if (decision.kind === 'new') {
-      if (turn) { say(id,'이 대화에서 다른 작업을 수행 중입니다. 새 작업을 시작하려면 새 대화를 열어 주세요.'); return; }
-      const result = await request('/messages','POST',{message:decision.message,request_id:'voice-'+id});
-      watching.set(result.turn_id,id);
-      data(id,'에이전트가 작업을 접수했다. 실행 결과는 아직 없다.');
+    // 끝난 작업에 대한 정정은 새 요청이다. 실행 중이면 끝나는 대로 이어서 맡긴다 — 어느 쪽도 버리지 않는다.
+    if (decision.kind === 'new' || (decision.kind === 'steer' && !turn)) {
+      if (turn || queued.length) enqueue(id, decision.message);
+      else await submit(id, decision.message);
     } else if (!turn) {
-      say(id,'변경할 실행 중인 작업이 없습니다.');
+      say(id,'중단할 실행 중인 작업이 없습니다.');
     } else if (decision.kind === 'steer') {
       const receipt = await request('/steer','POST',{message:decision.message,turn_id:turn,request_id:id});
       if (receipt.accepted && !watching.has(turn)) watching.set(turn,id);
-      say(id,receipt.accepted ? '추가 지시를 접수했습니다. 반영은 아직 확인되지 않았습니다.' : (receipt.reason || '추가 지시를 접수하지 못했습니다.'));
+      if (receipt.accepted) say(id,'추가 지시를 접수했습니다. 반영은 아직 확인되지 않았습니다.');
+      else if (receipt.after_turn) enqueue(id, decision.message);
+      else say(id,receipt.reason || '추가 지시를 접수하지 못했습니다.');
     } else if (decision.kind === 'cancel') {
       const result = await request('/cancel','POST',{turn_id:turn});
       say(id,result.cancelled ? '작업에 중단을 요청했습니다.' : '대상 작업이 이미 끝났습니다.');

@@ -24,9 +24,11 @@ PROVIDERS = {
 }
 TIERS = {
     "/system-ai": ("system_ai_config.json", "deepseek-v4-pro"),
-    "/midtier-ai": ("midtier_ai_config.json", "deepseek-v4-flash"),
-    "/lightweight-ai": ("lightweight_ai_config.json", "deepseek-v4-flash"),
+    "/midtier-ai": ("midtier_ai_config.json", "deepseek-flash"),
+    "/lightweight-ai": ("lightweight_ai_config.json", "deepseek-flash"),
 }
+# 공급자가 내린 모델 이름 → 이어받는 이름. 부팅 때 살아 있는 설정과 저장된 선택 모두 옮긴다.
+RETIRED_MODELS = {"deepseek-v4-flash": "deepseek-flash"}
 # 생성 모델이 아닌 것(음성 합성·이미지·음악·로봇·검색 대행 등)은 대화 두뇌 제안에서 뺀다.
 _NOT_CHAT = ("tts", "image", "banana", "robotics", "computer-use", "transcribe", "lyria",
              "research", "antigravity", "customtools", "embedding")
@@ -139,6 +141,7 @@ def restore() -> list:
     for endpoint, (name, _) in TIERS.items():
         saved = _read(_saved_dir() / name)
         provider, model = saved.get("provider"), str(saved.get("model") or "").strip()
+        model = RETIRED_MODELS.get(model, model)
         if provider not in PROVIDERS or not model:
             continue
         current = _config(endpoint)

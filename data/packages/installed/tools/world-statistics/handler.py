@@ -95,12 +95,15 @@ def _wb_aggregate_codes():
     return _WB_AGGREGATES
 
 
+_WB_FULL_FETCH_MAX = 20000   # 전체 국가×전 연도도 이 안에 든다(약 266개국×66년)
+
+
 def _fetch_world_bank_data(tool_input: dict) -> str:
     """World Bank API를 사용하여 국가별 지표 데이터를 가져옵니다."""
     indicator = _resolve_wb_indicator(tool_input.get("indicator"))
     country = _resolve_wb_country(tool_input.get("country", "all"))
     date = tool_input.get("date")
-    per_page = tool_input.get("per_page", 50)
+    per_page = tool_input.get("per_page", 1000)   # 한 나라 전 연도(60여 행)를 한 번에
 
     # API URL 구성
     # 예: http://api.worldbank.org/v2/country/KOR/indicator/NY.GDP.MKTP.CD?format=json&date=2010:2022
@@ -125,6 +128,17 @@ def _fetch_world_bank_data(tool_input: dict) -> str:
 
         meta = data[0] if isinstance(data[0], dict) else {}
         data_list = data[1]
+        # 호출자가 per_page 를 정하지 않았는데 원천이 더 가졌으면 한 번에 다 받는다 — 한국 GDP 는
+        # 66년인데 기본 50건만 받아 '불완전'으로 실패하던 것(2026-12-09 폰 전수 실측).
+        total = meta.get("total")
+        if ("per_page" not in tool_input and isinstance(total, int)
+                and len(data_list) < total <= _WB_FULL_FETCH_MAX):
+            more = requests.get(url, params={**params, "per_page": total}, timeout=20)
+            more.raise_for_status()
+            full = more.json()
+            if isinstance(full, list) and len(full) >= 2 and full[1]:
+                meta = full[0] if isinstance(full[0], dict) else meta
+                data_list = full[1]
 
         indicator_name = data_list[0].get("indicator", {}).get("value", indicator)
         # 여러 국가(all·세미콜론 목록)면 행마다 국가를 실어야 순위·비교가 가능하다

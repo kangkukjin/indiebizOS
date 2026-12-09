@@ -137,3 +137,48 @@ def test_batch_partial_crosses_ibl_and_failed_query_can_be_retried(web, monkeypa
     retry = web._batch_search({'queries': [e['query'] for e in partial['errors']]}, 'ddgs_search', 'ddg', None)
     assert [r['title'] for r in partial['items'] + retry['items']] == ['ok', 'bad']
     assert calls == ['ok', 'bad', 'bad']
+
+
+
+
+def test_ddg_search_reads_the_html_page_on_a_body_without_ddgs(monkeypatch):
+    """폰(Chaquopy)엔 ddgs(네이티브 primp 의존)가 없다 — 그 몸에선 DuckDuckGo HTML 페이지를 직접 읽는다(2026-12-09)."""
+    import requests
+    path = Path(__file__).resolve().parents[1] / 'data/packages/installed/tools/web/tool_ddgs_search.py'
+    spec = importlib.util.spec_from_file_location('ddg_without_lib', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, 'DDGS', None)
+    page = ('<div class="result results_links result--ad"><a class="result__a" href="https://ad.test">광고</a></div>'
+            '<div class="result results_links"><a class="result__a" '
+            'href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fa.test%2Fx&rut=1">가 제목</a>'
+            '<a class="result__snippet">가 요약</a></div>'
+            '<div class="result results_links"><a class="result__a" href="https://b.test">나 제목</a></div>')
+    sent = []
+    monkeypatch.setattr(requests, 'post', lambda url, **kw: sent.append((url, kw['data'])) or
+                        SimpleNamespace(status_code=200, text=page))
+    out = json.loads(module.search_web('오송 KTX', 5, 'kr-kr'))
+    assert sent == [('https://html.duckduckgo.com/html/', {'q': '오송 KTX', 'kl': 'kr-kr'})]
+    assert out['success'] is True and out['provider'] == 'duckduckgo_html' and out['backend'] == 'html'
+    assert out['items'] == [{'title': '가 제목', 'meta': '', 'summary': '가 요약', 'url': 'https://a.test/x'},
+                            {'title': '나 제목', 'meta': '', 'summary': '', 'url': 'https://b.test'}]
+    monkeypatch.setattr(requests, 'post', lambda url, **kw: SimpleNamespace(status_code=200, text='<html></html>'))
+    blocked = json.loads(module.search_web('x', 5, 'kr-kr'))
+    assert blocked['success'] is False and blocked['code'] == 'SOURCE_BLOCKED'
+
+
+def test_blocked_ddg_search_is_answered_by_naver_and_says_so(web, monkeypatch):
+    """DuckDuckGo 가 폰을 봇 확인(202)으로 돌려보내면 포기하지 않고 네이버로 찾되, 바뀐 원천을 결과에 적는다."""
+    calls = []
+
+    def inner(tool_input, ctx):
+        calls.append((ctx.tool_name, tool_input))
+        if ctx.tool_name == 'ddgs_search':
+            return json.dumps({'success': False, 'code': 'SOURCE_BLOCKED', 'error': '검색 실패: HTTP 202'})
+        return json.dumps({'success': True, 'items': [{'title': '네이버 결과'}]})
+    monkeypatch.setattr(web, 'execute', inner)
+    out = json.loads(web._execute({'query': '오송 KTX', 'limit': 3}, SimpleNamespace(tool_name='search', project_path='.')))
+    assert [c[0] for c in calls] == ['ddgs_search', 'naver_search']
+    assert calls[1][1] == {'query': '오송 KTX', 'limit': 3}
+    assert out['items'] == [{'title': '네이버 결과'}]
+    assert out['source_fallback']['used'] == 'naver' and '네이버' in out['message']

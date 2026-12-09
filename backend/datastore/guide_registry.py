@@ -337,6 +337,8 @@ def callable_control_briefs(names) -> list:
     wanted = set(names)
     if not wanted:
         return []
+    if not (DATA_PATH / "guide_db.json").exists():
+        return []   # 가이드를 싣지 않는 몸(폰) — 읽을 연결이 없는 것은 오류가 아니다
     try:
         catalog = read_guide_catalog(DATA_PATH / "guide_db.json")
         owners = {}

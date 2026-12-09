@@ -47,20 +47,12 @@ def _init_base(base_path):
     os.makedirs(_userdata, exist_ok=True)
     os.environ["INDIEBIZ_USERDATA"] = _userdata
 
-    # #4 API 키 주입: filesDir/secrets/keys.json (BaseBundle 가 안 지우는 sibling,
-    # app-private, APK 밖, git 밖). 핸들러가 os.environ 우선 조회하므로 그대로 동작.
-    # 프로비저닝=phone-companion/scripts/provision_phone_keys.py (정본 .env 부분집합 adb 푸시).
+    # #4 비밀값: filesDir/secrets(APK 밖·git 밖·업데이트에도 남음) — API 키와 Gmail OAuth (phone_secrets).
     try:
-        secrets_path = os.path.join(os.path.dirname(base_path), "secrets", "keys.json")
-        if os.path.exists(secrets_path):
-            with open(secrets_path, "r", encoding="utf-8") as f:
-                _keys = json.load(f) or {}
-            for k, v in _keys.items():
-                if v and not os.environ.get(k):
-                    os.environ[k] = str(v)
-            print(f"[phone_api] API 키 주입: {len([k for k in _keys if _keys[k]])}개")
+        from phone_secrets import inject_keys, link_gmail
+        print(f"[phone_api] API 키 주입: {inject_keys(base_path)}개 · Gmail 연결: {link_gmail(base_path) or '없음'}")
     except Exception as e:
-        print(f"[phone_api] 키 주입 스킵: {e}")
+        print(f"[phone_api] 비밀값 주입 스킵: {e}")
 
     # 분산 IBL: 맥 백엔드 위임 설정(LAN/터널 URL + 원격 런처 비번). keys.json/env 로 주입.
     global _mac_url, _mac_password, _mac_session
@@ -86,21 +78,24 @@ def _ensure_phone_ai_configs(base_path):
     """폰 3티어 모델 config 생성(없거나 은퇴 프로바이더면 마이그레이션).
 
     폰-자아의 두뇌 = 폰 in-process DeepSeek(deepseek_http, REST 직결 — 2026-08-13 사용자
-    결정: 경량·중급=v4-flash / 고급=v4-pro. 이전 두뇌 gemini_http 는 은퇴 마이그레이션).
+    결정: 경량·중급=flash / 고급=v4-pro. 이전 두뇌 gemini_http 는 은퇴 마이그레이션).
+    flash 는 버전 없는 이름 deepseek-flash 를 쓴다 — DeepSeek 가 v4-flash 를 목록에서 내리고 V4.1 을
+    이 이름으로 낸다(2026-12-09 /models 실측). 남아 있는 옛 이름은 새 이름으로 옮긴다.
     추론 루프·도구 실행·jclass 가 전부 폰에서 일어나 손이 폰에 있다. DEEPSEEK_API_KEY 는
     keys.json 에서 env 주입 → apiKey="" 면 프로바이더가 env 폴백. GEMINI_API_KEY 는
     이미지 생성([engines:image_gemini])용으로 계속 주입된다.
     """
     import json as _json
+    from phone_model_settings import RETIRED_MODELS
     cfg_dir = os.path.join(base_path, "data")
     os.makedirs(cfg_dir, exist_ok=True)
     defaults = {
         "system_ai_config.json": {"enabled": True, "provider": "deepseek_http",
                                    "model": "deepseek-v4-pro", "apiKey": "", "role": ""},
         "midtier_ai_config.json": {"enabled": True, "provider": "deepseek_http",
-                                   "model": "deepseek-v4-flash", "apiKey": ""},
+                                   "model": "deepseek-flash", "apiKey": ""},
         "lightweight_ai_config.json": {"enabled": True, "provider": "deepseek_http",
-                                       "model": "deepseek-v4-flash", "apiKey": ""},
+                                       "model": "deepseek-flash", "apiKey": ""},
     }
     _RETIRED = {"claude_code_remote", "claude_code", "claude-code-remote", "gemini_http"}
     for name, cfg in defaults.items():
@@ -112,6 +107,9 @@ def _ensure_phone_ai_configs(base_path):
                 with open(path, "r", encoding="utf-8") as f:
                     cur = _json.load(f) or {}
                 if cur.get("provider") in _RETIRED:
+                    write = True
+                elif cur.get("model") in RETIRED_MODELS:
+                    cfg = {**cur, "model": RETIRED_MODELS[cur["model"]]}
                     write = True
             except Exception:
                 write = True

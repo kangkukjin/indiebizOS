@@ -43,6 +43,6 @@ rules:
     tokens: 1048576
     source: https://ai.google.dev/gemini-api/docs/models
   - providers: [deepseek]
-    models: ['deepseek-v4-*']
+    models: ['deepseek-v4-*', 'deepseek-flash']  # deepseek-flash = V4.1 Flash, /models 의 context_window 1,048,576
     tokens: 1000000
     source: https://api-docs.deepseek.com/news/news260424/

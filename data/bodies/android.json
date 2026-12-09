@@ -78,5 +78,11 @@
     "migrate_*",
     "retire_*"
   ],
-  "notes": "absent_packages는 '없는 능력'의 선언이지 손-큐레이션이 아니다. windows/linux 데스크탑 몸은 전체 트리를 소스로 돌리므로(서브셋 번들 불요) 이 파생이 필요 없고, OS 차이는 substrate seam(check_os_branches)이 담당한다 — 이 프로파일 메커니즘은 '제약된 몸'(android·향후 ios)용이다."
+  "notes": "absent_packages는 '없는 능력'의 선언이지 손-큐레이션이 아니다. windows/linux 데스크탑 몸은 전체 트리를 소스로 돌리므로(서브셋 번들 불요) 이 파생이 필요 없고, OS 차이는 substrate seam(check_os_branches)이 담당한다 — 이 프로파일 메커니즘은 '제약된 몸'(android·향후 ios)용이다.",
+  "_guide_doc": "폰 번들 가이드는 build_body_bundle.py 가 data/guide_db.json 에서 파생한다: 가이드가 부르는 IBL 액션의 절반 이상이 이 몸에 있으면(또는 액션을 부르지 않으면) 싣는다. 판정이 틀리는 것만 아래에 사유와 함께 적는다.",
+  "guide_include": {
+    "health.md": "주제가 [self:health](폰에 있음). 차트·스크립트 언급은 곁가지라 비율 판정이 틀린다",
+    "task_receipts.md": "폰도 [others:delegate]·[self:task]로 긴 작업 접수증을 받는다. 렌더·스크립트 언급이 비율을 낮춘다"
+  },
+  "guide_exclude": {}
 }

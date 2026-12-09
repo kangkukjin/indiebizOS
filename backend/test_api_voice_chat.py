@@ -297,3 +297,13 @@ def test_phone_without_its_own_key_borrows_the_hub_key_for_its_own_choice(voice_
     assert voice_settings.load()['provider'] == 'openai'  # 허브 설정은 그대로
     bad = client.post('/chat-sessions/phone-voice', json={**body, 'voice': 'x y'}, headers=auth)
     assert bad.status_code == 422 and len(seen) == 1
+
+
+def test_a_correction_after_the_task_ended_is_a_new_request(monkeypatch):
+    """2026-12-09 폰 사고: 끝난 작업에 대한 정정('부산이 아니라 오송')이 steer 로 분류돼 버려졌다."""
+    import asyncio
+    import consciousness_agent
+    monkeypatch.setattr(consciousness_agent, 'oneshot_ai_call',
+                        lambda *a, **k: '{"kind":"steer","message":"오송 중국집을 알려줘"}')
+    assert asyncio.run(live.classify('아니 오송이라니까', '', '')) == {'kind': 'new', 'message': '오송 중국집을 알려줘'}
+    assert asyncio.run(live.classify('아니 오송이라니까', '', 'turn-1'))['kind'] == 'steer'

@@ -1,4 +1,6 @@
 """모델 문맥 예산: 조기 압축 대신 실제 한도 근처까지 작업 기록을 보존한다."""
+from contextlib import contextmanager
+from contextvars import ContextVar
 from fnmatch import fnmatchcase
 from functools import lru_cache
 import json
@@ -42,6 +44,29 @@ def context_window(provider):
             kind, model)
         provider._context_fallback_warned = True
     return int(catalog["fallback_tokens"].get(kind, 128000))
+
+
+# 지금 도구를 부른 모델의 문맥 창(토큰). 도구 결과를 모델에 보여 줄 분량을 창 크기에 맞추는 데 쓴다
+# (2026-12-09: 100만 토큰 DeepSeek 에게도 1.2만 자만 보여 줘 식당 30곳 중 11곳만 보이던 일).
+_ACTIVE_WINDOW = ContextVar("active_model_window_tokens", default=0)
+
+
+@contextmanager
+def active_window(provider):
+    """이 블록 안에서 실행되는 도구는 provider 의 창 크기를 안다. 창을 모르면 0(정책 기본값)."""
+    try:
+        tokens = context_window(provider)
+    except Exception:
+        tokens = 0
+    token = _ACTIVE_WINDOW.set(tokens)
+    try:
+        yield tokens
+    finally:
+        _ACTIVE_WINDOW.reset(token)
+
+
+def active_window_tokens() -> int:
+    return _ACTIVE_WINDOW.get()
 
 
 def input_budget(provider, output_tokens=None):

@@ -75,7 +75,8 @@ def finished(client, sid, target):
         assert response.status_code == 200
         data = response.json()
         if data.get('turn') and data['turn']['state'] != 'running':
-            return data
+            # 한 조회 안에서 메시지 목록을 턴 상태보다 먼저 읽는다 — 끝난 것을 본 뒤 한 번 더 읽는다
+            return client.get('/chat-sessions/' + sid, params=target).json()
         time.sleep(.01)
     pytest.fail('phone turn did not finish')
 

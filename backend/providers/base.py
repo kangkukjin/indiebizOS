@@ -457,7 +457,9 @@ class BaseProvider(ABC):
             return json.dumps({'success': False, 'error': '도구 제출 전 취소됨',
                                'completion_wait': 'cancelled', 'execution_status': 'not_started'}, ensure_ascii=False)
         def execute():
-            raw = execute_tool(name, arguments, self.project_path, self.agent_id)
+            from model_context import active_window
+            with active_window(self):
+                raw = execute_tool(name, arguments, self.project_path, self.agent_id)
             try:
                 return await_completion(raw, cancel_check=cancel_check, notify=observe_wait)
             except CompletionWaitError as exc:

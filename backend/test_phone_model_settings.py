@@ -71,3 +71,15 @@ def test_choice_takes_effect_now_and_survives_an_app_update(phone):
     assert not (saved / 'midtier_ai_config.json').exists()
     # 기억해 둔 모델로 제공자를 되돌린다.
     assert client.get('/system-ai').json()['config']['providerModels']['deepseek_http'] == 'deepseek-v4-pro'
+
+
+def test_retired_flash_name_moves_to_the_name_deepseek_still_serves(phone):
+    """DeepSeek 가 deepseek-v4-flash 를 목록에서 내리고 V4.1 을 deepseek-flash 로 낸다(2026-12-09)."""
+    module, client, live, saved, _, _ = phone
+    assert module.TIERS['/midtier-ai'][1] == module.TIERS['/lightweight-ai'][1] == 'deepseek-flash'
+    saved.mkdir(parents=True, exist_ok=True)
+    (saved / 'midtier_ai_config.json').write_text(json.dumps(
+        {'enabled': True, 'provider': 'deepseek_http', 'model': 'deepseek-v4-flash'}))
+    assert 'midtier_ai_config.json' in module.restore()
+    assert json.loads((live / 'midtier_ai_config.json').read_text())['model'] == 'deepseek-flash'
+    assert client.get('/midtier-ai').json()['config']['model'] == 'deepseek-flash'

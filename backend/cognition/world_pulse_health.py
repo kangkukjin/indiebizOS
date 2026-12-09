@@ -114,7 +114,9 @@ def run_ibl_health_check() -> List[Dict]:
                  "response_ms": 0, "data_quality": "error", "error_message": msg[:220]}]
 
     if not _script.exists():
-        return _runner_fail("scripts/ibl_health_check.py 없음")
+        # 점검 스크립트가 실리지 않는 몸(폰)은 자기 사전의 fixture 를 엔진에서 직접 돌린다.
+        from health_probes import body_fixture_sweep
+        return body_fixture_sweep()
     # ★부모 자격 전달(2026-09-15): 이 러너는 스케줄러 잡(tracked 루트) 또는 조종실 요청(미들웨어
     # 루트) 안에서 돈다. 자식 스크립트의 /ibl/execute 호출이 그 자격을 X-Runtime-Parent 로 실어야
     # 재기동 drain 중에도 접수된다(cli_provider._subprocess_env 와 같은 통로). 없던 동안 drain 이

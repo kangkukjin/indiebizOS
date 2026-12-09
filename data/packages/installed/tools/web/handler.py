@@ -994,6 +994,29 @@ _OP_DISPATCHERS = {"http_probe": {"head": _http_head, "body": _http_body},
 _OP_DEFAULTS = {"http_probe": "head", "crawl_website": "content"}
 
 
+def _naver_when_ddg_blocked(tool_input, out, project_path):
+    """DuckDuckGo 가 이 기기를 봇 확인으로 막으면(폰의 HTML 경로) 같은 검색어를 네이버로 찾는다.
+    포기하지도, 차단을 우회하지도 않는다 — 원천이 바뀐 사실은 결과에 그대로 적는다(2026-12-09)."""
+    try:
+        parsed = json.loads(out) if isinstance(out, str) else out
+    except (TypeError, ValueError):
+        return out
+    if not isinstance(parsed, dict) or parsed.get("code") != "SOURCE_BLOCKED":
+        return out
+    from types import SimpleNamespace
+    naver = execute({k: v for k, v in tool_input.items() if k not in ("source", "country")},
+                    SimpleNamespace(tool_name="naver_search", project_path=project_path))
+    try:
+        result = json.loads(naver) if isinstance(naver, str) else naver
+    except (TypeError, ValueError):
+        return out
+    if not isinstance(result, dict) or not result.get("success"):
+        return out
+    result["source_fallback"] = {"requested": "ddg", "used": "naver", "reason": parsed.get("error", "")}
+    result["message"] = "DuckDuckGo 가 이 기기의 요청을 받지 않아 네이버로 검색했습니다."
+    return format_json(result)
+
+
 def _execute(tool_input: dict, context):
     """IndieBiz OS에서 도구를 호출할 때 실행되는 메인 핸들러 (ToolContext 기반 신규 시그니처)."""
     tool_name = context.tool_name
@@ -1024,7 +1047,10 @@ def _execute(tool_input: dict, context):
         # gnews·hn 은 자기 배치가 헤드라인·편집장을 겸하므로 그대로 두고, 나머지 소스는 여기서 같은 계약으로 편다.
         if tool_input.get("queries") and source not in ("gnews", "hn", "google"):
             return format_json(_batch_search(tool_input, inner, source, project_path))
-        return execute(tool_input, SimpleNamespace(tool_name=inner, project_path=project_path))
+        out = execute(tool_input, SimpleNamespace(tool_name=inner, project_path=project_path))
+        if source == "ddg":
+            out = _naver_when_ddg_blocked(tool_input, out, project_path)
+        return out
 
     # Google은 검색용 격리 세션에서 배치를 순차 실행한다(탭 경합·주체 문맥 손실 방지).
     elif tool_name == "google_search":

@@ -172,7 +172,9 @@ def wire_local_subsystems(profile: str = None, *, defer_catalog_updates=False) -
             yielded = yield_to_base()
             if yielded:
                 print(f"{tag} 기본으로 올라온 부품 정리: {', '.join(yielded)}")
-        except (OSError, ValueError, RuntimeError) as exc:
+        except (OSError, ValueError, RuntimeError, ImportError) as exc:
+            # ImportError 도 이 단계에서 멈춘다 — 놓치면 아래 명사 능력 등록까지 통째로 건너뛴다
+            # (2026-12-09 폰: packaging 부재로 프로젝트·폴더·창고·채널 낱말이 미등록).
             print(f"{tag} 이전 부품 복구 확인 필요: {exc}")
             results["previous_parts"] = False
     # ⑩ 몸의 명사 생애주기(2026-10-05) — 서비스층 명사(채팅방·창고·채널 설정·미디어)는 인지층이 import 할 수 없어

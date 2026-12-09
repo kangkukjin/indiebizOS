@@ -89,7 +89,7 @@ nodes:
             - - query
               - queries
         lands_on: hub
-        path_audited: {at: "2026-12-08", impl: "21e9429e5426a696"}  # 회원은 member_web으로 먼저 분기한다. 소유자용 신문 발행 분기를 제거한 뒤에도 search·crawl은 같은 회원 경로를 쓴다.
+        path_audited: {at: "2026-12-09", impl: "86bfb332713ad3ea"}  # 회원은 member_web으로 먼저 분기한다(회원 검색은 ddgs 를 직접 import). 12-09 재감사: ddgs 없는 몸의 HTML 경로·봇 확인 시 네이버 대체·Google 실패 안내는 모두 회원 분기 뒤 소유자 경로라 회원 경로 불변.
         aliases:
           limit: [count, display, page_size, max_results]
           # ★max_results 는 정본이 아니다(check_param_canon) — 이 액션의 기존 정본 count 로 흡수
@@ -176,7 +176,7 @@ nodes:
               url: Text
               items: List<Record>
         lands_on: hub
-        path_audited: {at: "2026-12-08", impl: "21e9429e5426a696"}  # 회원은 member_web으로 먼저 분기한다. 소유자용 신문 발행 분기를 제거한 뒤에도 search·crawl은 같은 회원 경로를 쓴다.
+        path_audited: {at: "2026-12-09", impl: "86bfb332713ad3ea"}  # 회원은 member_web으로 먼저 분기한다(회원 검색은 ddgs 를 직접 import). 12-09 재감사: ddgs 없는 몸의 HTML 경로·봇 확인 시 네이버 대체·Google 실패 안내는 모두 회원 분기 뒤 소유자 경로라 회원 경로 불변.
         returns: items
         side_effect: false   # 세션 상태·원문 캐시·임시 PDF만 쓴다
         fixture: '[sense:crawl]{url: "https://example.com"}'

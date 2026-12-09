@@ -315,3 +315,16 @@ def test_restaurant_branches_with_different_addresses_are_distinct(monkeypatch):
 
 if __name__ == '__main__':
     raise SystemExit(pytest.main([__file__, '-q']))
+
+
+def test_restaurant_result_carries_each_place_once(monkeypatch):
+    """2026-12-09 폰: 원천별 목록이 items 의 사본으로 같이 실려 값이 두 배 → 미리보기에 30곳 중 11곳만 보였다."""
+    mod = restaurants(monkeypatch)
+    monkeypatch.setattr(mod, 'search_kakao_restaurants', lambda *a: {'total': 40, 'restaurants': [
+        {'name': f'집{i}', 'address': f'로 {i}', 'lat': 37, 'lng': 127} for i in range(3)]})
+    monkeypatch.setattr(mod, 'search_naver_local', lambda *a: {'total': 9, 'restaurants': [
+        {'name': '집0', 'address': '로 0', 'lat': 37, 'lng': 127}, {'name': '새집', 'address': '로 9', 'lat': 37, 'lng': 127}]})
+    out = mod.search_restaurants_combined('밥', enrich=False)
+    assert out['kakao'] == {'count': 3, 'total': 40} and out['naver'] == {'count': 2, 'total': 9}
+    assert [r['name'] for r in out['items']] == ['집0', '집1', '집2', '새집']
+    assert '카카오 3 + 네이버 2' in out['message']

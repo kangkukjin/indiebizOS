@@ -131,6 +131,8 @@ async def classify(utterance, context, turn_id):
         kind, message = decision["kind"], decision["message"].strip()
         if kind not in {"new", "status", "steer", "cancel", "clarify"} or not 0 < len(message) <= 2000:
             raise ValueError()
+        if kind == "steer" and not turn_id:
+            kind = "new"  # 끝난 작업에 대한 정정·추가는 새 요청이다(버리지 않는다)
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise HTTPException(503, "음성 지시를 구분하지 못했어요. 다시 말씀해 주세요.") from exc
     return {"kind": kind, "message": message}

@@ -310,6 +310,48 @@ def _forward_to_mac(node: str, action: str, params: dict, agent_id: str = None,
     return result
 
 
+def _retry_on_hub_when_phone_failed(node, action, action_config, params, agent_id, target, result, error):
+    """폰에서 실패한 부작용 없는 액션은 허브(PC)에서 한 번 더 실행한다 — 포기 대신 다른 몸.
+
+    폰엔 없는 라이브러리(curl_cffi 등), PC IP 에 묶인 키(ODsay), 폰 회선을 막는 원천처럼 몸의
+    차이로 실패하는 일이 있다(2026-12-09 폰 전수 실측). 바깥 세계를 읽는 sense 낱말만 대상이다 —
+    self·others 는 그 몸의 파일·계정·상태라 PC 의 것으로 답하면 틀린 답이 된다. 부작용 있는 액션은
+    두 번 실행하면 안 되니 건드리지 않고, 몸을 지정한 호출(@주소)도 그대로 둔다. 허브도 실패하면
+    폰의 오류를 돌려준다.
+    """
+    if (os.environ.get("INDIEBIZ_PROFILE") != "phone" or node != "sense"
+            or action_config.get("side_effect") or target):
+        return result
+    if not os.environ.get("INDIEBIZ_MAC_URL"):
+        return result
+    try:
+        # 허브의 /ibl/execute 로 보낸다(/ibl/call 은 스크립트 계약 전용). 그 답은 허브의 실행 봉투
+        # {success, value} 이므로 성공이면 value 가 이 액션의 결과다 — 그대로 두면 value.value 가 된다.
+        remote = _forward_to_mac(node, action, {k: v for k, v in params.items() if k != "_ibl_edition"},
+                                 agent_id=agent_id)
+    except Exception as exc:
+        remote = {"success": False, "error": f"{type(exc).__name__}: {exc}"}
+    if isinstance(remote, dict) and remote.get("success") is True and isinstance(remote.get("value"), dict):
+        remote = remote["value"]
+    from ibl_envelope import classify_currency
+    shape, obj, _, _ = classify_currency(remote)
+    # 허브가 실제로 실행했으면(실패여도 — 잘린 부분 결과·인자 안내 등) 그 답이 폰의 오류보다 쓸모 있다.
+    # 닿지 못했거나 계약이 달라 보내지 못한 경우만 폰의 오류를 남긴다.
+    hub_ran = isinstance(obj, dict) and not (
+        obj.get("mac_unreachable") or obj.get("mac_forward") or obj.get("node_unreachable")
+        or obj.get("error_type") in ("capability", "result_unknown", "permission"))
+    if hub_ran:
+        obj = dict(obj)
+        obj["ran_on"] = "hub"
+        obj["phone_error"] = str(error or "")[:300]
+        return obj
+    _, local, _, _ = classify_currency(result)   # 핸들러 결과는 JSON 문자열일 때가 많다
+    if isinstance(local, dict):
+        hub_error = obj.get("error") if isinstance(obj, dict) else str(remote)
+        return {**local, "hub_retry": {"success": False, "error": str(hub_error or "")[:300]}}
+    return result
+
+
 def _pull_remote_artifacts(result: dict, remote_url: str, headers: dict) -> dict:
     """포워드 결과 안의 *원격* 파일 경로를 로컬로 내려받아 경로 재작성 (빌림-완성, 양방향 공용).
 
@@ -898,6 +940,10 @@ def _execute_ibl_impl(tool_input: dict, project_path: str, agent_id: str = None)
                                  shape=_shape, n_items=_n_items, keys=_keys)
         except Exception:
             pass
+
+    if not _action_success and result is not None:
+        result = _retry_on_hub_when_phone_failed(node, action, action_config, params, agent_id,
+                                                 tool_input.get("target_node"), result, _action_err)
 
     # 후처리 (postprocess): 액션 YAML에 정의된 전처리(예: compress=AI 노이즈 제거) 수행
     # 건너뛰는 경우:

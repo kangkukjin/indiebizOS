@@ -185,3 +185,49 @@ def _run_red_drift(_root) -> Dict:
     note = " / ".join(stale)[:220] or ((proc.stdout or proc.stderr or "").strip()[-220:])
     return {"node": "__static__", "action": "red_drift", "success": False,
             "response_ms": ms, "data_quality": "uncommitted_stale", "error_message": note}
+
+
+def body_fixture_sweep(per_call_s: int = 90) -> list:
+    """점검 스크립트를 돌릴 수 없는 몸(폰 — 별도 파이썬 프로세스도 scripts/ 도 없다)의 자가점검.
+
+    이 몸의 사전(data/ibl_nodes.yaml)에서 부작용 없는 액션의 fixture 를 엔진에서 직접 한 번씩
+    실행하고 self_checks 행으로 돌려준다(2026-12-09: 폰 [sense:self_check] 가 스크립트 부재로
+    한 줄 실패만 남기고 아무 어휘도 점검하지 못했다). 한 호출이 멈춰도 다음으로 넘어간다.
+    """
+    import json
+    import yaml
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError as _Timeout
+    from runtime_utils import get_data_path
+    nodes = (yaml.safe_load((get_data_path() / "ibl_nodes.yaml").read_text(encoding="utf-8")) or {}).get("nodes") or {}
+    from system_tools import _execute_ibl_unified
+    from thread_context import actor_context
+
+    def run(code):
+        with actor_context(agent_id="self_check"):
+            return _execute_ibl_unified({"code": code, "edition": 2}, ".", agent_id="self_check")
+
+    rows = []
+    pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="body-self-check")
+    try:
+        for node, cfg in nodes.items():
+            for action, spec in ((cfg or {}).get("actions") or {}).items():
+                code = (spec or {}).get("fixture")
+                if not code or (spec or {}).get("side_effect"):
+                    continue
+                started = _time.time()
+                try:
+                    out = pool.submit(run, code).result(timeout=per_call_s)
+                    out = json.loads(out) if isinstance(out, str) else out
+                    ok = bool(isinstance(out, dict) and out.get("success", out.get("ok")))
+                    error = "" if ok else str((out or {}).get("error") or
+                                              ((out or {}).get("diagnostic") or {}).get("message") or out)[:220]
+                except _Timeout:
+                    ok, error = False, f"{per_call_s}초 안에 끝나지 않음"
+                except Exception as exc:
+                    ok, error = False, f"{type(exc).__name__}: {exc}"[:220]
+                rows.append({"node": node, "action": action, "success": ok,
+                             "response_ms": int((_time.time() - started) * 1000),
+                             "data_quality": "ok" if ok else "error", "error_message": error})
+    finally:
+        pool.shutdown(wait=False)
+    return rows

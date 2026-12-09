@@ -20,6 +20,8 @@ from .auth_manager import get_api_headers, get_auth_query_params, check_api_key
 
 
 # 서비스별 기본 URL 레지스트리
+CLIENT_USER_AGENT = "IndieBizOS/1.0 (api_client)"
+
 _BASE_URLS: Dict[str, str] = {
     "odsay": "https://api.odsay.com",
     "kakao": "https://dapi.kakao.com",
@@ -136,8 +138,9 @@ def api_call(
         return {"error": f"알 수 없는 서비스: {service}. base_url을 직접 지정하세요."}
     url = f"{url_base}{endpoint}" if endpoint else url_base
 
-    # 인증 헤더 구성
-    headers = get_api_headers(service) or {}
+    # 인증 헤더 구성. 클라이언트 이름은 정직하게 우리 것으로 — 기본 'python-requests/…' 는
+    # Kaggle(404)·KOPIS(400 Request Blocked)가 받지 않는다(2026-12-09 실측). 호출자가 주면 그것.
+    headers = {"User-Agent": CLIENT_USER_AGENT, **(get_api_headers(service) or {})}
     if extra_headers:
         headers.update(extra_headers)
 

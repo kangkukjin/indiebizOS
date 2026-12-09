@@ -30,6 +30,7 @@ PROFILE_BRANCH_ALLOWLIST = {
     "backend/services/phone_notifications.py", # 폰 알림 센서 바인딩
     "data/packages/installed/tools/youtube/youtube_phone.py", # Java MediaPlayer/WebView 바인딩(이음매 아래)
     "backend/test_youtube_phone.py",  # 위 네이티브 바인딩의 폰 환경·PC 프로세스 미호출 회귀
+    "backend/test_phone_hub_retry.py",  # 폰에서 실패한 읽기 액션의 허브 재시도(ibl_engine chokepoint) 회귀
 }
 # 스캔 대상 루트(이음매 위/아래 모두) — allowlist 밖에서 분기가 나타나면 적발.
 PROFILE_SCAN_DIRS = ["backend", "data/packages/installed"]

@@ -403,6 +403,11 @@ def search_restaurants_combined(query: str, x: str = None, y: str = None,
         r.setdefault("blog_count", None)
     results["items"] = results.pop("combined")
     results["count"] = len(results["items"])
+    # 원천별 목록은 items 와 같은 가게의 중복 사본이다(같은 dict 를 두 번 직렬화). 실으면 값이 두 배가 돼
+    # 모델 미리보기에 30곳 중 11곳만 보이고, 실행자가 나머지를 찾아 헛걸음했다(2026-12-09 폰 ep:
+    # self:read·run_command 로 저장본 파일을 뒤짐). 원천별로는 몇 건이 왔는지만 남긴다.
+    for source in ("kakao", "naver"):
+        results[source] = {"count": len(results[source]["restaurants"]), "total": results[source]["total"]}
     return results
 
 

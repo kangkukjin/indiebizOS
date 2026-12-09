@@ -42,6 +42,13 @@ android {
                 install "yt-dlp==2026.08.19"
                 install "yt-dlp-ejs==0.8.0"
                 install "mutagen"
+                // 부품 요구 판정(part_requirements·vocabulary_lifecycle)의 판 비교. 없으면 부팅 배선이
+                // 중간에 끊겨 프로젝트·폴더·휴지통·창고·대화방·채널 낱말이 미등록이 된다(2026-12-09 실측).
+                install "packaging"
+                // 메일 읽기·보내기(Gmail 확장 gmail.py). OAuth 설정·토큰은 APK 밖 filesDir/secrets/gmail.
+                install "google-api-python-client==2.198.0"
+                install "google-auth-oauthlib==1.4.0"
+                install "google-auth-httplib2==0.4.1"
             }
         }
     }
@@ -125,6 +132,13 @@ if (!_engineManifest.exists()) {
 }
 def _engineBundle = new groovy.json.JsonSlurper().parse(_engineManifest)
 def _ENGINE_MODULES = _engineBundle.engine_modules
+// 몸-가이드 = data/bodies/android.guides.json (같은 build_body_bundle.py 파생) — 이 몸이 부를 수 있는
+// 액션을 가르치는 가이드만. 번들의 data/guide_db.json 이 되고, 나열된 파일만 data/guides/ 로 싣는다.
+def _guideCatalog = file("${_ROOT}/data/bodies/android.guides.json")
+if (!_guideCatalog.exists()) {
+    throw new GradleException("android.guides.json 없음 — `python3 scripts/build_body_bundle.py android` 먼저.")
+}
+def _GUIDE_FILES = new groovy.json.JsonSlurper().parse(_guideCatalog)._files
 // 폰 번들 패키지 = data/phone_manifest.json 의 packages (runs_on 단일 진실 소스에서 파생).
 // 옛 하드코딩 리스트를 폐기 — build_ibl_nodes.py 의 PHONE_VERIFIED_PACKAGES 가 SSOT.
 def _phoneManifest = file("${_ROOT}/data/phone_manifest.json")
@@ -191,6 +205,18 @@ tasks.register('bundleIndiebizBase', Zip) {
         into 'backend/providers'
         include '**/*.py'
     }
+    // Gmail 확장의 코드만 싣는다 — config.yaml(OAuth 비밀)·tokens/ 는 폰의 filesDir/secrets/gmail 에서
+    // 부팅 때 링크한다(phone_secrets.link_gmail). 비밀이 APK 에 들어가지 않게 include 로 코드만 고른다.
+    from("${_ROOT}/data/packages/installed/extensions/gmail") {
+        into 'data/packages/installed/extensions/gmail'
+        include 'gmail.py'
+    }
+    // backend/drivers → zip 안 backend/drivers/ (driver 라우터 — [self:recent_chats] 등의 sqlite 드라이버.
+    // 엔진 모듈 glob 이 drivers/ 를 건너뛰므로 따로 싣는다. 없으면 'No module named drivers'(2026-12-09 실측))
+    from("${_ROOT}/backend/drivers") {
+        into 'backend/drivers'
+        include '**/*.py'
+    }
     // backend/static → zip 안 backend/static/ (앱 표면 공용 렌더 코어 .js — 엔진 모듈 glob 은
     // *.py 만 보므로 여기서 따로 싣는다. launcher_render_core.py 가 부팅 때 이 파일을 읽는다)
     from("${_ROOT}/backend/static") {
@@ -208,6 +234,14 @@ tasks.register('bundleIndiebizBase', Zip) {
     from("${_ROOT}/data/vocabulary_policy.yaml") { into 'data' }
     from("${_ROOT}/data/model_context_windows.yaml") { into 'data' }
     from("${_ROOT}/data/phone_manifest.json") { into 'data' }
+    from("${_ROOT}/data/bodies/android.guides.json") {
+        into 'data'
+        rename { 'guide_db.json' }
+    }
+    from("${_ROOT}/data/guides") {
+        into 'data/guides'
+        include _GUIDE_FILES as List
+    }
     // 어휘 없는 순수 앱(상부구조) — data/instruments/*.yaml (신문·정기보고 등). _derive_instruments 가
     // 폰서도 로드 → 폰 네이티브 앱에 이 계기들이 뜬다(파일은 @맥 으로 PC 에서 당겨옴).
     from("${_ROOT}/data/instruments") {

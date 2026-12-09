@@ -71,7 +71,8 @@ def search(args, project_path='.'):
         result = _run(_collect(queries, min(requested, MAX_RESULTS), country, language, owner, batch, call))
     except Exception as exc:
         code = 'SEARCH_TIMEOUT' if isinstance(exc, TimeoutError) else 'BROWSER_UNAVAILABLE'
-        return parser.failure(code, 'Google 검색 브라우저를 실행하지 못했습니다: ' + type(exc).__name__)
+        return parser.failure(code, 'Google 검색 브라우저를 실행하지 못했습니다: ' + type(exc).__name__
+                              + ' — 내장 브라우저가 없는 몸(폰)이면 source:"naver" 로 검색하세요.')
     if requested > MAX_RESULTS:
         result.update(clamped=True, requested=requested, message=f'요청 {requested}건 → 첫 페이지 최대 {MAX_RESULTS}건으로 제한했습니다.')
     return result

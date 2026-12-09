@@ -487,3 +487,26 @@ def test_failure_body_keeps_native_location_and_exact_small_values(tmp_path, mon
     ref = shown["result_ref"]["id"]
     page = view.read_result({"id": ref, "path": [location, "details", "tool_result"]})
     assert json.loads(page["text"]) == expected
+
+
+@pytest.mark.parametrize("hint, dropped", [(None, True), ("직접 적은 경고", False)])
+def test_reuse_teaching_text_is_dropped_only_when_it_is_the_runtime_hint(tmp_path, monkeypatch, hint, dropped):
+    """실행기의 continuation 안내 문장은 도구 설명에 있으므로 모델에게는 떼고, 다른 글은 남긴다.
+
+    2026-12-09 문장을 고치면서 실행기(REUSE_HINT)와 결과 보기의 비교 문장을 한 곳에서 가져오게 했다.
+    둘이 어긋나면 안내 문장이 모든 결과에 그대로 실린다."""
+    from ibl_v2_runtime import REUSE_HINT
+    store = TurnStore(tmp_path / "evidence")
+    monkeypatch.setattr(view, "evidence_store", lambda: store)
+    original = envelope({"rows": [1, 2, 3]})
+    original.update(executed=True, run_status="completed", evidence=[],
+                    continuation={"reuse_args": {"reuse": {"run_id": "original-run"}},
+                                  "read_calls": 5, "state_change_possible": False,
+                                  "hint": REUSE_HINT if hint is None else hint,
+                                  "already_read": [{"run_id": "earlier-run", "calls": 3, "actions": ["sense:crawl"]}]})
+    shown = view.project_result(original)
+    assert shown["continuation"]["reuse_args"] == {"reuse": {"run_id": "original-run"}}
+    # 앞 실행이 이미 읽은 것(ibl_turn_reads)은 사실이므로 모델에게 그대로 간다
+    assert shown["continuation"]["already_read"] == [{"run_id": "earlier-run", "calls": 3, "actions": ["sense:crawl"]}]
+    assert ("hint" not in shown["continuation"]) is dropped
+    assert "다른 함수로 새로 짠 프로그램" in REUSE_HINT

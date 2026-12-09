@@ -1016,10 +1016,8 @@ def _compact_execution_metadata(out, ref):
     continuation = out.get('continuation')
     if isinstance(continuation, dict):
         # Only the producer's fixed teaching text; unknown/custom warnings survive.
-        teaching = ("프로그램 수정 뒤 이전 읽기·모델 결과를 이어 쓸 때 reuse_args를 요청에 합치세요. "
-                    "현재 자료를 새로 조회해야 하면 쓰지 마세요. 쓰기 자원과 겹치는 이전·동시 읽기(자원 미상은 전체)와 실행 시점 값은 제외합니다. 쓰기 호출은 재사용하지 않습니다. model_reuse 선언 모델은 입력·설정이 같으면 재사용하며 reuse.models:false로 새로 판단합니다. "
-                    "동일 코드·inputs의 기록 재개는 resume입니다. 확인된 실패도 그대로 복원합니다.")
-        if continuation.get('hint') == teaching:
+        from ibl_v2_runtime import REUSE_HINT
+        if continuation.get('hint') == REUSE_HINT:
             out['continuation'] = {k: v for k, v in continuation.items() if k != 'hint'}
 
 

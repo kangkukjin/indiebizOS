@@ -134,9 +134,11 @@ stdout은 진단, 결과 파일은 값이다. 수정·재현·권한은 [Script 
 `RESUME_DIVERGED`의 `details.changed/fingerprints`는 변경 차원의 지문이다. 옛 기록은 `dimensions_known:false`다.
 취소 후 finally가 외부 정리를 수행한 경우도 새 작업 계획이 필요하다. 확인된 실패를 몰래 재시도하지 않는다.
 회원 기록은 사적 세션의 수명을 따르고, 주인 기록은 백엔드 재기동 후에도 남는다.
-코드를 고쳤고 이전 읽기를 이어 쓸 의도라면 응답의 `continuation.reuse_args` 안쪽 키를 요청의 **최상위**에 합친다.
+앞 실행이 읽은 것을 다음 프로그램에서 다시 읽게 되면(코드를 고쳤든 다른 함수로 새로 짰든) 응답의 `continuation.reuse_args` 안쪽 키를 요청의 **최상위**에 합친다.
+같은 낱말·같은 인자의 읽기만 영수증에서 나오고, 지금 상태를 새로 봐야 하는 읽기에는 쓰지 않는다.
+응답에 `continuation.already_read`가 있으면 방금 실행의 읽기 가운데 그 `calls`건은 같은 턴의 앞 실행(`run_id`)이 이미 읽어 둔 것이다(그 실행을 `reuse`에 넣었다면 다시 부르지 않았을 호출).
 예를 들어 `reuse_args`가 `{"reuse":{"run_id":"이전 실행 ID"}}`이면 새 요청은
-`{"code":"고친 코드", "inputs":{}, "reuse":{"run_id":"이전 실행 ID"}}`이다.
+`{"code":"다음 코드", "inputs":{}, "reuse":{"run_id":"이전 실행 ID"}}`이다.
 `continuation`이나 `reuse_args`라는 키로 감싸서 보내지 않는다. `/ibl/execute`는 미지 최상위 키를
 HTTP 422로 실행 전에 거절하며, 응답 `detail`의 위치가 잘못된 키를 가리킨다.
 파일 읽기 영수증에는 수정 시각·크기·SHA-256 내용 지문이 실리고 읽기 전후 변경도 검사한다. 같은 경로의 파일이 그사이 바뀌었으면 빌리지 않고

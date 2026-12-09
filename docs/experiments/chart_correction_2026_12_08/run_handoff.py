@@ -12,7 +12,15 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "chart_adoption_2026_12_01"))
 import replay
 from office import Office
-from problem_chart import CORRECTION_GUIDE, execute_guide, navigation
+from problem_chart import execute_guide, navigation
+
+# 2026-12-08 에 실행자 지침에 넣었다가 2026-12-09 에 뺀 문장(docs/READ_REUSE_ACROSS_PROGRAMS_DESIGN_2026_12_09.md 1절).
+# 이 재생은 그 문장을 넣은 판(after)과 뺀 판(before)을 견준 기록이므로 문장을 여기에 그대로 둔다.
+CORRECTION_GUIDE = (
+    "정정 뒤 설명·재계산으로 요청이 끝나면 달라진 결론을 답한다. 원문 인용이나 새 관측에 필요한 자료만 연다. "
+    "후속 작업에 정정한 판단을 인계할 때는 chart.judgment에 다시 계산한 값이나 달라진 비교와 "
+    "유지되거나 뒤집힌 결론을 함께 적고, progress에는 아직 열린 질문을 적는다. "
+)
 
 
 RECORD = {
@@ -45,8 +53,9 @@ class AuditOffice(Office):
 
 def run(condition, output):
     guide = execute_guide(False)
-    assert CORRECTION_GUIDE in guide
-    prompt = guide.replace(CORRECTION_GUIDE, "") if condition == "before" else guide
+    anchor = "같은 턴은 reframe(kind=chart)로 읽는다. "
+    assert CORRECTION_GUIDE not in guide and anchor in guide
+    prompt = guide if condition == "before" else guide.replace(anchor, CORRECTION_GUIDE + anchor, 1)
 
     def turn(question, variant, source=None):
         packet = {"history": [], "query": question}

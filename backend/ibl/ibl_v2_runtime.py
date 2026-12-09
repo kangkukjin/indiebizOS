@@ -30,6 +30,16 @@ _PROGRESS_MIN_INTERVAL_S = 0.25
 #: f-문자열 보간에서는 빈 문자열이 된다. 컴파일러가 그 두 자리 밖의 사용을 거절하므로 업무 값으로 새지 않는다.
 OMITTED = object()
 
+# continuation.hint 의 고정 문장. 모델에게 보이는 결과(model_result_view)는 이 문장과 글자가 같을 때만 떼므로 한 곳에 둔다.
+# 2026-12-09: "프로그램 수정 뒤"에서 "다음 프로그램(고친 것이든 새로 짠 것이든)"으로 — 재사용 열쇠는 낱말·인자·계약·의미
+# 지문이라 프로그램이 달라도 맞는데, 설명이 좁아 #7395 에서 같은 기사 세 건을 다시 읽었다
+# (docs/READ_REUSE_ACROSS_PROGRAMS_DESIGN_2026_12_09.md 2절).
+REUSE_HINT = ("앞 실행이 같은 낱말·같은 인자로 이미 읽은 결과를 다음 프로그램에서 다시 읽지 않으려면 reuse_args를 요청에 합치세요. "
+              "고친 프로그램이든 다른 함수로 새로 짠 프로그램이든 같습니다. 지금 상태를 새로 봐야 하는 읽기면 쓰지 마세요. "
+              "쓰기 자원과 겹치는 이전·동시 읽기(자원 미상은 전체)와 실행 시점 값은 제외합니다. 쓰기 호출은 재사용하지 않습니다. "
+              "model_reuse 선언 모델은 입력·설정이 같으면 재사용하며 reuse.models:false로 새로 판단합니다. "
+              "동일 코드·inputs의 기록 재개는 resume입니다. 확인된 실패도 그대로 복원합니다.")
+
 
 class Returned(BaseException):
     def __init__(self, binding):
@@ -131,7 +141,7 @@ class Runtime(ExpressionEvaluator):
         # 편집한 프로그램이 앞 실행(reuse_run)의 읽기·모델 영수증을 액션·인자·구현 지문으로 재사용한다.
         # 프로그램 지문은 키에 없다 — 함수 하나를 고쳐도 검증된 수집 결과가 살아남는 통로(2026-09-26).
         self.reusable, self.reuse_run, self.reused_calls = dict(reusable or {}), reuse_run, 0
-        self.reuse_skipped, self.reuse_skipped_total = [], 0
+        self.reuse_skipped, self.reuse_skipped_total, self.fresh_reads = [], 0, []
         self.plan = plan
         self.inputs = copy.deepcopy(inputs or {})
         self.input_evidence = copy.deepcopy(input_evidence or {})
@@ -1191,6 +1201,8 @@ class Runtime(ExpressionEvaluator):
                         receipt["observed_at"] = observed_at
                     if self.journal:
                         self.journal.finish(call_id, receipt)
+                    if read_only and reusable_read and not invalidated and not receipt.get('reuse_disabled'):
+                        self.fresh_reads.append((reuse_key, key, freshness))  # reuse 였다면 영수증에서 나왔을 조건의 새 읽기(ibl_turn_reads)
                     with self.lock:
                         self.recordings.append(receipt)
             except Exception as error:
@@ -1466,7 +1478,5 @@ class Runtime(ExpressionEvaluator):
                 out["continuation"] = {
                     **({"reuse_args": {"reuse": {"run_id": self.journal.run_id}}} if reusable['read_calls'] or reusable.get('model_calls') else {}),
                     **reusable,
-                    "hint": "프로그램 수정 뒤 이전 읽기·모델 결과를 이어 쓸 때 reuse_args를 요청에 합치세요. "
-                            "현재 자료를 새로 조회해야 하면 쓰지 마세요. 쓰기 자원과 겹치는 이전·동시 읽기(자원 미상은 전체)와 실행 시점 값은 제외합니다. 쓰기 호출은 재사용하지 않습니다. model_reuse 선언 모델은 입력·설정이 같으면 재사용하며 reuse.models:false로 새로 판단합니다. "
-                            "동일 코드·inputs의 기록 재개는 resume입니다. 확인된 실패도 그대로 복원합니다."}
+                    "hint": REUSE_HINT}
         return out

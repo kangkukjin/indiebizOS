@@ -57,7 +57,7 @@ class IBLRequest(BaseModel):
     read_result: Optional[dict] = None
     check: bool = False                # 현재 컴파일러의 정적 검사만 수행(실행 없음)
     resume: Optional[dict] = None      # 현재 실행 영수증 {run_id}로 같은 프로그램을 재개.
-    reuse: Optional[dict] = None       # 고친 프로그램이 이전 실행 {run_id}의 읽기 영수증을 재사용(2026-09-26).
+    reuse: Optional[dict] = None       # 다음 프로그램(고친 것·새로 짠 것)이 앞 실행 {run_id}의 읽기 영수증을 재사용(2026-09-26, 설명 넓힘 12-09).
     code_edits: Optional[List[dict]] = None  # code 가 $checked·$rejected 참조일 때 그 원문의 조각 치환(긴문장 L18-7).
     budget: Optional[dict] = None      # 판본 2 요청 단위 steps/rows 상한.
     project_id: Optional[str] = None   # 수동/앱 모드 등 표면이 자기 프로젝트를 지정

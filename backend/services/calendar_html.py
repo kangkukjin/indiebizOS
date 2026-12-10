@@ -22,15 +22,25 @@ OUTPUTS_PATH = BASE_PATH / "outputs"
 class CalendarHtmlMixin:
     """캘린더 HTML 생성 관련 메서드 믹스인"""
 
+    def _visible_events(self) -> List[dict]:
+        """달력에 그릴 일정 — 꺼진 반복 일정(정지된 정기 실행 등)은 더 일어나지 않으므로 뺀다.
+        1회 일정은 실행을 마치면 enabled:false 가 되므로(calendar_manager) 꺼져 있어도 그 날짜에 남긴다."""
+        return [e for e in self.config.get("events", [])
+                if e.get("enabled", True) is not False or e.get("repeat", "none") == "none"]
+
     def get_events_for_month(self, year: int, month: int) -> Dict[int, List[dict]]:
         """특정 월의 이벤트를 날짜별로 정리 (반복 이벤트 확장 포함)"""
-        events = self.config.get("events", [])
+        events = self._visible_events()
         _, days_in_month = calendar.monthrange(year, month)
         result: Dict[int, List[dict]] = {}
 
         for evt in events:
             evt_date_str = evt.get("date", "")
             if not evt_date_str:
+                # 날짜 없는 매일 일정은 매일 칸에 — 브라우저의 월 이동 렌더(getEventsForDay)와 같은 규칙
+                if evt.get("repeat") == "daily":
+                    for d in range(1, days_in_month + 1):
+                        result.setdefault(d, []).append(evt)
                 continue
 
             try:
@@ -72,7 +82,7 @@ class CalendarHtmlMixin:
         if month is None:
             month = today.month
 
-        all_events = self.config.get("events", [])
+        all_events = self._visible_events()
         month_events = self.get_events_for_month(year, month)
 
         cal = calendar.Calendar(firstweekday=0)

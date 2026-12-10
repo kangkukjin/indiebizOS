@@ -120,10 +120,11 @@ def test_held_consciousness_instance_refreshes_without_role_file_change(prompt_b
     agent = object.__new__(ConsciousnessAgent)
     agent._load_prompt()
     before = agent._prompt
-    assert "sense:awake ::" in before
+    # 의식은 실행자와 같은 간략판을 받는다(2026-12-10) — 낱말 줄이 `[노드:액션] 설명` 꼴이다.
+    assert "[sense:awake]" in before
     set_package_active("awake", False, authority=HUMAN_AUTHORITY)
     agent._reload_prompt_if_changed()
-    assert "sense:awake ::" not in agent._prompt
+    assert "[sense:awake]" not in agent._prompt
     assert len(agent._prompt) < len(before)
     set_package_active("awake", True, authority=HUMAN_AUTHORITY)
     agent._reload_prompt_if_changed()

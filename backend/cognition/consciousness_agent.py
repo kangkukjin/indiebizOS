@@ -202,17 +202,17 @@ class ConsciousnessAgent:
         if program:
             self._prompt += '\n\n<program_changes>\n' + program + '\n</program_changes>'
         self._supervisor_prompt = self._prompt  # 감독은 작업대로 필요한 스키마를 읽는다.
-        # IBL 환경 주입 — 도구 없는 호환 경로는 문법서 + 액션 카탈로그 전체.
-        # 작업 구조와 상상실행을 실제 능력에 근거해 판단한다. build_environment =
-        # 12_ibl_only.md(문법) + 노드별 카탈로그 → 별도 12_ibl_only 주입은 불필요(중복).
+        # IBL 환경 주입 — 도구 없는 호환 경로는 실행자가 받는 것과 같은 compact 판
+        # (12_ibl_compact.md + compact 카탈로그). 의식은 IBL 을 쓰지 않고 규정하므로, 실행자가
+        # 실제로 아는 능력만큼을 보고 상상실행한다(2026-12-10 사용자 결정, 전체판 91.8K → 28.6K).
         # ★시스템 프롬프트(캐시 prefix)에 박히므로 비용은 캐시-읽기. 카탈로그가 바뀌면(/packages/reload)
         #  reset_consciousness_agent 로 재빌드해 stale 방지(api_packages 가 호출).
         try:
             from ibl_access import build_environment
-            self._prompt += f"\n\n{build_environment()}"
+            self._prompt += f"\n\n{build_environment(compact=True)}"
         except Exception as e:
             logger.warning(f"[ConsciousnessAgent] IBL 환경 주입 실패, 문법서 폴백: {e}")
-            ibl_only_path = base_path / "data" / "common_prompts" / "fragments" / "12_ibl_only.md"
+            ibl_only_path = base_path / "data" / "common_prompts" / "fragments" / "12_ibl_compact.md"
             if ibl_only_path.exists():
                 self._prompt += f"\n\n{ibl_only_path.read_text(encoding='utf-8')}"
 

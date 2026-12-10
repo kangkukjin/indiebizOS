@@ -433,7 +433,7 @@ def _assemble_consciousness(sample: str) -> Dict[str, Any]:
         _file_section("consciousness_prompt", "의식 프롬프트", "system", "data/common_prompts/consciousness_prompt.md"),
         _program_section(),
         _structure_section(),
-        _ibl_env_section(compact=False),
+        _ibl_env_section(compact=True),
         _section("agent_block", "<agent> 역할 + 메모", "user", "memory",
                  "data/system_ai_role.txt (시스템 AI) 또는 agent_<이름>_role.txt / system_ai_memory 영구 메모",
                  _agent_block("시스템 AI", role, notes),
@@ -503,7 +503,7 @@ def _assemble_supervisor(sample: str) -> Dict[str, Any]:
     try:
         stack_chars = sum(len(x) for x in (
             _read(get_base_path() / "data" / "common_prompts" / "consciousness_prompt.md"),
-            _structure_section()["content"], _ibl_env_section(compact=False)["content"]))
+            _structure_section()["content"], _ibl_env_section(compact=True)["content"]))
     except Exception:  # noqa: BLE001
         pass
     stack = _section("consciousness_stack", "[계획 단계] 의식 프롬프트 전체", "system", "dynamic",

@@ -221,14 +221,28 @@ async function apBrowseSchedules(){
   try{
     const r=await jfetch('/ibl/execute',{method:'POST',body:JSON.stringify({code:'[self:trigger]{op: "list", type: "schedule"}'})});
     const d=await r.json(); const trigs=d.triggers||[];
-    if(!trigs.length){ box.innerHTML='<p class="muted" style="padding:24px;text-align:center;line-height:1.7">반복 스케줄이 없습니다.<br><span style="font-size:13px">시스템 AI에게 "매일 아침 9시에 뉴스 알려줘"처럼 말해 만들 수 있어요.</span></p>'; return; }
-    box.innerHTML='<h3>반복 스케줄 '+trigs.length+'</h3>'+trigs.map(t=>{
+    /* 달력은 앱 화면의 📅 일정(instrument id=calendar) — 스케줄에서 바로 넘어가는 길 */
+    if(typeof loadInstruments==='function' && typeof INSTRUMENTS!=='undefined' && !INSTRUMENTS.length) await loadInstruments();
+    const cal=apCalendarIndex()>=0 ? apCard('📅','달력으로 보기','일정 앱에서 날짜별로 보기·추가','apOpenCalendar()',true) : '';
+    if(!trigs.length){ box.innerHTML=cal+'<p class="muted" style="padding:24px;text-align:center;line-height:1.7">반복 스케줄이 없습니다.<br><span style="font-size:13px">시스템 AI에게 "매일 아침 9시에 뉴스 알려줘"처럼 말해 만들 수 있어요.</span></p>'; return; }
+    box.innerHTML=cal+'<h3>반복 스케줄 '+trigs.length+'</h3>'+trigs.map(t=>{
       const en=t.enabled!==false;
       return '<div class="ap-card"><span class="ic">'+(en?'⏰':'⏸️')+'</span>'+
         '<span class="tx"><span class="nm">'+esc(t.name||t.id)+'</span><span class="ds">'+esc(apScheduleWhen(t.config))+' · '+esc((t.pipeline||'').substring(0,38))+'</span></span>'+
         '<button class="btn2 danger" onclick="apScheduleDelete(\''+esc(t.id)+'\',\''+esc(t.name||t.id)+'\')">🗑</button></div>';
     }).join('');
   }catch(e){ box.innerHTML='<p class="muted" style="padding:24px;text-align:center">불러오기 실패: '+esc(e.message)+'</p>'; }
+}
+function apCalendarIndex(){
+  return (typeof INSTRUMENTS!=='undefined' && typeof openInstrument==='function')
+    ? INSTRUMENTS.findIndex(i=>i && i.id==='calendar') : -1;
+}
+async function apOpenCalendar(){
+  setSurface('app');
+  if(typeof loadInstruments==='function') await loadInstruments();
+  const ix=apCalendarIndex();
+  if(ix<0){ alert('일정 앱을 찾지 못했습니다'); return; }
+  openInstrument(ix);
 }
 async function apScheduleDelete(id,name){
   if(!confirm('"'+name+'" 스케줄을 삭제할까요?')) return;

@@ -33,14 +33,11 @@ SAME_SHAPE = ('$m = [table:take]{items: [{"x": 9}, {"x": 8}], n: 2}\n'
 
 
 def test_outside_tools_are_metered():
-    from cognitive_trace import ibl_call_cost, run_cost_line
+    from cognitive_trace import ibl_call_cost
     calls = [{"tool_name": "Bash", "input": {"command": "x" * 500}, "success": True},
              {"tool_name": "execute_ibl", "input": {"code": "[table:take]{n: 1}"}, "success": True}]
     c = ibl_call_cost(calls)
     assert c["other_calls"] == 1 and c["other_typed_chars"] == 500 and c["calls"] == 1
-    assert "IBL 밖 도구 1회 500자" in run_cost_line(calls)
-    only_shell = run_cost_line([calls[0]])
-    assert "IBL 밖 도구 1회" in only_shell
 
 
 if __name__ == "__main__":

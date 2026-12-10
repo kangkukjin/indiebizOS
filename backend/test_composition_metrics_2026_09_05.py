@@ -3,8 +3,8 @@
 계약:
   · scripts/ibl_composition_cost_metrics.py — 에피소드별 호출 경제(호출·1액션 호출·타이핑·되읽기·실패·
     첫 프로그램 성공·통화 부류 실패)를 world_pulse 궤적에서 센다. 정기 보고서(`보고서 써줘`)는 기본 제외.
-  · cognitive_trace.build_reflection_message — 궤적 앞에 `이번 주행: execute_ibl k회(액션 1개 호출 j회) · 실패 m ·
-    타이핑 NK자` 한 줄(수치만, 질문 없음).
+  · cognitive_trace.ibl_call_cost — 손에 있는 궤적만으로 호출 경제를 센다. (자기반성 메시지 앞의 `이번 주행:` 한 줄은
+    반성 턴과 함께 사라졌다 — 호출은 2026-09-12, 코드는 2026-12-10.)
 
 ★실 DB 무접촉: 궤적은 tmp sqlite.
 실행: .venv/bin/python -m pytest -q backend/test_composition_metrics_2026_09_05.py
@@ -143,9 +143,9 @@ S1 = '[self:memory]{op: "recall", node: "보고서/X"}'
 S2 = '[sense:search]{query: "${주제}"} >> [table:take]{n: 5}'
 
 
-# ---------------------------------------------------------------- 자기반성 비용 줄
-def test_reflection_message_leads_with_run_cost():
-    from cognitive_trace import build_reflection_message, run_cost_line, ibl_call_cost
+# ---------------------------------------------------------------- 호출 경제
+def test_ibl_call_cost_counts_run():
+    from cognitive_trace import ibl_call_cost
     calls = [{"name": "execute_ibl", "input": {"code": S1}, "result": "x", "is_error": False},
              {"name": "execute_ibl", "input": {"code": S2}, "result": "x", "is_error": True},
              {"name": "execute_ibl", "input": {"code": "[self:time]"}, "result": "x", "is_error": False},
@@ -153,17 +153,10 @@ def test_reflection_message_leads_with_run_cost():
     c = ibl_call_cost(calls)
     _core = {k: c[k] for k in ("calls", "single", "failed", "typed_chars")}      # 2026-09-06 확장 키(되받아쓰기·가리킴·밖 도구)는 별도 가드
     assert _core == {"calls": 3, "single": 2, "failed": 1, "typed_chars": len(S1) + len(S2) + len("[self:time]")}
-    line = run_cost_line(calls)
-    assert line.startswith(f"이번 주행: execute_ibl 3회(액션 1개 호출 2회) · 실패 1 · 타이핑 {c['typed_chars']}자")
-    assert "?" not in line                                                  # 수치만 — 질문 없음(출력 계약)
-    msg = build_reflection_message("초안", calls)
-    assert msg.index(line) < msg.index("## 지금까지의 궤적") < msg.index("## 네가 내놓으려던 응답")
     # 증류용 모양({tool_name, success})도 같은 계수
     _c2 = ibl_call_cost([{"tool_name": "execute_ibl", "input": {"code": S2}, "success": False}])
     assert {k: _c2[k] for k in ("calls", "single", "failed", "typed_chars")} == \
         {"calls": 1, "single": 0, "failed": 1, "typed_chars": len(S2)}
-    assert run_cost_line([{"name": "Bash", "input": {}}]) == ""
-    assert "이번 주행:" not in build_reflection_message("초안", [{"name": "Bash", "input": {}, "result": ""}])
 
 
 # ---------------------------------------------------------------- 이음매 지표(셸↔IBL, 모델 경유)

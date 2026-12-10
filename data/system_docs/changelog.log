@@ -3362,3 +3362,5 @@
 [2026-12-08] limbs:phone을 사전에서 제거했다. 신문·정기보고 공유와 맥 런처의 클립보드 전달은 폰 앱 등록 스크립트가 담당한다. 구판 APK의 클립보드 수신 계약은 호환한다.
 
 [2026-12-08] sense:phone을 사전에서 제거했다. 허용 앱의 알림은 지정한 등록 기기에서 원격 Python으로 조회한다. 가계부의 결제 알림 동기화는 기존 경로를 사용한다.
+
+[2026-12-10] 쓰이지 않던 자기반성 턴 잔재 제거: 2026-09-12(43e4c5c89)에 호출이 빠진 뒤 남은 cognitive_trace.should_self_reflect·build_reflection_message·run_cost_line 과 반성 판정 정규식, data/common_prompts/execution_reflection_prompt.md 삭제. 의식 감독이 쓰는 _classify_call·ibl_call_cost 는 유지. test_self_reflect_gate.py→test_call_classification.py(분류기 시험만), 게이트·비용 줄 단언 제거. 계기: Anthropic "Unhobbling Agent Harnesses" 대조.

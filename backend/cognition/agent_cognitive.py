@@ -26,7 +26,6 @@ from ai_agent import AIAgent
 from cognitive_trace import (  # noqa: F401
     serialize_tool_trace,
     build_action_ledger,
-    build_reflection_message,
     _brief_input,
     _normalize_tool_entry,
     _merge_keywords,

@@ -4,7 +4,7 @@
       같은 낱말의 쓰기 op(delete)는 write. 실측: 2주 usage 에서 '부작용 액션' 사유 58회 중 읽기 op 다수, 반성 라운드 중앙값 46초.
   O2  병렬(&)·여러 문장 프로그램도 낱낱이 op 로 판정 — 전부 읽기면 read, 하나라도 쓰기면 그 op 를 이름 불러 write.
   O3  파서가 못 펴는 자리(do 문자열 안의 액션)는 액션 롤업(보수)으로 — 쓰기 낱말이 do 안에 있으면 write.
-  O4  should_self_reflect: 읽기 op 만 부른 성공 궤적은 반성을 돌리지 않는다("읽기만 한 궤적").
+  (O4 should_self_reflect 는 2026-12-10 게이트와 함께 지웠다 — 반성 턴은 2026-09-12 에 호출이 빠졌다.)
   P1  증류 프롬프트 규칙 7 이 "`&` 병렬 문장은 통째로" 를 말한다(ep2837: 반성기가 한 가지만 떼어 접지 관문에 걸림).
 실 사전(ibl_nodes.yaml)·안전지도는 읽기만. 실행: .venv/bin/python -m pytest backend/test_reflect_gate_op_axis_2026_09_05.py -q
 """
@@ -52,18 +52,6 @@ def test_o2_parallel_and_multi_statement_programs():
 def test_o3_write_inside_each_do_is_conservative_write():
     kind, _ = _kind('[self:memory]{op: "recall", node: "a"} >> [table:each]{do: "[self:write]{path: \'$it.p\', content: \'x\'}"}')
     assert kind == "write"
-
-
-# ---------------------------------------------------------------- O4 게이트 전체
-def test_o4_recall_only_trajectory_skips_reflection():
-    calls = [_ibl('[self:memory]{op: "recall", node: "사용자 신념"}\n[self:memory]{op: "recall", node: "AI 교육 시장"}'),
-             _ibl('[self:memory]{op: "recall", node: "사용자 신념"}'),
-             _ibl('[self:memory]{op: "recall", node: "사용자 신념/indiebizOS"}')]
-    go, why = ct.should_self_reflect(calls)
-    assert go is False and "읽기만" in why, why
-    calls.append(_ibl('[self:memory]{op: "delete", memory_id: 7}'))
-    go, why = ct.should_self_reflect(calls)
-    assert go is True and "부작용 액션" in why
 
 
 # ---------------------------------------------------------------- P1 반성기 규칙

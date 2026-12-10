@@ -1,18 +1,19 @@
 """
-cognitive_trace.py - 도구 호출 trace 직렬화 + 자기반성 메시지
+cognitive_trace.py - 도구 호출 trace 직렬화 + 호출 분류·IBL 호출 경제
 IndieBiz OS Core
 
 agent_cognitive.py 에서 분리(2026-07-17, 1500줄 규칙 모듈화). 평가자 입력용
 도구 호출 시퀀스 직렬화(serialize_tool_trace)·검증용 액션 원장(build_action_ledger)·
-실행 에이전트 자기반성 메시지(build_reflection_message)와 그 헬퍼들.
+호출 읽기/쓰기 분류(_classify_call)·IBL 호출 경제(ibl_call_cost)와 그 헬퍼들.
+실행 에이전트 자기반성 턴(should_self_reflect·build_reflection_message)은 2026-09-12 호출이
+빠진 뒤(43e4c5c89) 남아 있던 것을 2026-12-10 지웠다.
 전부 모듈 레벨 순수 함수라 mixin 과 독립 — 기존 import 경로(agent_cognitive)는
 재수출로 유지된다.
 """
 
 import json
 import re
-from pathlib import Path
-from typing import Any, Dict, List, Tuple, Union
+from typing import Any, Dict, List, Union
 
 
 # ============================================================
@@ -349,24 +350,10 @@ def build_action_ledger(items: List[Union[str, Dict[str, Any]]]) -> str:
 
 
 # ============================================================
-# 자기반성 게이트 — 반성이 값을 낼 궤적만 반성한다 (2026-07-21)
+# 호출 읽기/쓰기 분류 — 안전지도(ibl_safety) 기반 (의식 감독이 쓴다)
 # ============================================================
-# 에피소드 806~808 실측: 성공한 단건 조회(도구 1회)에도 반성 턴이 무조건 돌아
-# 본 실행 대비 +45~58% 오버헤드. 반성의 존재 이유는 (a) 도구 실패를 세계 사실로
-# 오해하는 것(에피소드 727/728), (b) 긴 궤적의 표류, (c) 세계를 바꾼 일의 검증이다.
-# 셋 다 없는 궤적(짧고·성공했고·읽기만)은 반성이 응답 재작성 비용만 낸다 → 스킵.
-
-# 도구 호출 자체는 성공(is_error=False)이지만 *내용*이 실패인 부류 — execute_ibl 은
-# IBL 실패를 성공한 도구 결과 안에 success:false 로 담아 온다.
-_RESULT_FAILURE_RE = re.compile(
-    r'"success"\s*:\s*false|\'success\'\s*:\s*False|_param_hint'
-    r'|["\']error["\']\s*:|timed out|Traceback \(most recent call\)|Exit code [1-9]',
-    re.IGNORECASE)
 _IBL_ACTION_RE = re.compile(r'\[(\w+):(\w+)\]')
 _SAFETY_MAP_CACHE: dict = {}
-# 빈 tool_result 가 정상인 도구 — ToolSearch 는 스키마를 별도 <functions> 블록으로 싣고
-# 본문은 비워 돌려준다. 이걸 "빈 껍데기"로 오인해 반성 턴을 돌리면 매번 20~40초 낭비.
-_EMPTY_RESULT_OK = {"ToolSearch"}
 
 
 def _ibl_safety_map() -> dict:
@@ -520,68 +507,9 @@ _READ_ONLY_TOOL_NAMES = {"Read", "Grep", "Glob", "LS", "ToolSearch", "WebSearch"
                          "read_file", "search_files", "list_directory", "get_current_time"}
 
 
-#: 관문·하네스가 낸 거절 — 도구가 실패한 것이 아니라 몸이 막은 것(반성 발동 사유에서 제외, 2026-09-06)
-_GATE_REJECT_RE = re.compile(r"셸 그림자 거절|PreToolUse:\w+ hook error|<tool_use_error>Blocked:|hook blocked", re.I)
-
-
-def should_self_reflect(tool_calls: list, min_tool_calls: int = 3) -> Tuple[bool, str]:
-    """자기반성 턴을 돌릴 가치가 있는 궤적인가 → (돌릴지, 사유).
-
-    반성 조건(하나라도): ①실패 신호(is_error·결과 내 실패 마커·빈 결과)
-    ②세계 변경(파일 쓰기 도구, 또는 IBL 부작용 액션 — ibl_safety 안전지도 파생, 미등록=보수적 변경 취급)
-    ③궤적 복잡도(호출 수 ≥ min_tool_calls) — 단, **읽기만 한 궤적은 제외**(2026-09-02 사용자 판정):
-      모든 호출이 읽기(안전지도 safe 액션·읽기 셸 동사·읽기 도구)로 분류되고 실패가 없으면 길어도 스킵.
-      분류 불가 호출(미지 셸 동사·미분류 도구)이 섞인 긴 궤적만 복잡도로 잡는다.
-    실측 근거: git 상태 확인 턴이 읽기 9회로 반성 5라운드(+60s)를 더 돌았다 — 반성이 값을 내는
-    (a) 실패 오해 (b) 표류 (c) 세계 변경 검증 중 어느 것도 읽기 궤적엔 없다.
-    """
-    n = len(tool_calls or [])
-    safety = _ibl_safety_map()
-    op_safety = _ibl_op_safety_map()
-    unknown = []
-    for tc in (tool_calls or []):
-        if not isinstance(tc, dict):
-            continue
-        name = str(tc.get("name", ""))
-        base_name = name.rsplit("__", 1)[-1]
-        result = tc.get("result", "")
-        if tc.get("is_error"):
-            # 관문의 거절(셸 그림자 훅)·하네스의 차단(sleep 금지 등)은 *세계의 실패* 가 아니라 몸이 제 일을 한
-            # 것이다 — 이를 오류로 세면 관문이 잘 돌수록 반성 턴(두 번째 실행)이 더 열린다(ep2910: 오류 6건 중
-            # 5건이 관문·하네스, 반성 14 라운드 +3M 토큰). 궤적에는 남되 실패 신호로 잡지 않는다.
-            if _GATE_REJECT_RE.search(str(result)):
-                continue
-            return True, f"도구 오류 ({name})"
-        # ToolSearch(스키마 로더)는 tool_result 본문이 비어 보이는 게 정상 동작이다
-        # (도구 정의는 별도 블록으로 실림) — 빈-결과 트리거에서 제외 (에피소드 855·857 오발동).
-        if not str(result).strip() and base_name not in _EMPTY_RESULT_OK:
-            return True, f"빈 결과 ({name}) — 빈 껍데기 오해 위험"
-        if _RESULT_FAILURE_RE.search(str(result)):
-            return True, f"결과 내 실패 신호 ({name})"
-        kind, why = _classify_call(tc, safety, op_safety)
-        if kind == "write":
-            return True, why
-        if kind == "unknown":
-            unknown.append(why)
-
-    if unknown and n >= min_tool_calls:
-        return True, f"궤적 복잡도 (도구 {n}회 ≥ {min_tool_calls}, 분류 불가 {len(unknown)}회: {unknown[0]})"
-    if not unknown:
-        return False, f"읽기만 한 궤적 (도구 {n}회, 실패·변경 없음)"
-    return False, f"짧고 성공한 궤적 (도구 {n}회, 분류 불가 {len(unknown)}회 < 복잡도 하한)"
-
-
 # ============================================================
-# 실행 에이전트 자기반성 메시지 (끝내기 전, '너 자신의 점검')
+# 이번 주행의 IBL 호출 경제 (증류·지표용)
 # ============================================================
-# ★판정이 아니다: 별도 경량 평가자가 위에서 도장 찍는 게 아니라, 실행 에이전트 *자신*이
-# 같은 세션(resume)을 이어받아 자기 궤적을 입력으로 받고 스스로 반성·재행동한다. 무엇을
-# 할지는 에이전트가 정한다(도구를 다시 써서 재시도하거나, 응답을 정직하게 고치거나, 충분하면
-# 마치거나). 궤적을 명시적으로 얹는 이유 = '앞으로 나아가는' 흐름을 '뒤돌아보는' 검사 대상으로
-# 바꾸는 병치 효과(에피소드 727/728: 도구 실패를 세계 사실로 오해).
-_REFLECTION_MSG_CACHE = {"text": ""}
-
-
 _IBL_HEAD_RE = re.compile(r"\[([a-z_]+):")
 
 
@@ -646,55 +574,3 @@ def ibl_call_cost(tool_calls: list) -> Dict[str, int]:
     return {"calls": calls, "single": single, "failed": failed, "typed_chars": typed,
             "retyped_chars": retyped, "retyped_warns": retyped_warns, "pointed": pointed, "fn_calls": fn_calls,
             "other_calls": other_calls, "other_typed_chars": other_typed, "metadata_calls": metadata_calls}
-
-
-def _fmt_chars(n: int) -> str:
-    n = int(n or 0)
-    if n < 1000:
-        return f"{n}자"
-    return f"{n / 1000:.1f}K자" if n < 10000 else f"{round(n / 1000)}K자"
-
-
-def run_cost_line(tool_calls: list) -> str:
-    """`이번 주행: execute_ibl k회(액션 1개 호출 j회) · 실패 m · 타이핑 NK자` — 수치만, 질문 없음
-    (반성 출력 계약은 사용자 답만 허용). IBL 호출이 없으면 빈 문자열."""
-    c = ibl_call_cost(tool_calls)
-    if not c["calls"] and not c["other_typed_chars"]:     # IBL 도 없고 밖 도구가 친 글자도 없으면 줄 없음
-        return ""
-    line = (f"이번 주행: execute_ibl {c['calls']}회(액션 1개 호출 {c['single']}회) · 실패 {c['failed']} · "
-            f"타이핑 {_fmt_chars(c['typed_chars'])} · 되받아쓰기 {_fmt_chars(c['retyped_chars'])}"
-            f"({c['retyped_warns']}회 경고) · 가리킴 {c['pointed']}회 · [fn:] {c['fn_calls']}회(작성 구문)")
-    if c["other_calls"]:
-        line += f" · IBL 밖 도구 {c['other_calls']}회 {_fmt_chars(c['other_typed_chars'])}"
-    return line
-
-
-def build_reflection_message(response: str, tool_calls: list) -> str:
-    """실행 에이전트 자기반성 턴에 넣을 메시지를 만든다.
-
-    구성 = [자기점검 지시(파일)] + [이번 주행 비용 한 줄] + [지금까지의 궤적(도구 호출·결과 병치)] + [초안 응답].
-    같은 세션 resume이라 문맥은 이미 있지만, 궤적을 명시적으로 입력해 회고 자세를 촉발한다.
-    비용 한 줄(2026-09-05): 호출 수·액션 1개 호출·실패·타이핑 자수 — 적합도가 모델의 눈에 있어야
-    다음 프로그램이 줄어든다. 수치만 두고 질문은 덧붙이지 않는다(출력 계약).
-    """
-    trace = serialize_tool_trace(tool_calls) if tool_calls else ""
-    cost = run_cost_line(tool_calls) if tool_calls else ""
-    if not _REFLECTION_MSG_CACHE["text"]:
-        p = Path(__file__).parent.parent.parent / "data" / "common_prompts" / "execution_reflection_prompt.md"
-        try:
-            _REFLECTION_MSG_CACHE["text"] = p.read_text(encoding="utf-8")
-        except FileNotFoundError:
-            _REFLECTION_MSG_CACHE["text"] = (
-                "일 마치기 전, 네가 밟은 궤적을 스스로 돌아보라. 도구가 빈 껍데기·깨진 데이터·"
-                "'없음'을 줬는데 그걸 세계의 사실로 오해하지 않았나? 하위 목표마다 실제로 됐나? "
-                "★출력 계약: 이 턴의 출력이 초안을 대체해 사용자에게 그대로 전송된다 — 반성 "
-                "과정·점검 보고를 출력하지 마라. 수정할 게 있으면 완결된 최종 응답 전체를 내고, "
-                "수정할 게 없으면 첫 줄에 정확히 NO_REVISION 이라고만 써라(초안이 그대로 나간다)."
-            )
-    parts = [_REFLECTION_MSG_CACHE["text"]]
-    if cost:
-        parts.append(cost)
-    if trace:
-        parts.append(f"## 지금까지의 궤적 (네가 부른 도구와 그 결과)\n{trace}")
-    parts.append(f"## 네가 내놓으려던 응답\n{(response or '')[:8000]}")
-    return "\n\n".join(parts)

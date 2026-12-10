@@ -37,15 +37,6 @@ def test_save_never_writes_or_queues_draft(handler, supervisor, content):
     assert content not in json.dumps(result, ensure_ascii=False)
 
 
-def test_save_alone_does_not_trigger_final_evaluator():
-    from cognitive_trace import should_self_reflect
-    calls = [{"name": "execute_ibl", "input": {"code": code},
-              "result": '{"success": true, "saved": false}', "is_error": False}
-             for code in ('[self:time]{}', '[self:memory]{op:"recall"}',
-                          '[self:memory]{op:"save",content:"조사 결과"}')]
-    assert should_self_reflect(calls)[0] is False
-
-
 @pytest.mark.parametrize("ending", ["complete", "close", "error"])
 def test_pipeline_queues_only_after_final_delivery(supervisor, monkeypatch, ending):
     from agent_pipeline import CognitivePipelineMixin

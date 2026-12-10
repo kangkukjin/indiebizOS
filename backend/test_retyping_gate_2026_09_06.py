@@ -68,8 +68,8 @@ def test_draft_handoff_runs_stored_draft(tmp_path, task):
     assert "초안이 없습니다" in other.get("error", "")
 
 
-def test_cost_line_reports_retyping_and_pointing():
-    from cognitive_trace import ibl_call_cost, run_cost_line
+def test_call_cost_counts_retyping_and_pointing():
+    from cognitive_trace import ibl_call_cost
     calls = [
         {"tool_name": "execute_ibl", "input": {"code": "[fn:보고서]{주제: 1}"}, "success": True,
          "result": json.dumps({"retyped": {"verbatim_chars": 2500}, "turn_vars": {"injected": ["a", "b"]}})},
@@ -79,8 +79,6 @@ def test_cost_line_reports_retyping_and_pointing():
     c = ibl_call_cost(calls)
     assert c["retyped_chars"] == 2500 and c["retyped_warns"] == 1 and c["pointed"] == 3 and c["fn_calls"] == 1
     assert c["typed_chars"] >= 300
-    line = run_cost_line(calls)
-    assert "되받아쓰기 2.5K자(1회 경고)" in line and "가리킴 3회" in line and "[fn:] 1회" in line
 
 
 

@@ -269,8 +269,9 @@ var CAL_PERIODIC = ['daily', 'weekly', 'interval'];
 function calendarModel(events, year, month) {
   var byDay = {};
   var daysInMonth = new Date(year, month, 0).getDate();
-  // 꺼진 일정(enabled:false — 정지된 정기 실행 등)은 일어나지 않으므로 달력에 그리지 않는다.
-  events = (events || []).filter(function (e) { return e && e.enabled !== false; });
+  // 꺼진 반복 일정(정지된 정기 실행 등)은 더 일어나지 않으므로 달력에 그리지 않는다.
+  // 1회 일정은 실행을 마치면 enabled:false 가 되므로(calendar_manager) 꺼져 있어도 그 날짜에 남긴다.
+  events = (events || []).filter(function (e) { return e && (e.enabled !== false || (e.repeat || 'none') === 'none'); });
   events.forEach(function (e) {
     var rep = e.repeat || 'none';
     if (CAL_PERIODIC.indexOf(rep) >= 0) return;

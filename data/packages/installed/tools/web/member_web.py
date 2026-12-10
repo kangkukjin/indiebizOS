@@ -2,12 +2,22 @@
 import http.client
 import ipaddress
 import json
+import re
 import socket
 import ssl
 import time
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
-MAX_BYTES = 2 * 1024 * 1024
+MAX_BYTES = 10 * 1024 * 1024         # 공백을 줄인 뒤의 크기 — 내용이 큰 페이지만 막는다(12-10 2MB→10MB: 최악의 태그 밀집 10MB 해석 ≈12초·400MB 실측)
+RAW_MAX_BYTES = 32 * 1024 * 1024     # 실제로 받는 바이트의 바깥 상한(끝없는 응답 차단)
+_BLANK_RUN = re.compile(rb'[ \t\r]*\n[ \t\r\n]*')   # 빈 줄 묶음 → 줄바꿈 하나
+_SPACE_RUN = re.compile(rb'[ \t]{2,}')                # 긴 공백 → 공백 하나
+
+
+def squeeze(chunk: bytes) -> bytes:
+    """HTML 의 연속 공백을 줄인다 — 템플릿이 빈 줄을 수 MB 쏟는 페이지(세종도시교통공사, 4.2MB 중 4.0MB 가
+    공백, 2026-12-10)를 내용 크기로 세기 위해. 화면 글자는 그대로다(텍스트 추출이 어차피 공백을 접는다)."""
+    return _SPACE_RUN.sub(b' ', _BLANK_RUN.sub(b'\n', chunk))
 
 
 def public_address(url):
@@ -50,19 +60,30 @@ def fetch_public(url):
             mime = response.getheader('Content-Type', '')
             if not any(t in mime.lower() for t in ('text/', 'application/xhtml', 'application/json', 'application/xml')):  # vj-ok: HTTP Content-Type 프로토콜 이름 비교
                 raise ValueError('공개 텍스트 페이지만 지원합니다')
-            chunks, size = [], 0
+            # 받으면서 공백을 줄이고, 줄인 크기로 10MB 를 센다. 공백 묶음이 조각 경계에 걸치면 다음 조각과 이어 줄인다.
+            chunks, size, raw, tail = [], 0, 0, b''
             while True:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise ValueError('공개 페이지 읽기 시간 제한')
                 sock.settimeout(min(15, remaining))
-                chunk = response.read1(min(65536, MAX_BYTES + 1 - size))
+                chunk = response.read1(65536)
+                raw += len(chunk)
+                if raw > RAW_MAX_BYTES:
+                    raise ValueError('페이지가 32MB 제한을 초과합니다')
+                block = tail + chunk
+                if chunk:
+                    keep = len(block.rstrip(b' \t\r\n'))
+                    block, tail = block[:keep], squeeze(block[keep:])
+                else:
+                    tail = b''
+                block = squeeze(block)
+                chunks.append(block)
+                size += len(block)
+                if size > MAX_BYTES:
+                    raise ValueError('페이지 내용이 10MB 제한을 초과합니다(공백을 줄인 뒤)')
                 if not chunk:
                     break
-                chunks.append(chunk)
-                size += len(chunk)
-                if size > MAX_BYTES:
-                    raise ValueError('페이지가 2MB 제한을 초과합니다')
             data = b''.join(chunks)
             return url, data, mime
         finally:
@@ -71,11 +92,31 @@ def fetch_public(url):
     raise ValueError('리다이렉트 상한 초과')
 
 
+# 주인 경로를 그대로 쓰는 검색 원천(2026-12-10 회원 낱말 개방) — API 키나 공개 주소로 원격만 읽는다.
+# google 은 주인의 내장 브라우저의 임시 탭에서 검색 결과 쪽만 읽는다(2026-12-10 주인 결정 — 회원에게 연다. 격리된
+# 브라우저는 Google 의 자동 검색 확인에 막힌다). curate 는 주인의 관점 노트를 읽으므로 회원에게 열지 않는다.
+OWNER_SEARCH = {'naver': 'naver_search', 'google': 'google_search', 'gnews': 'search_gnews', 'hn': 'search_hn',
+                'guardian': 'search_guardian'}
+
+
+def owner_path(name, args):
+    """회원 호출이 주인 구현으로 가도 되는가 — 위 검색 원천이고 curate 가 없을 때만."""
+    if args.get('curate'):
+        return False
+    if name == 'search':
+        return str(args.get('source') or 'ddg').strip().lower() in OWNER_SEARCH
+    return name in OWNER_SEARCH.values()
+
+
 def execute(name, args):
     try:
         if name == 'search':
-            if args.get('source', 'ddg') != 'ddg' or args.get('curate') or args.get('queries'):
-                raise ValueError('외부사용자 검색은 source:ddg 단일 질의를 지원합니다')
+            if args.get('curate'):
+                raise ValueError('외부사용자 검색은 curate 를 지원하지 않습니다')
+            if str(args.get('source') or 'ddg').strip().lower() != 'ddg':
+                raise ValueError('외부사용자 검색 원천은 ddg·naver·google·gnews·hn·guardian 입니다')
+            if args.get('queries'):
+                raise ValueError('source:ddg 는 한 번에 질의 하나입니다 — 여러 질의는 source:naver 로 queries 를 쓰세요')
             query = str(args.get('query') or '').strip()
             if not query or len(query) > 1000:
                 raise ValueError('검색어는 1~1000자여야 합니다')
@@ -98,8 +139,12 @@ def execute(name, args):
             search = PrivateSearch(timeout=15)
             search._proxy = None
             rows = search.text(query, max_results=requested, safesearch='moderate')
+            # 열 수 없는 상대 주소(브레이브의 '/go/v1/…' 추적 링크)로 온 결과는 넘기지 않는다(2026-12-10).
             items = [{'title': str(r.get('title', '')), 'url': str(r.get('href', '')),
-                      'summary': str(r.get('body', ''))} for r in rows]
+                      'summary': str(r.get('body', ''))} for r in rows
+                     if str(r.get('href', '')).startswith(('http://', 'https://'))]
+            if not items:
+                raise ValueError('검색 결과에 열 수 있는 주소가 없습니다')
             return {'success': True, 'items': items, 'query': query,
                     'message': '검색 요약입니다. 사실 확인에는 sense:crawl로 원문을 읽으세요.'}
         if name == 'crawl_website':

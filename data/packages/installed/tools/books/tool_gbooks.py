@@ -19,6 +19,8 @@ def search_google_books(query: str, max_results: int = 5, order_by: str = "relev
         "orderBy": order_by,
         "printType": "books"
     }
+    if order_by not in ("relevance", "newest"):
+        return {"success": False, "error": f"order_by 는 relevance 또는 newest 입니다: {order_by!r}", "items": []}
     _gbooks_key = os.environ.get("GOOGLE_BOOKS_API_KEY", "").strip()
     if _gbooks_key:
         params["key"] = _gbooks_key
@@ -74,4 +76,10 @@ def search_google_books(query: str, max_results: int = 5, order_by: str = "relev
         }
 
     except Exception as e:
-        return {"success": False, "error": f"Google Books API 요청 오류: {str(e)}", "items": []}
+        # requests 의 오류 문구는 요청 주소 전체(key= 포함)를 싣는다 — 키를 결과로 돌려주지 않는다.
+        text = str(e)
+        if _gbooks_key:
+            from urllib.parse import quote
+            for secret in (_gbooks_key, quote(_gbooks_key, safe="")):
+                text = text.replace(secret, "***")
+        return {"success": False, "error": f"Google Books API 요청 오류: {text}", "items": []}

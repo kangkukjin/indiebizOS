@@ -10,6 +10,8 @@ nodes:
   self:
     actions:
       time:
+        lands_on: hub
+        path_audited: {at: "2026-12-10", impl: "2ec66864ed887443"}  # 2026-12-10 회원 개방 감사: 시계 읽기와 도구 없는 원샷 모델 호출만, 경로 인자·디스크 쓰기 없음.
         callable_contract:
           version: 1
           params: {format: Text}
@@ -30,6 +32,8 @@ nodes:
         tool: get_current_time
         implementation: Python datetime으로 현재 시간 조회 (로컬 시스템 시계)
       ask:
+        lands_on: hub
+        path_audited: {at: "2026-12-10", impl: "2ec66864ed887443"}  # 2026-12-10 회원 개방 감사: 시계 읽기와 도구 없는 원샷 모델 호출만, 경로 인자·디스크 쓰기 없음.
         # 자원 선언(2026-12-05): 모델 한 번 호출뿐 — 로컬 파일·DB 를 건드리지 않는다. 가지마다 판정을 맡기는 병렬이 "자원 미상"으로 거절됐다(11-18).
         read_resources: {model: []}
         returns: scalar

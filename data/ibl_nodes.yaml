@@ -190,6 +190,10 @@ nodes:
         - photo
         - camera
       book:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: 8cf741de90ba5eca
         read_resources:
           book: []
         aliases:
@@ -616,6 +620,10 @@ nodes:
                   href: '{html_url}'
                   label: 원문 읽기 →
       classic:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: 8cf741de90ba5eca
         read_resources:
           classic: []
         returns: items
@@ -641,6 +649,10 @@ nodes:
         - Gutenberg
         - 한국고전
       contest:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: 41f87c0f213764ff
         read_resources:
           contest: []
         aliases:
@@ -703,6 +715,10 @@ nodes:
                   href: '{url}'
                   label: 대회 페이지 →
       devdocs:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: 5ebcc575a94a0c02
         read_resources:
           devdocs: []
         aliases:
@@ -742,6 +758,10 @@ nodes:
         - context7
         - 공식문서
       performance:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: 83d60d8b2fd51a2c
         read_resources:
           performance: []
         aliases:
@@ -815,6 +835,10 @@ nodes:
             - '{prfpdfrom}~{prfpdto}'
             - '{area} · {prfstate}'
       exhibit:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: 83d60d8b2fd51a2c
         read_resources:
           exhibit: []
         aliases:
@@ -851,6 +875,10 @@ nodes:
             - '{startDate}~{endDate}'
             - '{area} · {realmName}'
       entity:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: 320730e3ed295407
         read_resources:
           entity: []
         aliases:
@@ -894,6 +922,10 @@ nodes:
         - 개체해소
         - QID
       freelance:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: 74b7d5e42bedd783
         read_resources:
           freelance: []
         aliases:
@@ -987,6 +1019,10 @@ nodes:
                   href: '{url}'
                   label: 프로필 보기 →
       stock:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: 36ef6f11b61cd7d5
         read_resources:
           stock: []
         params:
@@ -1212,6 +1248,10 @@ nodes:
               - k: 거래량
                 v: '{data.volume|num}'
       company:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: 36ef6f11b61cd7d5
         read_resources:
           company: []
         shape_axes:
@@ -1256,6 +1296,10 @@ nodes:
         - DART
         - SEC
       crypto:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: 36ef6f11b61cd7d5
         read_resources:
           crypto: []
         params:
@@ -1276,6 +1320,10 @@ nodes:
         implementation: CoinGecko 무료 API로 암호화폐 시세 조회 (requests HTTP)
         target_key: coin
       kosis:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: 90e45f9e2651f1e7
         read_resources:
           kosis: []
         shape_axes:
@@ -1320,6 +1368,10 @@ nodes:
         - 물가
         - 실업률
       legal:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: 54846ebb4287ea50
         read_resources:
           legal:
           - query
@@ -1352,6 +1404,10 @@ nodes:
         - 헌재
         - 행정규칙
       weather:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: fc8b70bb65b68ebb
         read_resources:
           weather: []
         aliases:
@@ -1405,6 +1461,10 @@ nodes:
             k: '{date}'
             v: '{condition} {min_temp|round}° / {max_temp|round}°{precipitation_mm|opt: ☔,mm}'
       restaurant:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: fc8b70bb65b68ebb
         read_resources:
           restaurant: []
         returns: items
@@ -1447,6 +1507,10 @@ nodes:
                 href: '{url}'
                 label: 지도/상세 →
       place:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: fc8b70bb65b68ebb
         read_resources:
           place: []
         shape_axes:
@@ -1656,6 +1720,10 @@ nodes:
                 - 예상 요금 {fare_krw}원 · 도보 {walking_distance_m}m
                 - ODsay 도시내 경로 · 실시간 도착 정보 미포함
       navigate_route:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: fc8b70bb65b68ebb
         read_resources:
           navigate_route: []
         aliases:
@@ -1687,6 +1755,10 @@ nodes:
         guides:
         - transit_route.md
       reverse_geocode:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: fc8b70bb65b68ebb
         read_resources:
           reverse_geocode: []
         aliases:
@@ -1701,6 +1773,10 @@ nodes:
         tool: reverse_geocode
         implementation: Kakao Map API로 GPS 좌표→주소 변환
       stay:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: fc8b70bb65b68ebb
         read_resources:
           stay: []
         aliases:
@@ -1959,6 +2035,10 @@ nodes:
                 - '{meta}'
                 - '{path}'
       commercial:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: 91c0f6e273f23f04
         read_resources:
           commercial: []
         params:
@@ -2035,6 +2115,10 @@ nodes:
                     href: '{url}'
                     label: 카카오맵·상세 보기 →
       realty:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: 91c0f6e273f23f04
         callable_contract:
           read_resources:
             realty: []
@@ -2269,6 +2353,10 @@ nodes:
                   lines:
                   - '{거래금액}만원 · {면적}㎡ · {층}층'
       search_shopping:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: 77b602be2e81805a
         read_resources:
           search_shopping: []
         aliases:
@@ -2314,6 +2402,10 @@ nodes:
         - 물건값
         target_key: query
       used:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: 77b602be2e81805a
         read_resources:
           used: []
         aliases:
@@ -2357,6 +2449,10 @@ nodes:
         - 중고물건
         - 세컨핸드
       startup:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: 41f973092cc43b7d
         read_resources:
           startup: []
         params:
@@ -2418,6 +2514,14 @@ nodes:
                   href: '{url}'
                   label: 공고 상세 →
       paper:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: dc515509da97b270
+        limb_op:
+          op: write
+          path: $filename
+        member_transform: member_paper:download
         read_resources:
           paper: []
         aliases:
@@ -2516,6 +2620,8 @@ nodes:
             download: effect
           side_effect:
             search: false
+          lands_on:
+            download: body
           values:
             search: 논문·학위논문 검색 (source openalex/arxiv/pubmed/semantic/nanet)
             download: 논문 PDF 다운로드 (source arxiv/pubmed)
@@ -2528,6 +2634,10 @@ nodes:
         - 논문검색
         - 학위논문
       researcher:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: dc515509da97b270
         read_resources:
           researcher: []
         aliases:
@@ -2703,8 +2813,8 @@ nodes:
               - queries
         lands_on: hub
         path_audited:
-          at: '2026-12-09'
-          impl: 86bfb332713ad3ea
+          at: '2026-12-10'
+          impl: b0657ed956cfab60
         aliases:
           limit:
           - count
@@ -2822,8 +2932,8 @@ nodes:
               items: List<Record>
         lands_on: hub
         path_audited:
-          at: '2026-12-09'
-          impl: 86bfb332713ad3ea
+          at: '2026-12-10'
+          impl: b0657ed956cfab60
         returns: items
         side_effect: false
         fixture: '[sense:crawl]{url: "https://example.com"}'
@@ -2953,6 +3063,10 @@ nodes:
         - 구독
         - 새 글
       world_bank:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: 60495be18ce1dee6
         read_resources:
           world_bank: []
         returns: items
@@ -5992,6 +6106,10 @@ nodes:
                   href: '{url}'
                   label: 업무 열기
       time:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: 2ec66864ed887443
         callable_contract:
           version: 1
           params:
@@ -6014,6 +6132,10 @@ nodes:
         tool: get_current_time
         implementation: Python datetime으로 현재 시간 조회 (로컬 시스템 시계)
       ask:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: 2ec66864ed887443
         read_resources:
           model: []
         returns: scalar
@@ -7986,6 +8108,14 @@ nodes:
         tool: youtube_op
         target_key: op
         runs_on: anywhere
+        lands_on: body
+        limb_op:
+          op: media
+          action: $op
+        member_transform: youtube_member:control
+        path_audited:
+          at: '2026-12-10'
+          impl: 91ab1f0faa063bc7
         aliases:
           language:
           - languages
@@ -8049,6 +8179,19 @@ nodes:
             queue: false
             stop: true
             download: true
+            relay: false
+          lands_on:
+            search: hub
+            info: hub
+            transcript: false
+            languages: false
+            channel: false
+            summarize: false
+            add: false
+            skip: false
+            seek: false
+            queue: false
+            download: false
             relay: false
           runs_on:
             info: pc_only
@@ -10452,6 +10595,10 @@ nodes:
         - reduce
         - fold
       ai:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: 364af88cc5213f49
         callable_contract:
           version: 1
           params:
@@ -10515,6 +10662,10 @@ nodes:
         - 의미변환
         - ai
       brief:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: 364af88cc5213f49
         callable_contract:
           version: 1
           params:
@@ -10567,6 +10718,10 @@ nodes:
         - 한줄로
         - brief
       filter:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: e9a5dff7013c135c
         authoring_hint: 'where는 원소를 받아 Bool을 반환하는 람다다. 예: $행 >> [table:filter]{where:($r)=>len($r.text)>200}. 문자열·숫자 목록도 거른다(예: $줄 >> [table:filter]{where:($s)=>contains($s,"AI")}). 결과는 입력과 같은 원소의 목록. 문맥 발췌는 [fn:본문에서찾기]의 계약을 조회한다.'
         legacy_callable_contract:
           version: 1
@@ -10647,6 +10802,10 @@ nodes:
         - 만
         - filter
       sort:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: e9a5dff7013c135c
         callable_contract:
           execution:
             concurrency: reentrant
@@ -10699,6 +10858,10 @@ nodes:
         - sort
         - 순서
       take:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: e9a5dff7013c135c
         callable_contract:
           execution:
             concurrency: reentrant
@@ -10743,6 +10906,10 @@ nodes:
         - take
         - top
       chunk:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: e9a5dff7013c135c
         callable_contract:
           execution:
             concurrency: reentrant
@@ -10799,6 +10966,10 @@ nodes:
         - split
         - 긴 자막
       select:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: e9a5dff7013c135c
         authoring_hint: 'columns는 열 이름 목록 또는 행을 받아 Record를 반환하는 람다다. 예: $행 >> [table:select]{columns:($r)=>{id:$r.id,total:$r.qty*$r.price}}. 결과는 List<Record>. 필드 누락과 계산 실패를 숨기지 않는다.'
         callable_contract:
           execution:
@@ -10850,6 +11021,10 @@ nodes:
         - select
         - 골라
       compute:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: e9a5dff7013c135c
         authoring_hint: 'set은 행을 받아 추가·수정 열 Record를 반환하는 람다입니다. 예: $행 >> [table:compute]{set:($r)=>{금액:number($r.금액),월:$r.일자[5:7]}}. 원본의 다른 열은 보존합니다. 람다 안 식도 실행 단계 예산을 소비합니다.'
         callable_contract:
           execution:
@@ -10902,6 +11077,10 @@ nodes:
         - 나누기
         - compute
       rename:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: e9a5dff7013c135c
         callable_contract:
           execution:
             concurrency: reentrant
@@ -10956,6 +11135,10 @@ nodes:
         - 개명
         - 키맞추기
       flatten:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: e9a5dff7013c135c
         callable_contract:
           execution:
             concurrency: reentrant
@@ -11004,6 +11187,10 @@ nodes:
         - unnest
         - 풀기
       dedup:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: e9a5dff7013c135c
         callable_contract:
           execution:
             concurrency: reentrant
@@ -11115,6 +11302,10 @@ nodes:
         - since
         - 감시
       groupby:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: e9a5dff7013c135c
         callable_contract:
           execution:
             concurrency: reentrant
@@ -11168,6 +11359,10 @@ nodes:
         - groupby
         - 통계
       join:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: e9a5dff7013c135c
         callable_contract:
           execution:
             concurrency: reentrant
@@ -11287,6 +11482,10 @@ nodes:
         - join
         - 연결
       union:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: e9a5dff7013c135c
         callable_contract:
           version: 1
           params:
@@ -11370,6 +11569,10 @@ nodes:
         - 합집합
         - 세로결합
       merge:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: e9a5dff7013c135c
         callable_contract:
           version: 1
           params:
@@ -11435,6 +11638,10 @@ nodes:
         - 통합
         - 목록합치기
       structure:
+        lands_on: hub
+        path_audited:
+          at: '2026-12-10'
+          impl: e9a5dff7013c135c
         returns: items
         pipe_in: true
         ai_call: true

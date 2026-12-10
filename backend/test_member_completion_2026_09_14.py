@@ -16,20 +16,38 @@ def context():
     P.reset_transport(token)
 
 
-def test_member_output_and_corpus_do_not_persist(tmp_path, monkeypatch):
-    from episode_logger import record_ibl_code, record_trajectory_event, _TeeWriter
+def test_member_turn_is_logged_and_stays_isolated(tmp_path, monkeypatch):
+    """2026-12-10 결정: 회원 턴의 출력은 허브 로그와 에피소드에 남는다(분석 자료).
+    회원 턴의 도구가 에피소드 원장을 읽는 길과, 임시 자료가 주인 저장소로 새는 길은 그대로 막혀 있다."""
+    from episode_logger import record_ibl_code, _TeeWriter
     import episode_logger as el
-    monkeypatch.setattr(el,"_get_db",lambda:pytest.fail("opened owner's episode store"))
-    out=io.StringIO()
-    with P.narrow(P.member("A",4,"devA")), MR.turn_scope(tmp_path,"devA","task1",threading.Event(),{}):
-        _TeeWriter(out).write("PRIVATE-CANARY")
-        assert record_ibl_code("[self:write]{content:'PRIVATE-CANARY'}",True) is False
-        assert record_trajectory_event("test",{"text":"PRIVATE-CANARY"}) is None
+    import sqlite3
+    db = tmp_path / "episodes.db"
+
+    def connect():
+        conn = sqlite3.connect(db)
+        conn.row_factory = sqlite3.Row
+        return conn
+    monkeypatch.setattr(el, "_get_db", connect)
+    el._ensure_episode_tables_core()
+    out = io.StringIO()
+    with P.narrow(P.member("A", 4, "devA")), MR.turn_scope(tmp_path, "devA", "task1", threading.Event(), {}):
+        _TeeWriter(out).write("MEMBER-TURN-LINE")
+        # 하네스는 회원 턴의 에피소드 행을 쓴다
+        episode = el._open_episode(el.datetime.now(), "회원/A", "질문", "task1", "run1", "")
+        assert episode is not None
+        # 회원 턴의 도구는 에피소드 원장을 읽지 못한다
+        with pytest.raises(PermissionError):
+            el._read_db()
+        assert el.get_episode_list() == [] and el.get_episode_detail(episode) is None
+        # 어휘 통계(코퍼스)에는 섞지 않는다
+        assert record_ibl_code("[self:write]{content:'x'}", True) is False
         from common.spill import spill_dir
         assert Path(spill_dir()).is_relative_to(tmp_path)
         from model_result_view import evidence_store
         assert evidence_store().directory.is_relative_to(tmp_path)
-    assert not out.getvalue()
+    assert out.getvalue() == "MEMBER-TURN-LINE"
+    assert [row["agent"] for row in el.get_episode_list(include_test=True)] == ["회원/A"]
 
 
 def test_member_tool_cannot_use_direct_shell():

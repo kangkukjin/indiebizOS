@@ -145,7 +145,8 @@ async def member_socket(ws: WebSocket):
         hello = await asyncio.wait_for(ws.receive_json(), timeout=10)
         key = hello.get("key", "")
         ident, error = _member_of(key)
-        if error or (ident and ident[0].get("desktop")):
+        if error or (ident and (ident[0].get("desktop") or ident[0].get("web"))):
+            # 서명에 묶인 자격(데스크톱 설치·브라우저 기기)은 서명을 확인하는 HTTP 경로만 쓴다.
             await ws.send_json(error or {"success": False, "error": "desktop_http_required"})
             await ws.close(code=4401)
             return

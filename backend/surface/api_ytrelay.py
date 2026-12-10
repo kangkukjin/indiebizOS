@@ -2,10 +2,10 @@
 
 브라우저가 유튜브(googlevideo)에 직접 접속하지 않고 유튜브를 보는 길:
 맥이 yt-dlp 로 스트림 URL 을 해소하고, ffmpeg 이 그 URL 에서 받으면서(-c copy
-리먹스, 재인코딩 0) 첫 바이트부터 fMP4 생방송으로 흘린다 — 같은 바이트를 파이썬
-tee 로 캐시(.part)에 쓰고 완주 시 faststart 리먹스(공개파일 스트리밍 트랜스코드
-선례 그대로, thumbnails.finish/detach 재사용). 두 번째 재생부터는 캐시 직행
-(Range·seek 완전).
+리먹스, 재인코딩 0) 1초 조각의 fMP4 로 내보낸다. 받기 스레드가 그 출력을 듣는 사람과
+상관없이 전속력으로 캐시(.part)에 쓰고, 듣는 쪽은 자라는 .part 를 따라 읽는다(_Download).
+완주 시 리먹스로 캐시 완성(thumbnails.finish_stream_transcode). 두 번째 재생부터는
+캐시 직행(Range·seek 완전).
 
 왜 릴레이인가: googlevideo URL 은 해소한 쪽(맥) IP 에 잠기므로 클라이언트에 그대로
 주면 외부망(LTE)에서 죽는다 — mode:client 의 한계이자 포털 tune 프록시(/h/…/tune/)와
@@ -127,8 +127,14 @@ def _start_relay(res: dict, kind: str):
     # aac(mp4a)면 copy=리먹스 — 아니면(옛 영상 opus 단독 등 드묾) AAC 재인코딩
     cmd += (["-c:a", "copy"] if res["acodec"].startswith("mp4a")
             else ["-c:a", "aac", "-b:a", "160k", "-ac", "2"])
-    cmd += ["-f", "mp4", "-movflags", "frag_keyframe+empty_moov+default_base_moof",
-            "pipe:1"]
+    cmd += ["-f", "mp4", "-movflags", "frag_keyframe+empty_moov+default_base_moof"]
+    # ★소리만 내보낼 땐 frag_keyframe 가 조각을 끊지 못한다(비디오 키프레임 기준) — 조각 길이를
+    # 따로 주지 않으면 ffmpeg 이 원본을 끝까지 받은 뒤에야 내보낸다. 짧은 곡(수 MB)은 1초 안에
+    # 다 받아 가려졌고, 1시간 넘는 영상(76MB, 유튜브가 실시간의 ~2배로 줌)은 시작하지 못했다
+    # (2026-12-10 실측: 30초 동안 머리 766바이트뿐 → 1초 조각이면 1.3초에 첫 조각).
+    if kind != "video":
+        cmd += ["-frag_duration", "1000000"]
+    cmd += ["pipe:1"]
     errf = tempfile.TemporaryFile()
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errf)
     return proc, tmp, errf
@@ -225,27 +231,82 @@ async def _read_init_segment(proc) -> bytes:
     return head
 
 
-async def _live_body(first: bytes, proc, tmp: str, cache_dst: str):
-    """생방송 본문 — stdout 을 흘리면서 같은 바이트를 tmp 에 쓴다(파이썬 tee).
-    완주 시 faststart 리먹스로 캐시 완성, 시청 중단 시엔 백그라운드 완주."""
+_DRAINING = set()   # 유튜브에서 끝까지 받는 중인 cache_dst — 같은 곡 중복 완주 방지
+
+
+class _Download:
+    """ffmpeg 출력을 듣는 사람과 상관없이 끝까지 tmp 에 받는다(데몬 스레드).
+
+    ★듣는 쪽 속도로 ffmpeg 을 읽으면 ffmpeg 이 유튜브 입력을 멈추고, 놀던 연결을 유튜브가
+    끊어 곡이 중간에 끝난다(2026-12-10 실측: 219초 곡이 192초에서 잘린 채 캐시됨). 그래서
+    받기는 늘 전속력으로 하고, 듣는 쪽은 자라는 tmp 를 따라 읽는다. 듣던 사람이 나가도
+    받기는 이어져 캐시가 완성된다(다음 재생은 즉시). 같은 곡을 이미 받는 중이면 이 판은
+    듣는 사람이 나갈 때 멈춘다."""
+
+    def __init__(self, first: bytes, proc, tmp: str, cache_dst: str):
+        import threading
+        self.proc, self.tmp, self.cache_dst = proc, tmp, cache_dst
+        self.lock = threading.Lock()
+        self.size, self.done, self.stopped = len(first), False, False
+        self.primary = cache_dst not in _DRAINING
+        _DRAINING.add(cache_dst)
+        with open(tmp, "wb") as f:
+            f.write(first)
+        self.reader = open(tmp, "rb", buffering=0)   # tmp 가 리먹스 뒤 지워져도 이 손잡이로 끝까지 읽는다
+        threading.Thread(target=self._drain, daemon=True, name="ytrelay-drain").start()
+
+    def _drain(self):
+        try:
+            with open(self.tmp, "ab", buffering=0) as f:
+                while True:
+                    chunk = self.proc.stdout.read(1 << 16)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    with self.lock:
+                        self.size += len(chunk)
+        except Exception:
+            pass
+        with self.lock:
+            self.done = True
+        if self.stopped:
+            thumbnails.kill_stream(self.proc)
+            try:
+                os.unlink(self.tmp)
+            except OSError:
+                pass
+        else:
+            thumbnails.finish_stream_transcode(self.proc, self.tmp, self.cache_dst)
+            _prune_cache()
+        if self.primary:
+            _DRAINING.discard(self.cache_dst)
+
+    def leave(self):
+        """듣는 사람이 나갔다 — 같은 곡을 이미 받는 판이 따로 있으면 이 판은 멈춘다."""
+        self.reader.close()
+        if not self.primary and not self.done:
+            self.stopped = True
+            thumbnails.kill_stream(self.proc)
+
+
+async def _live_body(download: _Download):
+    """생방송 본문 — 전속력으로 자라는 tmp 를 따라 읽어 흘린다."""
     import asyncio
-    f = open(tmp, "wb")
+    sent = 0
     try:
-        f.write(first)
-        yield first
         while True:
-            chunk = await run_in_threadpool(proc.stdout.read, 1 << 16)
-            if not chunk:
+            chunk = download.reader.read(1 << 16)
+            if chunk:
+                sent += len(chunk)
+                yield chunk
+                continue
+            if download.done and sent >= download.size:
                 break
-            f.write(chunk)
-            yield chunk
-        f.close()
-        await run_in_threadpool(thumbnails.finish_stream_transcode, proc, tmp, cache_dst)
-        await run_in_threadpool(_prune_cache)
+            await asyncio.sleep(0.25)   # 기다리는 동안 작업 스레드를 쥐지 않는다
     except (asyncio.CancelledError, GeneratorExit):
-        f.close()
-        thumbnails.detach_stream_transcode(proc, tmp, cache_dst)
+        download.leave()
         raise
+    download.reader.close()
 
 
 # ── HLS 적응형 (넷플릭스식 화질 자동 전환) ─────────────────────────────────
@@ -491,6 +552,11 @@ async def relay(video_id: str, kind: str = Query(default="audio"), q: str = Quer
     q=low = 저대역 판(≤480p 유튜브 자체 렌디션, -c copy) — 느린 회선(테슬라)용.
     ★캐시 슬롯 분리(<id>.video.low.mp4) — 같은 슬롯이면 한 번 저화질로 본 영상이
     데스크탑에도 480p 로 나간다(공개파일 저대역 선례)."""
+    return await relay_response(video_id, kind, q)
+
+
+async def relay_response(video_id: str, kind: str = "audio", q: str = "", watch_log: bool = True):
+    """중계 본체. 회원 대화창의 재생(/m/talk/play)은 watch_log=False — 시청 기록은 주인의 피드 원료다."""
     if not _VID_RE.fullmatch(video_id):
         raise HTTPException(status_code=404, detail="잘못된 video_id")
     if kind not in ("audio", "video"):
@@ -507,14 +573,16 @@ async def relay(video_id: str, kind: str = Query(default="audio"), q: str = Quer
         except OSError:
             pass
         hit = _resolve_cache.get((video_id, kind, q))
-        await run_in_threadpool(_log_watch, video_id, kind, hit[1] if hit else None)
+        if watch_log:
+            await run_in_threadpool(_log_watch, video_id, kind, hit[1] if hit else None)
         return FileResponse(str(cache), media_type=mime)
 
     try:
         res = await run_in_threadpool(_resolve_cached, video_id, kind, q)
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"유튜브 해소 실패: {e}")
-    await run_in_threadpool(_log_watch, video_id, kind, res)
+    if watch_log:
+        await run_in_threadpool(_log_watch, video_id, kind, res)
     proc, tmp, errf = _start_relay(res, kind)
     head = await _read_init_segment(proc)
     if not head:
@@ -526,6 +594,7 @@ async def relay(video_id: str, kind: str = Query(default="audio"), q: str = Quer
     errf.close()   # 시작에 성공했으면 오류문은 필요 없다(자식 fd 는 그대로)
     head = thumbnails.patch_fmp4_duration(head, res["duration"])
     # X-Transcode-Live: 생방송(중단되면 반쪽) — 중간 캐시 금지(공개파일 선례)
+    download = await run_in_threadpool(_Download, head, proc, tmp, str(cache))
     return StreamingResponse(
-        _live_body(head, proc, tmp, str(cache)), media_type=mime,
+        _live_body(download), media_type=mime,
         headers={"X-Transcode-Live": "1", "Cache-Control": "no-store"})

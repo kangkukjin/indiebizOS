@@ -14,6 +14,12 @@ _lock = threading.Lock()
 _nonces = {}
 
 
+def request_message(request, body: bytes, stamp: str, nonce: str) -> bytes:
+    """서명 대상 — 방법·경로(+질의)·본문 지문·시각·일회값."""
+    return '\n'.join((request.method, request.url.path + ("?" + request.url.query if request.url.query else ""),
+                      hashlib.sha256(body).hexdigest(), stamp, nonce)).encode()
+
+
 class MemberRoute(APIRoute):
     def get_route_handler(self):
         original = super().get_route_handler()
@@ -29,16 +35,22 @@ class MemberRoute(APIRoute):
                     pass
             rec = limb_keys.validate(key) if isinstance(key, str) else None
             binding = (rec or {}).get('desktop')
-            if binding:
+            web = (rec or {}).get('web')
+            if binding or web:
                 stamp = request.headers.get('x-member-time', '')
                 nonce = request.headers.get('x-member-nonce', '')
-                message = '\n'.join((request.method, request.url.path + ("?" + request.url.query if request.url.query else ""),
-                                     hashlib.sha256(body).hexdigest(), stamp, nonce))
+                message = request_message(request, body, stamp, nonce)
+                signature = request.headers.get('x-member-signature', '')
                 try:
                     if abs(time.time() - int(stamp)) > 90 or not 16 <= len(nonce) <= 80:
                         raise ValueError()
-                    public = Ed25519PublicKey.from_public_bytes(base64.b64decode(binding['public_key'], validate=True))
-                    public.verify(base64.b64decode(request.headers.get('x-member-signature', ''), validate=True), message.encode())
+                    if binding:
+                        public = Ed25519PublicKey.from_public_bytes(base64.b64decode(binding['public_key'], validate=True))
+                        public.verify(base64.b64decode(signature, validate=True), message)
+                    else:
+                        # 브라우저 기기 등록(member_web_enrollment) — 기기 안의 P-256 열쇠 서명.
+                        from member_web_enrollment import verify
+                        verify(web['public_key'], signature, message)
                     with _lock:
                         now = time.time()
                         for item, until in list(_nonces.items()):
@@ -49,6 +61,7 @@ class MemberRoute(APIRoute):
                             raise ValueError()
                         _nonces[item] = now + 180
                 except Exception as exc:
-                    raise HTTPException(401, '회원 PC 설치 증명이 필요합니다') from exc
+                    raise HTTPException(401, '회원 PC 설치 증명이 필요합니다' if binding
+                                        else '등록한 기기의 증명이 필요합니다') from exc
             return await original(request)
         return handler

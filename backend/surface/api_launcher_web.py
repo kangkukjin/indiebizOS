@@ -650,6 +650,22 @@ def is_public_remote_path(method: str, path: str) -> bool:
                            ("POST", "/m/profile"), ("GET", "/m/app"),
                            ("GET", "/m/desktop/installers"), ("GET", "/m/desktop/download"), ("POST", "/m/enroll/exchange"), ("POST", "/m/desktop/submit"), ("POST", "/m/desktop/status"), ("POST", "/m/desktop/cancel"), ("POST", "/m/run"), ("POST", "/m/requests"), ("POST", "/m/receipts"), ("POST", "/m/apps"), ("POST", "/m/bootstrap")}:
         return True
+    # 회원 대화창(/m/talk) — 화면과 등록 요청은 공개, 나머지는 회원 열쇠 + 등록한 기기의 서명(MemberRoute).
+    if (method, path) in {("GET", "/m/talk"), ("POST", "/m/talk/enroll"), ("POST", "/m/talk/enroll/status"),
+                           ("POST", "/m/talk/hello"), ("POST", "/m/talk/messages"), ("POST", "/m/talk/state"),
+                           ("POST", "/m/talk/cancel"), ("POST", "/m/talk/voice-config"), ("POST", "/m/talk/voice"),
+                           ("POST", "/m/talk/voice-intent"), ("POST", "/m/talk/voice-said"), ("POST", "/m/talk/files"), ("POST", "/m/talk/file"),
+                           ("POST", "/m/talk/upload"), ("POST", "/m/talk/history"), ("POST", "/m/talk/history/open"),
+                           ("POST", "/m/talk/media-result")}:
+        return True
+    # 대화창이 듣는 유튜브 한 곡 — 턴이 준 시한부 열쇠가 곧 인증이다(member_player.grant). <audio> 는 서명을 못 붙인다.
+    if method == "GET" and path.startswith("/m/talk/play/"):
+        return True
+    # 대화창의 홈 화면 설치 자산(매니페스트·서비스워커·아이콘) — 설치 판단은 등록보다 먼저 일어난다.
+    if method == "GET" and path in ("/m/talk/manifest.webmanifest", "/m/talk/sw.js", "/m/talk/icon-192.png",
+                                    "/m/talk/icon-512.png", "/m/talk/icon-maskable-512.png",
+                                    "/m/talk/apple-touch-icon.png"):
+        return True
     # 공개파일 라이브 서빙(/showcase/*: list·thumb·media·origin)은 자체 X-Showcase-Secret 게이트 보유
     if method == "GET" and path.startswith("/showcase/"):
         return True

@@ -2,6 +2,8 @@ nodes:
   sense:
     actions:
       weather:
+        lands_on: hub
+        path_audited: {at: "2026-12-10", impl: "fc8b70bb65b68ebb"}  # 2026-12-10 회원 개방 감사: 원격 조회만, 경로 인자·디스크 쓰기 없음. 길찾기는 회원 턴에서 이 몸의 선언 위치를 출발지 기본값으로 쓰지 않는다.
         # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
         read_resources: {weather: []}
         aliases:   # ★정본(check_param_canon) — 관습어는 별칭으로 수용
@@ -53,6 +55,8 @@ nodes:
             k: '{date}'
             v: '{condition} {min_temp|round}° / {max_temp|round}°{precipitation_mm|opt: ☔,mm}'
       restaurant:
+        lands_on: hub
+        path_audited: {at: "2026-12-10", impl: "fc8b70bb65b68ebb"}  # 2026-12-10 회원 개방 감사: 원격 조회만, 경로 인자·디스크 쓰기 없음. 길찾기는 회원 턴에서 이 몸의 선언 위치를 출발지 기본값으로 쓰지 않는다.
         # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
         read_resources: {restaurant: []}
         returns: items
@@ -95,6 +99,8 @@ nodes:
                 href: '{url}'
                 label: 지도/상세 →
       place:
+        lands_on: hub
+        path_audited: {at: "2026-12-10", impl: "fc8b70bb65b68ebb"}  # 2026-12-10 회원 개방 감사: 원격 조회만, 경로 인자·디스크 쓰기 없음. 길찾기는 회원 턴에서 이 몸의 선언 위치를 출발지 기본값으로 쓰지 않는다.
         # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
         read_resources: {place: []}
         shape_axes: {source: kakao}
@@ -295,6 +301,8 @@ nodes:
                 - '예상 요금 {fare_krw}원 · 도보 {walking_distance_m}m'
                 - 'ODsay 도시내 경로 · 실시간 도착 정보 미포함'
       navigate_route:
+        lands_on: hub
+        path_audited: {at: "2026-12-10", impl: "fc8b70bb65b68ebb"}  # 2026-12-10 회원 개방 감사: 원격 조회만, 경로 인자·디스크 쓰기 없음. 길찾기는 회원 턴에서 이 몸의 선언 위치를 출발지 기본값으로 쓰지 않는다.
         # 자원 선언(2026-12-05): 원격 길찾기. 출발지를 생략하면 사용자가 적어 둔 위치(body_location.json)를 읽는다
         read_resources: {navigate_route: []}
         # 핸들러(handler.py:992-993)가 from/to 를 먼저 읽고 origin/destination 을 별칭으로
@@ -325,6 +333,8 @@ nodes:
         - 환승
         guides: [transit_route.md]
       reverse_geocode:
+        lands_on: hub
+        path_audited: {at: "2026-12-10", impl: "fc8b70bb65b68ebb"}  # 2026-12-10 회원 개방 감사: 원격 조회만, 경로 인자·디스크 쓰기 없음. 길찾기는 회원 턴에서 이 몸의 선언 위치를 출발지 기본값으로 쓰지 않는다.
         # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
         read_resources: {reverse_geocode: []}
         aliases:   # ★정본(check_param_canon) — 관습어는 별칭으로 수용
@@ -338,6 +348,8 @@ nodes:
         tool: reverse_geocode
         implementation: Kakao Map API로 GPS 좌표→주소 변환
       stay:
+        lands_on: hub
+        path_audited: {at: "2026-12-10", impl: "fc8b70bb65b68ebb"}  # 2026-12-10 회원 개방 감사: 원격 조회만, 경로 인자·디스크 쓰기 없음. 길찾기는 회원 턴에서 이 몸의 선언 위치를 출발지 기본값으로 쓰지 않는다.
         # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
         read_resources: {stay: []}
         aliases:

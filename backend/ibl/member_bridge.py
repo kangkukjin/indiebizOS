@@ -1,4 +1,5 @@
-"""인증된 회원 턴에서 자신의 손발로만 봉투를 보낸다. 허브 실행 폴백 없음."""
+"""인증된 회원 턴에서 그 회원의 자리로만 봉투를 보낸다 — 자기 기기, 또는 기기에 작업 폴더가 없는 회원(대화창)은
+허브의 회원 폴더(member_home, 2026-12-10). 주인의 디스크·기억으로 넘어가는 폴백은 없다."""
 import json
 import time
 
@@ -17,10 +18,63 @@ def connected(device_id):
     return bool(entry) and (rec.get("env") or {}).get("mode") == "member"
 
 
+def home_served(device_id):
+    """이 기기의 회원은 허브의 회원 폴더를 자리로 쓰는가(등록이 살아 있는 대화창)."""
+    import limb_keys
+    import member_home
+    rec = limb_keys.get_by_device(device_id)
+    if not rec or rec.get("revoked") or (rec.get("expires_at") and time.time() >= rec["expires_at"]) or not rec.get("approved") or (rec.get("member_pc") or {}).get("enabled") is False:
+        return False
+    return member_home.serves(rec)
+
+
+def has_body(device_id):
+    """회원의 파일·기억이 갈 자리가 있는가 — 연결된 자기 기기, 또는 허브의 회원 폴더."""
+    return connected(device_id) or home_served(device_id)
+
+
+def _home_request(p, state, command):
+    import member_home
+    if state["cancel"].is_set() or time.monotonic() >= state["deadline"]:
+        return {"success": False, "error_type": "cancelled", "error": "종료된 회원 턴"}
+    with state["lock"]:
+        limit = state["policy"].get("max_jobs_per_turn")
+        if limit is not None and state["step"] >= int(limit):
+            return {"success": False, "error_type": "limit", "error": "이 턴의 기기 작업 한도에 닿았습니다"}
+        state["step"] += 1
+        key = f'{p.key()}:{state["task_id"]}:{state["step"]}'
+    if command.get("op") == "media":
+        # 대화창 회원의 재생기는 대화창 페이지다 — 턴을 지켜보는 대화창이 가져가 튼다(2026-12-10).
+        import member_player
+        return member_player.request(p.device_id, command)
+    result = member_home.execute(p.id, {**command, "task_id": state.get("local_task_id", "")}, state.get("audit_base"),
+                                 quota=state["policy"].get("home_quota_bytes"))
+    if command.get("op") == "write" and result.get("success") is True:
+        state.setdefault("delivered_files", []).append({"path": result.get("path"), "on": "hub_home", "saved": True,
+                                                       "sha256": result.get("sha256"), "request_key": key})
+        emit = state.get("on_event")
+        if emit:
+            emit({"type": "delivered", "request_key": key, "path": result.get("path"), "on": "hub_home"})
+    return result
+
+
+def deliver_file(source, dest):
+    """허브가 턴 안에서 만든 파일을 그 회원의 자리(기기 또는 허브의 회원 폴더)에 놓는다. 영수증을 돌려준다."""
+    import base64
+    from pathlib import Path
+    data = Path(source).read_bytes()
+    if len(data) > 32 * 1024 * 1024:
+        return {"success": False, "error_type": "size_limit", "error": "파일이 32MB를 넘어 회원에게 전달할 수 없습니다"}
+    return request({"op": "write", "path": str(dest), "encoding": "base64",
+                    "content": base64.b64encode(data).decode("ascii")})
+
+
 def request(command, timeout=None):
     p, state = principal.current(), member_runtime.current()
     if p.kind != principal.KIND_MEMBER or not state or state["device_id"] != p.device_id:
         return {"success": False, "error_type": "permission", "error": "회원 기기 바인딩 없음"}
+    if home_served(p.device_id):
+        return _home_request(p, state, command)
     import limb_keys
     rec = limb_keys.get_by_device(p.device_id) or {}
     if rec.get("member_id") and not state.get("body_session"):

@@ -1,6 +1,8 @@
 node: sense
 actions:
   legal:
+    lands_on: hub
+    path_audited: {at: "2026-12-10", impl: "54846ebb4287ea50"}  # 2026-12-10 회원 개방 감사: 원격 조회만, 경로 인자·디스크 쓰기 없음. OC 값은 결과에서 지운다.
     read_resources: {legal: [query, id, target, page, limit, search_scope]}
     aliases:   # ★정본(check_param_canon) — 관습어는 별칭으로 수용
       id: [law_id, precedent_id]

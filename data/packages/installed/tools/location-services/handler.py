@@ -1273,7 +1273,9 @@ def execute(tool_input: dict, context) -> str:
         # origin 기본값 = 이 몸의 선언 위치 (2026-08-16 상상훈련 F5 — "강남역까지"라는
         # 의도는 출발지=지금 여기를 함의하는데 기본값이 없어 {to: ...} 단독 호출이
         # 항상 실패했고, 코퍼스가 그 형태를 가르치고 있었다).
-        if destination and not origin:
+        # 회원 턴에서는 쓰지 않는다 — 이 몸의 위치는 주인의 위치이고, 결과의 origin 좌표로 회원에게 돌아간다.
+        from member_runtime import is_member as _is_member
+        if destination and not origin and not _is_member():
             try:
                 _bl_path = os.path.join(os.environ.get("INDIEBIZ_BASE", os.getcwd()), "data", "body_location.json")
                 if not os.path.exists(_bl_path):
@@ -1291,6 +1293,8 @@ def execute(tool_input: dict, context) -> str:
             return json.dumps({"success": False, "error": "출발지(origin)와 목적지(destination 또는 to)가 필요합니다. 장소명 또는 '경도,위도' 형식."}, ensure_ascii=False)
         if not destination:
             return json.dumps({"success": False, "error": "목적지(destination 또는 to)가 필요합니다. 장소명 또는 '경도,위도' 형식."}, ensure_ascii=False)
+        if not origin and _is_member():
+            return json.dumps({"success": False, "error": "출발지(origin 또는 from)가 필요합니다. 장소명 또는 '경도,위도' 형식 — 지금 위치에서 출발하면 [sense:here]로 좌표를 먼저 얻으세요."}, ensure_ascii=False)
         if not origin:
             return json.dumps({"success": False, "error": "출발지(origin)가 필요합니다 — 이 몸의 선언 위치(data/body_location.json)도 없어 기본값을 만들 수 없었습니다."}, ensure_ascii=False)
 

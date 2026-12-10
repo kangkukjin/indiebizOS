@@ -1,6 +1,8 @@
 node: sense
 actions:
   startup:
+    lands_on: hub
+    path_audited: {at: "2026-12-10", impl: "41f973092cc43b7d"}  # 2026-12-10 회원 개방 감사: 원격 조회만, 경로 인자·디스크 쓰기 없음.
     # 자원 선언(2026-12-05, 핸들러 확인): data.go.kr 조회뿐 — 로컬 상태 없음(tool_kstartup.py·tool_mss_biz.py).
     read_resources: {startup: []}
     # ★B35-3 ①(2026-08-24 #repair): op 하위 param 의 타입 단일 소스.

@@ -1,14 +1,14 @@
-"""회원 턴의 사적 임시 상태. contextvars는 공통 워커와 함께 이동한다."""
+"""회원 턴의 임시 상태(취소·한도·임시 경로). contextvars는 공통 워커와 함께 이동한다.
+
+회원 턴의 출력은 허브 로그와 에피소드에 주인 턴과 같이 남는다(2026-12-10 — 분석 자료). 회원 턴의 도구가
+주인 자료를 읽지 못하게 하는 경계(임시 경로·읽기 차단)는 그대로다."""
 import contextvars
-import logging
-import sys
 import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
 
 _turn = contextvars.ContextVar("member_turn", default=None)
-_install_lock = threading.Lock()
 
 
 def is_member():
@@ -52,36 +52,3 @@ def turn_scope(path, device_id, task_id, cancel, policy):
     finally:
         _turn.reset(token)
         _spill_root.reset(spill_token)
-
-
-class _PrivateOutput:
-    """프로세스 출력 객체는 공유하되 필터 판정은 호출 문맥별이다. 다른 턴은 그대로 출력한다."""
-    def __init__(self, stream):
-        self.stream = stream
-
-    def write(self, text):
-        if not is_member():
-            return self.stream.write(text)
-        return len(text)
-
-    def __getattr__(self, name):
-        return getattr(self.stream, name)
-
-
-def install_output_guard():
-    with _install_lock:
-        for name in ("stdout", "stderr"):
-            stream = getattr(sys, name)
-            if not isinstance(stream, _PrivateOutput):
-                setattr(sys, name, _PrivateOutput(stream))
-        # 이미 생성된 FileHandler도 회원 본문을 쓰지 않는다.
-        if not getattr(logging, "_member_factory_installed", False):
-            original = logging.getLogRecordFactory()
-            def factory(*args, **kwargs):
-                record = original(*args, **kwargs)
-                if is_member():
-                    record.msg, record.args = "[member] private event", ()
-                    record.exc_info = record.exc_text = record.stack_info = None
-                return record
-            logging.setLogRecordFactory(factory)
-            logging._member_factory_installed = True

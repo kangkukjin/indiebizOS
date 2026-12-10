@@ -97,6 +97,46 @@ def test_public_reader_rejects_private_dns_and_alternate_ports(monkeypatch):
     assert not module.execute('publish_newspaper', {})['success']
 
 
+def test_public_reader_counts_page_size_after_squeezing_blank_lines(monkeypatch):
+    """템플릿이 빈 줄을 수 MB 쏟는 페이지(세종도시교통공사 4.2MB 중 4.0MB 공백, 2026-12-10)는 내용 크기로 센다.
+    공백을 줄여도 큰 페이지는 여전히 10MB 에서 막는다."""
+    path = Path(__file__).parents[1] / 'data/packages/installed/tools/web/member_web.py'
+    spec = importlib.util.spec_from_file_location('external_web_squeeze', path)
+    module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+    monkeypatch.setattr(module, 'public_address', lambda url: (module.urlsplit(url), 80, (2, 1, 6, '', ('1.1.1.1', 80))))
+
+    class Sock:
+        def __init__(self, *a): pass
+        def settimeout(self, *a): pass
+        def connect(self, *a): pass
+        def close(self): pass
+
+    def serve(body):
+        class Response:
+            status = 200
+            def __init__(self): self.left = body
+            def getheader(self, name, default=None): return 'text/html; charset=utf-8' if name == 'Content-Type' else default
+            def read1(self, n):
+                chunk, self.left = self.left[:65536], self.left[65536:]
+                return chunk
+        class Connection:
+            def __init__(self, *a, **k): self.sock = None
+            def request(self, *a, **k): pass
+            def getresponse(self): return Response()
+            def close(self): pass
+        monkeypatch.setattr(module.http.client, 'HTTPConnection', Connection)
+        monkeypatch.setattr(module.socket, 'socket', Sock)
+
+    page = b'<html><body>' + (b'<li>BRT B2</li>' + b'\n   \t\r\n' * 20000) * 30 + b'</body></html>'
+    assert len(page) > 3 * 1024 * 1024
+    serve(page)
+    url, data, mime = module.fetch_public('http://example.test/a')
+    assert data.count(b'BRT B2') == 30 and len(data) < 2000 and b'\n\n' not in data
+    serve(b'<p>' + b'x' * (11 * 1024 * 1024) + b'</p>')
+    with pytest.raises(ValueError, match='10MB'):
+        module.fetch_public('http://example.test/b')
+
+
 def test_clarification_releases_worker_and_resumes_only_same_conversation(tmp_path, monkeypatch):
     import member_bridge
     import member_runtime

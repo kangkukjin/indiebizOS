@@ -10,6 +10,7 @@
 - 기억: 회상은 주체 관문(0단계)이 닫고, 쓰기는 cognitive_distill._after_response 관문이 닫는다.
 - 행위자 봉투: principal member:<id> · agent=member:<id> · task_member_* · origin=member.
 - 임시 파일: data/_member_tmp/<nid>-<device>/ (세션 종료·부팅 시 삭제).
+- 회원의 자리(파일·기억): 회원 기기, 또는 대화창 회원은 허브의 data/member_home/<nid>/ (member_home — 남는다).
 - 비용·한도: data/member_policy.json — 회원당 세션 수·동시 턴·일일 턴. 메타 원장 data/member_usage.json
   (주체·날짜·턴 수·토큰). 관리자 작업 기록은 data/member_activity.sqlite3에 분리한다.
 """
@@ -193,12 +194,18 @@ class MemberSessionManager:
             s.close()
         return bool(s)
 
-    def turn(self, neighbor_id, device_id, level, name, message: str, *, local_task_id="", code=None, on_event=None, body_session="", client_context=None) -> dict:
+    @staticmethod
+    def _refused(kind, reason, member, device):
+        """턴이 시작되지 못한 까닭도 허브 로그에 남긴다 — 회원이 '안 된다'고 할 때 찾아볼 자리."""
+        print(f"[회원턴] 접수 거절 {kind}: {reason} (회원={member} 기기={device})")
+        return {"success": False, "error_type": kind, "error": reason}
+
+    def turn(self, neighbor_id, device_id, level, name, message: str, *, local_task_id="", code=None, on_event=None, body_session="", client_context=None, images=None) -> dict:
         """회원 한 턴. 접수는 원자 예약하고 요청·실행 메타데이터는 관리자 원장에 분리한다."""
         import principal
         import thread_context as tc
         import member_runtime as mr
-        from member_bridge import connected, request
+        from member_bridge import has_body, request
         nid = str(neighbor_id)
         if not message.strip() or len(message) > int(self.policy["max_message_chars"]):
             return {"success": False, "error_type": "input", "error": "메시지가 비었거나 너무 깁니다"}
@@ -207,37 +214,42 @@ class MemberSessionManager:
             cap = self.policy.get("daily_turns_by_level", {}).get(str(level), self.policy["daily_turns"])
             global_count = sum(int(days.get(day, {}).get("turns", 0)) for days in self._usage().values())
             if self.policy["global_daily_turns"] is not None and global_count >= int(self.policy["global_daily_turns"]):
-                return {"success": False, "error_type": "limit", "error": "오늘의 전체 회원 한도에 닿았습니다"}
+                return self._refused("limit", "오늘의 전체 회원 한도에 닿았습니다", nid, device_id)
             if cap is not None and self.turns_today(nid) >= int(cap):
-                return {"success": False, "error_type": "limit", "error": "오늘의 대화 한도에 닿았습니다"}
+                return self._refused("limit", "오늘의 대화 한도에 닿았습니다", nid, device_id)
             if self.active.get(nid, 0) >= int(self.policy["max_concurrent_turns_per_member"]):
-                return {"success": False, "error_type": "busy", "error": "이 회원의 이전 작업이 진행 중입니다"}
+                return self._refused("busy", "이 회원의 이전 작업이 진행 중입니다", nid, device_id)
             try:
                 s = self.get_or_create(nid, device_id, level, name)
             except MemberLimit as exc:
-                return {"success": False, "error_type": "limit", "error": str(exc)}
+                return self._refused("limit", str(exc), nid, device_id)
             if not s.lock.acquire(blocking=False):
-                return {"success": False, "error_type": "busy", "error": "이전 대화가 진행 중입니다"}
+                return self._refused("busy", "이전 대화가 진행 중입니다", nid, device_id)
             self.active[nid] = self.active.get(nid, 0) + 1
             try:
                 self._bump_usage(nid, None)  # 실패·취소도 예약한 턴을 소비한다
             except Exception:
                 self.active[nid] -= 1
                 s.lock.release()
-                return {"success": False, "error_type": "storage", "error": "사용량 원장에 기록할 수 없습니다"}
+                return self._refused("storage", "사용량 원장에 기록할 수 없습니다", nid, device_id)
         task_id = f"task_member_{uuid.uuid4().hex}"
         p = principal.member(nid, level, device_id)
         tokens = None
         state = {}
         status = 'failed'
         import member_activity
-        mr.install_output_guard()
+        from episode_logger import EpisodeLogger
+        episode_open = False
         try:
             with principal.narrow(p, "member_session"), tc.actor_context(
                     agent_id=p.key(), task_id=task_id, origin="member"), mr.turn_scope(
                     s.dir, device_id, task_id, s.cancel, self.policy) as state:
                 state['audit_base'] = self.base
                 member_activity.begin(self.base, task_id, nid, device_id, name, local_task_id, message)
+                # 회원 턴도 주인 턴과 같이 에피소드와 허브 로그로 남긴다(2026-12-10 — 분석 자료).
+                EpisodeLogger.start_episode(f"회원/{name or nid}", message, task_id=task_id)
+                episode_open = True
+                print(f"[회원턴] 시작 회원={name or nid} 기기={device_id} 대화={local_task_id or '-'} task={task_id}")
                 if principal.current() != p:
                     raise PermissionError("전송 관문의 회원 신원 불일치")
                 if s.closed or s.cancel.is_set():
@@ -245,7 +257,7 @@ class MemberSessionManager:
                 mr.current()["local_task_id"] = local_task_id
                 mr.current()["body_session"] = body_session
                 mr.current()["on_event"] = on_event
-                online = connected(device_id)
+                online = has_body(device_id)   # 자기 기기, 또는 허브의 회원 폴더(대화창)
                 mr.current()["client_context"] = client_context or {}
                 if s.conversation_id != local_task_id:
                     s.conversations[s.conversation_id] = list(s.history)
@@ -275,7 +287,15 @@ class MemberSessionManager:
                 if online:
                     s.history.clear()
                     s.history.extend(recalled.get("history", []))
-                    s.runner.config["_member_memory"] = json.dumps({"memories": recalled.get("memories", []), "recent_results": recalled.get("recent_results", [])}, ensure_ascii=False)
+                    remembered = {"memories": recalled.get("memories", []), "recent_results": recalled.get("recent_results", [])}
+                    if recalled.get("earlier_conversations"):
+                        remembered["earlier_conversations"] = recalled["earlier_conversations"]
+                    if recalled.get("files"):
+                        # 회원 폴더에 지금 있는 파일 — 전에 적어 둔 기록을 이 목록에서 찾아 읽는다.
+                        remembered["files_in_member_folder"] = recalled["files"]
+                        if recalled.get("files_count", 0) > len(recalled["files"]):
+                            remembered["files_in_member_folder_total"] = recalled["files_count"]
+                    s.runner.config["_member_memory"] = json.dumps(remembered, ensure_ascii=False)
                     if recalled.get("context_truncated"):
                         s.runner.config["_member_memory"] += "\n기기 회상 용량 제한으로 일부 이전 맥락이 생략됐습니다. 필요한 자료는 직접 읽거나 질문하세요."
                     s.runner.config["_member_memory"] += "\n회원 작업 폴더: " + str(recalled.get("workspace", "")) + "\n회원 PC 환경: " + json.dumps(recalled.get("environment", {}), ensure_ascii=False)
@@ -309,7 +329,7 @@ class MemberSessionManager:
                     def events():
                         from contextlib import closing
                         stream = s.runner.cognitive_stream(model_message, __import__("conversation_sessions").bounded_history(list(s.history)), agent_name="클라이언트 담당 에이전트", cancel_check=s.cancel.is_set,
-                                                           utterance_author="member")
+                                                           utterance_author="member", images=images or None)
                         with closing(stream):
                             for event in stream:
                                 from providers.base import turn_limit_reason
@@ -368,13 +388,18 @@ class MemberSessionManager:
         except ClientWorkflowError as exc:
             return {"success": False, "error_type": "input", "error": str(exc)}
         except Exception as exc:
-            # 예외 문자열은 경로·요청·모델 원문을 포함할 수 있으므로 허브 로그에 기록하지 않는다.
+            import traceback
+            print(f"[회원턴] 예외 {type(exc).__name__}: {exc}\n{traceback.format_exc()}")
+            # 회원에게는 예외 원문을 보내지 않는다(경로·모델 원문이 담길 수 있다). 허브 로그와 에피소드에는 남는다.
             return {"success": False, "error_type": type(exc).__name__,
                     "error": "회원 작업을 완료하지 못했습니다. 모델 설정과 기기 연결을 확인하세요."}
         finally:
             tokens = state.get('tokens') or tokens
             if s.cancel.is_set():
                 status = 'cancelled'
+            if episode_open:
+                print(f"[회원턴] 종료 상태={status} 토큰={tokens or 0} 모델={json.dumps(state.get('models', []), ensure_ascii=False)}")
+                EpisodeLogger.end_episode()
             try:
                 member_activity.finish(self.base, task_id, status, tokens, state.get('models', []))
             except Exception:

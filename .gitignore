@@ -461,6 +461,8 @@ data/_member_tmp/
 data/member_policy.json
 data/member_usage.json
 data/member_activity.sqlite3*
+# 회원의 허브 쪽 자리(파일·기억) — 회원의 것이라 저장소·설치 파일에 싣지 않는다(2026-12-10)
+data/member_home/
 data/member_imports/
 
 # 은퇴한 세계 지도 버전의 로컬 파생 색인 (역사 자료만 보존)

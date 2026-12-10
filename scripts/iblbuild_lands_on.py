@@ -8,6 +8,26 @@ import re
 VALID_LANDS_ON = {"hub", "body"}
 
 
+def member_side_effect(action: dict) -> bool:
+    """회원에게 열린 op 만으로 본 부작용 여부.
+
+    허브에서 돌지 않는 op 는 세지 않는다 — `ops.lands_on: {<op>: false}` 로 회원에게 닫은 op 와, `body` 로 보내
+    회원의 자리에만 흔적을 남기는 op. 남은 op 가 모두 `ops.side_effect: false` 로 선언돼 있으면 그 액션은 허브에서
+    읽기 전용이다(예: 검색은 허브에서 돌고 내려받기는 회원의 자리로 가는 [sense:paper], 2026-12-10).
+    """
+    from iblbuild_derive import declared_side_effect
+    ops = action.get("ops") or {}
+    overrides = ops.get("lands_on") if isinstance(ops.get("lands_on"), dict) else {}
+    closed = {op for op, destination in overrides.items() if destination in (False, "body")}
+    values = ops.get("values") or {}
+    flags = ops.get("side_effect") if isinstance(ops.get("side_effect"), dict) else {}
+    returns = ops.get("returns") if isinstance(ops.get("returns"), dict) else {}
+    remaining = [op for op in values if op not in closed]
+    if closed and remaining and all(flags.get(op) is False and returns.get(op) != "effect" for op in remaining):
+        return False
+    return declared_side_effect(action)
+
+
 def validate_lands_on(data: dict, root: Path) -> list[str]:
     """회원 개방 선언(2026-09-14, docs/EXTERNAL_SERVICE_APP_HANDOFF.md §3-4·§3-6).
 
@@ -79,13 +99,16 @@ def validate_lands_on(data: dict, root: Path) -> list[str]:
                 if action.get("member_transform") is None:
                     continue
             transform = action.get("member_transform")
-            if transform is not None and (lo != "body" or not isinstance(transform, str) or not re.fullmatch(r"[a-z_][a-z_0-9]*:[a-z_][a-z_0-9]*", transform)):
+            op_overrides = (action.get("ops") or {}).get("lands_on")
+            # 허브 낱말이라도 op 하나를 회원의 자리로 보내면 그 op 의 번역표·변환기를 액션에 싣는다.
+            sends_op_to_body = isinstance(op_overrides, dict) and "body" in op_overrides.values()
+            if transform is not None and ((lo != "body" and not sends_op_to_body) or not isinstance(transform, str) or not re.fullmatch(r"[a-z_][a-z_0-9]*:[a-z_][a-z_0-9]*", transform)):
                 issues.append(f"{q} — member_transform은 body 전용 module:function 선언이다")
             # hub 또는 body의 감사된 임시 변환
             shared = action.get('resource_scope') == 'app_shared'
             if action.get('resource_scope') not in (None, 'app_shared') or shared and lo != 'hub':
                 issues.append(f'{q} — resource_scope는 감사된 hub의 app_shared만 허용')
-            if lo == "hub" and declared_side_effect(action) and not shared:
+            if lo == "hub" and member_side_effect(action) and not shared:
                 issues.append(f"{q} — 부작용 액션은 lands_on: hub 불가(주인 디스크를 쓴다) — body 로 선언하라")
             pa = action.get("path_audited")
             if not isinstance(pa, dict) or not pa.get("at") or not pa.get("impl"):

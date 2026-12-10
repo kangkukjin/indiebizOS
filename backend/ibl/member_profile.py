@@ -124,12 +124,16 @@ def _package_open(e: dict, node: str, action: str, cfg: dict, root: Path = None)
 
 def _body_supported(e: dict) -> bool:
     """브라우저는 구현한 작업만 소개한다. 변환기는 별도 감사 뒤 읽기/쓰기로 전달된다."""
-    if e.get("lands_on") != "body" or e.get("member_transform"):
+    if e.get("lands_on") != "body":
         return True
     import principal
     import limb_keys
     rec = limb_keys.get_by_device(principal.current().device_id) or {}
-    if (rec.get("env") or {}).get("client") != "web":
+    import member_home
+    if member_home.serves(rec):
+        # 대화창 회원의 자리는 허브의 회원 폴더다 — 파일 낱말과, 대화창 페이지가 트는 재생만 소개한다(2026-12-10).
+        return (e.get("limb_op") or {}).get("op") in member_home.LIMB_OPS | {"media"}
+    if e.get("member_transform") or (rec.get("env") or {}).get("client") != "web":
         return True
     return (e.get("limb_op") or {}).get("op") in {
         "read", "write", "list", "mkdir", "file_move", "script", "media", "location", "info",
@@ -176,10 +180,64 @@ def gate(node: str, action: str, cfg: dict, root: Path = None, *, params: dict =
     import principal
     if e.get("lands_on") != "body" or not e.get("limb_op"):
         return {"success": False, "error_type": "permission", "error": "회원 실행 선언 불완전"}
-    from member_bridge import connected
-    if not principal.current().device_id or not connected(principal.current().device_id):
+    from member_bridge import has_body
+    if not principal.current().device_id or not has_body(principal.current().device_id):
         return {"success": False, "error_type": "no_body", "error": "회원 기기가 연결되어 있지 않습니다"}
     return None
+
+
+_OWNER_NAME = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|PASSWD|EMAIL", re.I)
+_scrub_cache = {"stamp": None, "pattern": None, "labels": None}
+
+
+def _owner_strings() -> dict:
+    """회원에게 나가면 안 되는 주인의 문자열 — 환경 변수의 키·토큰·주소 값과 허브의 경로 머리."""
+    labels = {v.strip(): "***" for k, v in os.environ.items() if _OWNER_NAME.search(k) and len(v.strip()) >= 8}
+    labels[str(_root())] = "<hub>"
+    labels[str(Path.home())] = "<home>"
+    return labels
+
+
+def scrub(value):
+    """허브에서 돈 낱말의 결과를 회원에게 돌려주기 전에 주인의 키 값과 허브 경로를 가린다.
+
+    낱말마다 오류 문구를 다듬어도 원천이 요청 주소를 되돌려 주는 길(파싱 실패의 raw, 라이브러리 예외 문구)이
+    남는다 — 값 자체를 한 자리에서 가린다(2026-12-10, 회원 낱말 개방). 값의 구조와 자료형은 바꾸지 않는다.
+    """
+    labels = _owner_strings()
+    stamp = frozenset(labels.items())
+    if _scrub_cache["stamp"] != stamp:
+        pattern = re.compile("|".join(re.escape(text) for text in sorted(labels, key=len, reverse=True)))
+        _scrub_cache.update(stamp=stamp, pattern=pattern, labels=labels)
+    pattern, labels = _scrub_cache["pattern"], _scrub_cache["labels"]
+
+    def walk(item):
+        if isinstance(item, str):
+            return pattern.sub(lambda m: labels[m.group(0)], item)
+        if isinstance(item, dict):
+            return {key: walk(val) for key, val in item.items()}
+        if isinstance(item, list):
+            return [walk(val) for val in item]
+        if isinstance(item, tuple):
+            return tuple(walk(val) for val in item)
+        return item
+    return walk(value)
+
+
+def scrub_hub_result(node: str, action: str, params: dict, result):
+    """회원 주체에서 허브에 착지한 낱말의 결과만 가린다. 회원 기기에서 온 값(body 착지)은 회원의 것이라 그대로 둔다."""
+    if not is_member_principal():
+        return result
+    try:
+        from ibl_registry import load_nodes_installed
+        from ibl_ops import resolve_op
+        cfg = ((load_nodes_installed() or {}).get("nodes", {}).get(node, {}).get("actions") or {}).get(action) or {}
+        e = entry(node, action, op=resolve_op(cfg, params if isinstance(params, dict) else {}))
+    except Exception:
+        e = None
+    if e and e.get("lands_on") == "body":
+        return result
+    return scrub(result)
 
 
 def skeletonize(code: str) -> str:

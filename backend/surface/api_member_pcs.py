@@ -95,11 +95,14 @@ def overview():
                      "last_seen": presence.get("last_seen") or rec["last_used"],
                      "host": rec["last_host"] or "", "os": str(env.get("os", "")),
                      "client_version": env.get("client_version", ""),
-                     "client": "desktop" if env.get("client") == "desktop" else "web" if env.get("client") == "web" else "native" if rec["last_used"] else "",
+                     "client": env.get("client") if env.get("client") in ("desktop", "web", "talk") else "talk" if rec.get("web") else "native" if rec["last_used"] else "",
                      "turns_today": used.get("turns", 0), "tokens_today": used.get("tokens", 0),
                      "tokens_total": sum(int(d.get("tokens", 0)) for d in days.values()),
                      "active_tasks": active, "daily_limit": policy["daily_turns"]})
-    return {"address": member_address(), "pcs": rows,
+    import member_web_enrollment
+    address = member_address()
+    return {"address": address, "pcs": rows, "requests": member_web_enrollment.pending(),
+            "talk_url": address["url"][:-len("/m/app")] + "/m/talk" if address["url"].endswith("/m/app") else "",
             "daily_limit": policy["daily_turns"], "global_daily_limit": policy["global_daily_turns"]}
 
 
@@ -108,6 +111,29 @@ def register(req: Registration):
     issued = limb_keys.mint(_name(req.name), req.ttl_days, member_pc={
         "user_label": req.user_label.strip(), "note": req.note.strip()})
     return {**issued, "address": member_address()}
+
+
+class Approval(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(default="", max_length=100)
+
+
+@router.post("/requests/{request_id}/approve")
+def approve_request(request_id: str, req: Approval):
+    """브라우저 기기의 등록 요청을 허락한다 — 그 기기의 서명 열쇠에 묶인 회원 자격이 생긴다."""
+    import member_web_enrollment
+    try:
+        return {"success": True, **member_web_enrollment.approve(request_id, req.name)}
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.delete("/requests/{request_id}")
+def reject_request(request_id: str):
+    import member_web_enrollment
+    if not member_web_enrollment.reject(request_id):
+        raise HTTPException(409, "대기 중인 등록 요청이 아닙니다")
+    return {"success": True}
 
 
 @router.patch("/{device_id}")

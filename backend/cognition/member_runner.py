@@ -200,10 +200,15 @@ class MemberRunner(AgentRunner):
                 agent_id=principal.current().key(), cancel_check=member_runtime.current()["cancel"].is_set)
 
     def _classify_request(self, user_message, execution_memory=""):
-        from consciousness_agent import call_oneshot_provider
+        """주인 턴과 같은 분류 기준을 쓴다(조회·소개·추천은 EXECUTE, 여러 단계·위험은 THINK).
+
+        한 줄짜리 따로 쓴 지문은 종가 조회 하나도 THINK 로 올려 의식 호출 10초를 붙였다(2026-12-10, ep7463).
+        회원 세션에는 세션 초기화·사실 통보 경로가 없으므로 THINK 가 아닌 답은 모두 EXECUTE 다.
+        """
+        from consciousness_agent import call_oneshot_provider, get_unconscious_prompt
         result = call_oneshot_provider(self._role_provider("classify"), user_message,
-            system_prompt="요청 분류: 단순 실행은 EXECUTE, 계획이 필요하면 THINK. 한 단어만 출력.")
-        return "THINK" if "THINK" in str(result) else "EXECUTE"
+                                       system_prompt=get_unconscious_prompt(), role="classify")
+        return "THINK" if str(result or "").strip().upper() == "THINK" else "EXECUTE"
 
     @staticmethod
     def _validate_member_framing(value):
@@ -253,10 +258,16 @@ class MemberRunner(AgentRunner):
             return []
         raw = call_oneshot_provider(self._role_provider("background"), json.dumps(units, ensure_ascii=False),
             system_prompt='미래 협업에 반복해서 필요한 사용자 자신의 사실·지속 선호·확정 결정만 선택한다. '
-            '인용·보고서·타인/AI 의견·일시적 사실·요청은 제외한다. eligible=true 중에서만 고른다. '
+            '인용·보고서·타인/AI 의견·일시적 사실·요청은 제외한다. '
+            '사용자가 기억하거나 기록해 두라고 한 사실은 날짜가 붙은 한 번의 일이어도 선택한다'
+            '(그 사실을 말한 문장을 고르고, "기록해 둬" 같은 요청 문장만은 고르지 않는다). '
+            'eligible=true 중에서만 고른다. '
             '원문을 재작성하지 않고 {"source_ids":[정수]} JSON만 반환한다. 없으면 빈 목록이다.', role="member_memory")
         try:
             selected = select_units(json.loads(raw or "{}").get("source_ids"), units)
-            return [u["text"] for u in selected if u["eligible"]]
+            chosen = [u["text"] for u in selected if u["eligible"]]
         except (ValueError, TypeError, AttributeError):
-            return []
+            chosen = []
+        # 무엇이 장기 기억으로 갔는지 허브 로그에서 보이게 한다(고른 것이 없으면 답 원문의 앞머리).
+        print(f"[회원기억] 선별 {len(chosen)}/{len(units)}문장" + ("" if chosen else f" — 답={str(raw or '')[:120]!r}"))
+        return chosen

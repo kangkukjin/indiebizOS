@@ -32,6 +32,8 @@ nodes:
   table:
     actions:
       ai:
+        lands_on: hub
+        path_audited: {at: "2026-12-10", impl: "364af88cc5213f49"}  # 2026-12-10 회원 개방 감사: 도구 없는 원샷 모델 호출만, 경로 인자 없음(스필 참조도 풀지 않는다). 파일을 읽는 self:struct 는 열지 않는다.
         callable_contract:
           version: 1
           params:
@@ -93,6 +95,8 @@ nodes:
         - 의미변환
         - ai
       brief:
+        lands_on: hub
+        path_audited: {at: "2026-12-10", impl: "364af88cc5213f49"}  # 2026-12-10 회원 개방 감사: 도구 없는 원샷 모델 호출만, 경로 인자 없음(스필 참조도 풀지 않는다). 파일을 읽는 self:struct 는 열지 않는다.
         callable_contract:
           version: 1
           params:

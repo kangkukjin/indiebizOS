@@ -1,6 +1,8 @@
 node: sense
 actions:
   stock:
+    lands_on: hub
+    path_audited: {at: "2026-12-10", impl: "36ef6f11b61cd7d5"}  # 2026-12-10 회원 개방 감사: 원격 조회만. 쓰기는 응답 캐시(outputs/investment·묶음 안 코드표)뿐이고 이름은 정제된다. 주인 보유 종목·계정을 읽지 않는다.
     # 자원 선언(2026-12-05, 핸들러 확인): 원격 시세 조회. 로컬에 쓰는 것은 이 패키지만 읽는 종목코드 캐시와 이름이 호출마다 다른
     # outputs/investment/ 결과 파일뿐이라 다른 낱말의 자원과 겹치지 않는다(tool_krx.py·response_formatter.py).
     read_resources: {stock: []}
@@ -220,6 +222,8 @@ actions:
           - k: 거래량
             v: '{data.volume|num}'
   company:
+    lands_on: hub
+    path_audited: {at: "2026-12-10", impl: "36ef6f11b61cd7d5"}  # 2026-12-10 회원 개방 감사: 원격 조회만. 쓰기는 응답 캐시(outputs/investment·묶음 안 코드표)뿐이고 이름은 정제된다. 주인 보유 종목·계정을 읽지 않는다.
     # 자원 선언(2026-12-05): 원격 조회 + 패키지 전용 코드 캐시(읽기 실패는 다시 받는다). 큰 재무제표는 호출마다 제 결과 파일에 적는다
     read_resources: {company: []}
     shape_axes: {source: auto}
@@ -265,6 +269,8 @@ actions:
     - DART
     - SEC
   crypto:
+    lands_on: hub
+    path_audited: {at: "2026-12-10", impl: "36ef6f11b61cd7d5"}  # 2026-12-10 회원 개방 감사: 원격 조회만. 쓰기는 응답 캐시(outputs/investment·묶음 안 코드표)뿐이고 이름은 정제된다. 주인 보유 종목·계정을 읽지 않는다.
     # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
     read_resources: {crypto: []}
     # ★B35-3 ①(2026-08-24 #repair): op 하위 param 의 타입 단일 소스.

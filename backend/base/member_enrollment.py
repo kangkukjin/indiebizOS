@@ -51,6 +51,7 @@ def exchange(code, request_id, installation_id, public_key, signature):
             del data['keys'][rec['key']]
             rec['key'] = 'limb_' + secrets.token_urlsafe(24)
             rec['desktop'] = binding
+            rec.pop('web', None)
             rec['session'] = secrets.token_hex(8)
             rec['env'] = {}
             rec['last_used'] = None

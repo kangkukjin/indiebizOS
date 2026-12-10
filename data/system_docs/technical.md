@@ -452,7 +452,7 @@ PYTHONPATH=backend .venv/bin/python3 scripts/migrate_forage_evidence.py --backup
 
 <!-- IBL_STATS:START -->
 - `backend/`: 서버 소스 코드 — **층=디렉토리**(2026-08-05 물리 이동). 의존은 아래→위 한 방향:
-  `base`(117) → `datastore`(91) → `ibl`(102) → `cognition`(91) → `services`(117) → `surface`(106). `.py` 총 691개(test 제외).
+  `base`(118) → `datastore`(91) → `ibl`(104) → `cognition`(91) → `services`(118) → `surface`(108). `.py` 총 697개(test 제외).
   - ★**모듈 이름은 평면**(`import ibl_engine`) — `backend/boot_paths.py` 가 층 경로를 `sys.path` 에 얹는다.
   - 새 backend 모듈 = 층 폴더 바로 아래에 둔다. `scripts/check_backend_layers.py`가 실제 경로에서 소속을 파생하며 동명·중첩·잘못된 위치를 거절한다. 독립 스크립트는 맨 위에 `import boot_paths`.
   - 층 밖 공용: `backend/common/`(33) · `backend/providers/`(16, AI 프로바이더 스트리밍) · `backend/channels/`(4) · `backend/drivers/`(3)
@@ -494,7 +494,7 @@ PYTHONPATH=backend .venv/bin/python3 scripts/migrate_forage_evidence.py --backup
 
 **프래그먼트 (fragments/)**
 - `<git_operations>` - Git 작업 가이드
-- `12_ibl_only.md` - IBL 환경 설명 (의식·평가 에이전트에 주입)
+- `12_ibl_only.md` - IBL 전체 교재(번역 명세 `ibl_translate.load_ibl_spec` 등). 실행자·의식이 받는 것은 압축판 `12_ibl_compact.md`
 
 **히스토리 메시지 (providers/*.py)**
 - `<user_message>` - 사용자 메시지
@@ -601,9 +601,13 @@ macOS의 PID 출생 신원은 NTP 보정 전 커널 값으로 비교한다. 시�
 backend/base/{principal,member_runtime}, cognition/{member_runner,member_session}, ibl/{member_profile,member_bridge},
 surface/{api_member,member_shell}가 회원 경로다. helper/member*.go는 회원 모드, phone-companion/member는 Python 없는
 Android 모듈이다. data/member_manifest.json은 어휘 빌드 파생물이다.
+ibl/member_home 은 기기에 작업 폴더가 없는 회원(대화창 `/m/talk`)의 허브 쪽 자리다 — data/member_home/<회원 id>/ 의
+files/(파일)와 memory.sqlite3(대화·지속 기억), 저장소 추적 제외. 대화창의 '내 파일'은 POST /m/talk/files·/m/talk/file.
 member_policy.json의 일일·레벨별·전역 한도와 턴 토큰/모델 호출/봉투 수/시간 상한은 member_usage.json에 원자 예약한다.
 정책·사용량·_member_tmp·member_imports는 개인 런타임 데이터로 Git에서 제외한다. 새 회원 키나 실제 공개 선택은
 배포와 별도로 사용자가 발급/선택한다. 가입 UI·공개 Worker 라우팅은 이번 변경에 추가하지 않았다.
+회원 대화창 `/m/talk`(2026-12-10)는 base/member_web_enrollment(기기 서명 열쇠 등록 요청·허락), surface/{api_member_talk,member_talk_page,member_device_auth},
+services/member_talk(턴 접수·상태, RAM)와 frontend/surfaces/member/talk.*다. 등록 요청은 limb 원장의 `web_requests`, 허락된 기기는 `member_pc`+`web.public_key`다.
 
 패키지·사전 파일의 변경도 같은 쓰기 관문과 턴 기록을 따른다(도구 패키지·어휘 원천은 봉인 세대의 원천이다).
 재시작 대기 중 감독 작업대와 프로젝트 취소·중단은 유지한다.

@@ -132,7 +132,7 @@ def test_engine_gate_refuses_member_before_handler(monkeypatch, tmp_path):
     from system_tools import _execute_ibl_unified
     import member_runtime, threading
     with P.narrow(P.member("7", 4, "devA"), "t"), member_runtime.turn_scope(tmp_path, "devA", "t", threading.Event(), {}):
-        out = _execute_ibl_unified({"edition": 2, "code": '[sense:weather]{city: "서울"}'}, str(tmp_path), agent_id="member:7")
+        out = _execute_ibl_unified({"edition": 2, "code": '[self:package]{op: "list"}'}, str(tmp_path), agent_id="member:7")
     if isinstance(out, str):
         try:
             out = json.loads(out)
@@ -297,8 +297,13 @@ def test_member_runner_prompt_hides_undeclared_words(monkeypatch, tmp_path):
         # 부재는 카탈로그(<ibl_actions>)의 사실이다 — 개요 산문이 낱말 이름을 언급하는 것과 구별한다.
         cat = prompt[prompt.index("<ibl_actions>"):prompt.index("</ibl_actions>")]
         assert "self:read" in cat and "self:write" in cat
-        for hidden in ("[self:package]", "[self:install_lib]", "[others:", "[limbs:guestpc]", "[self:limb]"):
-            assert hidden not in cat, hidden
+        # 낱말의 줄은 '[노드:액션] 설명'으로 시작한다 — 열린 낱말의 소개글이 닫힌 낱말을 언급하는 것과 구별한다.
+        listed = [line.split("]", 1)[0] + "]" for line in cat.split("\n") if line.startswith("[")]
+        assert "[sense:stock]" in listed and "[table:filter]" in listed    # 2026-12-10 회원 낱말 개방
+        for hidden in ("[self:package]", "[self:install_lib]", "[limbs:guestpc]", "[self:limb]", "[self:struct]",
+                       "[self:memory]", "[sense:http]"):
+            assert hidden not in listed, hidden
+        assert not [name for name in listed if name.startswith("[others:")]
         assert "회원" in prompt
     finally:
         s.close()

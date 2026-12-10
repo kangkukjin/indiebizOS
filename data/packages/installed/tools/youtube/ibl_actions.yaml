@@ -47,6 +47,17 @@ nodes:
         tool: youtube_op
         target_key: op
         runs_on: anywhere
+        # 회원 개방(2026-12-10): 대화창 회원이 "틀어 줘"라고 하면 그 회원의 대화창에서 소리가 난다.
+        # play/stop 은 회원의 자리(body)로 — youtube_member 가 허브에서 곡을 찾고 중계 열쇠를 만든다.
+        # search/info 는 허브에서 읽기만, 나머지(내려받기·요약·큐 등)는 회원에게 닫는다.
+        lands_on: body
+        limb_op:
+          op: media
+          action: $op
+        member_transform: youtube_member:control
+        path_audited:
+          at: '2026-12-10'
+          impl: 91ab1f0faa063bc7
         aliases:
           language:
           - languages
@@ -110,6 +121,19 @@ nodes:
             queue: false
             stop: true
             download: true
+            relay: false
+          lands_on:
+            search: hub
+            info: hub
+            transcript: false
+            languages: false
+            channel: false
+            summarize: false
+            add: false
+            skip: false
+            seek: false
+            queue: false
+            download: false
             relay: false
           runs_on:
             info: pc_only

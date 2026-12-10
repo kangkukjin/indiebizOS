@@ -90,3 +90,63 @@ def test_declarative_file_read_accepts_plain_text_result(tmp_path, monkeypatch, 
     assert result['app_result']['value']['text'] == content
     assert result['memory_saved']
     assert any(command['op'] == 'read' for command in sent)
+
+
+def test_member_turn_hands_photos_to_the_executor(tmp_path, monkeypatch):
+    """대화창이 붙인 사진(2026-12-10)은 회원 턴의 실행자에게 images 로 간다(member_cli 가 read_attached_image 로 연다)."""
+    monkeypatch.setattr(member_session, '_base', lambda: tmp_path)
+    monkeypatch.setattr(member_bridge, 'connected', lambda device: False)
+    seen = {}
+
+    def stream(*args, **kwargs):
+        seen.update(kwargs)
+        yield {'type': 'final', 'content': '고양이 사진이네요.'}
+    monkeypatch.setattr(member_session.MemberSession, '_ensure_runner',
+                        lambda session: setattr(session, 'runner', SimpleNamespace(config={}, cognitive_stream=stream)))
+    photo = [{'base64': 'aGk=', 'media_type': 'image/jpeg'}]
+    result = member_session.MemberSessionManager(tmp_path).turn('member', 'device', 4, '삼성0회원', '이거 뭐야?',
+                                                                 local_task_id='talk-1', images=photo)
+    assert result['success'] and seen['images'] == photo
+
+
+def test_member_turn_leaves_an_episode_and_hub_log(tmp_path, monkeypatch):
+    """회원 턴도 주인 턴처럼 에피소드와 허브 로그로 남는다(2026-12-10) — 실패한 턴과 접수 거절도."""
+    import io
+    import sys
+    import episode_logger as el
+    monkeypatch.setattr(member_session, '_base', lambda: tmp_path)
+    monkeypatch.setattr(member_bridge, 'connected', lambda device: False)
+    out = io.StringIO()
+    monkeypatch.setattr(sys, 'stdout', el._TeeWriter(out))
+
+    def stream(*args, **kwargs):
+        print('[클라이언트 담당 에이전트] 검색 결과를 읽는다')
+        yield {'type': 'final', 'content': '오늘 종가는 100입니다.'}
+    monkeypatch.setattr(member_session.MemberSession, '_ensure_runner',
+                        lambda session: setattr(session, 'runner', SimpleNamespace(config={}, cognitive_stream=stream)))
+    manager = member_session.MemberSessionManager(tmp_path)
+    result = manager.turn('member', 'device', 4, '삼성0회원', '오늘 종가가 얼마지?', local_task_id='talk-1')
+    assert result['success'] and result['response'] == '오늘 종가는 100입니다.'
+    assert el.get_episode_list(include_test=True) == []      # 본체 원장에는 없다(2026-12-10 원장 분리)
+    rows = el.get_episode_list(include_test=True, member=True)
+    assert [row['agent'] for row in rows] == ['회원/삼성0회원'] and rows[0]['user_message'] == '오늘 종가가 얼마지?'
+    assert el.is_member_episode_id(rows[0]['id'])
+    detail = el.get_episode_detail(rows[0]['id'])
+    assert detail['ended_at'] and detail['task_id'] == result['task_id']
+    for line in ('[회원턴] 시작 회원=삼성0회원', '대화=talk-1', '검색 결과를 읽는다', '[회원턴] 종료 상태=completed', '[Episode END]'):
+        assert line in detail['log'], line
+    assert '검색 결과를 읽는다' in out.getvalue()          # 허브 로그(표준 출력)에도 같은 줄이 간다
+
+    def broken(*args, **kwargs):
+        raise RuntimeError('model disconnected')
+        yield
+    manager.sessions.clear()
+    monkeypatch.setattr(member_session.MemberSession, '_ensure_runner',
+                        lambda session: setattr(session, 'runner', SimpleNamespace(config={}, cognitive_stream=broken)))
+    failed = manager.turn('member', 'device', 4, '삼성0회원', '다시')
+    assert not failed['success'] and 'model disconnected' not in failed['error']   # 회원에게는 원문을 보내지 않는다
+    log = el.get_episode_detail(el.get_episode_list(include_test=True, member=True)[0]['id'])['log']
+    assert '[회원턴] 종료 상태=failed' in log and 'model disconnected' in log
+    manager.policy['daily_turns'] = 1
+    assert manager.turn('member', 'device', 4, '삼성0회원', '또')['error_type'] == 'limit'
+    assert '[회원턴] 접수 거절 limit' in out.getvalue()

@@ -24,6 +24,43 @@
         "favorite_remove": false
       }
     },
+    "limbs:youtube": {
+      "lands_on": "body",
+      "package": "youtube",
+      "side_effect": true,
+      "member_transform": "youtube_member:control",
+      "limb_op": {
+        "op": "media",
+        "action": "$op"
+      },
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "91ab1f0faa063bc7"
+      },
+      "op_lands_on": {
+        "search": "hub",
+        "info": "hub",
+        "transcript": false,
+        "languages": false,
+        "channel": false,
+        "summarize": false,
+        "add": false,
+        "skip": false,
+        "seek": false,
+        "queue": false,
+        "download": false,
+        "relay": false
+      }
+    },
+    "self:ask": {
+      "lands_on": "hub",
+      "package": "system_essentials",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "2ec66864ed887443"
+      }
+    },
     "self:fill": {
       "lands_on": "body",
       "package": "system_essentials",
@@ -140,6 +177,15 @@
         "impl": "2ec66864ed887443"
       }
     },
+    "self:time": {
+      "lands_on": "hub",
+      "package": "system_essentials",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "2ec66864ed887443"
+      }
+    },
     "self:write": {
       "lands_on": "body",
       "package": "system_essentials",
@@ -155,13 +201,103 @@
         "impl": "2ec66864ed887443"
       }
     },
+    "sense:book": {
+      "lands_on": "hub",
+      "package": "books",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "8cf741de90ba5eca"
+      }
+    },
+    "sense:classic": {
+      "lands_on": "hub",
+      "package": "books",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "8cf741de90ba5eca"
+      }
+    },
+    "sense:commercial": {
+      "lands_on": "hub",
+      "package": "real-estate",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "91c0f6e273f23f04"
+      }
+    },
+    "sense:company": {
+      "lands_on": "hub",
+      "package": "investment",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "36ef6f11b61cd7d5"
+      }
+    },
+    "sense:contest": {
+      "lands_on": "hub",
+      "package": "contest",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "41f87c0f213764ff"
+      }
+    },
     "sense:crawl": {
       "lands_on": "hub",
       "package": "web",
       "side_effect": false,
       "path_audited": {
-        "at": "2026-12-09",
-        "impl": "86bfb332713ad3ea"
+        "at": "2026-12-10",
+        "impl": "b0657ed956cfab60"
+      }
+    },
+    "sense:crypto": {
+      "lands_on": "hub",
+      "package": "investment",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "36ef6f11b61cd7d5"
+      }
+    },
+    "sense:devdocs": {
+      "lands_on": "hub",
+      "package": "context7",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "5ebcc575a94a0c02"
+      }
+    },
+    "sense:entity": {
+      "lands_on": "hub",
+      "package": "entity-lookup",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "320730e3ed295407"
+      }
+    },
+    "sense:exhibit": {
+      "lands_on": "hub",
+      "package": "culture",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "83d60d8b2fd51a2c"
+      }
+    },
+    "sense:freelance": {
+      "lands_on": "hub",
+      "package": "freelance-services",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "74b7d5e42bedd783"
       }
     },
     "sense:here": {
@@ -172,13 +308,318 @@
         "op": "location"
       }
     },
+    "sense:kosis": {
+      "lands_on": "hub",
+      "package": "kosis",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "90e45f9e2651f1e7"
+      }
+    },
+    "sense:legal": {
+      "lands_on": "hub",
+      "package": "legal",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "54846ebb4287ea50"
+      }
+    },
+    "sense:navigate_route": {
+      "lands_on": "hub",
+      "package": "location-services",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "fc8b70bb65b68ebb"
+      }
+    },
+    "sense:paper": {
+      "lands_on": "hub",
+      "package": "study",
+      "side_effect": true,
+      "member_transform": "member_paper:download",
+      "limb_op": {
+        "op": "write",
+        "path": "$filename"
+      },
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "dc515509da97b270"
+      },
+      "op_lands_on": {
+        "download": "body"
+      }
+    },
+    "sense:performance": {
+      "lands_on": "hub",
+      "package": "culture",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "83d60d8b2fd51a2c"
+      }
+    },
+    "sense:place": {
+      "lands_on": "hub",
+      "package": "location-services",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "fc8b70bb65b68ebb"
+      }
+    },
+    "sense:realty": {
+      "lands_on": "hub",
+      "package": "real-estate",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "91c0f6e273f23f04"
+      }
+    },
+    "sense:researcher": {
+      "lands_on": "hub",
+      "package": "study",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "dc515509da97b270"
+      }
+    },
+    "sense:restaurant": {
+      "lands_on": "hub",
+      "package": "location-services",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "fc8b70bb65b68ebb"
+      }
+    },
+    "sense:reverse_geocode": {
+      "lands_on": "hub",
+      "package": "location-services",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "fc8b70bb65b68ebb"
+      }
+    },
     "sense:search": {
       "lands_on": "hub",
       "package": "web",
       "side_effect": false,
       "path_audited": {
-        "at": "2026-12-09",
-        "impl": "86bfb332713ad3ea"
+        "at": "2026-12-10",
+        "impl": "b0657ed956cfab60"
+      }
+    },
+    "sense:search_shopping": {
+      "lands_on": "hub",
+      "package": "shopping-assistant",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "77b602be2e81805a"
+      }
+    },
+    "sense:startup": {
+      "lands_on": "hub",
+      "package": "startup",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "41f973092cc43b7d"
+      }
+    },
+    "sense:stay": {
+      "lands_on": "hub",
+      "package": "location-services",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "fc8b70bb65b68ebb"
+      }
+    },
+    "sense:stock": {
+      "lands_on": "hub",
+      "package": "investment",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "36ef6f11b61cd7d5"
+      }
+    },
+    "sense:used": {
+      "lands_on": "hub",
+      "package": "shopping-assistant",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "77b602be2e81805a"
+      }
+    },
+    "sense:weather": {
+      "lands_on": "hub",
+      "package": "location-services",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "fc8b70bb65b68ebb"
+      }
+    },
+    "sense:world_bank": {
+      "lands_on": "hub",
+      "package": "world-statistics",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "60495be18ce1dee6"
+      }
+    },
+    "table:ai": {
+      "lands_on": "hub",
+      "package": "ai-ops",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "364af88cc5213f49"
+      }
+    },
+    "table:brief": {
+      "lands_on": "hub",
+      "package": "ai-ops",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "364af88cc5213f49"
+      }
+    },
+    "table:chunk": {
+      "lands_on": "hub",
+      "package": "data-ops",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "e9a5dff7013c135c"
+      }
+    },
+    "table:compute": {
+      "lands_on": "hub",
+      "package": "data-ops",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "e9a5dff7013c135c"
+      }
+    },
+    "table:dedup": {
+      "lands_on": "hub",
+      "package": "data-ops",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "e9a5dff7013c135c"
+      }
+    },
+    "table:filter": {
+      "lands_on": "hub",
+      "package": "data-ops",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "e9a5dff7013c135c"
+      }
+    },
+    "table:flatten": {
+      "lands_on": "hub",
+      "package": "data-ops",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "e9a5dff7013c135c"
+      }
+    },
+    "table:groupby": {
+      "lands_on": "hub",
+      "package": "data-ops",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "e9a5dff7013c135c"
+      }
+    },
+    "table:join": {
+      "lands_on": "hub",
+      "package": "data-ops",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "e9a5dff7013c135c"
+      }
+    },
+    "table:merge": {
+      "lands_on": "hub",
+      "package": "data-ops",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "e9a5dff7013c135c"
+      }
+    },
+    "table:rename": {
+      "lands_on": "hub",
+      "package": "data-ops",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "e9a5dff7013c135c"
+      }
+    },
+    "table:select": {
+      "lands_on": "hub",
+      "package": "data-ops",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "e9a5dff7013c135c"
+      }
+    },
+    "table:sort": {
+      "lands_on": "hub",
+      "package": "data-ops",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "e9a5dff7013c135c"
+      }
+    },
+    "table:structure": {
+      "lands_on": "hub",
+      "package": "data-ops",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "e9a5dff7013c135c"
+      }
+    },
+    "table:take": {
+      "lands_on": "hub",
+      "package": "data-ops",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "e9a5dff7013c135c"
+      }
+    },
+    "table:union": {
+      "lands_on": "hub",
+      "package": "data-ops",
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-10",
+        "impl": "e9a5dff7013c135c"
       }
     }
   }

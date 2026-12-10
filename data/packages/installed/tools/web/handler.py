@@ -1024,7 +1024,9 @@ def _execute(tool_input: dict, context):
 
     import principal
     if principal.current().kind == principal.KIND_MEMBER:
-        return format_json(load_module("member_web").execute(tool_name, tool_input))
+        member_web = load_module("member_web")
+        if not member_web.owner_path(tool_name, tool_input):
+            return format_json(member_web.execute(tool_name, tool_input))
 
     # 통합 검색 [sense:search]{source} — 2026-08-05 어휘 압축 (2): 검색 5액션(search_ddg/
     # search_naver/search_gnews/search_hn/search_guardian) → source 축 하나. 아래 소스별

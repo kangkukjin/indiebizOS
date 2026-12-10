@@ -711,6 +711,8 @@ from api_external_users import router as external_users_router
 app.include_router(external_users_router)  # 주인 전용 관리창 — 공개 경로 등록 금지
 from api_member import router as member_router
 app.include_router(member_router, tags=["member"])  # /m/* 외부 서비스 앱 — 자체 limb key(회원 열쇠) 인증
+from api_member_talk import router as member_talk_router
+app.include_router(member_talk_router, tags=["member"])  # /m/talk 회원 대화창 — 기기 서명 등록 + 회원 열쇠
 app.include_router(xray_router, tags=["xray"])
 app.include_router(prompt_composition_router)  # 로컬 전용 — is_public_remote_path 등록 금지 (프롬프트·기억 본문)
 app.include_router(coding_router)

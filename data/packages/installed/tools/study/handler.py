@@ -161,6 +161,14 @@ def _search_arxiv(tool_input: dict) -> str:
     return {"success": True, "message": "\n".join(lines), "items": items, "count": len(items)}
 
 
+def _plain_filename(filename):
+    """내려받을 파일 이름 — 받는 폴더 안의 이름만 받는다(경로·상위 폴더 표기는 거절)."""
+    name = str(filename)
+    if not name or name in (".", "..") or name != os.path.basename(name) or "\\" in name or "\x00" in name:
+        raise ValueError(f"filename 은 폴더 없이 파일 이름만 적습니다: {filename!r}")
+    return name
+
+
 def _download_arxiv_pdf(tool_input: dict, context) -> str:
     """arXiv 논문 PDF 다운로드 — Atom API 로 메타 조회 후 pdf URL 을 requests 로 받음(폰·맥 공통)."""
     import urllib.parse
@@ -168,6 +176,11 @@ def _download_arxiv_pdf(tool_input: dict, context) -> str:
     if not arxiv_id:
         return {"success": False, "error": "arxiv_id가 필요합니다."}
     filename = tool_input.get("filename")
+    if filename:
+        try:
+            filename = _plain_filename(filename)
+        except ValueError as exc:
+            return {"success": False, "error": str(exc)}
     download_dir = context.resolve_path("papers")
     os.makedirs(download_dir, exist_ok=True)
     meta_url = "https://export.arxiv.org/api/query?" + urllib.parse.urlencode({"id_list": arxiv_id, "max_results": 1})
@@ -790,6 +803,14 @@ def _download_pubmed_pdf(tool_input: dict, context) -> str:
 
     if not pmcid:
         return {"success": False, "error": "PMC ID is required"}
+    import re as _re
+    if not _re.fullmatch(r"(?i)(PMC)?\d+", pmcid):   # 파일 이름과 원천 질의에 그대로 들어간다
+        return {"success": False, "error": f"PMC ID 는 PMC 뒤에 숫자입니다: {pmcid!r}"}
+    if filename:
+        try:
+            filename = _plain_filename(filename)
+        except ValueError as exc:
+            return {"success": False, "error": str(exc)}
 
     # PMC 접두사 정규화
     if not pmcid.upper().startswith("PMC"):

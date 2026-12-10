@@ -364,4 +364,7 @@ def search_stay(tool_input: dict) -> dict:
     try:
         return fn(tool_input)
     except Exception as e:
-        return {"success": False, "error": f"숙박 검색 실패({source}): {type(e).__name__}: {e}"}
+        # requests 의 연결 오류 문구는 요청 주소(tourapi 의 serviceKey 포함)를 싣는다 — 종류만 알린다.
+        import requests as _requests
+        detail = "원천에 연결하지 못했습니다" if isinstance(e, _requests.RequestException) else str(e)
+        return {"success": False, "error": f"숙박 검색 실패({source}): {type(e).__name__}: {detail}"}

@@ -372,6 +372,9 @@ metadata가 같아도 내용·목록의 동일성은 unknown이다. content의 u
 통째로 건너뛴다. 회원 대화 이력은 회원 세션 러너의 RAM 히스토리(상한)에만, 사용량은 메타 원장 `member_usage.json`
 (주체·날짜·턴·토큰 — 내용 없음)에만 남는다. 회원 로컬 영속(대화·기억)은 2단계(손발)에서. 정본
 `docs/EXTERNAL_SERVICE_APP_HANDOFF.md` §3-0·§6.
+**2026-12-10 개정**: 회원 턴도 일화 기억(에피소드)과 허브 로그에는 주인 턴과 같이 남는다(agent=`회원/<이름>`,
+분석 자료). 주인 기억으로의 증류는 여전히 돌지 않고, 회원 턴의 도구는 에피소드 원장을 읽지 못한다. 같은 문서
+'회원 턴의 에피소드와 로그'.
 
 모든 회상 공급원(연상기억 공통 흐름 `associative_recall`(personal 공급원 전부)·심층메모리 검색·포식 `recall`)이
 **요청 주체(principal)** 축을 본다. 주체가 `owner` 가 아니면(이웃 부탁·포털·회원·무인증) 주인의 기억을 내지 않고 증류도
@@ -862,6 +865,12 @@ saved:true 영수증을 받은 경우에만 memory_saved를 보고한다. 지속
 회원 ZIP 가져오기는 scripts/import_member_archive.py. 대화는 system_ai_memory.db, 지속 기억은
 system_ai_state/memory_system_ai.db, 프로그램은 scripts/registry.yaml에 붙는다. 원본 에피소드·해마·포식·IBL
 문장과 의존성 정보는 data/member_imports/<archive digest>에 보존한다. 가져오기 중 코드를 실행하거나 패키지를 설치하지 않는다.
+
+**2026-12-10 개정 — 회원의 자리**: 회원 기억이 쌓이는 곳은 "회원 기기"에서 "회원의 자리"로 넓어졌다. 회원 앱을 설치한
+기기는 전처럼 그 기기의 로컬 SQLite 이고, 대화창(`/m/talk`)처럼 기기에 저장소가 없는 회원은 허브의
+`data/member_home/<회원 id>/memory.sqlite3`(대화·지속 기억)와 `files/`(파일)다. 같은 memory_recall·memory_save 봉투를
+`member_home` 이 받으므로 턴 흐름은 같다. 주인 기억과는 여전히 섞이지 않는다. 정본=`docs/EXTERNAL_SERVICE_APP_HANDOFF.md`
+'회원의 자리'.
 
 ### 검색 결과 식별자와 범위 (2026-09-15)
 

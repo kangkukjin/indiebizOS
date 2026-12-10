@@ -49,11 +49,34 @@ def test_only_explicit_empty_is_success(google):
         'success': True, 'items': [], 'count': 0, 'message': 'Google이 검색 결과 없음으로 표시했습니다.'}
 
 
-def test_nonowner_never_opens_browser(google, monkeypatch):
+def test_outsiders_never_open_browser_but_members_search(google, monkeypatch):
+    """포털·익명은 브라우저를 열지 못한다. 회원은 연다(2026-12-10 주인 결정 — 임시 탭의 검색 결과 쪽만)."""
     import principal
     monkeypatch.setattr(google, '_run', lambda *_: pytest.fail('browser used'))
+    for outsider in (principal.portal('visitor', 1), principal.ANONYMOUS):
+        with principal.narrow(outsider):
+            assert google.search({'query': 'x'})['error_code'] == 'FORBIDDEN'
+    prepared = []
+    embedded = SimpleNamespace(prepare=lambda member_search=False: prepared.append(member_search))
+
+    def close(coro):
+        coro.close()
+        return {'success': True, 'items': []}
+    monkeypatch.setattr(google, 'load_singleton', lambda anchor, name, **kw: embedded)
+    monkeypatch.setattr(google, '_run', close)
     with principal.narrow(principal.member('test')):
-        assert google.search({'query': 'x'})['error_code'] == 'FORBIDDEN'
+        assert google.search({'query': 'x'})['success'] is True
+    assert prepared == [True]
+
+
+def test_embedded_browser_is_for_owner_crawl_and_member_search_only():
+    """임의 주소를 읽는 수집은 회원에게 내장 브라우저(주인의 로그인된 화면)를 내주지 않는다."""
+    import principal
+    embedded = load_sibling(WEB, 'webcrawl_embedded')
+    with principal.narrow(principal.member('test')):
+        assert embedded.prepare() is None
+    with principal.narrow(principal.portal('visitor', 1)):
+        assert embedded.prepare(member_search=True) is None
 
 
 @pytest.mark.parametrize('args', [{'queries': []}, {'queries': ['x'] * 11}, {'query': ''},

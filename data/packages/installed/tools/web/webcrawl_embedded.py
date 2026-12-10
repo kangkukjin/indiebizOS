@@ -6,11 +6,17 @@ from pathlib import Path
 from common.pkg_utils import load_singleton
 
 
-def prepare():
-    """동기 호출 문맥에서 권한을 확인한다. 사용 불가면 기존 수집 경로를 유지한다."""
+def prepare(member_search=False):
+    """동기 호출 문맥에서 권한을 확인한다. 사용 불가면 기존 수집 경로를 유지한다.
+
+    member_search: 회원 턴의 Google 검색만 넘긴다 — 임의 주소를 읽는 수집(crawl)은 주인의 로그인된 화면을
+    회원에게 읽어 줄 수 있으므로 주인 작업에서만 내장 브라우저를 쓴다.
+    """
     from principal import is_owner
     if not is_owner():
-        return None
+        from member_runtime import is_member
+        if not (member_search and is_member()):
+            return None
     anchor = Path(__file__).parent.parent / 'browser-action' / 'handler.py'
     bridge = load_singleton(anchor, 'browser_embedded')
     if not bridge.connection():

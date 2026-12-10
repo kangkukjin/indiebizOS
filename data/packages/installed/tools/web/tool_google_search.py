@@ -1,4 +1,7 @@
-"""One-call Google browser search, isolated from interactive browser work and member sessions."""
+"""One-call Google browser search in a temporary tab, isolated from interactive browser work.
+
+회원 턴에도 연다(2026-12-10 주인 결정): 고정된 검색 주소의 결과 쪽만 읽고 탭을 닫는다 — 회원이 주인 브라우저로
+임의의 주소를 여는 길은 아니다(페이지 읽기는 member_web 의 공개 주소 수집이 맡는다)."""
 import asyncio
 import hashlib
 import json
@@ -38,9 +41,10 @@ def _run(coro):
 def search(args, project_path='.'):
     """Capture authority before the async hop; batch queries share an isolated locked session."""
     from principal import is_owner, cache_key
+    from member_runtime import is_member
     parser = _parser()
-    if not is_owner():
-        return parser.failure('FORBIDDEN', 'Google 브라우저 검색은 소유자 작업에서만 사용할 수 있습니다.')
+    if not (is_owner() or is_member()):
+        return parser.failure('FORBIDDEN', 'Google 브라우저 검색은 소유자·회원 작업에서만 사용할 수 있습니다.')
     raw = args.get('queries')
     batch = raw is not None
     if isinstance(raw, str):
@@ -67,7 +71,7 @@ def search(args, project_path='.'):
     identity = json.dumps(['google-search', cache_key(), str(Path(project_path).resolve())])
     owner = hashlib.sha256(identity.encode()).hexdigest()
     try:
-        call = load_singleton(__file__, 'webcrawl_embedded').prepare()
+        call = load_singleton(__file__, 'webcrawl_embedded').prepare(member_search=True)
         result = _run(_collect(queries, min(requested, MAX_RESULTS), country, language, owner, batch, call))
     except Exception as exc:
         code = 'SEARCH_TIMEOUT' if isinstance(exc, TimeoutError) else 'BROWSER_UNAVAILABLE'

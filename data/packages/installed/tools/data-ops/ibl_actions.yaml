@@ -1,6 +1,8 @@
 node: table
 actions:
   filter:
+    lands_on: hub
+    path_audited: {at: "2026-12-10", impl: "e9a5dff7013c135c"}  # 2026-12-10 회원 개방 감사: 값 연산만(식은 제한된 평가기, Python eval 아님). 스필 참조는 회원 턴의 임시 폴더 안으로 제한된다(common/spill.read_ref).
     authoring_hint: 'where는 원소를 받아 Bool을 반환하는 람다다. 예: $행 >> [table:filter]{where:($r)=>len($r.text)>200}. 문자열·숫자 목록도 거른다(예: $줄 >> [table:filter]{where:($s)=>contains($s,"AI")}). 결과는 입력과 같은 원소의 목록. 문맥 발췌는 [fn:본문에서찾기]의 계약을 조회한다.'
     # 판본 1 저장 함수의 단순 전달 경계를 검사하는 계약. 판본 2 콜백 계약과 구분한다.
     legacy_callable_contract:
@@ -78,6 +80,8 @@ actions:
     - 만
     - filter
   sort:
+    lands_on: hub
+    path_audited: {at: "2026-12-10", impl: "e9a5dff7013c135c"}  # 2026-12-10 회원 개방 감사: 값 연산만(식은 제한된 평가기, Python eval 아님). 스필 참조는 회원 턴의 임시 폴더 안으로 제한된다(common/spill.read_ref).
     callable_contract:
       execution: {concurrency: reentrant}
       version: 1
@@ -125,6 +129,8 @@ actions:
     - sort
     - 순서
   take:
+    lands_on: hub
+    path_audited: {at: "2026-12-10", impl: "e9a5dff7013c135c"}  # 2026-12-10 회원 개방 감사: 값 연산만(식은 제한된 평가기, Python eval 아님). 스필 참조는 회원 턴의 임시 폴더 안으로 제한된다(common/spill.read_ref).
     callable_contract:
       execution: {concurrency: reentrant}
       version: 1
@@ -166,6 +172,8 @@ actions:
     - take
     - top
   chunk:
+    lands_on: hub
+    path_audited: {at: "2026-12-10", impl: "e9a5dff7013c135c"}  # 2026-12-10 회원 개방 감사: 값 연산만(식은 제한된 평가기, Python eval 아님). 스필 참조는 회원 턴의 임시 폴더 안으로 제한된다(common/spill.read_ref).
     callable_contract:
       execution: {concurrency: reentrant}
       version: 1
@@ -220,6 +228,8 @@ actions:
     - split
     - 긴 자막
   select:
+    lands_on: hub
+    path_audited: {at: "2026-12-10", impl: "e9a5dff7013c135c"}  # 2026-12-10 회원 개방 감사: 값 연산만(식은 제한된 평가기, Python eval 아님). 스필 참조는 회원 턴의 임시 폴더 안으로 제한된다(common/spill.read_ref).
     authoring_hint: 'columns는 열 이름 목록 또는 행을 받아 Record를 반환하는 람다다. 예: $행 >> [table:select]{columns:($r)=>{id:$r.id,total:$r.qty*$r.price}}. 결과는 List<Record>. 필드 누락과 계산 실패를 숨기지 않는다.'
     callable_contract:
       execution: {concurrency: reentrant}
@@ -264,6 +274,8 @@ actions:
     - select
     - 골라
   compute:
+    lands_on: hub
+    path_audited: {at: "2026-12-10", impl: "e9a5dff7013c135c"}  # 2026-12-10 회원 개방 감사: 값 연산만(식은 제한된 평가기, Python eval 아님). 스필 참조는 회원 턴의 임시 폴더 안으로 제한된다(common/spill.read_ref).
     authoring_hint: 'set은 행을 받아 추가·수정 열 Record를 반환하는 람다입니다. 예: $행 >> [table:compute]{set:($r)=>{금액:number($r.금액),월:$r.일자[5:7]}}. 원본의 다른 열은 보존합니다. 람다 안 식도 실행 단계 예산을 소비합니다.'
     callable_contract:
       execution: {concurrency: reentrant}
@@ -310,6 +322,8 @@ actions:
     - 나누기
     - compute
   rename:
+    lands_on: hub
+    path_audited: {at: "2026-12-10", impl: "e9a5dff7013c135c"}  # 2026-12-10 회원 개방 감사: 값 연산만(식은 제한된 평가기, Python eval 아님). 스필 참조는 회원 턴의 임시 폴더 안으로 제한된다(common/spill.read_ref).
     callable_contract:
       execution: {concurrency: reentrant}
       version: 1
@@ -360,6 +374,8 @@ actions:
     - 개명
     - 키맞추기
   flatten:
+    lands_on: hub
+    path_audited: {at: "2026-12-10", impl: "e9a5dff7013c135c"}  # 2026-12-10 회원 개방 감사: 값 연산만(식은 제한된 평가기, Python eval 아님). 스필 참조는 회원 턴의 임시 폴더 안으로 제한된다(common/spill.read_ref).
     callable_contract:
       execution: {concurrency: reentrant}
       version: 1
@@ -405,6 +421,8 @@ actions:
     - unnest
     - 풀기
   dedup:
+    lands_on: hub
+    path_audited: {at: "2026-12-10", impl: "e9a5dff7013c135c"}  # 2026-12-10 회원 개방 감사: 값 연산만(식은 제한된 평가기, Python eval 아님). 스필 참조는 회원 턴의 임시 폴더 안으로 제한된다(common/spill.read_ref).
     callable_contract:
       execution: {concurrency: reentrant}
       version: 1
@@ -507,6 +525,8 @@ actions:
     - since
     - 감시
   groupby:
+    lands_on: hub
+    path_audited: {at: "2026-12-10", impl: "e9a5dff7013c135c"}  # 2026-12-10 회원 개방 감사: 값 연산만(식은 제한된 평가기, Python eval 아님). 스필 참조는 회원 턴의 임시 폴더 안으로 제한된다(common/spill.read_ref).
     callable_contract:
       execution: {concurrency: reentrant}
       version: 1
@@ -554,6 +574,8 @@ actions:
     - groupby
     - 통계
   join:
+    lands_on: hub
+    path_audited: {at: "2026-12-10", impl: "e9a5dff7013c135c"}  # 2026-12-10 회원 개방 감사: 값 연산만(식은 제한된 평가기, Python eval 아님). 스필 참조는 회원 턴의 임시 폴더 안으로 제한된다(common/spill.read_ref).
     callable_contract:
       execution: {concurrency: reentrant}
       version: 1
@@ -617,6 +639,8 @@ actions:
     - join
     - 연결
   union:
+    lands_on: hub
+    path_audited: {at: "2026-12-10", impl: "e9a5dff7013c135c"}  # 2026-12-10 회원 개방 감사: 값 연산만(식은 제한된 평가기, Python eval 아님). 스필 참조는 회원 턴의 임시 폴더 안으로 제한된다(common/spill.read_ref).
     callable_contract: &combine_contract
       version: 1
       params:
@@ -668,6 +692,8 @@ actions:
     - 합집합
     - 세로결합
   merge:
+    lands_on: hub
+    path_audited: {at: "2026-12-10", impl: "e9a5dff7013c135c"}  # 2026-12-10 회원 개방 감사: 값 연산만(식은 제한된 평가기, Python eval 아님). 스필 참조는 회원 턴의 임시 폴더 안으로 제한된다(common/spill.read_ref).
     callable_contract:
       execution: {concurrency: reentrant}
       <<: *combine_contract
@@ -705,6 +731,8 @@ actions:
     - 통합
     - 목록합치기
   structure:
+    lands_on: hub
+    path_audited: {at: "2026-12-10", impl: "e9a5dff7013c135c"}  # 2026-12-10 회원 개방 감사: 값 연산만(식은 제한된 평가기, Python eval 아님). 스필 참조는 회원 턴의 임시 폴더 안으로 제한된다(common/spill.read_ref).
     # 실측 2026-08-24: 방출은 {title, blocks, block_count, items, …} — 이미 통화다.
     # 2026-08-19 스윕이 '정적 3건'으로 지목했으나 모드-조건부 부류로 묶여 유보됐고,
     # 그 뒤 items 가 붙어 조건부가 아니게 됐는데 선언만 남았다. ★fixture 면제(LLM 비용)라

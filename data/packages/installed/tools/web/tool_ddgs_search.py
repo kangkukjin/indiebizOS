@@ -68,6 +68,14 @@ def _html_results(query, count, country):
 SEARCH_COUNT_MAX = 10
 
 
+def _opened(rows):
+    """열 수 있는 주소(http·https 절대 주소)의 결과만 — (남은 것, 버린 수).
+    브레이브 엔진은 한국 지역(kr-kr)에서 링크를 '/go/v1/…' 추적 상대 주소로 준다(2026-12-10 실측).
+    그 주소는 브레이브 밖에서 열 수 없어 결과로 넘기면 모델이 깨진 주소를 인용·크롤링한다."""
+    kept = [r for r in rows if str(r.get("href", "")).startswith(("http://", "https://"))]
+    return kept, len(rows) - len(kept)
+
+
 def search_web(query: str, count: int = 5, country: str = "kr-kr") -> str:
     """
     DDGS의 자동 엔진 선택으로 웹 검색하고 결과를 직접 반환
@@ -87,6 +95,7 @@ def search_web(query: str, count: int = 5, country: str = "kr-kr") -> str:
         count = min(requested, SEARCH_COUNT_MAX)
 
         # DDGS 메타검색: 엔진 선택을 명시하고 결과에도 실행 정책을 남긴다
+        dropped = 0
         if DDGS is None:
             results, backend = _html_results(query, count, country), "html"
         else:
@@ -97,6 +106,20 @@ def search_web(query: str, count: int = 5, country: str = "kr-kr") -> str:
                 safesearch='moderate',
                 backend='auto'
             ), "auto"
+            results, dropped = _opened(results)
+            if dropped and len(results) < count:
+                # 지역을 빼고 한 번 더 — 지역 없는 검색에서는 엔진들이 원래 주소를 준다. 같은 주소는 한 번만.
+                try:
+                    more, _ = _opened(DDGS().text(query, region="wt-wt", max_results=count,
+                                                  safesearch='moderate', backend='auto'))
+                except DDGSException:
+                    more = []
+                seen = {r["href"] for r in results}
+                results += [r for r in more if r["href"] not in seen and not seen.add(r["href"])]
+                results = results[:count]
+                backend = "auto+wt-wt"
+            if not results:
+                raise DDGSException("No results found.")
 
         # 결과 정리
         formatted_results = []
@@ -118,6 +141,8 @@ def search_web(query: str, count: int = 5, country: str = "kr-kr") -> str:
                          "url": r.get("url", "")} for r in formatted_results],
             "_note": "검색 결과는 제목과 요약(snippet)만 포함합니다. 기사/페이지 본문이 필요하면 [sense:crawl]{url: \"...\"}로 URL을 크롤링하세요."
         }
+        if dropped:
+            out["dropped_unopenable"] = dropped   # 열 수 없는 추적 주소로 온 결과 — 버리고 지역 없이 다시 채웠다
         if requested != count:
             out["clamped"] = True
             out["requested"] = requested

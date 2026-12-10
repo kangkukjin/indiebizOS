@@ -159,13 +159,14 @@ def _public(rec: Dict, now: Optional[float] = None) -> Dict:
         "member_pc": rec.get("member_pc"),
         "registration": rec.get("registration"),
         "invitation": bool(rec.get("invitation")),
+        "web": bool(rec.get("web")),
     }
 
 
 # === 발급 / 폐기 ===
 
 def mint(alias: str = "", ttl_days: float = DEFAULT_TTL_DAYS, neighbor_id=None,
-         *, member_pc: Optional[Dict] = None) -> Dict:
+         *, member_pc: Optional[Dict] = None, web: Optional[Dict] = None) -> Dict:
     """새 손발 키 발급. 반환 = {key, device_id, alias, expires_at} (key 는 이때만 원문 노출).
 
     key 는 USB 페이로드에 박혀 나가고, 원장엔 같은 값이 남아 검증·폐기에 쓰인다.
@@ -195,6 +196,11 @@ def mint(alias: str = "", ttl_days: float = DEFAULT_TTL_DAYS, neighbor_id=None,
                    member_pc={"user_label": str(member_pc.get("user_label", "")),
                               "note": str(member_pc.get("note", "")), "enabled": True,
                               "ttl_days": ttl_days})
+    if web is not None:
+        # 브라우저가 기기 안에서 만든 서명 열쇠의 공개키 — 이 자격은 그 서명 없이는 쓰이지 않는다.
+        if member_pc is None:
+            raise ValueError("브라우저 기기 결합은 회원 등록에만 붙습니다")
+        rec["web"] = {"public_key": str(web["public_key"])}
     with _lock:
         data = _load()
         data["keys"][key] = rec
@@ -335,6 +341,7 @@ def update_member_pc(device_id: str, *, alias=None, user_label=None, note=None,
         if rotate_key:
             rec.pop("desktop", None)
             rec.pop("desktop_invite", None)
+            rec.pop("web", None)
             del data["keys"][rec["key"]]
             rec["key"] = "limb_" + secrets.token_urlsafe(24)
             days = rec["member_pc"].get("ttl_days", 0)

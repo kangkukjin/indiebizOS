@@ -1,0 +1,611 @@
+/* 회원 대화창 — 대화창 하나. 등록은 이 기기 안에서 만든 서명 열쇠와 관리자의 허락으로 한다(비밀번호 없음).
+   음성 연결은 원격런처·폰과 같은 createChatVoice 를 쓴다. */
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const skew = SERVER_NOW - Date.now() / 1000;
+const encoder = new TextEncoder();
+const hex = buffer => Array.from(new Uint8Array(buffer), byte => byte.toString(16).padStart(2, '0')).join('');
+const base64 = buffer => btoa(String.fromCharCode(...new Uint8Array(buffer)));
+const IDLE_MS = 30000;
+let device = null;
+
+/* ---- 이 기기의 열쇠 (IndexedDB — 개인키는 꺼낼 수 없는 채로 브라우저가 보관한다) ---- */
+function idb(mode, work) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open('indiebiz-talk', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('device');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const database = open.result;
+      const transaction = database.transaction('device', mode);
+      const request = work(transaction.objectStore('device'));
+      transaction.oncomplete = () => { database.close(); resolve(request.result); };
+      transaction.onerror = transaction.onabort = () => { database.close(); reject(transaction.error); };
+    };
+  });
+}
+const saveDevice = () => idb('readwrite', store => store.put(device, 'self'));
+
+async function signed(path, body) {
+  const raw = JSON.stringify(body);
+  const stamp = String(Math.round(Date.now() / 1000 + skew));
+  const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
+  const digest = hex(await crypto.subtle.digest('SHA-256', encoder.encode(raw)));
+  const signature = await crypto.subtle.sign({name:'ECDSA', hash:'SHA-256'}, device.keys.privateKey,
+    encoder.encode(['POST', path, digest, stamp, nonce].join('\n')));
+  let response;
+  try {
+    response = await fetch(path, {method:'POST', cache:'no-store', body:raw, headers:{
+      'content-type':'application/json', 'x-member-time':stamp, 'x-member-nonce':nonce,
+      'x-member-signature':base64(signature)}});
+  } catch { throw Error('서버에 연결하지 못했습니다. 네트워크를 확인해 주세요.'); }
+  return response;
+}
+async function call(path, body) {
+  const response = await signed(path, body);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = Error(typeof data.detail === 'string' ? data.detail : '요청을 처리하지 못했습니다 (HTTP ' + response.status + ').');
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+/* ---- 등록 ---- */
+let watchTimer, retry = null, approvals = 0;
+function gate(title, text, options = {}) {
+  clearTimeout(watchTimer);
+  $('talk').hidden = true; $('gate').hidden = false;
+  $('gateTitle').textContent = title; $('gateText').textContent = text;
+  $('enrollForm').hidden = !options.form;
+  $('gateCode').hidden = !options.code; $('gateCode').textContent = options.code || '';
+  retry = options.retry || null; $('gateRetry').hidden = !retry;
+}
+const FORM_TEXT = '비밀번호는 없습니다.\n이름을 적어 요청하면 관리자가 허락한 뒤 이 기기에서 바로 열립니다.';
+
+async function boot() {
+  stopVoice();
+  if (device.key) {
+    try { return openTalk(await call('/m/talk/hello', {key:device.key})); }
+    catch (error) {
+      if (error.status !== 401) return gate('지금은 열 수 없습니다', error.message, {retry:boot});
+      device.key = ''; await saveDevice();
+    }
+  }
+  if (device.requestId) return watch();
+  gate('이 기기를 등록합니다', FORM_TEXT, {form:true});
+}
+async function watch() {
+  clearTimeout(watchTimer);
+  let result;
+  try { result = await call('/m/talk/enroll/status', {request_id:device.requestId, public_key:device.publicKey}); }
+  catch (error) { return gate('등록을 확인하지 못했습니다', error.message, {retry:watch}); }
+  if (result.state === 'approved') {
+    if (++approvals > 2) return gate('지금은 열 수 없습니다', '등록은 되어 있지만 연결하지 못했습니다.', {retry:() => { approvals = 0; boot(); }});
+    device.key = result.key; await saveDevice();
+    return boot();
+  }
+  if (result.state === 'pending') {
+    gate('관리자의 허락을 기다립니다', '관리자에게 아래 확인 번호를 알려 주세요.\n허락되면 이 화면이 바로 열립니다.', {code:result.code});
+    watchTimer = setTimeout(watch, 3000);
+    return;
+  }
+  device.requestId = ''; await saveDevice();
+  gate('이 기기를 등록합니다', (result.state === 'rejected' ? '관리자가 앞의 요청을 받지 않았습니다.\n'
+    : result.state === 'revoked' ? '이 기기의 등록이 해제되었습니다. 다시 요청할 수 있습니다.\n' : '') + FORM_TEXT, {form:true});
+}
+$('enrollForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const name = $('enrollName').value.trim();
+  if (!name) return;
+  $('enrollButton').disabled = true;
+  try {
+    const result = await call('/m/talk/enroll', {request_id:crypto.randomUUID(), public_key:device.publicKey, name});
+    device.requestId = result.request_id; device.name = name;
+    await saveDevice();
+    await watch();
+  } catch (error) { gate('이 기기를 등록합니다', error.message + '\n' + FORM_TEXT, {form:true}); }
+  finally { $('enrollButton').disabled = false; }
+});
+$('gateRetry').addEventListener('click', () => { const again = retry; if (again) again(); });
+
+/* ---- 대화 ---- */
+let conversation = '', log = [], spoken = null, voice = null, standby = '';
+let shown = new Set(), notes = new Map();
+
+function scrollDown() { const box = $('log'); box.scrollTop = box.scrollHeight; }
+function linked(text) {
+  const fragment = document.createDocumentFragment();
+  let last = 0;
+  for (const match of text.matchAll(/https?:\/\/[^\s<>"'）)\]]+/g)) {
+    fragment.append(text.slice(last, match.index));
+    const anchor = document.createElement('a');
+    anchor.href = match[0]; anchor.textContent = match[0]; anchor.target = '_blank'; anchor.rel = 'noopener noreferrer';
+    fragment.append(anchor);
+    last = match.index + match[0].length;
+  }
+  fragment.append(text.slice(last));
+  return fragment;
+}
+function bubble(kind, text) {
+  $('empty').hidden = true;
+  const element = document.createElement('div');
+  element.className = 'bubble ' + kind;
+  if (kind === 'agent') element.append(linked(text)); else element.textContent = text;
+  $('log').append(element);
+  scrollDown();
+  return element;
+}
+function said(role, text) {
+  // 음성 받아쓰기는 조각으로 온다 — 같은 사람의 말이 이어지면 한 말풍선에 붙인다.
+  if (!spoken || spoken.role !== role) {
+    spoken = {role, element:bubble(role === 'user' ? 'me' : 'voice', ''), entry:{role, text:''}};
+    log.push(spoken.entry);
+  }
+  spoken.entry.text += text;
+  spoken.element.textContent = spoken.entry.text;
+  scrollDown();
+}
+function wrote(role, kind, text) {
+  spoken = null;
+  log.push({role, text});
+  return bubble(kind, text);
+}
+const recent = () => log.filter(item => item.text.trim()).slice(-4)
+  .map(item => ({role:item.role, text:item.text.trim().slice(0, 600)}));
+
+function freshConversation() {
+  conversation = 'talk-' + crypto.randomUUID();
+  log = []; spoken = null; shown = new Set(); notes = new Map();
+  for (const element of Array.from($('log').querySelectorAll('.bubble'))) element.remove();
+  $('empty').hidden = false;
+}
+function openTalk(me) {
+  approvals = 0;
+  clearTimeout(watchTimer);
+  $('gate').hidden = true; $('talk').hidden = false;
+  $('who').textContent = me.alias || '';
+  $('notice').textContent = me.notice || '';
+  freshConversation();
+  voiceShown('off', '');
+  resize();
+}
+/* ---- 내 파일 (허브에 있는 이 회원의 폴더) ---- */
+function sized(bytes) {
+  return bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + 'MB' : bytes >= 1024 ? Math.round(bytes / 1024) + 'KB' : bytes + 'B';
+}
+async function showFiles() {
+  const list = $('fileList');
+  list.textContent = ''; $('filesNote').textContent = '불러오는 중…';
+  $('files').showModal();
+  try {
+    const data = await call('/m/talk/files', {key:device.key});
+    $('filesNote').textContent = data.files.length
+      ? '대화에서 받거나 만든 파일입니다. 누르면 이 기기로 내려받습니다. (' + data.count + '개 · ' + sized(data.usage_bytes) + ')'
+      : '아직 파일이 없습니다. 대화에서 논문을 받거나 파일로 저장해 달라고 하면 여기에 쌓입니다.';
+    for (const file of data.files) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.append(file.path, Object.assign(document.createElement('small'), {textContent:sized(file.bytes)}));
+      row.onclick = () => saveFile(file.path, row);
+      list.append(row);
+    }
+  } catch (error) { $('filesNote').textContent = error.message; }
+}
+async function saveFile(path, row) {
+  row.disabled = true;
+  try {
+    const response = await signed('/m/talk/file', {key:device.key, path});
+    if (!response.ok) throw Error('파일을 받지 못했습니다 (HTTP ' + response.status + ').');
+    const url = URL.createObjectURL(await response.blob());
+    const link = Object.assign(document.createElement('a'), {href:url, download:path.split('/').pop()});
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (error) { $('filesNote').textContent = error.message; }
+  row.disabled = false;
+}
+/* ---- 지난 대화 (허브의 회원 폴더에 쌓인 질문과 답) ---- */
+function when(seconds) {
+  const date = new Date(seconds * 1000), now = new Date();
+  const time = date.toLocaleTimeString('ko-KR', {hour:'2-digit', minute:'2-digit'});
+  return date.toDateString() === now.toDateString() ? '오늘 ' + time
+    : date.toLocaleDateString('ko-KR', {month:'long', day:'numeric'}) + ' ' + time;
+}
+async function showPast() {
+  const list = $('pastList');
+  list.textContent = ''; $('pastNote').textContent = '불러오는 중…';
+  $('past').showModal();
+  try {
+    const data = await call('/m/talk/history', {key:device.key});
+    $('pastNote').textContent = data.conversations.length
+      ? '누르면 그 대화를 열고, 이어서 물어볼 수 있습니다. 답을 받은 질문만 남습니다.'
+      : '아직 지난 대화가 없습니다. 에이전트에게 답을 받은 대화가 여기에 쌓입니다.';
+    for (const item of data.conversations) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      if (item.id === conversation) row.className = 'current';
+      row.append(item.title || '(질문 없음)', Object.assign(document.createElement('small'), {
+        textContent:when(item.updated) + ' · 질문 ' + item.count + '개' + (item.id === conversation ? ' · 지금 대화' : '')}));
+      row.onclick = () => openPast(item.id, row);
+      list.append(row);
+    }
+  } catch (error) { if (!lost(error)) $('pastNote').textContent = error.message; }
+}
+async function openPast(id, row) {
+  row.disabled = true;
+  try {
+    const data = await call('/m/talk/history/open', {key:device.key, conversation:id});
+    stopVoice(); freshConversation(); voiceShown('off', '');
+    conversation = id;     // 이어서 물으면 같은 대화로 간다 — 에이전트도 앞의 질문과 답을 기억한다
+    spoken = null;
+    bubble('note', when(data.turns[0]?.created || 0) + '에 시작한 대화');
+    for (const turn of data.turns) { wrote('user', 'me', turn.user); wrote('assistant', 'agent', turn.assistant); }
+    $('past').close();
+  } catch (error) { if (!lost(error)) $('pastNote').textContent = error.message; }
+  row.disabled = false;
+}
+function lost(error) {
+  // 등록이 해제됐거나 열쇠가 바뀌었다 — 등록 확인부터 다시 한다.
+  if (error.status === 401) { boot(); return true; }
+  return false;
+}
+
+/* 에이전트에게 맡긴 요청 하나의 표시: 맡기는 동안의 줄 → 답 */
+function working(turn) {
+  if (notes.has(turn) || shown.has(turn)) return;
+  spoken = null;
+  const note = bubble('note', '에이전트에게 물어보는 중입니다…');
+  const stop = document.createElement('button');
+  stop.type = 'button'; stop.textContent = '중단';
+  stop.addEventListener('click', () => {
+    stop.disabled = true;
+    call('/m/talk/cancel', {key:device.key, turn_id:turn}).catch(error => { if (!lost(error)) stop.disabled = false; });
+  });
+  note.append(stop);
+  notes.set(turn, note);
+}
+function settle(status) {
+  if (!status.turn_id || status.state === 'running' || status.state === 'idle' || shown.has(status.turn_id)) return;
+  shown.add(status.turn_id);
+  notes.get(status.turn_id)?.remove();
+  notes.delete(status.turn_id);
+  if (status.state === 'completed') wrote('assistant', 'agent', status.response || status.detail || '(답이 비어 있습니다)');
+  else {
+    spoken = null;
+    bubble('note error', status.state === 'cancelled' ? '요청을 중단했습니다.' : (status.response || status.detail || '요청을 처리하지 못했습니다.'));
+  }
+}
+// 맡긴 턴을 서버가 모르면(허브가 다시 떴다) 결과를 알 수 없다고 적는다.
+const known = (turn, status) => status.state === 'idle'
+  ? {turn_id:turn, state:'failed', response:'서버가 다시 시작되어 결과를 알 수 없습니다. 다시 물어봐 주세요.'} : status;
+async function follow(turn) {
+  // 맡긴 요청은 글이든 음성이든 이 화면이 직접 결과를 기다린다. 음성 쪽도 상태를 묻지만, 음성은 화면이 꺼지거나
+  // 연결이 한 번 끊기면 멈추고 그 턴을 놓는다 — 그때도 답은 화면에 와야 한다(2026-12-10 답이 사라진 일).
+  for (;;) {
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    if (shown.has(turn)) return;
+    let status;
+    try { status = await call('/m/talk/state', {key:device.key, turn_id:turn, conversation}); }
+    catch (error) { if (lost(error)) return; continue; }
+    void playCommand(status.media);
+    settle(known(turn, status));
+    if (status.state !== 'running') return;
+  }
+}
+/* ---- 재생기 — 회원이 "틀어 줘" 하면 턴이 맡긴 재생·정지를 이 페이지가 튼다(허브 member_player, 2026-12-10).
+   라디오는 방송국 주소를 바로, 유튜브는 허브 중계(/m/talk/play/<열쇠>)를 튼다. 한국 방송은 HLS 라
+   기본 재생이 안 되는 브라우저에서만 hls.js 를 그때 불러온다(원격런처와 같은 판). ---- */
+const SILENCE = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+let hls = null, audioUnlocked = false;
+function unlockAudio() {
+  // 아이폰은 사람이 누른 순간에 한 번 튼 <audio> 만 나중에 스스로 틀 수 있다 — 첫 손짓에 조용한 소리를 한 번 튼다.
+  if (audioUnlocked) return;
+  audioUnlocked = true;
+  const a = $('playerAudio');
+  if (a.getAttribute('src')) return;
+  a.src = SILENCE;
+  a.play().catch(() => {}).finally(() => {
+    if (a.getAttribute('src') === SILENCE) { a.pause(); a.removeAttribute('src'); a.load(); }
+  });
+}
+function loadHls() {
+  if (window.Hls) return Promise.resolve(window.Hls);
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://cdn.jsdelivr.net/npm/hls.js@1';
+    script.onload = () => resolve(window.Hls);
+    script.onerror = () => reject(Error('방송 재생기를 불러오지 못했습니다'));
+    document.head.append(script);
+  });
+}
+function stopAudio() {
+  const a = $('playerAudio');
+  if (hls) { try { hls.destroy(); } catch {} hls = null; }
+  a.pause(); a.removeAttribute('src'); a.load();
+  $('player').hidden = true;
+}
+async function playUrl(raw, name, volume) {
+  const a = $('playerAudio'), url = new URL(raw, location.href);
+  if (!['http:', 'https:'].includes(url.protocol)) throw Error('스트림 주소 오류');
+  stopAudio();
+  $('playerName').textContent = name || '라디오';
+  $('player').hidden = false;
+  if (volume !== undefined) a.volume = Math.max(0, Math.min(100, Number(volume))) / 100;
+  if (/\.m3u8$/i.test(url.pathname) && !a.canPlayType('application/vnd.apple.mpegurl')) {
+    const Hls = await loadHls();
+    if (!Hls?.isSupported()) throw Error('이 브라우저는 이 방송 형식을 틀지 못합니다');
+    hls = new Hls();
+    hls.loadSource(url.href);
+    hls.attachMedia(a);
+  } else {
+    a.src = url.href;
+  }
+  await Promise.race([a.play(), new Promise((_, reject) => setTimeout(() => reject(Error('스트림 응답 시간 초과')), 20000))]);
+}
+async function playCommand(media) {
+  if (!media?.id) return;
+  const a = $('playerAudio');
+  let result;
+  try {
+    if (media.action === 'play') await playUrl(media.url, media.name, media.volume);
+    else if (media.action === 'stop') stopAudio();
+    else if (media.action === 'volume') {
+      if (!a.currentSrc) throw Error('재생 중인 소리가 없습니다');
+      a.volume = Math.max(0, Math.min(100, Number(media.volume))) / 100;
+    } else if (media.action !== 'status') throw Error('지원하지 않는 재생 동작');
+    result = {success:true, playing:!a.paused && !!a.currentSrc};
+  } catch (error) {
+    if (error.name === 'NotAllowedError') {
+      result = {success:false, error:'브라우저가 자동 재생을 막았습니다 — 대화창 아래 재생기의 ▶ 를 누르면 나옵니다'};
+    } else {
+      stopAudio();
+      result = {success:false, error:'재생 실패: ' + error.message};
+    }
+  }
+  call('/m/talk/media-result', {key:device.key, id:media.id, ...result}).catch(() => {});
+}
+$('playerStop').addEventListener('click', stopAudio);
+document.addEventListener('click', unlockAudio, true);
+
+/* ---- 사진·파일 첨부 — 사진은 긴 변 1600px JPEG 로 줄여 에이전트가 직접 보고, 파일은 회원 폴더 uploads/ 에 올린다 ---- */
+let photos = [], documents = [];
+const FILE_MAX = 20 * 1024 * 1024;
+function shrink(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+      resolve({b64:dataUrl.split(',')[1], dataUrl, name:file.name});
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(Error('사진을 열지 못했습니다: ' + file.name)); };
+    img.src = url;
+  });
+}
+function asBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+    reader.onerror = () => reject(Error('파일을 읽지 못했습니다: ' + file.name));
+    reader.readAsDataURL(file);
+  });
+}
+function chips() {
+  const box = $('chips');
+  box.textContent = '';
+  box.hidden = !photos.length && !documents.length;
+  const chip = (list, index, thumb, label) => {
+    const span = document.createElement('span');
+    if (thumb) span.append(Object.assign(document.createElement('img'), {src:thumb, alt:''}));
+    span.append(Object.assign(document.createElement('b'), {textContent:label}));
+    const remove = Object.assign(document.createElement('button'), {type:'button', textContent:'×', title:'빼기'});
+    remove.onclick = () => { list.splice(index, 1); chips(); };
+    span.append(remove);
+    box.append(span);
+  };
+  photos.forEach((photo, i) => chip(photos, i, photo.dataUrl, photo.name || '사진'));
+  documents.forEach((file, i) => chip(documents, i, '', '📎 ' + file.name));
+}
+async function chosen(event) {
+  const files = Array.from(event.target.files || []);
+  event.target.value = '';
+  for (const file of files) {
+    if (/^image\/(jpeg|png|webp|heic|heif|gif|bmp)$/i.test(file.type) || /\.(heic|heif)$/i.test(file.name)) {
+      if (photos.length >= 4) { bubble('note error', '사진은 한 번에 4장까지입니다.'); continue; }
+      try { photos.push(await shrink(file)); }
+      catch (error) {   // 브라우저가 못 여는 사진(HEIC 등)은 파일로 올린다
+        if (file.size > FILE_MAX) { bubble('note error', file.name + ' — 20MB를 넘습니다.'); continue; }
+        documents.push(file);
+      }
+    } else {
+      if (file.size > FILE_MAX) { bubble('note error', file.name + ' — 파일은 20MB까지 올릴 수 있습니다.'); continue; }
+      if (documents.length >= 10) { bubble('note error', '파일은 한 번에 10개까지입니다.'); continue; }
+      documents.push(file);
+    }
+  }
+  chips();
+}
+async function send() {
+  const text = $('message').value.trim();
+  if (!text && !photos.length && !documents.length) return;
+  const sendPhotos = photos.slice(), sendFiles = documents.slice();
+  photos = []; documents = []; chips();
+  $('message').value = ''; resize();
+  const message = text || (sendFiles.length ? '첨부한 파일을 확인해 줘.' : '첨부한 사진을 봐줘.');
+  const label = [text, ...sendFiles.map(file => '📎 ' + file.name)].filter(Boolean).join('\n') || '(사진)';
+  const mine = wrote('user', 'me', label);
+  if (sendPhotos.length) {
+    const shots = Object.assign(document.createElement('div'), {className:'shots'});
+    for (const photo of sendPhotos) shots.append(Object.assign(document.createElement('img'), {src:photo.dataUrl, alt:'첨부한 사진'}));
+    mine.append(shots); scrollDown();
+  }
+  $('sendButton').disabled = true;
+  let uploading = null;
+  try {
+    const attachments = [];
+    if (sendFiles.length) uploading = bubble('note', '파일을 올리는 중…');
+    for (const file of sendFiles) {
+      const result = await call('/m/talk/upload', {key:device.key, name:file.name, data:await asBase64(file)});
+      attachments.push(result.path);
+    }
+    uploading?.remove();
+    const result = await call('/m/talk/messages', {key:device.key, conversation, message, request_id:'typed-' + crypto.randomUUID(),
+      images:sendPhotos.map(photo => ({base64:photo.b64, media_type:'image/jpeg'})), attachments});
+    working(result.turn_id);
+    void follow(result.turn_id);
+  } catch (error) {
+    uploading?.remove();
+    if (!lost(error)) { spoken = null; bubble('note error', error.message); }
+  } finally { $('sendButton').disabled = false; }
+}
+$('attach').addEventListener('click', () => $('attachFile').click());
+$('attachFile').addEventListener('change', chosen);
+function resize() {
+  const box = $('message');
+  box.style.height = 'auto';
+  box.style.height = Math.min(box.scrollHeight, 140) + 'px';
+  box.style.overflowY = box.scrollHeight > 140 ? 'auto' : 'hidden';
+}
+$('message').addEventListener('input', resize);
+$('message').addEventListener('keydown', event => {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void send(); }
+});
+$('send').addEventListener('submit', event => { event.preventDefault(); void send(); });
+$('newTalk').addEventListener('click', () => { stopVoice(); freshConversation(); voiceShown('off', ''); });
+$('myFiles').addEventListener('click', showFiles);
+$('pastTalks').addEventListener('click', showPast);
+$('pastClose').addEventListener('click', () => $('past').close());
+$('filesClose').addEventListener('click', () => $('files').close());
+
+/* ---- 음성 ---- */
+function voiceShown(phase, message) {
+  const button = $('voice');
+  button.className = phase === 'off' ? '' : phase;
+  button.textContent = phase === 'off' ? '대화 시작' : phase === 'starting' ? '연결 취소' : '대화 끝내기';
+  button.setAttribute('aria-pressed', String(phase !== 'off'));
+  $('voiceStatus').textContent = message || (phase === 'starting' ? '연결하는 중입니다…' : phase === 'on' ? '듣고 있습니다' : '');
+}
+function stopVoice() { voice?.stop(); }
+
+// createChatVoice 가 쓰는 대화 요청을 회원 경로에 잇는다.
+async function voiceRequest(path, method, body = {}) {
+  const key = device.key;
+  try {
+    if (path === '/voice-config') return await call('/m/talk/voice-config', {key});
+    if (path === '/voice' || path === '/voice-token') return await call('/m/talk/voice', {key, sdp:body.sdp || '', recent:recent()});
+    // 음성으로 오간 말의 흔적(공용 음성 코드가 보낸다) — 허브 로그에 남는다.
+    if (path === '/voice-said') return await call('/m/talk/voice-said', {key, role:body.role, text:body.text});
+    if (path === '/voice-intent') return await call('/m/talk/voice-intent', {key, utterance:body.utterance, context:body.context || '', turn_id:body.turn_id || ''});
+    // 회원 턴은 진행 중 수정을 받지 않는다 — 고친 요청은 지금 작업이 끝나면 이어서 맡긴다.
+    if (path === '/steer') return {accepted:false, after_turn:true};
+    if (path === '/cancel') return await call('/m/talk/cancel', {key, turn_id:body.turn_id || ''});
+    if (path === '/messages') {
+      const result = await call('/m/talk/messages', {key, conversation, message:body.message, request_id:body.request_id});
+      working(result.turn_id);
+      void follow(result.turn_id);
+      return result;
+    }
+    if (path === '/voice-state') {
+      const status = await call('/m/talk/state', {key, turn_id:body.turn_id || '', conversation});
+      void playCommand(status.media);
+      settle(body.turn_id ? known(body.turn_id, status) : status);
+      return status;
+    }
+  } catch (error) {
+    if (error.status === 401) setTimeout(boot, 0);
+    throw error;
+  }
+  throw Error('지원하지 않는 요청입니다.');
+}
+
+function toggleVoice() {
+  if (voice) { stopVoice(); return; }
+  let lastActive = Date.now(), busy = false, idleTimer;
+  standby = '';
+  async function checkIdle() {
+    if (voice !== current) return;
+    try { if (await current.audioActive() || busy) lastActive = Date.now(); }
+    catch { /* 통계를 못 읽어도 받아쓰기 활동은 센다 */ }
+    if (voice !== current) return;
+    if (!busy && Date.now() - lastActive >= IDLE_MS) {
+      // 30초 동안 말이 없으면 연결을 닫고 기다린다. 대화 내용은 화면에 남고, 다시 시작하면 이어진다.
+      standby = '대기 모드입니다. 대화 시작을 누르면 이어집니다.';
+      current.stop();
+      return;
+    }
+    idleTimer = setTimeout(checkIdle, 400);
+  }
+  const current = createChatVoice(voiceRequest, (phase, message) => {
+    if (voice !== current) return;
+    if (phase === 'off') {
+      voice = null; clearTimeout(idleTimer); spoken = null;
+      voiceShown('off', message || standby || (document.hidden ? '화면을 떠나 대화를 멈췄습니다. 대화 시작을 누르면 이어집니다.' : ''));
+    } else if (phase === 'starting') voiceShown('starting', '');
+    else {
+      voiceShown('on', message);
+      if (!idleTimer) { lastActive = Date.now(); idleTimer = setTimeout(checkIdle, 400); }
+    }
+  }, {
+    busy(value) { busy = value; lastActive = Date.now(); if (voice === current && !value) voiceShown('on', ''); },
+    transcript(fragment) { lastActive = Date.now(); said(fragment.user ? 'user' : 'assistant', fragment.text); },
+  });
+  voice = current;
+  void current.start();
+}
+$('voice').addEventListener('click', toggleVoice);
+
+/* ---- 앱으로 설치 ---- */
+// 설치 창을 띄울 수 있는 브라우저(안드로이드·PC 크롬 계열)에는 버튼을, 아이폰·아이패드에는 길 안내를 보인다.
+// 아이폰의 홈 화면 앱은 Safari 와 저장소가 따로라, 기기 열쇠도 그 앱 안에서 새로 만들어진다.
+const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let installPrompt = null, justInstalled = false;
+function installShown() {
+  for (const box of document.querySelectorAll('.install')) {
+    box.hidden = justInstalled || installed() || !(installPrompt || apple);
+    box.querySelector('span').textContent = installPrompt ? '' : box.dataset.apple;
+    box.querySelector('button').hidden = !installPrompt;
+  }
+}
+addEventListener('beforeinstallprompt', event => { event.preventDefault(); installPrompt = event; installShown(); });
+addEventListener('appinstalled', () => { installPrompt = null; justInstalled = true; installShown(); });
+for (const button of document.querySelectorAll('.install button')) {
+  button.addEventListener('click', async () => {
+    const prompt = installPrompt;
+    if (!prompt) return;
+    installPrompt = null;
+    try { await prompt.prompt(); await prompt.userChoice; } catch {}
+    installShown();
+  });
+}
+installShown();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/m/talk/sw.js', {scope:'/m/talk'}).catch(() => {});
+
+/* ---- 시작 ---- */
+(async () => {
+  if (!window.isSecureContext || !window.crypto?.subtle || !window.indexedDB) {
+    return gate('이 브라우저에서는 열 수 없습니다', 'https 주소로, 최신 브라우저에서 열어 주세요.');
+  }
+  try {
+    device = await idb('readonly', store => store.get('self'));
+    if (!device) {
+      const keys = await crypto.subtle.generateKey({name:'ECDSA', namedCurve:'P-256'}, false, ['sign', 'verify']);
+      device = {keys, publicKey:base64(await crypto.subtle.exportKey('raw', keys.publicKey)), requestId:'', key:'', name:''};
+      await saveDevice();
+      // 브라우저가 오래 안 쓴 사이트의 저장소를 비우면 등록도 사라진다 — 지우지 말아 달라고 청한다.
+      navigator.storage?.persist?.().catch(() => {});
+    }
+  } catch {
+    return gate('이 브라우저에서는 열 수 없습니다', '이 기기의 등록 정보를 보관할 수 없습니다. 사생활 보호 창이 아닌 보통 창에서 열어 주세요.');
+  }
+  $('enrollName').value = device.name || '';
+  await boot();
+})();
+})();

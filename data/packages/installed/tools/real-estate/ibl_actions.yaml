@@ -1,6 +1,8 @@
 node: sense
 actions:
   commercial:
+    lands_on: hub
+    path_audited: {at: "2026-12-10", impl: "91c0f6e273f23f04"}  # 2026-12-10 회원 개방 감사: 원격 조회만, 경로 인자 없음. codes 의 refresh 는 공개 지역 코드표(묶음 안)를 원천 값으로 다시 쓴다.
     # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
     read_resources: {commercial: []}
     # ★B35-3 ①(2026-08-24 #repair): op 하위 param 의 타입 단일 소스.
@@ -71,6 +73,8 @@ actions:
                 href: '{url}'
                 label: 카카오맵·상세 보기 →
   realty:
+    lands_on: hub
+    path_audited: {at: "2026-12-10", impl: "91c0f6e273f23f04"}  # 2026-12-10 회원 개방 감사: 원격 조회만, 경로 인자 없음. codes 의 refresh 는 공개 지역 코드표(묶음 안)를 원천 값으로 다시 쓴다.
     callable_contract:
       # 자원 선언(2026-12-05): 원격 조회 + 패키지 전용 지역 코드표(codes 의 refresh 만 원자 교체로 다시 쓴다)
       read_resources: {realty: []}

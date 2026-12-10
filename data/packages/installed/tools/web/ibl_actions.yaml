@@ -89,7 +89,7 @@ nodes:
             - - query
               - queries
         lands_on: hub
-        path_audited: {at: "2026-12-09", impl: "86bfb332713ad3ea"}  # 회원은 member_web으로 먼저 분기한다(회원 검색은 ddgs 를 직접 import). 12-09 재감사: ddgs 없는 몸의 HTML 경로·봇 확인 시 네이버 대체·Google 실패 안내는 모두 회원 분기 뒤 소유자 경로라 회원 경로 불변.
+        path_audited: {at: "2026-12-10", impl: "b0657ed956cfab60"}  # 12-10 오후 재감사(공백 줄여 세기·추적 주소 버리기·내용 상한 10MB): 회원 페이지 읽기는 같은 공개 주소 검사·같은 시간 상한에 받는 바이트 상한 32MB 를 더했고, 내용 상한(공백을 줄인 뒤)은 2MB→10MB(주인 결정 — 최악 해석 ≈12초·400MB). 회원 ddg 는 열 수 없는 상대 주소 결과를 버릴 뿐. 회원은 member_web으로 먼저 분기한다(ddg 검색·공개 페이지 읽기는 회원 전용 구현). 12-10 재감사(회원 낱말 개방): 검색 원천 naver·gnews·hn·guardian 은 curate 가 없을 때 주인 구현으로 간다 — API 키·공개 주소로 원격만 읽고 검색 이력·개인 저장소가 없다. curate(주인 관점 노트)는 회원에게 닫혀 있다. 같은 날 주인 결정으로 google 도 연다 — 주인 내장 브라우저의 임시 탭에서 고정된 검색 주소의 결과 쪽만 읽는다(임의 주소 수집은 여전히 member_web).
         aliases:
           limit: [count, display, page_size, max_results]
           # ★max_results 는 정본이 아니다(check_param_canon) — 이 액션의 기존 정본 count 로 흡수
@@ -176,7 +176,7 @@ nodes:
               url: Text
               items: List<Record>
         lands_on: hub
-        path_audited: {at: "2026-12-09", impl: "86bfb332713ad3ea"}  # 회원은 member_web으로 먼저 분기한다(회원 검색은 ddgs 를 직접 import). 12-09 재감사: ddgs 없는 몸의 HTML 경로·봇 확인 시 네이버 대체·Google 실패 안내는 모두 회원 분기 뒤 소유자 경로라 회원 경로 불변.
+        path_audited: {at: "2026-12-10", impl: "b0657ed956cfab60"}  # 12-10 오후 재감사(공백 줄여 세기·추적 주소 버리기·내용 상한 10MB): 회원 페이지 읽기는 같은 공개 주소 검사·같은 시간 상한에 받는 바이트 상한 32MB 를 더했고, 내용 상한(공백을 줄인 뒤)은 2MB→10MB(주인 결정 — 최악 해석 ≈12초·400MB). 회원 ddg 는 열 수 없는 상대 주소 결과를 버릴 뿐. 회원은 member_web으로 먼저 분기한다(ddg 검색·공개 페이지 읽기는 회원 전용 구현). 12-10 재감사(회원 낱말 개방): 검색 원천 naver·gnews·hn·guardian 은 curate 가 없을 때 주인 구현으로 간다 — API 키·공개 주소로 원격만 읽고 검색 이력·개인 저장소가 없다. curate(주인 관점 노트)는 회원에게 닫혀 있다. 같은 날 주인 결정으로 google 도 연다 — 주인 내장 브라우저의 임시 탭에서 고정된 검색 주소의 결과 쪽만 읽는다(임의 주소 수집은 여전히 member_web).
         returns: items
         side_effect: false   # 세션 상태·원문 캐시·임시 PDF만 쓴다
         fixture: '[sense:crawl]{url: "https://example.com"}'

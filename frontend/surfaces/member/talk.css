@@ -1,0 +1,65 @@
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:#f7f8f2;color:#203b31;font:18px/1.6 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;-webkit-text-size-adjust:100%}
+button{font:inherit;border:0;border-radius:10px;padding:10px 16px;background:#245644;color:#fff;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+input,textarea{font:inherit;color:inherit;border:1px solid #b9c9c0;border-radius:10px;padding:11px 12px;background:#fff;width:100%}
+input:focus,textarea:focus,button:focus-visible{outline:2px solid #5f9c82;outline-offset:1px}
+
+#gate{max-width:420px;margin:0 auto;padding:max(48px,12vh) 24px 24px}
+#gate small{letter-spacing:.12em;color:#62716d;font-size:14px}
+#gate h1{font-size:27px;margin:10px 0 12px;color:#284f3e}
+#gate p{margin:0 0 18px;color:#48605a;white-space:pre-line}
+#enrollForm{display:grid;gap:12px}#enrollForm label{display:grid;gap:6px;font-size:15px;color:#48605a}
+#gateCode{font:600 44px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.18em;text-align:center;color:#245644;background:#fff;border:1px solid #d4ded7;border-radius:16px;padding:22px 0}
+
+#talk{height:100dvh;max-width:760px;margin:0 auto;display:flex;flex-direction:column;padding:0 16px env(safe-area-inset-bottom)}
+#talk header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 10px;padding:12px 0 10px;flex-shrink:0}
+#talk header h1{font-size:21px;margin:0;color:#284f3e}
+#who{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;color:#62716d}
+#tools{flex:1 1 100%;display:flex;gap:8px}
+#tools button{flex:1;background:#e2e8e2;color:#284f3e;padding:9px 6px;font-size:16px;white-space:nowrap}
+#files,#past{width:min(560px,calc(100vw - 32px));max-height:80dvh;border:1px solid #d4ded7;border-radius:18px;padding:18px;color:#1f2d2a;background:#f7f8f2}
+#files::backdrop,#past::backdrop{background:rgba(31,45,42,.35)}#files h2,#past h2{font-size:21px;margin:0 0 6px;color:#284f3e}
+#filesNote,#pastNote{font-size:15px;color:#62716d;margin:0 0 12px}#fileList,#pastList{display:grid;gap:8px;max-height:52dvh;overflow-y:auto;margin-bottom:14px}
+#fileList button{display:flex;justify-content:space-between;gap:12px;text-align:left;background:#fff;color:#1f2d2a;border:1px solid #d4ded7;padding:10px 12px;font-size:16px;word-break:break-all}
+#fileList button small{flex-shrink:0;color:#62716d}#filesClose,#pastClose{background:#e2e8e2;color:#284f3e;padding:8px 14px;font-size:16px}
+#pastList button{display:grid;gap:2px;text-align:left;background:#fff;color:#1f2d2a;border:1px solid #d4ded7;padding:10px 12px;font-size:16px;overflow-wrap:anywhere}
+#pastList button small{color:#62716d;font-size:14px}#pastList button.current{border-color:#5f9c82;box-shadow:inset 3px 0 0 #5f9c82}
+#log{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:10px;padding:6px 2px 14px}
+#empty{margin:auto;text-align:center;color:#62716d;padding:20px}#empty h2{font-size:25px;margin:0 0 10px;color:#284f3e}
+#empty p{margin:4px auto;max-width:440px}#notice{font-size:14px;margin-top:18px!important}#notice:empty{display:none}
+.bubble{max-width:86%;padding:10px 14px;border-radius:16px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:18px;line-height:1.7}
+.bubble a{color:#1d6b4f}
+.bubble.me{align-self:flex-end;background:#245644;color:#fff;border-bottom-right-radius:4px}
+.bubble.voice{align-self:flex-start;background:#e7eee8;border-bottom-left-radius:4px}
+.bubble.agent{align-self:flex-start;background:#fff;border:1px solid #d4ded7;border-bottom-left-radius:4px;max-width:96%}
+.bubble.agent::before{content:'에이전트의 답';display:block;font-size:14px;font-weight:600;color:#62716d;margin-bottom:4px}
+.bubble.note{align-self:center;background:transparent;color:#62716d;font-size:15px;padding:2px 8px;display:flex;align-items:center;gap:8px}
+.bubble.note.error{color:#a23a2a}
+.bubble.note button{background:transparent;color:#245644;text-decoration:underline;padding:0;font-size:15px}
+
+#talk footer{flex-shrink:0;padding:8px 0 14px;border-top:1px solid #d4ded7;display:grid;gap:10px}
+#player{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;background:#fff;border:1px solid #d4ded7;border-radius:14px;padding:8px 10px}
+#playerName{flex:1 1 100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;color:#284f3e}
+#playerName::before{content:'♪ ';color:#5f9c82}
+#playerAudio{flex:1;min-width:0;height:40px}
+#playerStop{background:#e2e8e2;color:#284f3e;padding:8px 14px;font-size:16px}
+#voiceStatus{margin:0;min-height:22px;text-align:center;font-size:15px;color:#5b7266}
+#voice{justify-self:center;min-width:190px;padding:15px 26px;border-radius:999px;font-size:19px;font-weight:600}
+#voice.starting{background:#8a9a92}
+#voice.on{background:#b3402f;animation:listening 1.8s ease-in-out infinite}
+@keyframes listening{0%,100%{box-shadow:0 0 0 0 rgba(179,64,47,.35)}50%{box-shadow:0 0 0 12px rgba(179,64,47,0)}}
+@media(prefers-reduced-motion:reduce){#voice.on{animation:none}}
+#send{display:flex;gap:8px;align-items:flex-end}
+#message{flex:1;min-width:0;resize:none;max-height:140px}
+#attach{background:#e2e8e2;color:#284f3e;padding:10px 12px;font-size:20px;line-height:1.2}
+#chips{display:flex;flex-wrap:wrap;gap:6px}
+#chips span{display:flex;align-items:center;gap:6px;max-width:100%;background:#fff;border:1px solid #d4ded7;border-radius:10px;padding:4px 6px 4px 4px;font-size:15px}
+#chips img{width:40px;height:40px;object-fit:cover;border-radius:6px}
+#chips span b{font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px;padding-left:4px}
+#chips button{background:transparent;color:#62716d;padding:2px 6px;font-size:18px}
+.bubble .shots{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.bubble .shots img{width:96px;height:96px;object-fit:cover;border-radius:8px}
+
+.install{margin-top:22px;display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;justify-content:center;font-size:15px;color:#62716d;text-align:center;word-break:keep-all}
+.install span:empty{display:none}
+.install button{background:#e2e8e2;color:#284f3e;padding:8px 14px;font-size:16px}

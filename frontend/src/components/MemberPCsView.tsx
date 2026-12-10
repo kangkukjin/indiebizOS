@@ -15,7 +15,8 @@ type PC = {
   active_tasks: number; daily_limit: number | null; tokens_total: number;
 };
 type Address = { url: string; warning: string };
-type Overview = { address: Address; pcs: PC[]; daily_limit: number | null; global_daily_limit: number | null };
+type EnrollRequest = { id: string; name: string; device: string; code: string; created: number };
+type Overview = { address: Address; pcs: PC[]; requests: EnrollRequest[]; talk_url: string; daily_limit: number | null; global_daily_limit: number | null };
 
 type Invite = {code: string; expires_at: number; hub: string; link: string; name: string};
 type Issued = { key: string; alias: string; device_id: string; expires_at: number | null; address: Address };
@@ -102,6 +103,12 @@ export function MemberPCsView() {
     setConfirm(null); await load();
     setMessage(action === 'rotate' ? '이전 키를 폐기하고 새 키를 발급했습니다.' : action === 'revoke' ? '등록을 해제했습니다. PC의 파일은 삭제하지 않습니다.' : '사용을 중지했습니다. 신규 요청과 명령 전달을 차단했습니다.');
   };
+  const decide = async (request: EnrollRequest, approve: boolean) => {
+    const path = `/member-pcs/requests/${encodeURIComponent(request.id)}`;
+    await api.request(approve ? `${path}/approve` : path, approve ? { method: 'POST', body: '{}' } : { method: 'DELETE' });
+    await load();
+    setMessage(approve ? '기기를 등록했습니다. 그 기기의 화면이 바로 열립니다.' : '등록 요청을 거절했습니다.');
+  };
   const pcs = data?.pcs ?? [];
   const rows = pcs.filter(pc => (showRevoked || pc.status !== 'revoked') &&
     `${pc.name} ${pc.user_label} ${pc.host}`.toLowerCase().includes(query.toLowerCase()));
@@ -122,6 +129,16 @@ export function MemberPCsView() {
           ['처리 중', pcs.reduce((sum, p) => sum + p.active_tasks, 0)], ['오늘 요청', pcs.reduce((sum, p) => sum + p.turns_today, 0)],
         ].map(([label, value]) => <div key={label} className={panel}><p className="text-xs text-stone-500">{label}</p><p className="mt-2 text-2xl font-semibold">{value}</p></div>)}
       </div>}
+      {data && data.requests.length > 0 && <section className={`${panel} space-y-3 !border-amber-300`}>
+        <h2 className="font-semibold">기기 등록 요청</h2>
+        <p className="text-sm text-stone-600">회원 대화창을 연 기기가 등록을 요청했습니다. 요청한 사람의 화면에 보이는 확인 번호와 같은지 확인하고 허락하세요.</p>
+        {data.requests.map(request => <div key={request.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-stone-200 p-3">
+          <span aria-label="확인 번호" className="font-mono text-2xl font-semibold tracking-widest text-stone-800">{request.code}</span>
+          <div className="min-w-40 flex-1"><p className="font-medium" translate="no">{request.name}</p><p className="text-xs text-stone-500"><span translate="no">{request.device}</span>{request.device && ' · '}{date(request.created)}</p></div>
+          <button className={`${button} !bg-stone-800 !text-white`} disabled={busy} onClick={() => void run(() => decide(request, true))}>허락</button>
+          <button className={button} disabled={busy} onClick={() => void run(() => decide(request, false))}>거절</button>
+        </div>)}
+      </section>}
       <MemberModelSettings />
       {editing !== null && <section className={panel}>
         <div className="mb-4 flex justify-between"><h2 className="font-semibold">{editing ? 'PC 정보 수정' : '새 회원 PC 등록'}</h2>
@@ -155,21 +172,24 @@ export function MemberPCsView() {
             <tbody>{rows.map(pc => <tr key={pc.device_id} className="border-b last:border-0">
               <td className="py-4 pr-4 min-w-44"><p className="font-medium">{pc.name}</p><p className="text-xs text-stone-500">{pc.user_label || '사용자 표시명 없음'}</p>{pc.note && <p className="mt-1 max-w-64 break-words text-xs text-stone-500">{pc.note}</p>}<p className="mt-1 text-xs text-stone-400">{pc.device_id}</p></td>
               <td className="pr-4"><span className={`inline-block whitespace-nowrap rounded-full px-2 py-1 text-xs ${pc.status === 'online' ? 'bg-emerald-100 text-emerald-800' : 'bg-stone-100 text-stone-600'}`}>{statuses[pc.status]}</span>
-                <p className="mt-2 text-xs text-stone-500">{pc.host || '기기 연결 전'}{pc.os && ` · ${pc.os}`}</p><p className="text-xs text-stone-500">{pc.client === 'desktop' ? `회원 데스크톱 ${pc.client_version || ''}` : pc.client === 'web' ? '브라우저' : pc.client === 'native' ? 'PC 연결 프로그램' : ''}</p></td>
+                <p className="mt-2 text-xs text-stone-500">{pc.host || '기기 연결 전'}{pc.os && ` · ${pc.os}`}</p><p className="text-xs text-stone-500">{pc.client === 'desktop' ? `회원 데스크톱 ${pc.client_version || ''}` : pc.client === 'web' ? '브라우저' : pc.client === 'talk' ? '대화창 (기기 등록)' : pc.client === 'native' ? 'PC 연결 프로그램' : ''}</p></td>
               <td className="pr-4 whitespace-nowrap text-xs"><p>{date(pc.last_seen)}</p><p className="mt-2 text-stone-500">{pc.expires_at ? `만료 ${new Date(pc.expires_at * 1000).toLocaleDateString()}` : '만료 없음'}</p></td>
               <td className="pr-4 whitespace-nowrap"><p>{pc.turns_today}회{pc.daily_limit != null ? ` / ${pc.daily_limit}회` : ' · 제한 없음'}</p><p className="mt-1 text-xs text-stone-500">오늘 {pc.tokens_today.toLocaleString()} · 누적 {pc.tokens_total.toLocaleString()} 토큰</p><p className="mt-1 text-xs text-stone-500">처리 중 {pc.active_tasks}건</p></td>
               <td className="py-3 min-w-40"><button className={button} disabled={busy} onClick={() => setActivity({name: pc.name, deviceId: pc.device_id})}>통계</button>{pc.status !== 'revoked' && <div className="flex flex-wrap gap-1.5">
-                <button className={button} disabled={busy || !pc.enabled} onClick={() => void run(() => invitePC(pc.device_id, pc.name))}>설치 초대</button>
+                {pc.client !== 'talk' && <button className={button} disabled={busy || !pc.enabled} onClick={() => void run(() => invitePC(pc.device_id, pc.name))}>설치 초대</button>}
                 <button className={button} disabled={busy} onClick={() => edit(pc)}>수정</button>
                 {pc.enabled ? <button className={button} disabled={busy} onClick={() => setConfirm({ pc, action: 'disable' })}>사용 중지</button> :
                   <button className={button} disabled={busy} onClick={() => void run(async () => { await api.request(`/member-pcs/${encodeURIComponent(pc.device_id)}`, { method: 'PATCH', body: JSON.stringify({ enabled: true }) }); await load(); setMessage('사용을 재개했습니다. 회원 PC에서 다시 연결하세요.'); })}>사용 재개</button>}
-                <button className={button} disabled={busy} onClick={() => setConfirm({ pc, action: 'rotate' })}>키 재발급</button>
+                {pc.client !== 'talk' && <button className={button} disabled={busy} onClick={() => setConfirm({ pc, action: 'rotate' })}>키 재발급</button>}
                 <button className={`${button} text-red-700`} disabled={busy} onClick={() => setConfirm({ pc, action: 'revoke' })}>등록 해제</button>
               </div>}</td>
             </tr>)}</tbody></table></div>}
       </section>
       {data && <section className={`${panel} space-y-3`}><h2 className="font-semibold">회원 접속 주소</h2>
         {data.address.url ? <div className="flex flex-wrap gap-2"><input aria-label="회원 접속 주소" readOnly value={data.address.url} className={`${input} w-full sm:flex-1`} /><button className={button} disabled={busy} onClick={() => void run(() => copy(data.address.url))}><Copy size={14} />주소 복사</button><button className={button} onClick={() => openExternalLink(data.address.url)}><ExternalLink size={14} />열기</button></div> : <p className="text-sm text-amber-800">{data.address.warning}</p>}
+        {data.talk_url && <><h3 className="pt-2 text-sm font-semibold">회원 대화창 주소</h3>
+          <div className="flex flex-wrap gap-2"><input aria-label="회원 대화창 주소" readOnly value={data.talk_url} className={`${input} w-full sm:flex-1`} /><button className={button} disabled={busy} onClick={() => void run(() => copy(data.talk_url))}><Copy size={14} />주소 복사</button><button className={button} onClick={() => openExternalLink(data.talk_url)}><ExternalLink size={14} />열기</button></div>
+          <p className="text-xs text-stone-500">말이나 글로 묻는 대화창 하나입니다. 키를 나눠 줄 필요가 없습니다. 기기에서 이 주소를 열어 등록을 요청하면 위에 요청이 나타나고, 허락한 기기만 쓸 수 있습니다.</p></>}
         <p className="text-xs text-stone-500">기존 이웃 기반 외부사용자와 주인용 원격 PC는 이 목록에 자동으로 편입되지 않습니다.</p>
       </section>}
     </div></main>

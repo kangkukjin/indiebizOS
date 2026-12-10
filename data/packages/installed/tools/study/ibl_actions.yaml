@@ -1,6 +1,10 @@
 node: sense
 actions:
   paper:
+    lands_on: hub
+    path_audited: {at: "2026-12-10", impl: "dc515509da97b270"}  # 2026-12-10 회원 개방 감사: 검색은 원격 조회만. 내려받기(download)는 회원의 자리로 간다(ops.lands_on: body) — 허브는 턴 임시 폴더에 받아 회원 쓰기 봉투로 넘긴다(member_paper).
+    limb_op: {op: write, path: "$filename"}     # download 가 회원의 자리에 놓는 봉투(경로는 변환기가 papers/<파일 이름>으로 정한다)
+    member_transform: member_paper:download
     # 자원 선언(2026-12-05): search 는 원격 조회뿐. download 는 <project>/papers/ 에 쓰므로 쓰기 선언을 두지 않는다
     read_resources: {paper: []}
     aliases:   # ★정본(check_param_canon) — 관습어는 별칭으로 수용
@@ -55,6 +59,8 @@ actions:
         download: effect
       side_effect:
         search: false
+      lands_on:
+        download: body    # 회원의 자리(자기 기기, 또는 허브의 회원 폴더)에 PDF 를 놓는다 — 2026-12-10 주인 결정
       values:
         search: 논문·학위논문 검색 (source openalex/arxiv/pubmed/semantic/nanet)
         download: 논문 PDF 다운로드 (source arxiv/pubmed)
@@ -67,6 +73,8 @@ actions:
     - 논문검색
     - 학위논문
   researcher:
+    lands_on: hub
+    path_audited: {at: "2026-12-10", impl: "dc515509da97b270"}  # 2026-12-10 회원 개방 감사: 검색은 원격 조회만. 내려받기(download)는 허브 디스크에 쓰므로 회원에게 닫는다(ops.lands_on).
     # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
     read_resources: {researcher: []}
     aliases:   # ★정본(check_param_canon) — 관습어는 별칭으로 수용

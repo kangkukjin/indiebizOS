@@ -167,6 +167,28 @@ def test_ddg_search_reads_the_html_page_on_a_body_without_ddgs(monkeypatch):
     assert blocked['success'] is False and blocked['code'] == 'SOURCE_BLOCKED'
 
 
+def test_ddg_drops_unopenable_tracking_links_and_refills_without_region(monkeypatch):
+    """브레이브는 kr-kr 에서 링크를 '/go/v1/…' 추적 상대 주소로 준다(2026-12-10) — 버리고 지역 없이 다시 채운다."""
+    path = Path(__file__).resolve().parents[1] / 'data/packages/installed/tools/web/tool_ddgs_search.py'
+    spec = importlib.util.spec_from_file_location('ddg_tracking', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    calls = []
+
+    class Fake:
+        def text(self, query, region, **kw):
+            calls.append(region)
+            if region == 'kr-kr':
+                return [{'title': '깨짐', 'href': '/go/v1/AT8A', 'body': ''},
+                        {'title': '가', 'href': 'https://a.test', 'body': '가 요약'}]
+            return [{'title': '가', 'href': 'https://a.test', 'body': ''},
+                    {'title': '나', 'href': 'https://b.test', 'body': '나 요약'}]
+    monkeypatch.setattr(module, 'DDGS', Fake)
+    out = json.loads(module.search_web('세종 BRT', 3, 'kr-kr'))
+    assert calls == ['kr-kr', 'wt-wt'] and out['dropped_unopenable'] == 1 and out['backend'] == 'auto+wt-wt'
+    assert [i['url'] for i in out['items']] == ['https://a.test', 'https://b.test']
+
+
 def test_blocked_ddg_search_is_answered_by_naver_and_says_so(web, monkeypatch):
     """DuckDuckGo 가 폰을 봇 확인(202)으로 돌려보내면 포기하지 않고 네이버로 찾되, 바뀐 원천을 결과에 적는다."""
     calls = []

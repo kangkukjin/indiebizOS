@@ -269,7 +269,9 @@ var CAL_PERIODIC = ['daily', 'weekly', 'interval'];
 function calendarModel(events, year, month) {
   var byDay = {};
   var daysInMonth = new Date(year, month, 0).getDate();
-  (events || []).forEach(function (e) {
+  // 꺼진 일정(enabled:false — 정지된 정기 실행 등)은 일어나지 않으므로 달력에 그리지 않는다.
+  events = (events || []).filter(function (e) { return e && e.enabled !== false; });
+  events.forEach(function (e) {
     var rep = e.repeat || 'none';
     if (CAL_PERIODIC.indexOf(rep) >= 0) return;
     var ps = e.date ? String(e.date).split('-').map(Number) : null;

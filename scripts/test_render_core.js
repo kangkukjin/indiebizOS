@@ -156,6 +156,8 @@ check('_calSetup 이벤트 적재', sandbox._calCur && sandbox._calCur.events.le
 const cm = sandbox.calendarModel([{date:'2026-01-31', repeat:'monthly'}, {date:'2026-02-10'}, {repeat:'daily'}], 2026, 2);
 check('calendarModel: 2월에 31일 반복 안 샘', !cm.byDay[31] && !!cm.byDay[10], JSON.stringify(cm.byDay));
 check('calendarModel: 정기 분리', cm.recurring.length === 1, JSON.stringify(cm.recurring));
+const cmOff = sandbox.calendarModel([{repeat:'daily', enabled:false}, {date:'2026-02-10', enabled:false}, {repeat:'weekly', enabled:true}], 2026, 2);
+check('calendarModel: 꺼진 일정 제외', cmOff.recurring.length === 1 && !cmOff.byDay[10], JSON.stringify(cmOff));
 const sh = sandbox.calShift(2026, 1, -1);
 check('calShift 연도 넘김', sh.year === 2025 && sh.month === 12, JSON.stringify(sh));
 

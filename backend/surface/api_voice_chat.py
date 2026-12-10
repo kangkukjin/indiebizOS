@@ -154,11 +154,33 @@ def voice_start():
         raise HTTPException(409, str(exc)) from exc
 
 
+def _trace(sid, req, text):
+    """턴이 되기 전 음성 구간의 흔적 — 허브 로그에서 '[음성대화]'로 찾는다(회원 대화창의 '[회원대화]'와 같은 줄)."""
+    print(f"[음성대화] {req.agent_id or req.target}({sid}) {text}")
+
+
+class Said(Target):
+    role: Literal["user", "assistant"]
+    text: str = Field(min_length=1, max_length=700)
+
+
+@router.post("/{sid}/voice-said")
+def voice_said(sid: str, req: Said):
+    """음성으로 오간 말의 흔적 — 음성모델이 에이전트에게 맡기지 않고 직접 답한 말도 허브 로그에서 찾게 한다.
+    기록만 한다: 대화에 저장하거나 무엇을 실행하지 않는다."""
+    check_owner(sid, req)
+    _trace(sid, req, f"음성 말 {'사용자' if req.role == 'user' else '음성모델'} — {req.text!r}")
+    return {"ok": True}
+
+
 @router.post("/{sid}/voice-intent")
 async def voice_intent(sid: str, req: VoiceRequest):
     """위임된 발화만 분류한다. 이 경로는 작업을 실행하지 않는다."""
     await asyncio.to_thread(check_owner, sid, req)
-    return await launcher_chat_voice.classify(req.utterance, req.context, req.turn_id)
+    decision = await launcher_chat_voice.classify(req.utterance, req.context, req.turn_id)
+    _trace(sid, req, f"음성 분류 {decision['kind']} (진행 중 턴={req.turn_id or '-'}) — "
+                     f"말={req.utterance[:80]!r} 요청={decision['message'][:80]!r}")
+    return decision
 
 
 @router.get("/{sid}/voice-state")

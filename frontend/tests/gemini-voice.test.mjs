@@ -9,6 +9,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 
 function setup({intent = utterance => ({kind:'new', message:utterance})} = {}) {
   let time = 0, serial = 0, socket, completed = false, rejectModule = true;
+  let traceFails = false;
   const timers = new Map(), requests = [], sent = [], phases = [], played = [], tracks = [];
   class Socket {
     constructor(url) { this.url = url; this.readyState = 1; socket = this; }
@@ -38,6 +39,7 @@ function setup({intent = utterance => ({kind:'new', message:utterance})} = {}) {
   vm.runInNewContext(code, context);
   const request = async (path, method, body) => {
     requests.push({path, method, body});
+    if (path === '/voice-said' && traceFails) throw Error('HTTP 404');
     if (path === '/voice-config') return {provider:'gemini'};
     if (path === '/voice-token') return {provider:'gemini', url:'wss://live.example/ws', token:'auth_tokens/one', model:'gemini-4-live'};
     if (path === '/voice-intent') return intent(body.utterance);
@@ -57,7 +59,7 @@ function setup({intent = utterance => ({kind:'new', message:utterance})} = {}) {
   }
   const server = message => socket.onmessage({data:new TextEncoder().encode(JSON.stringify(message)).buffer});
   return {call, requests, sent, phases, played, tracks, contexts, advance, server,
-    socket:() => socket, finish:() => { completed = true; }};
+    socket:() => socket, finish:() => { completed = true; }, failTrace:() => { traceFails = true; }};
 }
 
 async function connected(env) {
@@ -127,4 +129,34 @@ test('server close reasons reach the user and release the microphone', async () 
   env.socket().onclose({reason:'No matching speaker voice found for name: x'});
   assert.match(env.phases.at(-1)[1], /No matching speaker voice/);
   assert.equal(env.tracks[0].stopped, true);
+});
+
+test('spoken words reach the host as a trace even when the voice model answers by itself', async () => {
+  // 2026-12-10: 기록해 둔 것을 물었는데 음성모델이 에이전트에게 맡기지 않고 직접 답했고, 서버에는 흔적이 없었다.
+  const env = setup();
+  await connected(env);
+  env.server({serverContent:{inputTranscription:{text:'아버지 제삿날이 '}}});
+  env.server({serverContent:{inputTranscription:{text:'언제지?'}}});
+  env.server({serverContent:{outputTranscription:{text:'제가 알 수 없어요.'}}});
+  await env.advance(0);
+  const said = () => env.requests.filter(r => r.path === '/voice-said').map(r => r.body);
+  assert.deepEqual(JSON.parse(JSON.stringify(said())), [{role:'user', text:'아버지 제삿날이 언제지?'}]);   // 말하는 사람이 바뀌면 앞의 말을 보낸다
+  await env.advance(1500);
+  assert.equal(said().at(-1).text, '제가 알 수 없어요.');                       // 말이 멎으면 보낸다
+  env.server({serverContent:{inputTranscription:{text:'그래'}}});
+  env.call.stop();                                                             // 끊을 때 남은 말을 보낸다
+  await env.advance(0);
+  assert.deepEqual(said().map(row => row.role), ['user', 'assistant', 'user']);
+  assert.equal(env.requests.filter(r => r.path === '/messages').length, 0);    // 흔적일 뿐 — 아무것도 맡기지 않는다
+});
+
+test('a host without the trace route does not disturb the conversation', async () => {
+  const env = setup();
+  const original = env.call;
+  await connected(env);
+  env.failTrace();
+  env.server({serverContent:{inputTranscription:{text:'안녕'}}});
+  await env.advance(2000);
+  assert.deepEqual(env.phases.at(-1), ['on', '']);
+  assert.equal(original, env.call);
 });

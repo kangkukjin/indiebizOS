@@ -307,3 +307,36 @@ def test_a_correction_after_the_task_ended_is_a_new_request(monkeypatch):
                         lambda *a, **k: '{"kind":"steer","message":"오송 중국집을 알려줘"}')
     assert asyncio.run(live.classify('아니 오송이라니까', '', '')) == {'kind': 'new', 'message': '오송 중국집을 알려줘'}
     assert asyncio.run(live.classify('아니 오송이라니까', '', 'turn-1'))['kind'] == 'steer'
+
+
+def test_spoken_words_and_delegations_leave_a_trace(voice_client, monkeypatch, capsys):
+    """음성모델이 에이전트에게 맡기지 않고 직접 답한 말도, 맡긴 말의 분류도 허브 로그에서 찾는다(2026-12-10 —
+    기록해 둔 것을 물었는데 음성모델이 직접 "알 수 없다"고 답했고 서버에는 그 흔적이 없었다)."""
+    store, client = voice_client
+    sid = store.create()["id"]
+    said = lambda **body: client.post(f"/chat-sessions/{sid}/voice-said", json={"target": "system_ai", **body})
+    assert said(role="user", text="아버지 제삿날이 언제지?").json() == {"ok": True}
+    assert said(role="assistant", text="제가 알 수 없어요.").status_code == 200
+    assert said(role="system", text="x").status_code == 422 and said(role="user", text="").status_code == 422
+    assert client.post("/chat-sessions/없는대화/voice-said", json={"target": "system_ai", "role": "user", "text": "x"}).status_code == 404
+
+    async def classify(utterance, context, turn_id):
+        return {"kind": "new", "message": "아버지 제삿날을 알려줘"}
+    monkeypatch.setattr(live, "classify", classify)
+    assert client.post(f"/chat-sessions/{sid}/voice-intent", json={"target": "system_ai", "utterance": "아버지 제삿날이 언제지?"}).json()["kind"] == "new"
+    out = capsys.readouterr().out
+    assert f"[음성대화] system_ai({sid}) 음성 말 사용자 — '아버지 제삿날이 언제지?'" in out
+    assert "음성 말 음성모델 — '제가 알 수 없어요.'" in out and "음성 분류 new" in out
+    assert out.count("음성 말") == 2                                 # 거절된 요청은 흔적을 남기지 않는다
+    with sessions.connection(store.path) as conn:                   # 기록만 한다 — 대화에 저장하지 않는다
+        assert conn.execute("SELECT COUNT(*) FROM conversations").fetchone()[0] == 0
+
+
+def test_voice_model_is_told_where_the_users_records_are():
+    """음성모델이 받는 사실: 사용자가 말해 둔 것·기록은 백엔드에 있고 음성모델에는 없다 — 주인·폰·회원이 같은 문장을 받는다."""
+    import api_member_talk
+    assert "그 답은 백엔드에 있다" in live.VOICE_INSTRUCTIONS and "당신에게는 그 기록이 없다" in live.VOICE_INSTRUCTIONS
+    assert "그 답은 백엔드에 있다" not in api_member_talk.MEMBER_INSTRUCTIONS + live.PHONE_INSTRUCTIONS   # 한 곳에만 적는다
+    setup = live.gemini_setup("gemini-live", "Kore", [], api_member_talk.MEMBER_INSTRUCTIONS)
+    text = setup["systemInstruction"]["parts"][0]["text"]
+    assert "그 답은 백엔드에 있다" in text and "여기서 사용자는 회원이다" in text

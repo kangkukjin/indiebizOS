@@ -4,6 +4,7 @@
 function createChatVoice(request, changed, observer = {}) {
   let closed = false, ready = false, timer, handshakeTimer, transport = null, stream;
   let pending = Promise.resolve(), consumed = -1;
+  let spoken = null, spokenTimer;   // 서버에 흔적으로 남길, 아직 보내지 않은 말(같은 사람의 이어진 말 한 덩이)
   const fragments = [], seen = new Set(), delegations = new Set(), watching = new Map();
   // 실행 중인 작업이 끝나면 맡길 요청(정정·새 요청). 버리지 않고 순서대로 넘긴다.
   const queued = [];
@@ -13,6 +14,7 @@ function createChatVoice(request, changed, observer = {}) {
 
   function stop(error = '') {
     if (closed) return;
+    flushSpoken();
     closed = true;
     clearTimeout(timer);
     clearTimeout(handshakeTimer);
@@ -78,6 +80,21 @@ function createChatVoice(request, changed, observer = {}) {
     fragments.push({text, user, start, end});
     observer.transcript?.(fragments.at(-1));
     if (fragments.length > 1200) fragments.shift();
+    const role = user ? 'user' : 'assistant';
+    if (spoken && (spoken.role !== role || spoken.text.length + text.length > 600)) flushSpoken();
+    spoken = spoken || {role, text:''};
+    spoken.text += text;
+    clearTimeout(spokenTimer);
+    spokenTimer = setTimeout(flushSpoken, 1500);
+  }
+  // 음성으로 오간 말을 호스트의 기록에 남긴다(/voice-said) — 음성모델이 에이전트에게 맡기지 않고 직접 답한 말도
+  // 서버에서 찾을 수 있게. 기록만 하는 길이라 실패는 대화를 막지 않는다(그 경로가 없는 옛 허브 포함).
+  function flushSpoken() {
+    clearTimeout(spokenTimer);
+    const row = spoken;
+    spoken = null;
+    const text = row?.text.trim();
+    if (text) Promise.resolve().then(() => request('/voice-said','POST',{role:row.role, text})).catch(() => {});
   }
   async function dispatch(id, position, hint = '') {
     // Delegations carry a position in the conversation, not the words. Give delayed transcripts time to arrive.

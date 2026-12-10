@@ -10,58 +10,72 @@ function setSurface(s){
 }
 
 
-// The local APK transfers one private message port to its foreground launcher document.
+// 대화 모드 = 회원 대화창과 같은 구성. 폰 '대화' 프로젝트의 세션을 대화창으로 보이고,
+// '대화 시작' 버튼으로 음성대화를 켜고 끈다(호출어 없음). 글은 아래 입력창으로 같은 세션에 보낸다.
+// 로컬 APK 는 앞에 떠 있는 런처 문서에만 메시지 포트를 넘긴다(일시정지·마이크 권한·시작음).
 window.phoneConversation = (() => {
   const enabled = document.documentElement.classList.contains('phone-conversation');
   const idleMs = 30000;
-  let port, foreground = false, token = 0, session, selected, active, waking = false, opening = false;
-  function label(text) { document.getElementById('phoneVoiceStatus').textContent = text; }
-  function command(op) { port?.postMessage(JSON.stringify({op, token: ++token})); }
-  function wake(note) {
-    if (!foreground || !session?.loaded || !apSessionLive(session, selected) || active || waking || opening) return;
-    waking = true;
-    label(note || '“바둑아”라고 불러 주세요');
-    command('wake');
+  const $ = id => document.getElementById(id);
+  let port, paused = false, blocked = false, active = null, opening = false, standby = '', voiceSession = null;
+  function label(text) { $('phoneVoiceStatus').textContent = text || ''; }
+  function command(op) { port?.postMessage(JSON.stringify({op})); }
+  function shown(phase, message) {
+    const button = $('phoneVoice');
+    button.className = phase === 'off' ? '' : phase;
+    button.textContent = phase === 'off' ? '대화 시작' : phase === 'starting' ? '연결 취소' : '대화 끝내기';
+    button.setAttribute('aria-pressed', String(phase !== 'off'));
+    label(message || (phase === 'starting' ? '음성모델에 연결하고 있습니다' : phase === 'on' ? '듣고 있습니다' : ''));
   }
-  async function start() {
-    if (!waking || active || opening) return;
-    waking = false;
-    // 부를 때마다 폰 '대화' 프로젝트의 새 세션에서 연다 — 끊겼다 이어도 실행 문맥이 쌓이지 않는다.
-    opening = true;
-    label('대화를 여는 중입니다');
+  function stop() { active?.stop(); }
+  // 대화 시작은 보고 있는 대화에서 이어 간다(회원 대화창과 같다). 새로 하려면 '새 대화'.
+  async function current() {
+    const s = apSessionContext;
+    if (s && apSessionLive(s) && s.id && s.loaded) return s;
+    return apOpenVoiceSession();
+  }
+  async function toggle() {
+    if (active) { stop(); return; }
+    if (opening || paused) return;
+    opening = true; standby = '';
+    shown('starting', '대화를 여는 중입니다');
     let s;
-    try { s = await apOpenVoiceSession(); }
-    catch (e) { opening = false; wake('대화를 열지 못했습니다 · ' + e.message); return; }
+    try { s = await current(); }
+    catch (e) { opening = false; shown('off', '대화를 열지 못했습니다 · ' + e.message); return; }
     opening = false;
-    if (!foreground || active) return;
-    session = s; selected = s.id;
-    const id = selected;
+    if (paused) { shown('off', standby); return; }
+    if (!active) start(s);
+  }
+  function start(s) {
+    const id = s.id;
+    voiceSession = {s, id};
     const request = (path, method, body) => {
       if (!apSessionLive(s,id)) throw Error('대화가 변경되었습니다.');
       // 폰 실행자는 진행 중 수정을 받지 않는다 — 고친 요청은 지금 작업이 끝나면 이어서 맡긴다.
       if (path === '/steer') return Promise.resolve({accepted:false, after_turn:true});
+      // 폰은 음성으로 오간 말을 그 대화에 직접 저장한다(/voice-transcript) — 흔적을 따로 보내지 않는다.
+      if (path === '/voice-said') return Promise.resolve({});
       return apSessionRequest(s,'/'+encodeURIComponent(id)+path,method,
         path === '/messages' ? {...body,voice:true} : body);
     };
-    let lastActive = Date.now(), working = false, idleTimer, flushTimer, segment;
+    let lastActive = Date.now(), working = false, idleTimer = null, flushTimer, segment, chimed = false;
     let writes = Promise.resolve();
     function flush() {
       clearTimeout(flushTimer);
       if (!segment) return;
       const row = segment;
       segment = null;
-      // Save to the original session even if the screen has since selected another one.
+      // 화면이 다른 대화로 옮겨 갔어도 말한 그 대화에 남긴다.
       if (row.text.trim()) writes = writes.then(() =>
         apSessionRequest(s,'/'+encodeURIComponent(id)+'/voice-transcript','POST',row)
-      ).catch(e => {
-        if (foreground && apSessionLive(s,id)) label('음성 기록 저장 실패 · '+e.message);
-      });
+      ).catch(e => { if (apSessionLive(s,id)) label('음성 기록 저장 실패 · '+e.message); });
     }
     const observer = {
       busy(value) {
         working = value;
         lastActive = Date.now();
         if (value) flush();
+        else if (active === call) shown('on', '');
       },
       transcript(fragment) {
         lastActive = Date.now();
@@ -77,60 +91,75 @@ window.phoneConversation = (() => {
       if (active !== call) return;
       try {
         if (await call.audioActive() || working) lastActive = Date.now();
-      } catch { /* transcript activity still counts if WebRTC stats are unavailable */ }
+      } catch { /* 통계를 못 읽어도 받아쓰기 활동은 센다 */ }
       if (active !== call) return;
-      if (!working && Date.now() - lastActive >= idleMs) { call.stop(); return; }
+      if (!working && Date.now() - lastActive >= idleMs) {
+        // 30초 동안 말이 없으면 연결을 닫는다. 대화는 화면에 남고, 다시 누르면 이어진다.
+        standby = '대기 모드입니다. 대화 시작을 누르면 이어집니다.';
+        call.stop();
+        return;
+      }
       idleTimer = setTimeout(checkIdle, 400);
     }
     const call = createChatVoice(request, (phase, message) => {
       if (active !== call) return;
       if (phase === 'off') {
-        active = null;
+        active = null; voiceSession = null;
         clearTimeout(idleTimer);
         flush();
-        wake(message ? message+' · 다시 부르려면 “바둑아”' : '');
-      } else if (phase === 'starting') label('음성모델에 연결하고 있습니다');
-      else if (message) label(message);
+        shown('off', message || standby);
+      } else if (phase === 'starting') shown('starting', '');
       else {
-        command('chime');
-        label('듣고 있습니다');
-        lastActive = Date.now();
-        idleTimer = setTimeout(checkIdle,400);
+        if (!chimed) { chimed = true; command('chime'); }
+        shown('on', message);
+        if (!idleTimer) { lastActive = Date.now(); idleTimer = setTimeout(checkIdle,400); }
       }
     }, observer);
     active = call;
     void call.start();
   }
+  // 세션 목록을 다시 읽을 때마다 불린다 — 제목을 고치고, 다른 대화를 고르면 음성을 끊는다.
   function snapshot(s) {
-    if (!enabled || !s.loaded || !apSessionLive(s)) return;
-    if (selected !== s.id || session !== s) {
-      session = s; selected = s.id; waking = false;
-      active?.stop();
-    }
-    wake();
+    if (!enabled || !apSessionLive(s)) return;
+    const item = s.items.find(x => x.id === s.id);
+    $('phoneTalkTitle').textContent = item?.title || '';
+    if (active && voiceSession && (voiceSession.s !== s || voiceSession.id !== s.id)) stop();
   }
   function receive(message) {
     if (message.event === 'pause') {
-      foreground = false; waking = false; ++token; active?.stop(); return;
+      paused = true;
+      if (active) { standby = '화면을 떠나 대화를 멈췄습니다. 대화 시작을 누르면 이어집니다.'; stop(); }
+      return;
     }
-    if (message.event === 'resume') { foreground = true; wake(); return; }
-    if (message.event === 'unavailable') { label(message.message); return; }
-    if (!foreground || message.token !== token) return;
-    if (message.event === 'detected') start();
-    if (message.event === 'error') label(message.message);
+    // 마이크를 허용하지 않았다는 알림은 허용되어 다시 앞에 오면 지운다.
+    if (message.event === 'resume') { paused = false; if (!active && !opening && blocked) label(''); blocked = false; return; }
+    if (message.event === 'unavailable') { blocked = true; label(message.message); }
   }
-  if (enabled) window.addEventListener('message', event => {
-    if (event.source != null || event.data !== 'indiebiz-phone-voice' || !event.ports[0] || port) return;
-    port = event.ports[0];
-    port.onmessage = e => receive(JSON.parse(e.data));
-  });
-  // 대화 모드는 폰 '대화' 프로젝트를 연다(빈 세션은 다시 쓰므로 열기만 해서는 쌓이지 않는다).
+  if (enabled) {
+    window.addEventListener('message', event => {
+      if (event.source != null || event.data !== 'indiebiz-phone-voice' || !event.ports[0] || port) return;
+      port = event.ports[0];
+      port.onmessage = e => receive(JSON.parse(e.data));
+    });
+    $('phoneVoice').addEventListener('click', () => void toggle());
+    $('phoneTalkPast').addEventListener('click', () => apOpenSessionHistory());
+    $('phoneTalkNew').addEventListener('click', () => void fresh());
+  }
+  // 새 대화 = 폰 '대화' 프로젝트의 새 세션(말 없이 끝난 빈 세션은 다시 쓰므로 눌러도 쌓이지 않는다).
   async function open() {
     setSurface('autopilot');
+    if (opening) return false;
     opening = true;
-    try { await apOpenVoiceSession(); }
-    catch (e) { label('대화를 열지 못했습니다 · ' + e.message); }
-    finally { opening = false; wake(); }
+    try { await apOpenVoiceSession(); return true; }
+    catch (e) { label('대화를 열지 못했습니다 · ' + e.message); return false; }
+    finally { opening = false; }
   }
-  return {enabled, open, snapshot};
+  async function fresh() {
+    stop();
+    standby = '';
+    $('phoneTalkNew').disabled = true;
+    if (await open() && !active) shown('off', '');
+    $('phoneTalkNew').disabled = false;
+  }
+  return {enabled, open, snapshot, stop};
 })();

@@ -7,16 +7,48 @@
       <span class="em">📱</span><span>앱</span><span class="hint">속도·주권</span></button>
   </div>
   <style>
-    #phoneVoiceStatus { display: none }
-    .phone-conversation .top, .phone-conversation .surfaces, .phone-conversation .ap-head,
-    .phone-conversation #apSessions, .phone-conversation #apComposer,
-    .phone-conversation #apMsgs > .empty, .phone-conversation #apVoiceControls { display: none !important }
-    .phone-conversation #phoneVoiceStatus {
-      display: block; min-height: 48px; padding: 14px 52px 12px 16px; color: var(--dim); border-bottom: 1px solid var(--line);
+    /* 대화 모드 = 회원 대화창과 같은 구성: 위에 지난 대화·새 대화, 가운데 대화, 아래에 대화 시작 버튼과 글 입력.
+       자율주행 대화 화면의 칸들을 그대로 쓰고(display:contents 로 펼쳐) 순서만 바꾼다. */
+    #phoneTalkHead, #phoneTalkVoice { display: none }
+    .phone-conversation .top, .phone-conversation .surfaces, .phone-conversation #ap-browse,
+    .phone-conversation .ap-head, .phone-conversation #apSessions, .phone-conversation #apVoiceControls,
+    .phone-conversation #p-manual, .phone-conversation #p-app { display: none !important }
+    .phone-conversation #p-autopilot, .phone-conversation #ap-chat,
+    .phone-conversation .ap-session-workspace, .phone-conversation .ap-session-conversation { display: contents !important }
+    .phone-conversation #apMsgs { min-height: 0 }
+    .phone-conversation #phoneTalkVoice { order: 1 }
+    .phone-conversation #apChips, .phone-conversation #apComposer { order: 2 }
+    .phone-conversation #phoneTalkHead {
+      display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; flex-shrink: 0;
+      padding: calc(10px + env(safe-area-inset-top)) 16px 10px; background: var(--bg2); border-bottom: 1px solid var(--line);
     }
+    #phoneTalkHead h1 { margin: 0; font-size: 19px }
+    #phoneTalkTitle { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--dim); margin-right: 36px }
+    #phoneTalkHead nav { flex: 1 1 100%; display: flex; gap: 8px }
+    #phoneTalkHead nav .btn2 { flex: 1; padding: 9px 6px; white-space: nowrap }
+    .phone-conversation #phoneTalkVoice {
+      display: grid; gap: 8px; justify-items: center; flex-shrink: 0; padding: 10px 16px 4px;
+      background: var(--bg2); border-top: 1px solid var(--line);
+    }
+    #phoneVoiceStatus { margin: 0; min-height: 21px; text-align: center; font-size: 14px; color: var(--dim) }
+    #phoneVoice {
+      min-width: 190px; padding: 14px 26px; border: 0; border-radius: 999px; background: var(--acc-grad);
+      color: #fff; font-size: 18px; font-weight: 700;
+    }
+    #phoneVoice.starting { background: var(--unknown) }
+    #phoneVoice.on { background: #B91C1C; animation: phoneListening 1.8s ease-in-out infinite }
+    @keyframes phoneListening { 0%,100% { box-shadow: 0 0 0 0 rgba(185,28,28,.35) } 50% { box-shadow: 0 0 0 12px rgba(185,28,28,0) } }
+    @media (prefers-reduced-motion: reduce) { #phoneVoice.on { animation: none } }
+    .phone-conversation #apComposer { border-top: 0 }
+    .phone-conversation #apMsgs > .empty { font-size: 0; padding: 40px 20px }
+    .phone-conversation #apMsgs > .empty::before { content: '무엇이든 물어보세요'; display: block; font-size: 22px; font-weight: 700; color: var(--txt); margin-bottom: 8px }
+    .phone-conversation #apMsgs > .empty::after { content: '대화 시작을 누르고 말하거나, 아래에 글로 써 주세요.'; display: block; font-size: 15px }
   </style>
   <script>
     if (new URLSearchParams(location.search).get('mode') === 'conversation')
       document.documentElement.classList.add('phone-conversation');
   </script>
-  <div id="phoneVoiceStatus" role="status" aria-live="polite">대화를 여는 중…</div>
+  <header id="phoneTalkHead"><h1>대화</h1><span id="phoneTalkTitle"></span>
+    <nav><button type="button" class="btn2" id="phoneTalkPast">지난 대화</button><button type="button" class="btn2" id="phoneTalkNew">새 대화</button></nav></header>
+  <div id="phoneTalkVoice"><p id="phoneVoiceStatus" role="status" aria-live="polite"></p>
+    <button type="button" id="phoneVoice" aria-pressed="false">대화 시작</button></div>

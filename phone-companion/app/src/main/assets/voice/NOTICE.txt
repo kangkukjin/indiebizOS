@@ -1,7 +1,0 @@
-Baduga Korean wake word model for IndieBiz OS
-
-Feature extraction uses melspectrogram.onnx and embedding_model.onnx from openWakeWord v0.5.1 by David Scripka and contributors, based on Google's Speech Embedding (Apache License 2.0).
-https://github.com/dscripka/openWakeWord/releases/tag/v0.5.1
-https://tfhub.dev/google/speech_embedding/1
-
-IndieBiz OS combined the two feature networks, three 76-frame mel slices and a new Korean keyword classifier into one ONNX graph. The classifier was trained on synthetic Korean speech, including the Supertonic 2 voice styles, with near-sounding negatives, speed, level, delay and noise variation. No user microphone recordings are included.

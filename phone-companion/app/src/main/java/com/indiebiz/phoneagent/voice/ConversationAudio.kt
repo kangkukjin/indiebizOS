@@ -6,24 +6,22 @@ import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.net.Uri
-import android.os.Handler
-import android.os.Looper
 import android.webkit.WebMessage
 import android.webkit.WebMessagePort
 import android.webkit.WebView
 import org.json.JSONObject
 
-/** Only the selected foreground launcher document holds this port. */
+/**
+ * 대화 모드 런처 문서와 앱 사이의 통로. 앞에 떠 있는 그 문서만 포트를 갖는다.
+ * 음성대화는 화면의 '대화 시작' 버튼으로 시작하고(호출어 없음), 여기서는 마이크 권한을 받고
+ * 화면을 떠나면 알리며, 연결되면 시작음을 낸다.
+ */
 internal class ConversationAudio(private val activity: Activity) {
-    private val main = Handler(Looper.getMainLooper())
-    private val wake = WakeListener(activity.applicationContext)
     private var port: WebMessagePort? = null
     private var tone: ToneGenerator? = null
     private var foreground = false
     private var announced = false
     private var asked = false
-    private var serial = 0
-    private var commandToken = 0
 
     fun attach(web: WebView) {
         detach()
@@ -31,22 +29,13 @@ internal class ConversationAudio(private val activity: Activity) {
         port = channels[0]
         channels[0].setWebMessageCallback(object : WebMessagePort.WebMessageCallback() {
             override fun onMessage(source: WebMessagePort, message: WebMessage) {
-                if (source !== port || !foreground || !permitted()) return
+                if (source !== port || !foreground) return
                 val request = try { JSONObject(message.data ?: return) } catch (_: Exception) { return }
-                stopAudio()
-                commandToken = request.optInt("token")
-                val current = serial
+                if (request.optString("op") != "chime") return
                 try {
-                    when (request.optString("op")) {
-                        "wake" -> wake.start { error -> main.post {
-                            if (live(current)) emit(if (error == null) "detected" else "error", error)
-                        } }
-                        "chime" -> {
-                            val player = tone ?: ToneGenerator(AudioManager.STREAM_MUSIC, 70).also { tone = it }
-                            player.startTone(ToneGenerator.TONE_PROP_ACK, 110)
-                        }
-                    }
-                } catch (e: Exception) { fail(current, e.localizedMessage ?: "음성 장치 오류") }
+                    val player = tone ?: ToneGenerator(AudioManager.STREAM_MUSIC, 70).also { tone = it }
+                    player.startTone(ToneGenerator.TONE_PROP_ACK, 110)
+                } catch (_: Exception) { /* 시작음은 없어도 대화는 된다 */ }
             }
         })
         web.postWebMessage(WebMessage("indiebiz-phone-voice", arrayOf(channels[1])), Uri.parse("http://127.0.0.1:8765"))
@@ -54,9 +43,9 @@ internal class ConversationAudio(private val activity: Activity) {
     }
 
     fun resume() { foreground = true; if (port != null) activate() }
-    fun pause() { foreground = false; announced = false; emit("pause"); stopAudio() }
-    fun detach() { stopAudio(); port?.close(); port = null; asked = false; announced = false }
-    fun close() { detach(); wake.close(); tone?.release(); tone = null }
+    fun pause() { foreground = false; announced = false; emit("pause") }
+    fun detach() { port?.close(); port = null; asked = false; announced = false }
+    fun close() { detach(); tone?.release(); tone = null }
 
     fun permissionResult() { if (foreground && port != null) activate() }
     private fun permitted() = activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -73,18 +62,12 @@ internal class ConversationAudio(private val activity: Activity) {
         emit("resume")
     }
 
-    private fun live(current: Int) = foreground && port != null && current == serial
     private fun emit(event: String, message: String? = null) {
-        val data = JSONObject().put("event", event).put("token",commandToken)
+        val data = JSONObject().put("event", event)
         message?.let { data.put("message", it) }
         port?.postMessage(WebMessage(data.toString()))
     }
 
-    private fun stopAudio() { serial++; wake.stop() }
     fun allowsWebMicrophone() = foreground && port != null && permitted()
-    private fun fail(current: Int, message: String) {
-        if (!live(current)) return
-        stopAudio(); emit("error",message)
-    }
     companion object { const val MICROPHONE = 1003 }
 }

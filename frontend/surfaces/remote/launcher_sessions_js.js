@@ -160,6 +160,7 @@ async function apStartSessions(){
 
 let apVoiceCall = null, apVoiceOpening = false;
 function apStopVoice() {
+  window.phoneConversation?.stop();  // 폰 대화 모드의 음성도 — 다른 대화를 고르면 끊는다
   apVoiceCall?.stop();
   apVoiceCall = null;
   document.getElementById('apVoiceNotice').textContent = '';

@@ -8,10 +8,12 @@ const code = src('shared/chat-voice.js').split('/* --- ESM export')[0] + src('ph
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 function setup(intents = []) {
-  let time = 0, serial = 0, attach, channel, completed = false, opened = 0, turns = 0;
-  const timers = new Map(), commands = [], requests = [], packets = [], tracks = [];
-  const session = {id:'selected',loaded:true};
-  const document = {documentElement:{classList:{contains:()=>true}}, getElementById:()=>({}),
+  let time = 0, serial = 0, attach, channel, completed = false, opened = 0, turns = 0, histories = 0;
+  const timers = new Map(), commands = [], requests = [], packets = [], tracks = [], elements = {};
+  const session = {id:'selected',loaded:true,items:[{id:'selected',title:'대화'}]};
+  const element = id => elements[id] ||= {textContent:'',className:'',disabled:false,listeners:{},
+    addEventListener(event,fn){this.listeners[event]=fn;},setAttribute(){},classList:{toggle(){}}};
+  const document = {documentElement:{classList:{contains:()=>true}}, getElementById:element,
     body:{append(){}},createElement:()=>({pause(){},remove(){}}),addEventListener(){},removeEventListener(){}};
   class Peer {
     iceGatheringState = 'complete';
@@ -31,8 +33,9 @@ function setup(intents = []) {
   vm.runInNewContext(code,{window:page, document, RTCPeerConnection:Peer, crypto,
     navigator:{mediaDevices:{getUserMedia:async()=>{
       const track={stopped:false,stop(){this.stopped=true;}};tracks.push(track);return {getTracks:()=>[track]};
-    }}}, apSessionLive:(s,id)=>s===session && (!id || id===s.id),
-    // 부를 때마다 폰 '대화' 프로젝트의 새 세션을 연다(여기서는 같은 화면 문맥을 돌려준다).
+    }}}, apSessionLive:(s,id)=>s===session && (!id || id===s.id), apSessionContext:session,
+    apOpenSessionHistory:()=>{histories++;},
+    // '새 대화'·모드 열기만 폰 '대화' 프로젝트의 새 세션을 연다(여기서는 같은 화면 문맥을 돌려준다).
     apOpenVoiceSession:async()=>{opened++;return session;},
     apSessionRequest:async(s,path,method,body)=>{
       assert.equal(s,session);assert.ok(path.startsWith('/selected/'));
@@ -59,15 +62,18 @@ function setup(intents = []) {
   const server=(type,extra={})=>channel.onmessage({data:JSON.stringify({type,...extra})});
   const speech=(role,text,start)=>server('session.'+role+'_transcript.delta',{delta:text,start_ms:start,end_ms:start+100});
   native('resume');page.phoneConversation.snapshot(session);
-  return {commands,requests,packets,tracks,native,server,speech,advance,finish:()=>{completed=true;},opened:()=>opened};
+  const click = async id => { elements[id].listeners.click(); await tick(); await tick(); };
+  return {commands,requests,packets,tracks,native,server,speech,advance,finish:()=>{completed=true;},opened:()=>opened,
+    click,element,session,page,histories:()=>histories};
 }
 
-test('wake opens one voice model, casual speech stays there, a delegated turn returns to that model',async()=>{
-  const {commands,requests,packets,tracks,native,server,speech,advance,finish,opened}=setup();
-  assert.equal(commands.at(-1).op,'wake');
-  native('detected');await tick();await tick();server('session.started');
-  assert.equal(opened(),1);
+test('the start button continues the shown conversation; casual speech stays with the voice model; a delegated turn returns',async()=>{
+  const {commands,requests,packets,tracks,server,speech,advance,finish,opened,click,element}=setup();
+  assert.equal(commands.length,0);  // 호출어 대기는 없다
+  await click('phoneVoice');server('session.started');
+  assert.equal(opened(),0);  // 보고 있는 대화에서 이어 간다
   assert.equal(commands.at(-1).op,'chime');
+  assert.equal(element('phoneVoice').textContent,'대화 끝내기');
   speech('input','안녕',0);speech('output','반가워요',400);await advance(2000);
   assert.deepEqual(requests.filter(r=>r.path.endsWith('/voice-transcript')).map(r=>r.body.text),['안녕','반가워요']);
   assert.equal(requests.filter(r=>r.path.endsWith('/messages')).length,0);
@@ -77,25 +83,40 @@ test('wake opens one voice model, casual speech stays there, a delegated turn re
   await tick();await advance(62000);
   assert.equal(tracks[0].stopped,false);
   assert.deepEqual(requests.filter(r=>r.path.endsWith('/messages')).map(r=>r.body.message),['폰 시각을 확인해 줘']);
+  assert.ok(requests.filter(r=>r.path.endsWith('/messages')).every(r=>r.body.voice===true));
   finish();await advance(1500);
   assert.ok(packets.some(p=>p.delegation_id==='d1' && p.content.includes('오후 세 시')));
   speech('output','오후 세 시예요',66500);await advance(29700);
   assert.equal(tracks[0].stopped,false);
   await advance(800);assert.equal(tracks[0].stopped,true);
-  assert.equal(commands.at(-1).op,'wake');
-  native('detected');await tick();await tick();assert.equal(tracks.length,2);
-  assert.equal(opened(),2);  // 끊긴 뒤 다시 부르면 새 세션
+  assert.equal(element('phoneVoice').textContent,'대화 시작');
+  assert.match(element('phoneVoiceStatus').textContent,/대기 모드/);
+  await click('phoneVoice');assert.equal(tracks.length,2);
+  assert.equal(opened(),0);  // 다시 눌러도 같은 대화로 이어진다
+  assert.ok(commands.every(c=>c.op==='chime'));
 });
 
-test('pause releases WebRTC capture and resume returns to wake detection',async()=>{
-  const {commands,tracks,native,server}=setup();
-  native('detected');await tick();await tick();server('session.started');native('pause');
-  assert.equal(tracks[0].stopped,true);native('resume');assert.equal(commands.at(-1).op,'wake');
+test('pause releases WebRTC capture; the button works again after resume',async()=>{
+  const {tracks,native,server,click,element}=setup();
+  await click('phoneVoice');server('session.started');native('pause');
+  assert.equal(tracks[0].stopped,true);
+  assert.match(element('phoneVoiceStatus').textContent,/화면을 떠나/);
+  await click('phoneVoice');assert.equal(tracks.length,1);  // 화면 밖에서는 열지 않는다
+  native('resume');await click('phoneVoice');assert.equal(tracks.length,2);
+});
+
+test('new conversation opens a fresh session, past conversations open the list, switching stops the voice',async()=>{
+  const {tracks,server,click,opened,histories,session,page}=setup();
+  await click('phoneTalkNew');assert.equal(opened(),1);
+  await click('phoneTalkPast');assert.equal(histories(),1);
+  await click('phoneVoice');server('session.started');
+  session.id='other';page.phoneConversation.snapshot(session);
+  assert.equal(tracks[0].stopped,true);
 });
 
 test('a correction is never dropped: queued while the phone runs a task, sent as new once it ends',async()=>{
-  const {requests,native,server,speech,advance,finish}=setup(['new','steer','steer']);
-  native('detected');await tick();await tick();server('session.started');
+  const {requests,server,speech,advance,finish,click}=setup(['new','steer','steer']);
+  await click('phoneVoice');server('session.started');
   speech('input','부산 중국집 알려줘',0);
   server('session.delegation.created',{delegation:{id:'d1',target:'client'},offset_ms:120});
   await advance(1500);

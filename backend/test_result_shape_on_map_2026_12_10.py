@@ -186,3 +186,27 @@ def test_action_health_records_op(tmp_path, monkeypatch):
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__] + sys.argv[1:]))
+
+
+def test_brief_line_carries_the_result_shape(shapes):
+    """실행자·의식이 받는 것은 간략판이다 — 결과 모양이 전체판에만 있으면 아무에게도 닿지 않는다."""
+    fetch = {"description": "웹 수집", "callable_contract": _contract({"items": "List<Record>", "url": "Text"})}
+    assert ibl_access.render_action_brief("sense", "fetch", fetch).startswith("[sense:fetch] 웹 수집 ⟨열: type·text·url")
+    bare = {"description": "쓰기", "callable_contract": _contract("Record")}
+    assert ibl_access.render_action_brief("self", "bare", bare) == "[self:bare] 쓰기 ⟨키: path·size⟩"
+    assert ibl_access.render_action_brief("self", "none", {"description": "관측 없음"}) == "[self:none] 관측 없음"
+
+
+def test_brief_line_of_data_shaped_word_names_declared_fields_not_another_ops_columns(shapes):
+    runner = {"description": "파일 읽기", "columns_from": "data",
+              "ops": {"default": "list", "values": {"list": "목록", "status": "상태"}},
+              "callable_contract": _contract({"text": "Text", "blocks": "List<Record>", "data": "Unknown"})}
+    assert ibl_access.render_action_brief("self", "runner", runner) == "[self:runner] 파일 읽기 ⟨키: text·blocks·data⟩"
+    undeclared = {**runner, "callable_contract": _contract("Unknown")}
+    assert ibl_access.render_action_brief("self", "runner", undeclared) == "[self:runner] 파일 읽기"
+
+
+def test_compact_environment_explains_only_the_notation_it_uses():
+    assert "⟨열" in ibl_access.COMPACT_LEGEND and "⟨키" in ibl_access.COMPACT_LEGEND
+    assert "⟨인자" not in ibl_access.COMPACT_LEGEND and "⟨동반" not in ibl_access.COMPACT_LEGEND
+    assert "⟨키" in ibl_access.CATALOG_LEGEND

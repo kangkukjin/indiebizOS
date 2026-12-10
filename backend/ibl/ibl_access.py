@@ -111,6 +111,7 @@ CATALOG_LEGEND = (
     "'|' 로 갈린 것은 그 파라미터에 따라 열이 달라진다는 뜻(앞자리=기본값의 열). "
     "'x=y: +c·d' = 그 변이는 기본 열에 c·d 가 더 붙는다. 끝의 … = 열이 더 있다(전체는 describe). "
     "'→ 타입' 은 선언된 결과 타입이고 그 뒤 ⟨열⟩ 이 행의 필드 이름이다. "
+    "⟨키: a·b⟩ = 행 목록이 아닌 결과의 필드 이름 — `$변수.키` 로 읽는다. "
     "⟨인자: a·b·(c)⟩ = 실측 입력 인자 이름(교재·실행에서 실제 쓰인 키) — 호출의 {…} 키는 "
     "이걸 쓴다; 괄호 없음 = 거의 항상 함께 오는 인자, (괄호) = 가끔 쓰는 선택 인자. "
     "⟨동반: >>a·&b⟩ = 교재·실행에서 그 낱말 **뒤에 실제로 이어진** 낱말(관측 상위 2, "
@@ -118,6 +119,18 @@ CATALOG_LEGEND = (
     "아니라 '관측 없음'이다 — items 를 내는 액션이면 예외 없이 `>> [table:*]` 변환자를 물릴 수 있고, "
     "동반은 처방이 아니라 흔적이라 새 조합을 막지 않는다. "
     "(dormant: 키이름) = API 키가 없어 휴면 중."
+)
+
+# 간략판(compact) 범례 — 간략판의 줄은 `[노드:액션] 설명` 과 결과 모양뿐이다. 전체판 범례는 간략판에 없는
+# 표기(`노드:액션 ::`·`.op` 줄·⟨인자⟩·⟨동반⟩)를 설명하므로 따로 둔다(2026-12-10).
+COMPACT_LEGEND = (
+    "# 표기법: '[노드:액션] 설명' = 액션 한 줄(그 꼴 그대로 [노드:액션]{...} 로 호출). "
+    "⟨열: a·b⟩ = 실측 반환 행의 열 이름 — 뒤에 붙일 filter/sort/select/compute 의 필드명은 이걸 쓴다. "
+    "⟨키: a·b⟩ = 행 목록이 아닌 결과의 필드 이름 — `$변수.키` 로 읽는다. "
+    "op 가 있는 낱말의 표기는 op 를 생략했을 때(기본 op)의 것이다. "
+    "'| x=y: c·d' = 그 인자에 따라 열이 달라진다(앞자리=기본값의 열), 'x=y: +c·d' = 기본 열에 c·d 가 더 붙는다. "
+    "끝의 … = 더 있다. 표기가 없는 줄은 관측이 없거나 op·자료마다 모양이 다른 낱말이다 — "
+    "인자·op·그 밖의 모양은 describe 로 본다."
 )
 
 # R3: 이름이 자명한 op 는 설명을 방출하지 않는다(이름만) — 데이터(ops.values)는 그대로,
@@ -361,6 +374,19 @@ def _op_adds_information(ent: dict, base: dict, always: float) -> bool:
     return bool(set(op_keys) - base_keys) or bool(op_plain - base_plain)
 
 
+def _head_shape(qualified: str, action_config: dict, declared: bool = False) -> str:
+    """액션 줄(기본 op 의 자리)에 싣는 관측 결과 모양. 전체판의 두 갈래와 간략판이 같이 쓴다.
+
+    열을 자료가 정하는 낱말(columns_from: data)의 관측 열은 그 op 의 것이다 — 액션 줄에 실으면 다른 op 의
+    결과도 그 열을 가진 것으로 읽힌다(`self:script` 줄의 list 열이 run 결과로 읽힘). declared = 그 줄이
+    선언 계약의 봉투 필드를 이름으로 이미 적었다 — 같은 이름을 ⟨키⟩ 로 되풀이하지 않는다."""
+    ops = action_config.get("ops")
+    if (action_config.get("columns_from") == "data"
+            and isinstance(ops, dict) and bool(ops.get("values"))):
+        return ""
+    return _shape_suffix(qualified, None, ops, skip_scalar=declared)
+
+
 def render_action_line(node_name: str, action_name: str, action_config, indent: str = "  ") -> str:
     """단일 액션을 완전수식 줄-표기(R1q)로 직렬화.
 
@@ -385,8 +411,7 @@ def render_action_line(node_name: str, action_name: str, action_config, indent: 
 
     desc = action_config.get("description", "")
     ops = action_config.get("ops")
-    # 열을 데이터가 정하는 낱말(원장·시트·스크립트 결과)의 관측 열은 그 op 의 것이다 — 액션 줄에 실으면
-    # 다른 op 의 결과도 그 열을 가진 것으로 읽힌다(`self:script` 줄의 list 열이 run 결과로 읽힘).
+    # 열을 데이터가 정하는 낱말은 관측 열을 op 줄에 싣는다(액션 줄 쪽 규칙은 _head_shape).
     data_columns = (action_config.get("columns_from") == "data"
                     and isinstance(ops, dict) and bool(ops.get("values")))
     contract = action_config.get("callable_contract")
@@ -399,7 +424,7 @@ def render_action_line(node_name: str, action_name: str, action_config, indent: 
         # 이 줄에서 관측 열·op 줄이 빠져 있었다 — 가장 많이 쓰이는 낱말(crawl·search·script)의 결과 모양이
         # 지도에 없어 뒷문장의 필드를 추측했다(2026-12-10, 한 달 모양 추측 실패 176건 중 59건).
         named = isinstance(contract["result"], dict)
-        head = "" if data_columns else _shape_suffix(qualified, None, ops, skip_scalar=named)
+        head = _head_shape(qualified, action_config, declared=named)
         lines = [f"{indent}{qualified} :: {desc} ⟨인자: {params}⟩ → {result}{head}"
                  f" (정확한 타입·콜백은 describe){_partner_suffix(qualified)}{dormant_suffix}"]
         if isinstance(ops, dict) and ops.get("values"):
@@ -414,7 +439,7 @@ def render_action_line(node_name: str, action_name: str, action_config, indent: 
         return "\n".join(lines)
 
     lines = [f"{indent}{qualified} :: {desc}{_param_suffix(qualified)}"
-             f"{'' if data_columns else _shape_suffix(qualified, None, ops)}"
+             f"{_head_shape(qualified, action_config)}"
              f"{_partner_suffix(qualified)}{dormant_suffix}"]
     if isinstance(ops, dict) and ops.get("values"):
         default = ops.get("default")
@@ -430,11 +455,20 @@ def render_action_line(node_name: str, action_name: str, action_config, indent: 
 
 
 def render_action_brief(node, action, config):
-    """능력 이름과 용도는 상시 노출, 긴 인자 계약은 필요할 때 조회한다."""
+    """능력 이름·용도와 결과 모양은 상시 노출, 긴 인자 계약과 op 는 필요할 때 조회한다.
+
+    결과 모양(2026-12-10): 실행자·의식이 받는 것은 이 간략판이다. 없는 낱말을 지어낸 실패는 거의 없고
+    결과 필드를 지어낸 실패가 한 달 176건이었는데, 그 필드 이름이 이 줄에 없었다."""
     if not isinstance(config, dict):
         return f"[{node}:{action}] {str(config)[:180]}"
     description = " ".join(str(config.get("description", "")).split())
-    return f"[{node}:{action}] {description[:220]}" + ("… (describe로 상세 조회)" if len(description) > 220 else "")
+    shape = _head_shape(f"{node}:{action}", config)
+    declared = (config.get("callable_contract") or {}).get("result")
+    if not shape and isinstance(declared, dict) and declared:
+        # 관측을 싣지 않는 낱말(열을 자료가 정하는 self:read 등)도 선언이 이름 붙인 결과 필드는 있다.
+        shape = " ⟨키: " + _shown_keys(list(declared)) + "⟩"
+    return (f"[{node}:{action}] {description[:220]}" + ("… (describe로 상세 조회)" if len(description) > 220 else "")
+            + shape)
 
 
 def _available_teaching(text, *, lines=False):
@@ -520,7 +554,7 @@ def build_environment(
     # 환경 선언
     node_names = sorted(visible.keys())
     constraint = nodes_data.get("meta", {}).get("constraint", "")
-    parts.append(CATALOG_LEGEND)
+    parts.append(COMPACT_LEGEND if compact else CATALOG_LEGEND)
     parts.append(f"# 사용 가능 노드: {', '.join(node_names)}")
     if constraint:
         parts.append(f"# 제약: {constraint}")

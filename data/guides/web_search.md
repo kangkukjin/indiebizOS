@@ -58,7 +58,8 @@ $후보 >> [table:union]{} >> [table:dedup]{by:"url"} >> [table:select]{columns:
 `ok`는 모든 요청의 처리 성공이며 전수 열람·주장 검증을 뜻하지 않는다.
 `match_info.omitted_matches`·`truncations`·`row_honesty`와 실행 봉투의 `source_complete`도 확인한다.
 부분 실패 원문은 오류의 `partial`에 보존하며 자동으로 확정 근거에 합치지 않는다.
-실패 행에는 `text` 같은 본문 열이 없으므로 본문 열을 고르기 전에 `_error`가 null 인 행만 남긴다.
+실패 행도 성공 행과 같은 열을 갖되 `text` 같은 본문 열의 값이 null 이다(읽은 주소가 하나도 없으면 본문 열 자체가 없다).
+본문 값을 글로 다루는 조건은 `_error`가 null 인 행에만 건다.
 `sources`와 `ok`를 함께 반환해 실패 근거를 보존한다.
 
 ```ibl

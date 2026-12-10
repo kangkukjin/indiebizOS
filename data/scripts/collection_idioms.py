@@ -103,7 +103,7 @@ def finish(args):
     rows(result)
     # each의 크롤 실패·원문 잘림 신고와 상류 검색의 실패·잘림을 함께 보존.
     out = {k: v for k, v in result.items() if v is not None}
-    out["items"] = rows(result) + selection.get("source_error_items", [])
+    out["items"] = uniform_rows(rows(result) + selection.get("source_error_items", []))
     out["count"] = len(out["items"])
     out["total"] = len(out["items"])
     # 원천 실패 행을 붙이면서 새 크롤의 error_count=0을 그대로 두면
@@ -155,15 +155,40 @@ def match_context(args):
     return envelope
 
 
-def with_error_column(items):
-    """모든 행에 `_error` 열을 둔다. 성공 행은 null 이다.
+# 길이를 준 훑기의 페이지 행이 갖는 열. 읽은 주소가 하나도 없을 때도 실패 행이 이 열을 갖는다.
+HEAD_COLUMNS = ('page_title', 'text', 'chars', 'clipped', 'source_path')
 
-    `_error`가 실패 행에만 있으면 "주소·본문·오류"를 한 번에 고르는 열 선택이 첫 성공 행에서
-    멈춘다(실행 기록 11-30~12-08, 15건). 성패는 `_error`가 null 인지로 가른다.
-    실패 행에 본문 열을 null 로 채우지는 않는다. `has($행,"text")`로 성공 행을 거르는 기존
-    쓰임이 실패 행을 통과시켜 빈 본문 행을 조용히 섞게 되기 때문이다.
+
+def uniform_rows(items, failed=None, known=()):
+    """한 결과의 행은 같은 열을 갖는다. 실패 행은 본문 열이 null 이고 `_error`에 사유가 있으며,
+    성공 행은 `_error`가 null 이다. 성패는 `_error`가 null 인지로 가른다.
+
+    행 모양이 둘이면 열 선택이 소수 쪽 행에서 멈춘다. `_error`가 실패 행에만 있던 때는 첫 성공 행에서
+    (11-30~12-08, 15건), 본문 열이 성공 행에만 있던 때는 첫 실패 행에서(12-09~12-10, 4건) 멈췄고,
+    그때마다 이미 읽은 성공 행까지 버렸다. 이 결과의 행을 가르지 않고 다루는 쓰임이 대부분이다
+    (12-08~12-10 57건 중 36건).
+    실패 행의 본문은 값이 없을 뿐 열은 있으므로 `has($행,"text")`는 실패 행도 통과시킨다.
+    읽은 주소가 하나도 없으면(known 도 없으면) 채울 열을 알 수 없어 실패 행은 제 열만 갖는다.
     """
-    return [row if '_error' in row else {**row, '_error': None} for row in items]
+    failed = failed or (lambda row: bool(row.get('_error')))
+    columns = []
+    for row in items:
+        if failed(row):
+            continue
+        for key in row:
+            if key != '_error' and key not in columns:
+                columns.append(key)
+    columns += [key for key in known if key not in columns]
+    out = []
+    for row in items:
+        if not failed(row):
+            out.append(row if '_error' in row else {**row, '_error': None})
+            continue
+        filled = {key: row.get(key) for key in columns}
+        filled.update((key, value) for key, value in row.items() if key != '_error')
+        filled['_error'] = row.get('_error')
+        out.append(filled)
+    return out
 
 
 def collect_values(args):
@@ -191,9 +216,9 @@ def collect_values(args):
                 # 페이지 훑기: 문단 행 대신 페이지당 한 행. 전문은 source_path의 저장본에 남는다.
                 text = value['text']
                 clipped_pages += len(text) > head
-                children = [{'page_title': value.get('title') or '', 'text': text[:head],
-                             'chars': len(text), 'clipped': len(text) > head,
-                             'source_path': (value.get('source_ref') or {}).get('path')}]
+                children = [dict(zip(HEAD_COLUMNS, (
+                    value.get('title') or '', text[:head], len(text), len(text) > head,
+                    (value.get('source_ref') or {}).get('path'))))]
         else:
             # 읽기·심사처럼 Record를 반환하는 생산자는 행 하나로 보존한다.
             children = [value]
@@ -215,7 +240,8 @@ def collect_values(args):
                     renamed[key] = target
                 merged[target] = value
             items.append(merged)
-    items = with_error_column(items)
+    lean = {id(row) for row in failures}   # errors 에는 사유와 출처만 남긴다
+    items = uniform_rows(items, failed=lambda row: id(row) in lean, known=HEAD_COLUMNS if head else ())
     out = {'items': items, 'count': len(items), 'total': len(items),
            'error_count': len(failures), 'errors': failures,
            'ok_count': len(collected) - len(failures),

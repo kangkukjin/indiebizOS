@@ -91,7 +91,7 @@ def test_result_record_feeds_table_ops_without_naming_items():
     out, _ = execute(
         [{"url": "good", "pattern": "price"}, {"url": "bad", "pattern": "price"}],
         {"good": page("good", ["price 10"]), "bad": Fault("CRAWL_FAILED", "fixture failure")},
-        '$r >> [table:filter]{where:($행)=>has($행,"text")} >> [table:select]{columns:["request_index","text"]}')
+        '$r >> [table:filter]{where:($행)=>$행._error==null} >> [table:select]{columns:["request_index","text"]}')
     assert out["success"], out
     assert out["value"] == [{"request_index": 0, "text": "price 10"}]
 
@@ -106,21 +106,51 @@ def test_error_column_is_selectable_on_success_rows():
     assert out["value"] == [{"request_index": 0, "text": "price 10", "_error": None}]
 
 
-def test_failed_row_names_how_to_keep_the_rest():
+def test_failed_row_has_the_same_columns_with_null_body():
+    """실패 행도 성공 행과 같은 열을 갖는다(2026-12-10) — 본문은 null, 사유는 `_error`.
+
+    12-08 에는 이 선택이 실패 행에서 멈추고 가르는 법을 안내했다. 그 뒤 이틀의 57건 중 36건이 행을 가르지
+    않고 다뤘고 4건이 실패 행에서 멈춰 읽은 성공 행까지 버렸다."""
     targets = [{"url": "good", "pattern": "price"}, {"url": "bad", "pattern": "price"}]
     pages = {"good": page("good", ["price 10"]), "bad": Fault("CRAWL_FAILED", "fixture failure")}
     out, _ = execute(targets, pages, '$r >> [table:select]{columns:["request_index","text","_error"]}')
-    assert not out["success"]
-    assert out["diagnostic"]["details"]["failed_row"] and "성공 행만" in out["error"], out
-    split = ('{ok:$r >> [table:filter]{where:($행)=>get($행,"_error",null)==null}'
+    assert out["success"], out
+    assert out["value"][0] == {"request_index": 0, "text": "price 10", "_error": None}
+    assert out["value"][1]["request_index"] == 1 and out["value"][1]["text"] is None and out["value"][1]["_error"]
+    out, _ = execute(targets, pages, '$r >> [table:select]{columns:["request_index","text"]}')
+    assert out["success"] and [row["text"] for row in out["value"]] == ["price 10", None], out
+    split = ('{ok:$r >> [table:filter]{where:($행)=>$행._error==null}'
              ' >> [table:select]{columns:["request_index","text"]},'
-             'failed:$r >> [table:filter]{where:($행)=>get($행,"_error",null)!=null}'
+             'failed:$r >> [table:filter]{where:($행)=>$행._error!=null}'
              ' >> [table:select]{columns:["request_index","_error"]}}')
     out, _ = execute(targets, pages, split)
     assert out["success"], out
     assert out["value"]["ok"] == [{"request_index": 0, "text": "price 10"}]
     assert [row["request_index"] for row in out["value"]["failed"]] == [1]
     assert out["value"]["failed"][0]["_error"]
+    # errors 에는 사유와 출처만 남는다 — 채운 null 열이 섞이지 않는다.
+    out, _ = execute(targets, pages)
+    assert set(out["value"]["errors"][0]) == {"request_index", "requested_url", "pattern", "_error"}
+
+
+def test_lambda_on_failed_row_says_which_row_and_how_to_guard():
+    targets = [{"url": "good", "pattern": "price"}, {"url": "bad", "pattern": "price"}]
+    pages = {"good": page("good", ["price 10"]), "bad": Fault("CRAWL_FAILED", "fixture failure")}
+    out, _ = execute(targets, pages, '$r >> [table:filter]{where:($행)=>contains($행.text,"price")}')
+    assert not out["success"]
+    assert out["diagnostic"]["details"]["failed_row"] and "$행._error==null" in out["error"], out
+    out, _ = execute(targets, pages,
+                     '$r >> [table:filter]{where:($행)=>$행._error==null and contains($행.text,"price")}')
+    assert out["success"] and [row["request_index"] for row in out["value"]] == [0], out
+
+
+def test_all_failed_sources_still_name_the_failed_row():
+    """읽은 주소가 하나도 없으면 채울 본문 열을 알 수 없다 — 열 선택은 멈추고 실패 행임을 알린다."""
+    targets = [{"url": "bad", "pattern": "price"}]
+    out, _ = execute(targets, {"bad": Fault("CRAWL_FAILED", "fixture failure")},
+                     '$r >> [table:select]{columns:["request_index","text"]}')
+    assert not out["success"]
+    assert out["diagnostic"]["details"]["failed_row"] and "성공 행만" in out["error"], out
 
 
 def test_no_match_is_distinct_from_failed_source_with_partial_evidence():

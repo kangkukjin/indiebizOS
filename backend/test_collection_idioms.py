@@ -136,3 +136,42 @@ def test_known_invalid_options_rejected_before_script(registry, args):
 if __name__ == '__main__':
     import sys
     raise SystemExit(pytest.main([__file__, *sys.argv[1:]]))
+
+
+def _collected(script, results, **args):
+    return script.run({'op': 'collect', 'results': results, **args})
+
+
+def test_failed_rows_share_the_columns_of_read_rows(script):
+    """한 결과의 행은 같은 열을 갖는다(2026-12-10) — 실패 행은 본문 null·`_error` 사유, 성공 행은 `_error` null."""
+    paragraph = {'type': 'p', 'text': '본문', 'url': 'https://one', 'paragraph_index': 0}
+    results = [{'ok': True, 'source': {'url': 'https://one'}, 'value': {'items': [paragraph]}},
+               {'ok': False, 'source': {'url': 'https://two'}, 'error': {'message': '403'}}]
+    out = _collected(script, results, keep=['title', 'url'])
+    read, failed = out['items']
+    assert list(read) == list(failed) and read['_error'] is None
+    assert failed['url'] == 'https://two' and failed['text'] is None and failed['_error'] == {'message': '403'}
+    assert out['errors'] == [{'url': 'https://two', '_error': {'message': '403'}}]   # 사유와 출처만
+    assert out['error_count'] == 1 and out['partial']
+
+
+def test_page_skim_names_its_columns_even_when_nothing_was_read(script):
+    results = [{'ok': False, 'source': {'url': 'https://two'}, 'error': {'message': '403'}}]
+    failed = _collected(script, results, keep=['title', 'url'], head=300)['items'][0]
+    assert list(failed) == ['page_title', 'text', 'chars', 'clipped', 'source_path', 'url', '_error']
+    assert failed['text'] is None and failed['_error']
+    page = {'title': '제목', 'text': '가' * 500, 'items': [{'text': '가'}], 'source_ref': {'path': '/p'}}
+    read = _collected(script, [{'ok': True, 'source': {'url': 'https://one'}, 'value': page}],
+                      keep=['title', 'url'], head=300)['items'][0]
+    assert set(script.HEAD_COLUMNS) <= set(read) and read['clipped'] and read['_error'] is None
+    # 문단 읽기에서 읽은 주소가 없으면 채울 열을 알 수 없다.
+    assert list(_collected(script, results, keep=['title', 'url'])['items'][0]) == ['url', '_error']
+
+
+def test_finish_gives_upstream_failures_the_same_columns(script):
+    result = {'items': [{'url': 'https://one', 'text': '본문', '_error': None}], 'count': 1, 'error_count': 0}
+    selection = {'source_error_items': [{'query': '검색어', '_error': 'search 403'}], 'error_count': 1,
+                 'selection_info': {'selected': 1}}
+    out = script.run({'op': 'finish', 'selection': selection, 'result': result})
+    assert out['items'][1] == {'url': None, 'text': None, 'query': '검색어', '_error': 'search 403'}
+    assert out['error_count'] == 1 and out['partial']

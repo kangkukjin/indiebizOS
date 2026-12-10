@@ -105,6 +105,11 @@ def table_operation(operation, runtime, args):
         except Fault as error:
             error.details.setdefault("row_index", index)
             error.details.setdefault("operation", operation)
+            if isinstance(row, dict) and row.get("_error") and not error.details.get("failed_row"):
+                # 수집 결과의 실패 행은 본문 값이 없다(null). 람다가 그 값을 글·수로 쓰면 여기서 멈춘다.
+                error.details["failed_row"] = True
+                error.args = (str(error) + f" {index}번 행은 읽지 못한 원천의 실패 행(_error)이라 본문 값이 없습니다. "
+                              "조건 앞에 $행._error==null 을 두어 성공 행만 다루세요.",) + error.args[1:]
             raise
     if operation == "filter":
         return [row for index, row in enumerate(rows) if at_row(args["where"], row, index, "Bool")]

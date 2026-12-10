@@ -186,7 +186,7 @@ def resume_episode_trajectory(episode_id):
     """재기동 후 영속 후처리를 원래 에피소드 run에 연결한다. 종료 시 문맥을 복원한다."""
     row = None
     if episode_id is not None:
-        conn = _get_db()
+        conn = _db_for(episode_id)
         try:
             row = conn.execute("SELECT run_id, task_id, parent_run_id FROM episode_log WHERE id=?",
                                (episode_id,)).fetchone()
@@ -242,9 +242,6 @@ def record_trajectory_event(kind: str, data: dict = None):
     tr = _current_trace()
     if tr is None or not kind:
         return None
-    from member_runtime import is_member
-    if is_member():
-        return None
     try:
         with tr.lock:
             encoded = encode_payload(data)
@@ -286,7 +283,7 @@ def _denoise_for_buffer(text: str) -> str:
 class _Episode:
     """단일 에피소드의 격리 상태 — 컨텍스트별로 하나씩, 자기 버퍼를 소유한다."""
     __slots__ = ("agent", "user_message", "started_at", "buffer", "project_id", "episode_id",
-                 "steps", "task_id", "trajectory")
+                 "steps", "task_id", "trajectory", "member")
 
     def __init__(self, agent: str, user_message: str, project_id: str = "",
                  task_id: Optional[str] = None):
@@ -317,6 +314,7 @@ class _Episode:
         # 비동기 표면에서 이웃 턴의 thread-local에 새 ID를 누출하지 않는다.
         self.task_id = self.task_id or f"task_{uuid.uuid4().hex}"
         self.trajectory = _Trajectory(trajectory_run_id(self.task_id), self.task_id)
+        self.member = _in_member()   # 어느 원장에 남는가 — 시작한 주체로 정하고 끝까지 따라간다
 
 
 class EpisodeLogger:
@@ -387,7 +385,7 @@ class EpisodeLogger:
         # ★행을 먼저 만든다 — 이 턴이 리로드로 죽어도 기록은 남는다(_open_episode 참조).
         ep.episode_id = _open_episode(ep.started_at, agent, mask_secrets(ep.user_message),
                                       ep.task_id, ep.trajectory.run_id,
-                                      ep.trajectory.parent_run_id)
+                                      ep.trajectory.parent_run_id, member=ep.member)
         ep.trajectory.episode_id = ep.episode_id
         if ep.episode_id is not None:
             with _live_episode_lock:
@@ -465,7 +463,7 @@ class EpisodeLogger:
             episode_id = _close_episode(ep.episode_id, ep.started_at, ep.agent,
                                         user_message, log_text, total_ms, ep.task_id,
                                         ep.trajectory.run_id,
-                                        ep.trajectory.parent_run_id)
+                                        ep.trajectory.parent_run_id, member=ep.member)
             if episode_id:
                 ep.episode_id = episode_id  # 백그라운드 증류(refresh_episode)가 이 행에 로그를 덧붙임
                 _extract_and_save_summary(episode_id, ep.started_at, ep.agent, user_message,
@@ -496,7 +494,7 @@ class EpisodeLogger:
         if ep is None or getattr(ep, "episode_id", None) is None:
             return
         try:
-            conn = _get_db()
+            conn = _db_for(member=getattr(ep, "member", False))
             conn.execute(
                 "UPDATE episode_log SET log = ? WHERE id = ?",
                 # ★_finalize 와 같은 마스킹 필수 — 이 경로가 END 저장본을 통째로 덮으므로,
@@ -612,9 +610,6 @@ class _TeeWriter:
         self._original = original
 
     def write(self, text):
-        from member_runtime import is_member
-        if is_member():
-            return len(text)
         if text:
             self._original.write(text)   # 터미널엔 전문(라이브 디버깅 손실 방지)
             ep = _current_episode.get(None)
@@ -656,11 +651,57 @@ class _TeeWriter:
 
 # ============ DB 함수 ============
 
+def _read_db(episode_id=None):
+    """읽는 쪽의 연결 — 회원 턴의 도구가 에피소드 원장(주인·다른 회원의 턴)을 읽지 못하게 막는다.
+    episode_id 가 회원 번호면 회원 원장을 연다(분석용 단건 조회)."""
+    if _in_member():
+        raise PermissionError("회원은 에피소드 원장을 읽을 수 없습니다")
+    return _db_for(episode_id)
+
+
+def _in_member() -> bool:
+    try:
+        from member_runtime import is_member
+        return bool(is_member())
+    except Exception:
+        return False      # 회원 층이 없는 몸(폰 진입점 등)은 언제나 본체
+
+
+# ─── 회원 턴의 원장 (2026-12-10 사용자 "본체와 회원용으로 나눠") ─────────────────────
+# 회원 턴의 에피소드·요약·궤적은 data/member_episodes.db 에 남는다. world_pulse.db 를 읽는
+# 곳(회상·되돌아보기·감사·통계)은 손대지 않아도 본체 경험만 본다. 회원 원장의 번호는
+# MEMBER_EPISODE_ID_BASE 부터 매긴다 — 두 원장의 번호가 겹치지 않아, 번호를 나르는 곳
+# (도는 턴 목록·재기동이 자르는 턴·궤적 재진입)이 번호만 보고 원장을 고른다.
+MEMBER_EPISODE_ID_BASE = 1_000_000_000
+
+
+def is_member_episode_id(episode_id) -> bool:
+    try:
+        return int(episode_id) >= MEMBER_EPISODE_ID_BASE
+    except (TypeError, ValueError):
+        return False
+
+
+def _member_db():
+    """data/member_episodes.db 연결 — 스키마는 본체 원장과 같다."""
+    db_path = get_base_path() / "data" / "member_episodes.db"
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path), timeout=10)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _db_for(episode_id=None, member=None):
+    """에피소드가 사는 원장. member 가 주어지면 그것, 아니면 번호로 가른다."""
+    if member is None:
+        member = is_member_episode_id(episode_id)
+    return _member_db() if member else _get_db()
+
+
 def _get_db():
-    """world_pulse.db 연결"""
-    from member_runtime import is_member
-    if is_member():
-        raise PermissionError("회원은 주인 에피소드 DB에 접근할 수 없습니다")
+    """world_pulse.db 연결 — 본체 원장. 회원 턴은 _member_db 에 남는다(2026-12-10).
+    읽는 함수는 _read_db 를 거친다."""
     db_path = get_base_path() / "data" / "world_pulse.db"
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path), timeout=10)
@@ -675,7 +716,8 @@ def _save_trajectory_event(trace: "_Trajectory", kind: str, data_json: str) -> i
     repair/reload 뒤 같은 task(run)가 다른 프로세스에서 이어져도 MAX+1 을 IMMEDIATE
     트랜잭션 안에서 정하므로 (run_id,event_seq) 충돌이나 순번 되감김이 없다.
     """
-    conn = _get_db()
+    conn = (_db_for(trace.episode_id) if trace.episode_id is not None
+            else _db_for(member=_in_member()))
     try:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
@@ -722,13 +764,19 @@ def _ensure_episode_tables():
 
 
 def _ensure_episode_tables_core():
+    """본체·회원 두 원장에 같은 표를 보장한다."""
+    for member in (False, True):
+        _ensure_episode_tables_in(member)
+
+
+def _ensure_episode_tables_in(member: bool):
     """episode_log / episode_summary 테이블 보장 (idempotent, CREATE IF NOT EXISTS).
 
     스키마는 world_pulse._init_pulse_db() 의 것과 동일하다. 거기에도 있지만, world_pulse
     가 안 도는 몸(폰)에서도 기록되도록 writer 가 자기 스키마를 직접 보장한다. 둘 다
     IF NOT EXISTS 라 충돌 없음. 에피소드 기록은 몸 독립이므로 이 의존을 끊는 게 맞다."""
     try:
-        conn = _get_db()
+        conn = _db_for(member=member)
         conn.executescript("""
             CREATE TABLE IF NOT EXISTS episode_log (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -811,6 +859,11 @@ def _ensure_episode_tables_core():
         except sqlite3.OperationalError:
             pass  # 이미 존재
         ensure_payload_guards(conn)
+        if member:   # 회원 원장의 번호는 MEMBER_EPISODE_ID_BASE 부터
+            conn.execute("INSERT INTO sqlite_sequence(name, seq) SELECT 'episode_log', ? WHERE NOT EXISTS "
+                         "(SELECT 1 FROM sqlite_sequence WHERE name='episode_log')", (MEMBER_EPISODE_ID_BASE - 1,))
+            conn.execute("UPDATE sqlite_sequence SET seq=? WHERE name='episode_log' AND seq<?",
+                         (MEMBER_EPISODE_ID_BASE - 1, MEMBER_EPISODE_ID_BASE - 1))
         conn.commit()
         conn.close()
     except Exception as e:
@@ -844,7 +897,7 @@ def live_episode_ids():
 
 
 def _open_episode(started_at, agent, user_message, task_id="", run_id="",
-                  parent_run_id=""):
+                  parent_run_id="", member=False):
     """턴 **시작 시** 행을 먼저 만든다 (ended_at NULL). Returns: episode_id or None.
 
     ★왜 (2026-08-18): 옛 구현은 END 에서 단 한 번 INSERT 했다 — 그때까지 에피소드
@@ -859,7 +912,7 @@ def _open_episode(started_at, agent, user_message, task_id="", run_id="",
     (오늘 세 번째 같은 원칙: 죽음을 넘어야 하는 단계를 죽는 쪽에 두지 말 것.)
     """
     try:
-        conn = _get_db()
+        conn = _db_for(member=member)
         cur = conn.execute(
             """INSERT INTO episode_log
                (started_at, ended_at, agent, user_message, log, total_ms, task_id,
@@ -886,7 +939,7 @@ def _open_episode(started_at, agent, user_message, task_id="", run_id="",
 
 
 def _close_episode(episode_id, started_at, agent, user_message, log_text, total_ms,
-                   task_id="", run_id="", parent_run_id=""):
+                   task_id="", run_id="", parent_run_id="", member=False):
     """턴 종료 — 개설된 행을 갱신한다. 행이 없으면(개설 실패·옛 경로) INSERT 폴백.
 
     task_id 는 늦은 캡처분을 반영하되 빈 값으로 개설분을 덮지 않는다(COALESCE·NULLIF)."""
@@ -894,7 +947,7 @@ def _close_episode(episode_id, started_at, agent, user_message, log_text, total_
         with _live_lock:
             _live_episode_ids.discard(episode_id)
         try:
-            conn = _get_db()
+            conn = _db_for(member=member)
             conn.execute(
                 """UPDATE episode_log SET ended_at = ?, log = ?, total_ms = ?, user_message = ?,
                           task_id = COALESCE(NULLIF(?, ''), task_id)
@@ -908,14 +961,14 @@ def _close_episode(episode_id, started_at, agent, user_message, log_text, total_
         except Exception:
             pass          # 갱신 실패 시 아래 INSERT 폴백으로 데이터라도 남긴다
     return _save_episode(started_at, agent, user_message, log_text, total_ms, task_id,
-                         run_id, parent_run_id)
+                         run_id, parent_run_id, member=member)
 
 
 def _save_episode(started_at, agent, user_message, log_text, total_ms, task_id="",
-                  run_id="", parent_run_id=""):
+                  run_id="", parent_run_id="", member=False):
     """에피소드 전체 로그를 DB에 INSERT (폴백 경로). Returns: episode_id"""
     try:
-        conn = _get_db()
+        conn = _db_for(member=member)
         cursor = conn.execute(
             """INSERT INTO episode_log
                (started_at, ended_at, agent, user_message, log, total_ms, task_id,
@@ -1017,7 +1070,7 @@ def _extract_and_save_summary(episode_id, started_at, agent, user_message, log_t
     evaluation_result = _final_evaluation_result(log_text)
 
     try:
-        conn = _get_db()
+        conn = _db_for(episode_id)
         conn.execute(
             """INSERT INTO episode_summary
                (episode_id, started_at, agent, user_message,
@@ -1105,7 +1158,7 @@ def _cleanup_old_episodes(keep_id=None):
     지우므로 상한은 정확히 지켜지고(한 칸 덜 지우는 미봉책 아님), 규칙은 출처와 무관하다.
     """
     try:
-        conn = _get_db()
+        conn = _db_for(keep_id)
         count = conn.execute("SELECT COUNT(*) FROM episode_log").fetchone()[0]
         if count > MAX_EPISODES:
             delete_count = count - MAX_EPISODES
@@ -1138,10 +1191,10 @@ def _cleanup_old_episodes(keep_id=None):
 USAGE_ONLY = "COALESCE(source, 'usage') NOT IN ('test', 'training')"
 
 
-def get_episode_list(limit: int = 20, include_test: bool = False):
-    """최근 에피소드 목록 반환 (기본=실사용만, include_test 로 시험분 포함)"""
+def get_episode_list(limit: int = 20, include_test: bool = False, member: bool = False):
+    """최근 에피소드 목록 반환 (기본=실사용만, include_test 로 시험분 포함). member=True 면 회원 원장."""
     try:
-        conn = _get_db()
+        conn = _read_db(MEMBER_EPISODE_ID_BASE if member else None)
         rows = conn.execute(
             f"""SELECT id, started_at, ended_at, agent,
                       SUBSTR(user_message, 1, 100) as user_message, total_ms, source
@@ -1167,7 +1220,7 @@ def get_episode_journal(limit: int = 30, include_test: bool = False, *,
     """
     conn = None
     try:
-        conn = _get_db()
+        conn = _read_db()
         filters = [] if include_test else [USAGE_ONLY.replace('source', 'e.source')]
         if completed_only:
             filters.append("e.ended_at IS NOT NULL")
@@ -1248,7 +1301,7 @@ def get_episode_journal(limit: int = 30, include_test: bool = False, *,
 def get_episode_detail(episode_id: int):
     """특정 에피소드의 전체 로그 반환"""
     try:
-        conn = _get_db()
+        conn = _read_db(episode_id)
         row = conn.execute(
             "SELECT * FROM episode_log WHERE id = ?", (episode_id,)
         ).fetchone()
@@ -1264,7 +1317,7 @@ def get_trajectory(run_id: str = "", episode_id: int = None,
     if not run_id and episode_id is None:
         return []
     try:
-        conn = _get_db()
+        conn = _read_db(None if run_id else episode_id)
         if run_id:
             rows = conn.execute(
                 "SELECT * FROM trajectory_event WHERE run_id=?"
@@ -1294,7 +1347,7 @@ def get_trajectory(run_id: str = "", episode_id: int = None,
 def get_episode_summaries(limit: int = 50, include_test: bool = False):
     """에피소드 요약 지표 목록 (영구 보존분)"""
     try:
-        conn = _get_db()
+        conn = _read_db()
         rows = conn.execute(
             f"""SELECT * FROM episode_summary
                 {'' if include_test else 'WHERE ' + USAGE_ONLY}
@@ -1395,7 +1448,7 @@ def get_cognitive_trends(days: int = 7) -> dict:
         return "stable"
 
     try:
-        conn = _get_db()
+        conn = _read_db()
         recent = _aggregate(conn, recent_start, recent_end)
         previous = _aggregate(conn, previous_start, previous_end)
         conn.close()

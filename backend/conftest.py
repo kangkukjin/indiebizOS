@@ -23,12 +23,15 @@ def isolated_episode_store(tmp_path, monkeypatch):
     path = tmp_path.parent / "_episode_stores" / (tmp_path.name + ".db")
     path.parent.mkdir(exist_ok=True)
 
-    def connect():
-        conn = sqlite3.connect(str(path), timeout=10)
+    member_path = path.with_name(path.stem + "_member.db")   # 회원 원장(2026-12-10 분리)도 격리
+
+    def connect(p=path):
+        conn = sqlite3.connect(str(p), timeout=10)
         conn.row_factory = sqlite3.Row
         return conn
 
-    monkeypatch.setattr(episode_logger, "_get_db", connect)
+    monkeypatch.setattr(episode_logger, "_get_db", lambda: connect(path))
+    monkeypatch.setattr(episode_logger, "_member_db", lambda: connect(member_path))
     episode_logger._ensure_episode_tables()
     return path
 

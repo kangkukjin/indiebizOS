@@ -159,6 +159,12 @@ def _arm_resweep(delay_s: float):
 
 
 def _sweep_orphan_episodes(announce_idle: bool = True):
+    """본체·회원 두 원장에서 주인이 죽은 미종료 행을 닫는다(2026-12-10 원장 분리)."""
+    for member in (False, True):
+        _sweep_orphans_in(member, announce_idle)
+
+
+def _sweep_orphans_in(member: bool, announce_idle: bool = True):
     """남아 있는 미종료 행 중 **주인이 죽은 것만** 닫는다.
 
     ★ended_at NULL 은 '이 턴은 끝을 못 봤다'는 정직한 신호지만, 죽은 뒤에는 그걸 닫을
@@ -169,7 +175,7 @@ def _sweep_orphan_episodes(announce_idle: bool = True):
     total_ms 는 NULL 로 남긴다 — 정상 종료(측정값 있음)와 회수(측정 불가)를 구별하는 표식.
     """
     try:
-        conn = _EL()._get_db()
+        conn = _EL()._db_for(member=member)
         now = datetime.now().isoformat()
         rows = conn.execute(
             "SELECT id, owner FROM episode_log WHERE ended_at IS NULL").fetchall()
@@ -223,12 +229,27 @@ def close_cut_episodes(ids, reason: str, db_path: str = None) -> int:
     다른 프로세스(재기동 제어자)가 부른다 — 이 프로세스의 _live 집합은 건드릴 것이
     없다. 이미 닫힌 행은 건너뛴다(WHERE ended_at IS NULL). 그 턴이 죽기 전에 스스로 END 를 쓰면
     _close_episode 의 UPDATE 가 본 로그로 덮는다 — 두 손이 같은 행에 써도 진실이 이긴다.
-    반환: 닫은 행 수."""
+    반환: 닫은 행 수.
+
+    회원 턴 번호(MEMBER_EPISODE_ID_BASE 이상)는 회원 원장에서 닫는다 — db_path 가 주어지면
+    그 곁의 member_episodes.db(2026-12-10 원장 분리)."""
     ids = [int(i) for i in (ids or []) if str(i).strip().lstrip("-").isdigit()]
-    if not ids:
-        return 0
+    member_ids = [i for i in ids if _EL().is_member_episode_id(i)]
+    ids = [i for i in ids if i not in member_ids]
+    n = 0
+    if member_ids:
+        member_path = (os.path.join(os.path.dirname(db_path), "member_episodes.db")
+                       if db_path else None)
+        n += _close_cut_in(member_ids, reason, member_path, member=True)
+    if ids:
+        n += _close_cut_in(ids, reason, db_path, member=False)
+    return n
+
+
+def _close_cut_in(ids, reason, db_path, member):
     try:
-        conn = sqlite3.connect(db_path, timeout=5) if db_path else _EL()._get_db()
+        conn = (sqlite3.connect(db_path, timeout=5) if db_path
+                else _EL()._db_for(member=member))
         now = datetime.now().isoformat()
         n = 0
         for eid in ids:

@@ -86,6 +86,7 @@ DECLARATIONS: List[tuple] = [
 
     # 기억·인지 상태
     ("data/world_pulse.db",         "World Pulse(pulse_db)",                     "state"),
+    ("data/member_episodes.db*",    "회원 턴의 에피소드 원장(episode_logger, 2026-12-10 분리)", "state"),
     ("data/system_ai_memory.db",    "시스템 AI 기억(system_ai_memory)",          "state"),
     ("data/forage_memory.db",       "포식 기억(forage_memory)",                  "state"),
     ("data/forage_boards.db",       "포식 부속(forage 계열)",                    "state"),

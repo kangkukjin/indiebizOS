@@ -22,6 +22,8 @@ write 의 path)를 뒷문장에 쓰려면 매번 한 번 돌려 눈으로 읽어
 fixture 가 없는(exempt) 액션은 합성 실행이 불가하므로 **실사용 원장**에서 수확한다 —
 `action_health.keys`(엔진이 성공 봉투마다 공짜로 적는 키 목록)를 `--from-health` 가 읽어
 fixture 관측이 없는 액션에 한해 `source: usage` 로 적는다(fixture 관측이 있으면 그것이 이긴다).
+★op 축(2026-12-10): 원장이 호출의 op 와 items 행의 열 이름도 적는다 — fixture 를 둘 수 없는 op(인자가 실제 자료를
+가리켜야 하는 read·search·detail 류)의 모양이 `node:action#op` 로 수확되어 카탈로그의 op 줄에 실린다.
 사용: .venv/bin/python scripts/ibl_shape_sweep.py [--only node:action] [--from-health]   (백엔드 8765 필요; --from-health 만이면 불필요)
 """
 import json, sys, time
@@ -94,7 +96,12 @@ def scalar_keys(env: dict, limit: int = 12) -> list:
 
 
 def harvest_from_health(shapes: dict, root: Path = ROOT) -> int:
-    """실사용 원장 action_health.keys → fixture 관측이 없는 액션의 ⟨키⟩ (source: usage). 반환=적은 수."""
+    """실사용 원장 action_health → fixture 관측이 없는 낱말·op 의 ⟨열⟩·⟨키⟩ (source: usage). 반환=적은 수.
+
+    원장의 keys 는 shape 가 items 면 행의 열 이름, 그 밖엔 봉투의 최상위 키다. op 열(2026-12-10)이 있는 줄은
+    `node:action#op` 로 적는다 — 기본 op 도 `#op` 키다(카탈로그의 액션 줄은 `node:action` 다음에 `#기본op` 를 읽는다).
+    op 를 적기 전의 줄은 어느 op 의 봉투인지 모르므로, 그 낱말에 op 가 적힌 줄이 하나라도 생기면 쓰지 않고
+    옛 합집합 항목(`node:action`, source usage)도 내린다."""
     import sqlite3
     db = root / "data" / "world_pulse.db"   # = datastore.pulse_db.CONSCIOUSNESS_DB_PATH
     if not db.exists():
@@ -107,19 +114,33 @@ def harvest_from_health(shapes: dict, root: Path = ROOT) -> int:
         # 시험·훈련 줄은 실사용이 아니다(pulse_db.ISOLATED_SOURCES) — 시험 대역의 가짜 반환이 관측이 되면 안 된다.
         from pulse_db import NOT_ISOLATED_SQL
         real = f" AND {NOT_ISOLATED_SQL}" if "source" in cols else ""
+        op_col = "op" if "op" in cols else "NULL"
         rows = conn.execute(
-            "SELECT node, action, keys, shape, timestamp FROM action_health "
+            f"SELECT node, action, keys, shape, timestamp, {op_col} FROM action_health "
             f"WHERE success=1 AND keys IS NOT NULL AND keys != ''{real} ORDER BY timestamp DESC").fetchall()
     except Exception:
         return 0
     from ibl_access import document_shape, load_nodes_raw
     nodes = load_nodes_raw().get("nodes", {})
+
+    def declared_ops(node, action):
+        spec = nodes.get(node, {}).get("actions", {}).get(action, {})
+        return ((spec.get("ops") or {}).get("values") or {}) if isinstance(spec, dict) else {}
+
+    with_op = {f"{node}:{action}" for node, action, _k, _s, _t, op in rows
+               if op and op in declared_ops(node, action)}
     merged = {}
-    for node, action, keys_json, shape, ts in rows:
-        key = f"{node}:{action}"
-        if document_shape(key, nodes):
-            shapes.pop(key, None)
+    for node, action, keys_json, shape, ts, op in rows:
+        base = f"{node}:{action}"
+        if document_shape(base, nodes):
+            shapes.pop(base, None)
             continue
+        if base in with_op:
+            if not op or op not in declared_ops(node, action):
+                continue  # op 를 적기 전의 줄 — 어느 op 의 봉투인지 모른다
+            key = f"{base}#{op}"
+        else:
+            key = base
         cur = shapes.get(key)
         if key not in merged and cur and cur.get("source", "fixture") == "fixture":
             continue  # fixture 관측이 정본
@@ -129,10 +150,10 @@ def harvest_from_health(shapes: dict, root: Path = ROOT) -> int:
             continue
         if not isinstance(keys, list) or not keys:
             continue
-        m = merged.setdefault(key, {"kind": "scalar" if shape not in ("items", "table") else shape,
-                                    "keys": [], "observed": str(ts)[:10], "rows": 0, "capped": False})
-        if m["rows"] >= HEALTH_ROWS:
-            continue
+        kind = "scalar" if shape not in ("items", "table") else shape
+        m = merged.setdefault(key, {"kind": kind, "keys": [], "observed": str(ts)[:10], "rows": 0, "capped": False})
+        if kind != m["kind"] or m["rows"] >= HEALTH_ROWS:
+            continue  # 행의 열과 봉투의 키를 한 목록에 섞지 않는다(가장 최근 줄의 모양이 정한다)
         m["rows"] += 1
         m["capped"] = m["capped"] or len(keys) >= HEALTH_ROW_KEYS
         m["keys"] += [str(k) for k in keys if str(k) not in m["keys"]]
@@ -141,7 +162,40 @@ def harvest_from_health(shapes: dict, root: Path = ROOT) -> int:
         more = max(0, len(m["keys"]) - MAX_KEYS) + (1 if m["capped"] else 0)
         shapes[key] = {"kind": m["kind"], "keys": m["keys"][:MAX_KEYS], "observed": m["observed"], "source": "usage",
                        **({"more": more} if more else {})}
+    for base in with_op:
+        if (shapes.get(base) or {}).get("source") == "usage":
+            shapes.pop(base)  # op 를 모르던 때의 합집합 — 이제 op 별 항목이 말한다
     return len(merged)
+
+
+def observed_key(key: str, code: str, nodes: dict) -> str:
+    """fixture 의 관측을 적을 키. 낱말 이름(`node:action`)으로 선언된 fixture 가 기본 op 가 아닌 op 를 부르면
+    그 관측은 `node:action#op` 의 것이다 — 낱말 이름으로 적으면 카탈로그의 액션 줄(기본 op 의 자리)이
+    다른 op 의 열을 말한다(2026-12-10: `self:notebook` 줄의 열이 list 의 것이라 read·ask 결과에 `.items` 를 붙였다)."""
+    import re
+    if "#" in key or "@" in key or ":" not in key:
+        return key
+    node, action = key.split(":", 1)
+    spec = nodes.get(node, {}).get("actions", {}).get(action, {})
+    ops = (spec.get("ops") or {}) if isinstance(spec, dict) else {}
+    values = ops.get("values") or {}
+    found = re.search(r"\[%s:%s\]\{[^}]*?\bop:\s*[\"']([A-Za-z_]+)[\"']" % (re.escape(node), re.escape(action)), code or "")
+    op = found.group(1) if found else None
+    return f"{key}#{op}" if op in values and op != ops.get("default") else key
+
+
+def rekey_op_fixtures(shapes: dict, fixtures: dict, nodes: dict) -> int:
+    """이미 적힌 fixture 관측 가운데 다른 op 의 것이 낱말 이름으로 적힌 항목을 제 op 키로 옮긴다(실행 없음). 반환=옮긴 수."""
+    moved = 0
+    for key, code in fixtures.items():
+        target = observed_key(key, code, nodes)
+        cur = shapes.get(key)
+        if target == key or not cur or cur.get("source", "fixture") != "fixture":
+            continue
+        shapes.setdefault(target, cur)
+        shapes.pop(key)
+        moved += 1
+    return moved
 
 
 def main():
@@ -168,6 +222,11 @@ def main():
             prev = {}
     shapes = dict(prev)
     ok = fail = skip = harvested = 0
+    from ibl_access import load_nodes_raw
+    nodes = load_nodes_raw().get("nodes", {})
+    moved = rekey_op_fixtures(shapes, fx["fixtures"], nodes)
+    if moved:
+        print(f"  다른 op 의 관측을 제 op 키로 옮김: {moved}건")
     if "--from-health" in sys.argv and "--only" not in sys.argv:
         harvested = harvest_from_health(shapes)
         print(f"  실사용 원장 수확: {harvested}건 (fixture 미관측 액션의 ⟨키⟩, source=usage)")
@@ -186,8 +245,9 @@ def main():
         if not kind or not keys:
             skip += 1
             continue
-        shapes[key] = {"kind": kind, "keys": keys, "observed": time.strftime("%Y-%m-%d"), "source": "fixture",
-                       **({"more": more} if more else {})}
+        shapes[observed_key(key, code, nodes)] = {
+            "kind": kind, "keys": keys, "observed": time.strftime("%Y-%m-%d"), "source": "fixture",
+            **({"more": more} if more else {})}
         ok += 1
         print(f"  ✓ {key}: {kind} {keys}")
     OUT.write_text(json.dumps({
@@ -198,7 +258,7 @@ def main():
         "shapes": shapes,
     }, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"\n관측 {ok} · 통화 아님 {skip} · 실패 {fail} → {OUT} (총 {len(shapes)})")
-    return 1 if fail or not (ok or harvested) else 0
+    return 1 if fail or not (ok or harvested or moved) else 0
 
 
 def rekey_observations(shapes, mapping):

@@ -276,6 +276,7 @@ python scripts/build_ibl_nodes.py --check    # 실패 시 비0 종료
 ```
 
   카탈로그 줄은 `⟨열: 아파트명·법정동·… | source=naver: title·name·price | …⟩` 이 된다(라벨 없는 앞자리=기본값의 열). 선언 후 `.venv/bin/python scripts/ibl_shape_sweep.py --only <node:action>` 로 한 번 관측한다(주간 순찰이 이후 재관측). **변이는 일일 건강검진 밖이다** — `ibl_fixtures.json` 의 `shape_variants` 섹션에 파생되고 주간 관측·정직성 스윕만 돌린다(외부 API 를 매일 더 두드리지 않게, 0행=경보 G). 읽기·items/table 액션만, 라벨의 param 을 코드가 실제로 골라야 한다. ★스키마 `source` enum 이 둘 이상이면 **원천마다 변이 한 줄 필수**(79회차 — 둘 다 `--check` 강제).
+- **op 마다 다른 반환 모양은 실사용이 채운다**(2026-12-10). fixture 를 둘 수 없는 op(인자가 실제 자료를 가리켜야 하는 read·detail 류)는 실행 원장(`action_health` 의 `op`·`keys`)에서 주간 수확이 `node:action#op` 로 적어 카탈로그의 op 줄에 `⟨열⟩`·`⟨키⟩` 로 싣는다 — 손으로 적지 않는다. `columns_from: data` 낱말은 행의 열이 사용자 자료라 수확하지 않고, 관측 열을 액션 줄이 아니라 그 op 줄에 싣는다.
 - **검증**: `python scripts/ibl_health_check.py` 로 자기 액션이 **GREEN** 인지 확인. RED 면 통화 계약 위반 — 고치기 전엔 미완성. 자세히 `docs/IBL_MAINTENANCE_MANUAL.md`.
 
 ---

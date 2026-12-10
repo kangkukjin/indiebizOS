@@ -172,6 +172,10 @@ def _ensure_action_health_cols(conn):
             # 없는(exempt) 스칼라·효과 액션의 반환 모양을 실사용에서 공짜로 적어, 주간 shape
             # 스윕(--from-health)이 카탈로그 ⟨키: …⟩ 로 올린다 — "면제는 측정 면제가 아니다".
             conn.execute("ALTER TABLE action_health ADD COLUMN keys TEXT")
+        if "op" not in cols:
+            # op = 그 호출의 op(2026-12-10). 반환 모양은 op 마다 다른데 원장은 낱말까지만 적어, 수확이
+            # 어느 op 의 봉투인지 몰라 op 줄의 ⟨열⟩·⟨키⟩ 를 채우지 못했다(낱말·op 579쌍 중 394쌍 무관측).
+            conn.execute("ALTER TABLE action_health ADD COLUMN op TEXT")
         _AH_COLS_ENSURED = True
     except Exception:
         pass  # 마이그레이션 실패 시 아래 INSERT 가 구 스키마 폴백으로 감
@@ -230,8 +234,10 @@ NOT_ISOLATED_SQL = "COALESCE(source, 'usage') NOT IN ('test', 'training')"
 
 def record_action_health(node: str, action: str, success: bool, response_ms: int = None,
                          source: str = "usage", channel: str = None, error: str = None,
-                         shape: str = None, n_items: int = None, keys: list = None):
-    """액션 실행 결과를 action_health 테이블에 기록 — 경량, 실패 시 무시"""
+                         shape: str = None, n_items: int = None, keys: list = None, op: str = None):
+    """액션 실행 결과를 action_health 테이블에 기록 — 경량, 실패 시 무시.
+
+    keys = shape 가 items 면 행의 열 이름, 그 밖엔 봉투의 최상위 키. op = 선언된 op 일 때만."""
     if source == "usage" and _in_test_process():
         source = "test"   # 시험의 의도된 실패를 실사용 통계에서 격리 (B18-1)
     elif source == "usage":
@@ -250,10 +256,11 @@ def record_action_health(node: str, action: str, success: bool, response_ms: int
                 keys_json = None
         try:
             conn.execute(
-                "INSERT INTO action_health (node, action, success, response_ms, source, timestamp, channel, error, shape, n_items, keys) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO action_health (node, action, success, response_ms, source, timestamp, channel, error, shape, n_items, keys, op) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (node, action, 1 if success else 0, response_ms, source,
-                 datetime.now().isoformat(), channel, err, shape, n_items, keys_json)
+                 datetime.now().isoformat(), channel, err, shape, n_items, keys_json,
+                 op if isinstance(op, str) and op else None)
             )
         except sqlite3.OperationalError:
             # 구 스키마 폴백 (마이그레이션 실패 시에도 기록 자체는 산다)

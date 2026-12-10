@@ -925,19 +925,40 @@ def _execute_ibl_impl(tool_input: dict, project_path: str, agent_id: str = None)
                     # keys: 통화가 아닌 성공 봉투(효과·스칼라·message)의 키 — fixture 없는
                     # 액션의 ⟨키⟩ 를 실사용에서 수확(2026-09-06 F55-1, shape 스윕 --from-health).
                     _keys = None
-                    if (_action_success and isinstance(_obj, dict) and _shape not in ("items", "error")
-                            and (action_config.get("callable_contract", {}).get("adapter", {}).get("protocol")
-                                 != "document-value/1")):
+                    _document = (action_config.get("callable_contract", {}).get("adapter", {}).get("protocol")
+                                 == "document-value/1")
+                    if _action_success and not _document and _shape == "items":
+                        # 행의 열 이름(2026-12-10) — fixture 없는 op 의 ⟨열⟩ 을 실사용에서 수확한다.
+                        # 열을 데이터가 정하는 낱말(columns_from: data — 원장·시트·스크립트 결과)은 적지 않는다:
+                        # 그 이름은 사용자 자료이고 호출마다 달라 낱말의 모양이 아니다.
+                        if action_config.get("columns_from") != "data" and isinstance(_items, list):
+                            _row_keys = []
+                            for _row in _items[:5]:
+                                if isinstance(_row, dict):
+                                    _row_keys += [k for k in _row if isinstance(k, str)
+                                                  and not k.startswith("_") and k not in _row_keys]
+                            _keys = _row_keys[:16] or None
+                    elif _action_success and not _document and isinstance(_obj, dict) and _shape != "error":
                         _keys = [str(k) for k in _obj.keys()
                                  if isinstance(k, str) and not k.startswith("_") and k != "success"][:16]
                 else:
                     _shape, _n_items, _keys = None, None, None
             except Exception:
                 _shape, _n_items, _keys = None, None, None
+            # 반환 모양은 op 마다 다르다 — 선언된 op 일 때만 적는다(생략이면 기본 op).
+            _op = None
+            try:
+                _op_spec = action_config.get("ops") if isinstance(action_config, dict) else None
+                if isinstance(_op_spec, dict) and _op_spec.get("values"):
+                    _cand = (params.get("op") if isinstance(params, dict) else None) or _op_spec.get("default")
+                    if isinstance(_cand, str) and _cand in _op_spec["values"]:
+                        _op = _cand
+            except Exception:
+                _op = None
             record_action_health(node, action, _action_success, _action_ms, source=_src,
                                  channel=get_call_channel(),
                                  error=(None if _action_success else _action_err),
-                                 shape=_shape, n_items=_n_items, keys=_keys)
+                                 shape=_shape, n_items=_n_items, keys=_keys, op=_op)
         except Exception:
             pass
 
@@ -991,7 +1012,9 @@ def execute_ibl(tool_input: dict, project_path: str, agent_id: str = None) -> An
             criteria, result, tool_input, node, action, project_path, agent_id,
             rerun=lambda ti: public_result(_execute_ibl_impl(ti, project_path, agent_id),
                                            producer=f"{node}:{action}"))
-    return result
+    # 회원 주체: 허브에서 돈 낱말의 결과에서 주인의 키 값·허브 경로를 가린 뒤 돌려준다(주인 주체에는 무영향).
+    from member_profile import scrub_hub_result
+    return scrub_hub_result(str(node), str(action), tool_input.get("params"), result)
 
 
 # === 후처리 시스템 (Postprocessing) ===

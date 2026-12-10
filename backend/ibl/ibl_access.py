@@ -109,6 +109,8 @@ CATALOG_LEGEND = (
     "설명 없는 .op 는 이름 그대로의 동작). ⟨열: a·b⟩ = 실측 반환 열 이름 — 뒤에 붙일 "
     "filter/sort/select/compute 의 필드명은 이걸 쓴다. ⟨열: a·b | source=x: c·d⟩ 처럼 "
     "'|' 로 갈린 것은 그 파라미터에 따라 열이 달라진다는 뜻(앞자리=기본값의 열). "
+    "'x=y: +c·d' = 그 변이는 기본 열에 c·d 가 더 붙는다. 끝의 … = 열이 더 있다(전체는 describe). "
+    "'→ 타입' 은 선언된 결과 타입이고 그 뒤 ⟨열⟩ 이 행의 필드 이름이다. "
     "⟨인자: a·b·(c)⟩ = 실측 입력 인자 이름(교재·실행에서 실제 쓰인 키) — 호출의 {…} 키는 "
     "이걸 쓴다; 괄호 없음 = 거의 항상 함께 오는 인자, (괄호) = 가끔 쓰는 선택 인자. "
     "⟨동반: >>a·&b⟩ = 교재·실행에서 그 낱말 **뒤에 실제로 이어진** 낱말(관측 상위 2, "
@@ -194,28 +196,63 @@ def _variant_shapes(qualified: str) -> list:
     return out
 
 
-def _shape_suffix(qualified: str, op: str = None, ops: dict = None) -> str:
+def _shown_keys(keys: list, more=None) -> str:
+    """표시 폭(8)까지의 열 — 잘랐으면 끝에 … 를 붙인다. 표시가 없으면 잘린 목록이 전체로 읽혀
+    모델이 9번째 뒤의 열을 '없는 열'로 여기거나 지어낸다(2026-12-10)."""
+    return "·".join(keys[:8]) + ("…" if len(keys) > 8 or more else "")
+
+
+def _variant_part(label: str, keys: list, base: list) -> str:
+    """변이 한 칸. 기본 열을 다 가진 변이는 더해지는 열만 `+a·b` 로 적고, 더해지는 것이 없으면 적지 않는다 —
+    앞 8칸이 같은 변이를 통째로 되풀이하면 그 변이를 가르는 열(9번째 뒤)이 폭에 가려 보이지 않는다."""
+    if base and all(k in keys for k in base):
+        extra = [k for k in keys if k not in base]
+        return f"{label}: +" + _shown_keys(extra) if extra else ""
+    return f"{label}: " + _shown_keys(keys)
+
+
+def _base_shape(shapes: dict, qualified: str, default):
+    """액션 줄(기본 op 의 자리)의 관측. 기본 op 를 짚은 관측이 있으면 op 를 모르는 실사용 합집합보다 그것이 먼저다."""
+    ent = shapes.get(qualified)
+    named = shapes.get(f"{qualified}#{default}") if default else None
+    return named if named and (not ent or ent.get("source") == "usage") else ent
+
+
+def _shape_suffix(qualified: str, op: str = None, ops: dict = None, skip_scalar: bool = False,
+                  own: bool = False) -> str:
     """'⟨열: a·b·c⟩' — 액션 줄엔 기본 op(또는 op 없는 fixture)의 열, op 줄엔 그 op 의 열(액션 열과 다를 때만).
 
     변이가 선언된 액션은 '⟨열: 기본열 | source=naver: 열…⟩' 로 병기한다(F20-1).
-    라벨 없는 앞자리 = 기본값의 열."""
+    라벨 없는 앞자리 = 기본값의 열. skip_scalar = 선언 계약이 봉투 필드를 이미 이름으로 적은 낱말 —
+    같은 이름을 ⟨키⟩ 로 되풀이하지 않는다(행의 ⟨열⟩ 은 선언이 말하지 못하므로 그대로 붙인다).
+    own = 열을 데이터가 정하는 낱말(columns_from: data)의 op 줄 — 액션 줄이 열을 말하지 않으므로
+    기본 op 도 제 줄에 제 열을 적는다."""
     shapes = _return_shapes()
     if not shapes:
         return ""
     variants = []
+    default = (ops or {}).get("default") if isinstance(ops, dict) else None
     if op is None:
-        default = (ops or {}).get("default") if isinstance(ops, dict) else None
-        ent = shapes.get(qualified) or (shapes.get(f"{qualified}#{default}") if default else None)
+        ent = _base_shape(shapes, qualified, default)
         variants = _variant_shapes(qualified)
+    elif own:
+        ent = shapes.get(f"{qualified}#{op}")
+        if not ent and op == default:
+            # op 없이 부른 fixture 는 기본 op 의 관측이다. 실사용 합집합(source usage)은 어느 op 의 봉투인지 모른다.
+            ent = shapes.get(qualified)
+            if ent and ent.get("source") == "usage":
+                ent = None
     else:
         ent = shapes.get(f"{qualified}#{op}")
-        base = shapes.get(qualified) or shapes.get(f"{qualified}#{(ops or {}).get('default')}")
+        base = _base_shape(shapes, qualified, default)
         if ent and base and ent.get("keys") == base.get("keys"):
             return ""
     if not ent or not ent.get("keys"):
         return ""
-    parts = ["·".join(ent["keys"][:8])]
-    parts += [f"{label}: " + "·".join(keys[:8]) for label, keys in variants]
+    if skip_scalar and ent.get("kind") not in (None, "items", "table"):
+        return ""
+    parts = [_shown_keys(ent["keys"], ent.get("more"))]
+    parts += [part for part in (_variant_part(label, keys, ent["keys"]) for label, keys in variants) if part]
     # ⟨열⟩=통화(items/table)의 열, ⟨키⟩=통화가 아닌 봉투(효과·스칼라)의 필드 — `$변수.키` 로 읽는 자리
     # (2026-09-06 F55-1). 라벨이 갈려야 모델이 ⟨키⟩를 >> 변환자의 열로 오독하지 않는다.
     label = "열" if ent.get("kind") in (None, "items", "table") else "키"
@@ -347,23 +384,44 @@ def render_action_line(node_name: str, action_name: str, action_config, indent: 
         return f"{indent}{qualified}{dormant_suffix}"
 
     desc = action_config.get("description", "")
+    ops = action_config.get("ops")
+    # 열을 데이터가 정하는 낱말(원장·시트·스크립트 결과)의 관측 열은 그 op 의 것이다 — 액션 줄에 실으면
+    # 다른 op 의 결과도 그 열을 가진 것으로 읽힌다(`self:script` 줄의 list 열이 run 결과로 읽힘).
+    data_columns = (action_config.get("columns_from") == "data"
+                    and isinstance(ops, dict) and bool(ops.get("values")))
     contract = action_config.get("callable_contract")
     if contract:
         import json
         required = contract.get("required", list(contract["params"]))
         params = "·".join(k if k in required else f"({k})" for k in contract["params"])
         result = json.dumps(contract["result"], ensure_ascii=False)
-        return (f"{indent}{qualified} :: {desc} ⟨인자: {params}⟩ → {result}"
-                f" (정확한 타입·콜백은 describe){dormant_suffix}")
-    ops = action_config.get("ops")
+        # 선언 타입은 `List<Record>`·`Record` 까지만 말하고 필드 이름은 말하지 않는다. 계약을 가진 낱말은
+        # 이 줄에서 관측 열·op 줄이 빠져 있었다 — 가장 많이 쓰이는 낱말(crawl·search·script)의 결과 모양이
+        # 지도에 없어 뒷문장의 필드를 추측했다(2026-12-10, 한 달 모양 추측 실패 176건 중 59건).
+        named = isinstance(contract["result"], dict)
+        head = "" if data_columns else _shape_suffix(qualified, None, ops, skip_scalar=named)
+        lines = [f"{indent}{qualified} :: {desc} ⟨인자: {params}⟩ → {result}{head}"
+                 f" (정확한 타입·콜백은 describe){_partner_suffix(qualified)}{dormant_suffix}"]
+        if isinstance(ops, dict) and ops.get("values"):
+            default = ops.get("default")
+            for op_name, op_desc in ops["values"].items():
+                star = "*" if op_name == default else ""
+                sfx = _shape_suffix(qualified, op_name, ops, skip_scalar=named, own=data_columns)
+                if _op_desc_suppressible(op_name, op_desc) and not sfx:
+                    lines.append(f"{indent}  .{op_name}{star}")
+                else:
+                    lines.append(f"{indent}  .{op_name}{star} {op_desc}{sfx}")
+        return "\n".join(lines)
 
     lines = [f"{indent}{qualified} :: {desc}{_param_suffix(qualified)}"
-             f"{_shape_suffix(qualified, None, ops)}{_partner_suffix(qualified)}{dormant_suffix}"]
+             f"{'' if data_columns else _shape_suffix(qualified, None, ops)}"
+             f"{_partner_suffix(qualified)}{dormant_suffix}"]
     if isinstance(ops, dict) and ops.get("values"):
         default = ops.get("default")
         for op_name, op_desc in (ops.get("values") or {}).items():
             star = "*" if op_name == default else ""
-            sfx = _param_suffix(qualified, op_name) + _shape_suffix(qualified, op_name, ops)
+            sfx = (_param_suffix(qualified, op_name)
+                   + _shape_suffix(qualified, op_name, ops, own=data_columns))
             if _op_desc_suppressible(op_name, op_desc) and not sfx:
                 lines.append(f"{indent}  .{op_name}{star}")
             else:

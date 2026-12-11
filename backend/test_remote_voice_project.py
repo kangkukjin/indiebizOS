@@ -62,13 +62,18 @@ def test_remote_voice_moves_to_a_fresh_voice_project_session():
             page.evaluate('apPickSystem()')
             voice = page.locator('#apVoice')
             expect(voice).to_be_visible(timeout=15000)
+            page.wait_for_function("performance.getEntriesByType('resource').some(r => new URL(r.name).pathname === '/chat-sessions/sample/voice-config')")
+            assert [path for _, path, _ in calls if '/voice' in path] == ['/chat-sessions/sample/voice-config']
+            # A repeated snapshot of the same chat shouldn't start another lookup.
+            page.evaluate("apSessionSnapshot(apSessionContext, apSessionContext.id)")
+            assert sum(path == '/chat-sessions/sample/voice-config' for _, path, _ in calls) == 1
             voice.click()
             expect(page.locator('#apTitle')).to_have_text('대화 · 음성대화')
             page.wait_for_function("() => apSessionContext && apSessionContext.id === 'room1' && apSessionContext.loaded")
             expect(page.locator('#apVoiceNotice')).to_have_text('시험에서는 음성 연결을 열지 않습니다.', timeout=15000)
             config = next(q for m, path, q in calls if path == '/chat-sessions/room1/voice-config')
             assert config['target'] == ['agent'] and config['project_id'] == ['대화'] and config['agent_id'] == ['agent_001']
-            assert not any(path.startswith('/chat-sessions/sample/voice') for _, path, _ in calls)
+            assert [path for _, path, _ in calls if path.startswith('/chat-sessions/sample/voice')] == ['/chat-sessions/sample/voice-config']
             # 끊긴 뒤 다시 시작하면 또 새 세션
             voice.click()
             page.wait_for_function("() => apSessionContext && apSessionContext.id === 'room2'")

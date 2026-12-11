@@ -53,6 +53,11 @@ async function apSessionSnapshot(s,id,before){
  s.messages=[...rows.values()].sort((a,b)=>Number(a.id)-Number(b.id));
  if(before||!s.loaded)s.older=Boolean(d.has_older);
  if(!before){s.snapshot=d;s.running=d.turn?.state==='running'}
+ // Prepare the hub's model list once when the voice button first becomes available.
+ // The click still checks the current config in its own new voice session.
+ if(!s.loaded&&!IS_PHONE&&!apVoiceOpening){
+  void apSessionRequest(s,'/'+encodeURIComponent(id)+'/voice-config').catch(()=>{});
+ }
  s.loaded=true;apRenderSessionMessages(s,Boolean(before));apSessionControls(s);
 }
 async function apSelectSession(id,preserveDraft=false){

@@ -507,7 +507,7 @@ async function voiceRequest(path, method, body = {}) {
     if (path === '/steer') return {accepted:false, after_turn:true};
     if (path === '/cancel') return await call('/m/talk/cancel', {key, turn_id:body.turn_id || ''});
     if (path === '/messages') {
-      const result = await call('/m/talk/messages', {key, conversation, message:body.message, request_id:body.request_id});
+      const result = await call('/m/talk/messages', {key, conversation, message:body.message, request_id:body.request_id, ...(body.memory ? {memory:body.memory} : {})});
       working(result.turn_id);
       void follow(result.turn_id);
       return result;

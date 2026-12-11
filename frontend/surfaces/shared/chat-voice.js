@@ -46,13 +46,13 @@ function createChatVoice(request, changed, observer = {}) {
     say(id, '작업 상태: ' + (states[status.state] || status.state) +
       (chars.length ? '. 방금 받은 자료의 확인된 핵심만 한 문장으로 알려주세요.' : '. 추가로 확인한 결과는 없습니다.'));
   }
-  async function submit(id, message) {
-    const result = await request('/messages','POST',{message,request_id:'voice-'+id});
+  async function submit(id, message, memory) {
+    const result = await request('/messages','POST',{message,request_id:'voice-'+id,...(memory ? {memory} : {})});
     watching.set(result.turn_id,id);
     data(id,'에이전트가 작업을 접수했다. 실행 결과는 아직 없다.');
   }
-  function enqueue(id, message) {
-    queued.push({id, message}); busy();
+  function enqueue(id, message, memory) {
+    queued.push({id, message, memory}); busy();
     data(id,'지금 실행 중인 작업이 끝나면 이 요청을 이어서 에이전트에게 맡긴다. 아직 접수 전이고 결과도 없다.');
   }
   async function poll() {
@@ -70,7 +70,7 @@ function createChatVoice(request, changed, observer = {}) {
       if (closed) return;
       if (state.state !== 'running') {
         const next = queued.shift();
-        await submit(next.id, next.message);
+        await submit(next.id, next.message, next.memory);
         busy();
       }
     }
@@ -139,8 +139,8 @@ function createChatVoice(request, changed, observer = {}) {
     if (decision.kind === 'clarify') { say(id, Array.from(decision.message).slice(0,100).join('')); return; }
     // 끝난 작업에 대한 정정은 새 요청이다. 실행 중이면 끝나는 대로 이어서 맡긴다 — 어느 쪽도 버리지 않는다.
     if (decision.kind === 'new' || (decision.kind === 'steer' && !turn)) {
-      if (turn || queued.length) enqueue(id, decision.message);
-      else await submit(id, decision.message);
+      if (turn || queued.length) enqueue(id, decision.message, decision.memory);
+      else await submit(id, decision.message, decision.memory);
     } else if (!turn) {
       say(id,'중단할 실행 중인 작업이 없습니다.');
     } else if (decision.kind === 'steer') {

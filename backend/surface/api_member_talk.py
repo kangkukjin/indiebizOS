@@ -192,6 +192,7 @@ class Photo(BaseModel):
 
 
 class Message(Keyed):
+    memory: Literal["read", "write"] | None = None
     conversation: str = Field(pattern=_ID)
     message: str = Field(min_length=1, max_length=8000)
     request_id: str = Field(pattern=_ID)
@@ -240,7 +241,7 @@ def messages(req: Message):
     note, images = _attached(rec, member_id, req)
     try:
         result = member_talk.submit(rec, member_id, level, req.conversation, req.message + note, req.request_id,
-                                    images=images)
+                                    images=images, **({"voice_memory": req.memory} if req.memory and not note else {}))
     except member_talk.Refused as exc:
         _trace(rec, f"요청 거절: {exc} — {req.message[:80]!r}")
         raise HTTPException(409, str(exc)) from exc

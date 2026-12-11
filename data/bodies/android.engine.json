@@ -201,6 +201,7 @@
     "cognition/turn_scope",
     "cognition/unified_distill",
     "cognition/vocab_crystallization",
+    "cognition/voice_memory",
     "cognition/weekly_audits",
     "cognition/world_pulse",
     "cognition/world_pulse_collectors",
@@ -649,8 +650,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 638,
-    "engine": 609,
+    "total": 639,
+    "engine": 610,
     "blocklist": 29
   }
 }

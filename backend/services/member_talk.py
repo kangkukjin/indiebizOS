@@ -27,7 +27,7 @@ def _sweep():
             del TURNS[turn_id]
 
 
-def submit(rec, member_id, level, conversation, message, request_id, images=None):
+def submit(rec, member_id, level, conversation, message, request_id, images=None, voice_memory=False):
     """한 요청을 맡긴다. 같은 request_id 의 재전송은 같은 턴으로 돌아간다."""
     device = rec["device_id"]
     with LOCK:
@@ -44,11 +44,11 @@ def submit(rec, member_id, level, conversation, message, request_id, images=None
                "started": time.monotonic(), "finished": None}
         TURNS[row["id"]] = row
     context = contextvars.copy_context()   # 회원 주체가 턴 스레드까지 이어진다
-    threading.Thread(target=lambda: context.run(_run, row, rec, member_id, level, message, images), daemon=True).start()
+    threading.Thread(target=lambda: context.run(_run, row, rec, member_id, level, message, images, voice_memory), daemon=True).start()
     return {"turn_id": row["id"], "state": "running"}
 
 
-def _run(row, rec, member_id, level, message, images=None):
+def _run(row, rec, member_id, level, message, images=None, voice_memory=False):
     from member_session import MemberSessionManager
 
     def event(value):
@@ -57,7 +57,7 @@ def _run(row, rec, member_id, level, message, images=None):
     try:
         result = MemberSessionManager.instance().turn(
             member_id, rec["device_id"], level, rec.get("alias", ""), message,
-            local_task_id=row["conversation"], on_event=event, **({"images": images} if images else {}))
+            local_task_id=row["conversation"], on_event=event, **({"voice_memory": voice_memory} if voice_memory else {}), **({"images": images} if images else {}))
     except Exception as exc:
         import traceback
         print(f"[회원대화] 턴 실행 예외 turn={row['id']} {type(exc).__name__}: {exc}\n{traceback.format_exc()}")

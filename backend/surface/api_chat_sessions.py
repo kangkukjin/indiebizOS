@@ -30,6 +30,7 @@ class Change(Target):
 
 
 class Message(Target):
+    memory: Literal["read", "write"] | None = None
     message: str = Field(min_length=1, max_length=200000)
     images: list = Field(default_factory=list, max_length=20)
     documents: list = Field(default_factory=list, max_length=20)
@@ -83,7 +84,7 @@ async def send(sid: str, req: Message):
         if req.request_id:
             import hashlib
             import json
-            digest = hashlib.sha256(json.dumps(req.model_dump(exclude={"request_id"}), ensure_ascii=False,
+            digest = hashlib.sha256(json.dumps(req.model_dump(exclude={"request_id"} if req.memory else {"request_id", "memory"}), ensure_ascii=False,
                                                sort_keys=True, default=str).encode()).hexdigest()
         binding, fresh = store.begin_request(sid, req.request_id, digest)
     except ValueError as exc:

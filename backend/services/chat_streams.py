@@ -580,12 +580,24 @@ async def handle_chat_message_stream(client_id: str, data: dict):
                 # 중단이 도는 턴의 도구 루프에 원리적으로 닿지 않았다(UI 만 멈춘 척).
                 # ★runner.cancel_event 재사용 금지: 그건 상주 폴링 루프 전체를 끝내는
                 # 신호(에이전트 정지)라 턴 취소로 쓰면 다음 턴 즉사+폴링 사망.
-                for event in runner.cognitive_stream(
-                    message, history,
-                    images=images, action_hint=action_hint, agent_name=agent_name,
-                    cancel_check=lambda: is_cancelled(client_id),
-                    utterance_author=utterance_author,
-                ):
+                short_result = None
+                if (data.get("memory") in ("read", "write") and utterance_author == "owner"
+                        and not (images or data.get("documents") or action_hint or data.get("panel_action"))):
+                    import voice_memory
+                    import voice_project
+                    if project_id == voice_project.PROJECT:
+                        short_result = voice_memory.attempt(voice_memory.owner, data["memory"], message, project_path,
+                                                            agent_id, task_id, history, lambda: is_cancelled(client_id))
+                if short_result is None:
+                    stream = runner.cognitive_stream(
+                        message, history, images=images, action_hint=action_hint, agent_name=agent_name,
+                        cancel_check=lambda: is_cancelled(client_id), utterance_author=utterance_author)
+                elif short_result.get("error"):
+                    stream = ({"type": "error", "content": short_result["error"]},)
+                else:
+                    stream = ({"type": "text", "content": short_result["final"]},
+                              {"type": "final", "content": short_result["final"]})
+                for event in stream:
                     # 중단 즉시 탈출 (5라운드 감사 (A) — sysai 워커와 대칭): cancel_check 는
                     # 도구 경계에서만 잡히므로, 긴 텍스트 스트리밍 중에도 여기서 끊는다.
                     if is_cancelled(client_id):

@@ -67,7 +67,8 @@ class MemberRunner(AgentRunner):
             self.ai._provider.agent_id = self.ai.agent_id
             self._record_model('execution', self.ai.provider_name, self.ai.model)
 
-    def _record_model(self, role, provider, model):
+    @staticmethod
+    def _record_model(role, provider, model):
         import member_runtime
         state = member_runtime.current()
         if state is not None:
@@ -76,13 +77,17 @@ class MemberRunner(AgentRunner):
                 state['models'].append(item)
 
     def _role_provider(self, role):
+        return self.member_role_provider(role, self.project_path)
+
+    @classmethod
+    def member_role_provider(cls, role, project_path):
         from model_resolver import resolve
         from providers import create_initialized_provider
         import principal
         descriptor = resolve(role)
-        self._record_model(role, descriptor['provider'], descriptor['model'])
+        cls._record_model(role, descriptor['provider'], descriptor['model'])
         return create_initialized_provider(descriptor['provider'], api_key=descriptor.get('api_key', ''),
-            model=descriptor['model'], system_prompt='', project_path=str(self.project_path),
+            model=descriptor['model'], system_prompt='', project_path=str(project_path),
             agent_id=principal.current().key(), isolated_session=True, no_tools=True,
             disable_thinking=role in ("classify", "background"))
 

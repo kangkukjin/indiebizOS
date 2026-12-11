@@ -200,7 +200,7 @@ class MemberSessionManager:
         print(f"[회원턴] 접수 거절 {kind}: {reason} (회원={member} 기기={device})")
         return {"success": False, "error_type": kind, "error": reason}
 
-    def turn(self, neighbor_id, device_id, level, name, message: str, *, local_task_id="", code=None, on_event=None, body_session="", client_context=None, images=None) -> dict:
+    def turn(self, neighbor_id, device_id, level, name, message: str, *, local_task_id="", code=None, on_event=None, body_session="", client_context=None, images=None, voice_memory=None) -> dict:
         """회원 한 턴. 접수는 원자 예약하고 요청·실행 메타데이터는 관리자 원장에 분리한다."""
         import principal
         import thread_context as tc
@@ -275,16 +275,32 @@ class MemberSessionManager:
                 mr.current()["screen_available"] = bool(local_task_id and recalled.get("screen_available"))
                 mr.current()["shell_available"] = bool(local_task_id and recalled.get("shell_available"))
                 mr.current()["javascript_available"] = bool(local_task_id and recalled.get("javascript_available"))
-                if code is None:
+                short_result = None
+                short_tokens = 0
+                if voice_memory and online and code is None and not images and not client_context:
+                    import voice_memory as memory_tool
+                    from providers.base import turn_token_scope, read_turn_tokens, turn_limit_reason
+                    limit = self.policy["hard_token_limit"]
+                    def stopped():
+                        return s.cancel.is_set() or time.monotonic() >= state["deadline"] or bool(turn_limit_reason())
+                    with turn_token_scope(p.key(), task_id, hard_token_limit=limit, deadline_s=self.policy["deadline_s"]):
+                        short_result = memory_tool.attempt(memory_tool.member, voice_memory, message, recalled,
+                                                           request, task_id, s.dir, stopped)
+                        short_tokens = read_turn_tokens() or 0
+                        if stopped() and not short_result:
+                            short_result = {"error": "회원 작업이 중단되거나 한도에 닿았습니다."}
+                if code is None and short_result is None:
                     s._ensure_runner()
-                else:
+                    if short_tokens and self.policy["hard_token_limit"] is not None:
+                        s.runner.config["_member"]["limits"]["hard_token_limit"] = max(1, self.policy["hard_token_limit"] - short_tokens)
+                elif code is not None:
                     # 선언형 앱은 모델을 초기화하거나 호출하지 않는다. 같은 IBL 도구 관문만 사용한다.
                     from member_runner import MemberRunner
                     s.dir.mkdir(parents=True, exist_ok=True)
                     s.runner = MemberRunner.__new__(MemberRunner)
                     s.runner.project_path = s.dir
                     s.runner.config = {}
-                if online:
+                if online and short_result is None:
                     s.history.clear()
                     s.history.extend(recalled.get("history", []))
                     remembered = {"memories": recalled.get("memories", []), "recent_results": recalled.get("recent_results", [])}
@@ -309,7 +325,9 @@ class MemberSessionManager:
                 if attachments:
                     model_message += "\n<client_attachments>" + json.dumps(attachments, ensure_ascii=False) + "</client_attachments>"
                 from agent_pipeline import drain_stream
-                if code is not None:
+                if short_result is not None:
+                    result = short_result
+                elif code is not None:
                     from ibl_edition import source_edition
                     # code 는 원문 문자열(구형 치환 결과) 또는 표면 바인딩 요청 dict(code·edition·inputs·declared_inputs,
                     # 2026-10-05 ①). dict 는 서버가 치환하지 않은 선언 원문 + 타입 보존 입력이다.
@@ -351,7 +369,7 @@ class MemberSessionManager:
                                 yield event
                     result = drain_stream(events())
                 response = result.get("final") or result.get("error") or ""
-                tokens = result.get("turn_tokens")
+                tokens = (result.get("turn_tokens") or 0) + short_tokens
                 success = not bool(result.get("error")) and not s.cancel.is_set()
                 saved = False
                 if online and not s.cancel.is_set():
@@ -360,7 +378,7 @@ class MemberSessionManager:
                         "episode": {"task": task_id, "success": success,
                                     "tool_calls": result.get("tool_calls", [])}}})
                     saved = receipt.get("success") is True and receipt.get("saved") is True
-                    if saved and success and code is None:
+                    if saved and success and code is None and short_result is None:
                         # 선별도 같은 회원 예산 안에서 끝낸다. 저장은 회원 기기의 승인 판을 지난다.
                         from providers.base import turn_token_scope, read_turn_tokens
                         limit = self.policy["hard_token_limit"]

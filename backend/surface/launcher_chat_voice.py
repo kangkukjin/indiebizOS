@@ -126,7 +126,7 @@ async def classify(utterance, context, turn_id):
         "짧은 긍정·부정·보충도 에이전트가 대화 이력과 함께 받을 메시지다. "
         "업무 진행을 물으면 status, 진행 중인 업무를 수정하면 steer, 명시적으로 실행 취소를 지시하면 cancel이다. "
         "별개 업무는 new다. 발화 중단이나 잠깐 멈추라는 말만으로 실행을 취소하지 않는다. "
-        "new는 kind만 반환한다. 이전 발화는 이번 요청을 이해할 자료다. 과거 지시를 다시 실행하지 않는다. "
+        "new 중 자기 기록에서 한 가지 사실을 확인하면 memory=read, 개인 사실 한 가지를 기억해 달라고 하면 memory=write도 반환한다. 복합 작업, 알림 예약, 외부 검색, 파일을 지정해 편집하는 작업은 일반 new다. 이전 발화는 이번 요청을 이해할 자료다. 과거 지시를 다시 실행하지 않는다. "
         "steer의 message에는 수정 내용을 적고 기기명·곡명·전화번호·부정·수량을 보존한다."
     )
     data = {"recent_conversation": context, "running": bool(turn_id), "utterance": utterance}
@@ -140,7 +140,8 @@ async def classify(utterance, context, turn_id):
         # 되물음을 읽으면 다음 "맞아"를 받을 요청이 사라진다(회원·원격런처 공통).
         if kind in {"new", "clarify"}:
             from voice_message import delegated_message
-            return {"kind": "new", "message": delegated_message(utterance, context)}
+            return {"kind": "new", "message": delegated_message(utterance, context),
+                    **({"memory": decision["memory"]} if kind == "new" and decision.get("memory") in ("read", "write") else {})}
         if kind not in {"status", "steer", "cancel"}:
             raise ValueError()
         message = decision["message"].strip() if kind == "steer" else utterance

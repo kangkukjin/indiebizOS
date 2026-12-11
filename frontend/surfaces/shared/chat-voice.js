@@ -317,6 +317,7 @@ function createChatVoice(request, changed, observer = {}) {
       if (!Context) throw Error('이 화면에서는 음성 재생을 쓸 수 없습니다.');
       input = new Context(); output = new Context();
       await Promise.all([input.resume(), output.resume()]);
+      if (closed) return;
       if (output.state !== 'running') throw Error('음성 재생이 차단되었습니다. 다시 시작해 주세요.');
       source = input.createMediaStreamSource(stream);
       sink = input.createGain(); sink.gain.value = 0; sink.connect(input.destination);
@@ -324,9 +325,11 @@ function createChatVoice(request, changed, observer = {}) {
         const code = 'class P extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor("indiebiz-pcm",P)';
         const url = URL.createObjectURL(new Blob([code], {type:'application/javascript'}));
         try { await input.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
+        if (closed) return;
         processor = new AudioWorkletNode(input, 'indiebiz-pcm');
         processor.port.onmessage = e => capture(e.data);
       } catch {
+        if (closed) return;
         // Hosts without AudioWorklet (or whose CSP refuses blob modules) fall back to the older processor.
         processor = input.createScriptProcessor(4096, 1, 1);
         processor.onaudioprocess = e => capture(new Float32Array(e.inputBuffer.getChannelData(0)));
@@ -359,9 +362,7 @@ function createChatVoice(request, changed, observer = {}) {
       },
       async open() {
         if (!window.WebSocket) throw Error('이 화면에서는 Gemini 음성 연결을 쓸 수 없습니다.');
-        await microphone();
-        if (closed) return;
-        const session = await request('/voice-token','POST',{});
+        const [, session] = await Promise.all([microphone(), request('/voice-token','POST',{})]);
         if (closed) return;
         ws = new WebSocket(session.url + '?access_token=' + encodeURIComponent(session.token));
         ws.binaryType = 'arraybuffer';
@@ -389,12 +390,19 @@ function createChatVoice(request, changed, observer = {}) {
       window.addEventListener('pagehide', leave);
       document.addEventListener('visibilitychange', visibility);
       // Older hubs and phones have no config route; they only speak OpenAI.
-      const config = await request('/voice-config','GET',{}).catch(() => ({}));
+      const configRequest = request('/voice-config','GET',{}).catch(() => ({}));
+      const microphoneRequest = navigator.mediaDevices.getUserMedia({audio:{
+        echoCancellation:true,noiseSuppression:true,autoGainControl:true
+      }}).then(media => {
+        if (closed) media.getTracks().forEach(track => track.stop());
+        else {
+          stream = media;
+          handshakeTimer = setTimeout(() => failed(Error('음성 연결 시간이 초과되었습니다.')),35000);
+        }
+      });
+      const [config] = await Promise.all([configRequest, microphoneRequest]);
       if (closed) return;
       transport = config.provider === 'gemini' ? geminiTransport() : openaiTransport();
-      stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
-      if (closed) {stream.getTracks().forEach(track => track.stop()); return;}
-      handshakeTimer = setTimeout(() => failed(Error('음성 연결 시간이 초과되었습니다.')),35000);
       await transport.open();
     } catch(error) {
       failed(error.name === 'NotAllowedError' ? Error('마이크 권한을 허용해 주세요.') : error);

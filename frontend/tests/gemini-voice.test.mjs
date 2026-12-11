@@ -7,7 +7,7 @@ const code = fs.readFileSync(new URL('../surfaces/shared/chat-voice.js', import.
   .split('/* --- ESM export')[0] + '\nthis.createChatVoice = createChatVoice;';
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-function setup({intent = utterance => ({kind:'new', message:utterance})} = {}) {
+function setup({config, mic, intent = utterance => ({kind:'new', message:utterance})} = {}) {
   let time = 0, serial = 0, socket, completed = false, rejectModule = true;
   let traceFails = false;
   const timers = new Map(), requests = [], sent = [], phases = [], played = [], tracks = [];
@@ -33,6 +33,7 @@ function setup({intent = utterance => ({kind:'new', message:utterance})} = {}) {
   const context = {window, WebSocket:Socket, crypto, TextDecoder, Blob, URL, btoa, atob, Date:{now:() => time},
     document:{hidden:false, addEventListener() {}, removeEventListener() {}},
     navigator:{mediaDevices:{getUserMedia:async () => {
+      if (mic) await mic;
       const track = {stopped:false, stop() { this.stopped = true; }}; tracks.push(track); return {getTracks:() => [track]};
     }}},
     setTimeout:(fn, ms) => { timers.set(++serial, {fn, at:time + ms}); return serial; }, clearTimeout:id => timers.delete(id)};
@@ -40,7 +41,7 @@ function setup({intent = utterance => ({kind:'new', message:utterance})} = {}) {
   const request = async (path, method, body) => {
     requests.push({path, method, body});
     if (path === '/voice-said' && traceFails) throw Error('HTTP 404');
-    if (path === '/voice-config') return {provider:'gemini'};
+    if (path === '/voice-config') return config || {provider:'gemini'};
     if (path === '/voice-token') return {provider:'gemini', url:'wss://live.example/ws', token:'auth_tokens/one', model:'gemini-4-live'};
     if (path === '/voice-intent') return intent(body.utterance);
     if (path === '/messages') return {turn_id:'clock'};
@@ -159,4 +160,31 @@ test('a host without the trace route does not disturb the conversation', async (
   await env.advance(2000);
   assert.deepEqual(env.phases.at(-1), ['on', '']);
   assert.equal(original, env.call);
+});
+
+
+test('microphone permission and provider lookup overlap; cancelling releases an early track', async () => {
+  let resolve;
+  const env = setup({config:new Promise(r => {resolve = r;})});
+  const start = env.call.start();
+  await tick();
+  assert.equal(env.tracks.length, 1);
+  assert.deepEqual(env.requests.map(r => r.path), ['/voice-config']);
+  env.call.stop();
+  assert.equal(env.tracks[0].stopped, true);
+  resolve({provider:'gemini'});
+  await start;
+  assert.equal(env.socket(), undefined);
+});
+
+test('a permission grant after cancellation releases the late track without requesting a token', async () => {
+  let grant;
+  const env = setup({mic:new Promise(r => {grant = r;})});
+  const start = env.call.start();
+  await tick();
+  env.call.stop();
+  grant();
+  await start;
+  assert.equal(env.tracks[0].stopped, true);
+  assert.deepEqual(env.requests.map(r => r.path), ['/voice-config']);
 });

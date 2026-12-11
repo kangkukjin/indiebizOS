@@ -13,7 +13,7 @@ import re
 import time
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -175,12 +175,14 @@ async def enroll_status(req: Enroll, request: Request):
 # ── 대화 ──
 
 @router.post("/m/talk/hello")
-def hello(req: Keyed, request: Request):
+def hello(req: Keyed, request: Request, background_tasks: BackgroundTasks):
+    from launcher_chat_voice import prepare_model_listing
     import limb_keys
     from member_session import load_policy
     rec, _, _ = _member(req.key)
     limb_keys.touch(req.key, host=_device_hint(request.headers.get("user-agent", "")),
                     env={"client": "talk"})
+    background_tasks.add_task(prepare_model_listing)
     _trace(rec, "접속")
     return {"alias": rec.get("alias", ""), "notice": load_policy().get("notice", ""), "now": int(time.time())}
 
@@ -387,10 +389,12 @@ class VoiceOpen(Keyed):
 
 
 @router.post("/m/talk/voice-config")
-def voice_config(req: Keyed):
+def voice_config(req: Keyed, background_tasks: BackgroundTasks):
     """브라우저가 어느 전송(WebRTC·WebSocket)을 열지 먼저 묻는다. 키·모델은 내주지 않는다."""
     import voice_settings
+    from launcher_chat_voice import prepare_model_listing
     _member(req.key)
+    background_tasks.add_task(prepare_model_listing)
     return {"provider": voice_settings.load()["provider"]}
 
 

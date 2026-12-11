@@ -1,6 +1,8 @@
 """원격런처와 폰이 사용하는 실시간 음성모델(GPT-Live·Gemini Live) 연결과 위임 해석.
 대화의 소유권은 호출하는 표면이 확인한다. 어느 모델을 쓸지는 허브의 voice_settings 가 정한다."""
 import asyncio
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
+import hashlib
 import json
 import os
 import re
@@ -34,8 +36,71 @@ def _check_openai_response(response):
         raise HTTPException(502, reason or f"OpenAI가 음성 연결을 거절했습니다 (HTTP {response.status_code}).")
 
 
-async def _live_models(client):
-    response = await client.get("https://api.openai.com/v1/models")
+# Only the model catalogue and HTTPS connection can be prepared before a click.
+# SDP, transcripts and paid voice sessions always belong to one authenticated request.
+class _ModelListing:
+    def __init__(self):
+        self.client = None
+        self.task = None
+        self.identity = None
+        self.until = 0
+
+    async def fetch(self, key):
+        try:
+            return await _live_models(self.client, {"Authorization": "Bearer " + key})
+        except (httpx.HTTPError, HTTPException):
+            return None  # The actual start retries and reports the upstream error if it persists.
+
+    def prepare(self, key):
+        loop = asyncio.get_running_loop()
+        identity = hashlib.sha256(key.encode()).digest()
+        if self.task and self.identity == identity and loop.time() < self.until:
+            return
+        if self.task:
+            self.task.cancel()
+        if self.client is None:
+            self.client = httpx.AsyncClient(timeout=20, limits=httpx.Limits(keepalive_expiry=30))
+        self.identity = identity
+        self.until = loop.time() + 30
+        self.task = loop.create_task(self.fetch(key))
+
+    def take(self, key):
+        if self.identity == hashlib.sha256(key.encode()).digest() and asyncio.get_running_loop().time() < self.until:
+            task, self.task = self.task, None
+            return task
+
+
+_listings = {}
+
+
+@asynccontextmanager
+async def model_listing_lifespan(app):
+    loop = asyncio.get_running_loop()
+    listing = _listings[loop] = _ModelListing()
+    try:
+        yield
+    finally:
+        _listings.pop(loop, None)
+        if listing.task:
+            listing.task.cancel()
+            with suppress(asyncio.CancelledError):
+                await listing.task
+        if listing.client:
+            await listing.client.aclose()
+
+
+async def prepare_model_listing():
+    import voice_settings
+    listing = _listings.get(asyncio.get_running_loop())
+    if listing:
+        settings = voice_settings.load()
+        key = os.environ.get("OPENAI_API_KEY")
+        if settings["provider"] == "openai" and not settings["model"] and key:
+            listing.prepare(key)
+
+
+async def _live_models(client, headers=None):
+    response = await client.get("https://api.openai.com/v1/models", headers=headers)
     _check_openai_response(response)
     try:
         rows = response.json()["data"]
@@ -95,17 +160,30 @@ async def negotiate(sdp, recent, instructions="", model="", voice="noeul"):
                            "audio": {"output": {"voice": voice or "noeul"}}, "store": False,
                            "instructions": VOICE_INSTRUCTIONS + instructions, "input": prior},
                "transport": {"type": "webrtc", "sdp": sdp}}
+    headers = {"Authorization": "Bearer " + key}
+    listing = _listings.get(asyncio.get_running_loop())
     try:
-        async with httpx.AsyncClient(timeout=20, headers={"Authorization": "Bearer " + key}) as client:
-            # 설정에서 고른 모델이 있으면 그것만, 없으면 가장 새 버전부터 내려간다.
-            for candidate in [model] if model else await _live_models(client):
+        async with AsyncExitStack() as stack:
+            client = listing.client if listing else None
+            if client is None:
+                client = await stack.enter_async_context(httpx.AsyncClient(timeout=20))
+            pending = listing.take(key) if listing and not model else None
+            prepared = await pending if pending else None
+            candidates = [model] if model else prepared or await _live_models(client, headers)
+            attempted = set()
+            while candidates:
+                candidate = candidates.pop(0)
+                attempted.add(candidate)
                 payload["session"]["model"] = candidate
-                # GPT-Live 1은 호출 제어 토큰을, 1.1 이후는 자연어 위임 지시를 받는다.
+                payload["session"]["instructions"] = VOICE_INSTRUCTIONS + instructions
                 if candidate == "gpt-live-1":
                     payload["session"]["instructions"] += " 백엔드를 호출할 때 Generate <|SpawnThinking|>."
-                result = await client.post(LIVE_URL, json=payload)
+                result = await client.post(LIVE_URL, json=payload, headers=headers)
                 if not _model_rejected(result):
                     break
+                if not candidates and pending and prepared is not None:
+                    candidates = [m for m in await _live_models(client, headers) if m not in attempted]
+                    pending = None
             else:
                 raise HTTPException(503, f"설정한 음성모델 {model}을 OpenAI가 받지 않습니다." if model else
                                     "현재 OpenAI 계정에서 연결 가능한 GPT-Live 대화 모델을 찾지 못했습니다.")

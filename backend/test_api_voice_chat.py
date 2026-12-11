@@ -137,6 +137,42 @@ def test_new_voice_session_picks_up_new_release(voice_client, monkeypatch):
     assert selected == ['gpt-live-1.1', 'gpt-live-2']
 
 
+@pytest.mark.parametrize("change", ["same", "retired", "key_rotated"])
+def test_prepared_catalogue_is_scoped_and_recoverable(voice_client, monkeypatch, change):
+    store, client = voice_client
+    monkeypatch.setenv("OPENAI_API_KEY", "first")
+    monkeypatch.setattr(voice_settings, "load", lambda: {"provider": "openai", "model": "", "voice": "noeul"})
+    calls = []
+
+    def upstream(request):
+        key = request.headers["Authorization"]
+        if request.method == "GET":
+            version = "gpt-live-1" if not calls else "gpt-live-2"
+            calls.append(("list", key, version))
+            return httpx.Response(200, json={"data": [{"id": version}]})
+        model = json.loads(request.content)["session"]["model"]
+        calls.append(("session", key, model))
+        if change == "retired" and model == "gpt-live-1":
+            return httpx.Response(404, json={"error": {"code": "model_not_found"}})
+        return httpx.Response(200, json={"transport": {"sdp": "answer"}})
+
+    monkeypatch.setattr(live.httpx, "AsyncClient", partial(httpx.AsyncClient, transport=httpx.MockTransport(upstream)))
+    url = "/chat-sessions/" + store.create()["id"]
+    assert client.get(url + "/voice-config").is_success
+    assert client.get(url + "/voice-config").is_success
+    assert calls == [("list", "Bearer first", "gpt-live-1")]
+    if change == "key_rotated":
+        monkeypatch.setenv("OPENAI_API_KEY", "second")
+    assert client.post(url + "/voice", json={"sdp": "v=0 fixture offer"}).json() == {"sdp": "answer"}
+    if change == "same":
+        assert calls[1:] == [("session", "Bearer first", "gpt-live-1")]
+    elif change == "retired":
+        assert [r[0] for r in calls] == ["list", "session", "list", "session"]
+        assert calls[-1][2] == "gpt-live-2"
+    else:
+        assert calls[1:] == [("list", "Bearer second", "gpt-live-2"), ("session", "Bearer second", "gpt-live-2")]
+
+
 def test_phone_borrows_only_negotiation_through_authenticated_launcher(voice_client, monkeypatch):
     import api_launcher_web as launcher
     _, client = voice_client

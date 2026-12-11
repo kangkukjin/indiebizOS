@@ -5,14 +5,14 @@ import json
 from typing import Literal
 
 import launcher_chat_voice
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from api_chat_sessions import Target, get_store
 from chat_session_service import visible_turn
 from conversation_sessions import connection
 
-router = APIRouter(prefix="/chat-sessions")
+router = APIRouter(prefix="/chat-sessions", lifespan=launcher_chat_voice.model_listing_lifespan)
 # 설정은 대화 경로(/chat-sessions/{sid})와 겹치지 않게 따로 둔다. 원격에선 런처 로그인 뒤에만 열린다.
 settings_router = APIRouter(prefix="/voice-settings")
 
@@ -87,9 +87,10 @@ def check_owner(sid, req):
 
 
 @router.get("/{sid}/voice-config")
-def voice_config(sid: str, target: str = "system_ai", project_id: str = "", agent_id: str = ""):
+def voice_config(sid: str, background_tasks: BackgroundTasks, target: str = "system_ai", project_id: str = "", agent_id: str = ""):
     """클라이언트가 어느 전송(WebRTC·WebSocket)을 열지 먼저 묻는다. 키·모델은 내주지 않는다."""
     check_owner(sid, Target(target=target, project_id=project_id, agent_id=agent_id))
+    background_tasks.add_task(launcher_chat_voice.prepare_model_listing)
     return _config()
 
 

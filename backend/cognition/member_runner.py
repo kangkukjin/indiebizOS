@@ -83,7 +83,8 @@ class MemberRunner(AgentRunner):
         self._record_model(role, descriptor['provider'], descriptor['model'])
         return create_initialized_provider(descriptor['provider'], api_key=descriptor.get('api_key', ''),
             model=descriptor['model'], system_prompt='', project_path=str(self.project_path),
-            agent_id=principal.current().key(), isolated_session=True, no_tools=True)
+            agent_id=principal.current().key(), isolated_session=True, no_tools=True,
+            disable_thinking=role in ("classify", "background"))
 
 
     def _member_tool(self, tool_name, tool_input, work_dir=None, agent_id=None, **kwargs):
@@ -253,19 +254,30 @@ class MemberRunner(AgentRunner):
         """회원 원문만 선별한다. 주인 기억을 검색하거나 허브 증류 큐에 적재하지 않는다."""
         from memory_evidence import durable_source_units, select_units
         from consciousness_agent import call_oneshot_provider
-        units = durable_source_units(message)
-        if not any(u["eligible"] for u in units):
+        from voice_message import user_evidence
+        current, prior = user_evidence(message)
+        # 이전 발화는 이번에 그 사실을 남겨 달라는 경우에만 후보가 된다.
+        # 원문·번호는 로컬에서 보관하고 모델에는 선택에 필요한 정보만 보낸다.
+        units = []
+        for scope, speech in [("prior", text) for text in prior] + [("current", current)]:
+            for unit in durable_source_units(speech):
+                if unit["eligible"] and unit["attribution"] == "user_candidate":
+                    units.append({"id": len(units) + 1, "scope": scope, "text": unit["text"]})
+        if not units:
             return []
         raw = call_oneshot_provider(self._role_provider("background"), json.dumps(units, ensure_ascii=False),
-            system_prompt='미래 협업에 반복해서 필요한 사용자 자신의 사실·지속 선호·확정 결정만 선택한다. '
-            '인용·보고서·타인/AI 의견·일시적 사실·요청은 제외한다. '
-            '사용자가 기억하거나 기록해 두라고 한 사실은 날짜가 붙은 한 번의 일이어도 선택한다'
-            '(그 사실을 말한 문장을 고르고, "기록해 둬" 같은 요청 문장만은 고르지 않는다). '
-            'eligible=true 중에서만 고른다. '
-            '원문을 재작성하지 않고 {"source_ids":[정수]} JSON만 반환한다. 없으면 빈 목록이다.', role="member_memory")
+            system_prompt='각 발화에서 다음 대화에도 보존할 사용자 자신의 사실·지속 선호·확정 결정을 선별한다. '
+            'JSON {"request_ids":[], "source_ids":[]}로 답한다. 먼저 질문·지시만 하는 문장 번호를 request_ids에 넣는다. '
+            'source_ids에는 나중에 그 질문에 답할 값이나 사실 자체를 담은 문장 번호만 넣는다. '
+            'current가 이미 맡긴 사실의 조회만 요청하면 source_ids는 비운다. prior의 사실은 current가 그 사실을 '
+            '보관해 달라고 할 때만 고른다. 날짜가 붙은 일회성 사실도 명시적으로 보관을 요청하면 고른다. '
+            '질문·부탁과 같은 문장에 새 사실이 함께 있으면 사실의 출처가 될 수 있다. '
+            '인용·타인의 의견이나 추측은 제외한다. 각 목록은 번호 오름차순이며 겹칠 수 없다.', role="member_memory")
         try:
-            selected = select_units(json.loads(raw or "{}").get("source_ids"), units)
-            chosen = [u["text"] for u in selected if u["eligible"]]
+            decision = json.loads(raw or "{}")
+            requests = select_units(decision.get("request_ids"), units)
+            selected = select_units(decision.get("source_ids"), units)
+            chosen = [u["text"] for u in selected if u not in requests]
         except (ValueError, TypeError, AttributeError):
             chosen = []
         # 무엇이 장기 기억으로 갔는지 허브 로그에서 보이게 한다(고른 것이 없으면 답 원문의 앞머리).

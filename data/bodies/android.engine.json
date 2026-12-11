@@ -107,6 +107,7 @@
     "base/trajectory_payload",
     "base/turn_changes",
     "base/update_maintenance",
+    "base/voice_message",
     "base/warehouse_paths",
     "base/window_requests",
     "base/write_gate",
@@ -648,8 +649,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 637,
-    "engine": 608,
+    "total": 638,
+    "engine": 609,
     "blocklist": 29
   }
 }

@@ -55,3 +55,31 @@ def test_retired_member_field_is_projected_without_retry(monkeypatch, tmp_path):
 
 if __name__ == '__main__':
     raise SystemExit(pytest.main([__file__]))
+
+
+@pytest.mark.parametrize("role,expected", [("classify", True), ("background", True), ("consciousness", False)])
+def test_member_oneshot_settings(monkeypatch, tmp_path, role, expected):
+    import model_resolver
+    import providers
+    runner = MemberRunner.__new__(MemberRunner)
+    runner.project_path = tmp_path
+    monkeypatch.setattr(model_resolver, "resolve", lambda role: {"provider": "fixture", "model": "model"})
+    monkeypatch.setattr(providers, "create_initialized_provider", lambda name, **settings: settings)
+    settings = runner._role_provider(role)
+    assert settings["disable_thinking"] is expected
+    assert settings["isolated_session"] and settings["no_tools"]
+
+
+def test_member_memory_candidates_preserve_user_speech_and_exclude_voice_replies(monkeypatch):
+    import consciousness_agent
+    from voice_message import delegated_message
+    runner = MemberRunner.__new__(MemberRunner)
+    monkeypatch.setattr(runner, "_role_provider", lambda role: None)
+    def select(provider, payload, **kwargs):
+        candidates = json.loads(payload)
+        assert [(c["scope"], c["text"]) for c in candidates] == [
+            ("prior", "모임 창립일은 3월 20일이야."), ("current", "그 날짜를 다음에도 알려줘.")]
+        return '{"request_ids":[2],"source_ids":[1,2]}'
+    monkeypatch.setattr(consciousness_agent, "call_oneshot_provider", select)
+    message = delegated_message("그 날짜를 다음에도 알려줘.", "사용자 모임 창립일은 3월 20일이야.\nAI 5월일 수도 있어요.")
+    assert runner.select_local_memory(message) == ["모임 창립일은 3월 20일이야."]

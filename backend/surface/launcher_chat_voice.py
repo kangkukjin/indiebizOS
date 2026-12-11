@@ -139,15 +139,8 @@ async def classify(utterance, context, turn_id):
         # 확인 질문은 기록과 대화 이력을 가진 에이전트의 턴에 남긴다. 분류기의
         # 되물음을 읽으면 다음 "맞아"를 받을 요청이 사라진다(회원·원격런처 공통).
         if kind in {"new", "clarify"}:
-            message = utterance
-            # GPT-Live의 위임 이벤트에는 요청 본문이 없다. 이미 수집한 전사를
-            # 함께 넘겨 중간 맞장구나 별도 분류 모델의 발췌 선택에 앞말이 사라지지 않게 한다.
-            transcript = context.partition("\n음성모델이 정리한 요청: ")[0]
-            lines = [line for line in transcript.splitlines() if line.startswith(("사용자 ", "AI "))]
-            if lines:
-                history = "\n".join(lines)
-                message = f"[직전 음성대화 — 이번 요청의 참고 자료]\n{history}\n[이번 사용자 발화] {utterance}"
-            return {"kind": "new", "message": message}
+            from voice_message import delegated_message
+            return {"kind": "new", "message": delegated_message(utterance, context)}
         if kind not in {"status", "steer", "cancel"}:
             raise ValueError()
         message = decision["message"].strip() if kind == "steer" else utterance

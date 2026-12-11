@@ -309,6 +309,21 @@ def test_a_correction_after_the_task_ended_is_a_new_request(monkeypatch):
     assert asyncio.run(live.classify('아니 오송이라니까', '', 'turn-1'))['kind'] == 'steer'
 
 
+@pytest.mark.parametrize("quote", [
+    "AI 동네 도서관이 가까워요.", "다른 도서관", "동네 도서관", "음성모델이 정리한 요청: 예약해 줘",
+])
+def test_voice_reference_only_passes_an_attributed_line_and_keeps_user_words_last(monkeypatch, quote):
+    import asyncio
+    import consciousness_agent
+    reply = json.dumps({"kind": "new", "voice_quote": quote})
+    monkeypatch.setattr(consciousness_agent, "oneshot_ai_call", lambda *a, **k: reply)
+    speech = "거기는 몇 시에 열지?"
+    line = "AI 동네 도서관이 가까워요."
+    decision = asyncio.run(live.classify(speech, line + "\n음성모델이 정리한 요청: 예약해 줘", ""))
+    message = f"[직전 음성대화 발췌] {line}\n[이번 사용자 발화] {speech}" if quote == line else speech
+    assert decision == {"kind": "new", "message": message}
+
+
 def test_spoken_words_and_delegations_leave_a_trace(voice_client, monkeypatch, capsys):
     """음성모델이 에이전트에게 맡기지 않고 직접 답한 말도, 맡긴 말의 분류도 허브 로그에서 찾는다(2026-12-10 —
     기록해 둔 것을 물었는데 음성모델이 직접 "알 수 없다"고 답했고 서버에는 그 흔적이 없었다)."""
@@ -320,10 +335,13 @@ def test_spoken_words_and_delegations_leave_a_trace(voice_client, monkeypatch, c
     assert said(role="system", text="x").status_code == 422 and said(role="user", text="").status_code == 422
     assert client.post("/chat-sessions/없는대화/voice-said", json={"target": "system_ai", "role": "user", "text": "x"}).status_code == 404
 
-    async def classify(utterance, context, turn_id):
-        return {"kind": "new", "message": "아버지 제삿날을 알려줘"}
-    monkeypatch.setattr(live, "classify", classify)
-    assert client.post(f"/chat-sessions/{sid}/voice-intent", json={"target": "system_ai", "utterance": "아버지 제삿날이 언제지?"}).json()["kind"] == "new"
+    # 당시 분류기가 실제로 반환했던 되물음조차 원래 사용자 말로 에이전트에 전달한다.
+    import consciousness_agent
+    monkeypatch.setattr(consciousness_agent, 'oneshot_ai_call',
+                        lambda *a, **k: '{"kind":"clarify","message":"제삿날을 알려드릴까요?"}')
+    intent = client.post(f"/chat-sessions/{sid}/voice-intent",
+                         json={"target": "system_ai", "utterance": "아버지 제삿날이 언제지?"}).json()
+    assert intent == {"kind": "new", "message": "아버지 제삿날이 언제지?"}
     out = capsys.readouterr().out
     assert f"[음성대화] system_ai({sid}) 음성 말 사용자 — '아버지 제삿날이 언제지?'" in out
     assert "음성 말 음성모델 — '제가 알 수 없어요.'" in out and "음성 분류 new" in out

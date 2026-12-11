@@ -164,6 +164,7 @@ def turns(hub, monkeypatch):
 
     class Manager:
         closed = []
+        answers = {}
 
         def turn(self, member, device, level, name, message, *, local_task_id='', on_event=None):
             calls.append((message, local_task_id))
@@ -171,7 +172,7 @@ def turns(hub, monkeypatch):
             release.wait(5)
             if message == '실패':
                 return {'success': False, 'error': '찾지 못했습니다'}
-            return {'success': True, 'response': '답: ' + message}
+            return {'success': True, 'response': self.answers.get(message, '답: ' + message)}
 
         def close(self, member, device):
             self.closed.append((member, device))
@@ -304,3 +305,23 @@ def test_spoken_words_leave_a_trace_in_the_hub_log(turns, capsys):
     assert "[회원대화]" in out and "음성 말 회원 — '아버지 제삿날이 언제지?'" in out and "음성 말 음성모델 — '제가 알 수 없어요.'" in out
     assert post('/m/talk/voice-said', role='system', text='x')[0] == 422 and post('/m/talk/voice-said', role='user', text='')[0] == 422
     assert calls == []                                              # 흔적만 남긴다 — 아무것도 실행하지 않는다
+
+
+def test_voice_question_and_followup_reach_the_same_member_conversation(turns, monkeypatch):
+    import consciousness_agent
+    post, release, calls, manager = turns
+    release.set()
+    outcomes = iter([{"kind": "clarify", "message": "날짜를 알려드릴까요?"}, {"kind": "new"}])
+    monkeypatch.setattr(consciousness_agent, "oneshot_ai_call",
+                        lambda *a, **k: json.dumps(next(outcomes)))
+    words = ["기록해 둔 기념일이 며칠이지?", "응, 그 기념일"]
+    answers = ["독서 모임 기념일을 말씀하세요?", "독서 모임 기념일은 5월 10일이에요."]
+    manager.answers.update(zip(words, answers))
+    for i, utterance in enumerate(words):
+        code, decision = post("/m/talk/voice-intent", utterance=utterance)
+        assert code == 200 and decision == {"kind": "new", "message": utterance}
+        code, turn = post("/m/talk/messages", conversation="talk-1", message=decision["message"],
+                          request_id=f"voice-{i}")
+        assert code == 200
+        assert _until(post, turn["turn_id"], "completed")["detail"] == answers[i]
+    assert calls == [(word, "talk-1") for word in words]

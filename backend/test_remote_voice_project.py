@@ -1,18 +1,21 @@
 """원격런처의 음성대화는 '대화' 프로젝트의 새 세션으로 옮겨 가서 시작한다(2026-12-09)."""
 import boot_paths  # noqa: F401
 import json
+import pytest
 from urllib.parse import urlsplit, parse_qs
 
 from surface_assets import source_build
 
 
-def test_remote_voice_moves_to_a_fresh_voice_project_session():
+@pytest.mark.parametrize("phone", [False, True], ids=["remote", "phone"])
+def test_ready_voice_screen_prepares_before_click_and_opens_its_own_session(phone):
     from playwright.sync_api import sync_playwright, expect
     from launcher_web_shell import load_shell_html
     from launcher_web_app import load_app_js
     from launcher_web_render import load_render_js
+    from launcher_surface_phone import phone_html
     with source_build():
-        html = load_shell_html() + load_app_js() + load_render_js()
+        html = phone_html() if phone else load_shell_html() + load_app_js() + load_render_js()
     calls, rooms = [], iter(['room1', 'room2'])
     state = {'room': None}
 
@@ -25,7 +28,7 @@ def test_remote_voice_moves_to_a_fresh_voice_project_session():
         calls.append((route.request.method, path, query))
         body = {}
         if path == '/launcher/config':
-            body = {'has_password': False, 'host': 'desktop'}
+            body = {'has_password': False, 'host': 'phone-local' if phone else 'desktop'}
         elif path == '/chat-sessions/voice-start':
             state['room'] = next(rooms)
             body = {'target': 'agent', 'project_id': '대화', 'agent_id': 'agent_001',
@@ -56,9 +59,18 @@ def test_remote_voice_moves_to_a_fresh_voice_project_session():
             errors = []
             page.on('pageerror', lambda error: errors.append(str(error)))
             page.route('**/*', respond)
-            page.goto('https://remote.test/launcher/app')
+            page.goto('https://remote.test/launcher/app' + ('?mode=conversation' if phone else ''))
             expect(page.locator('#app')).to_have_class('app on')
             page.wait_for_load_state('networkidle')  # 부팅이 대화 화면을 다시 그리기 전에 열면 닫힌다
+            if phone:
+                page.wait_for_function("performance.getEntriesByType('resource').some(r => new URL(r.name).pathname === '/chat-sessions/room1/voice-config')")
+                assert not any(path.endswith(('/voice', '/voice-token')) for _, path, _ in calls)
+                page.locator('#phoneVoice').click()
+                expect(page.locator('#phoneVoiceStatus')).to_have_text('시험에서는 음성 연결을 열지 않습니다.', timeout=15000)
+                assert [path for _, path, _ in calls if path.endswith('/voice')] == ['/chat-sessions/room1/voice']
+                assert [path for _, path, _ in calls if path.endswith('/voice-start')] == ['/chat-sessions/voice-start']
+                assert not errors
+                return
             page.evaluate('apPickSystem()')
             voice = page.locator('#apVoice')
             expect(voice).to_be_visible(timeout=15000)

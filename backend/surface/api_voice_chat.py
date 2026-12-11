@@ -42,30 +42,6 @@ async def settings_options(provider: str):
     return await voice_settings.options(provider)
 
 
-CHANGED = "음성모델 설정이 바뀌었습니다. 음성대화를 다시 시작해 주세요."
-
-
-async def _open(recent, instructions="", sdp=None, mismatch=CHANGED, settings=None):
-    """설정된 공급자로 음성 연결을 연다 — OpenAI 는 SDP 협상, Gemini 는 임시 토큰.
-    클라이언트가 연 전송(SDP 유무)이 설정과 다르면 돈이 드는 세션을 열지 않고 거절한다.
-    settings 를 주면(폰이 자기 설정으로 빌릴 때) 허브 설정 대신 그것을 쓴다."""
-    import voice_settings
-    settings = settings or voice_settings.load()
-    voice = voice_settings.voice_for(settings)
-    if settings["provider"] == "gemini":
-        if sdp is not None:
-            raise HTTPException(409, mismatch)
-        return await launcher_chat_voice.gemini_session(recent, instructions, settings["model"], voice)
-    if sdp is None:
-        raise HTTPException(409, CHANGED)
-    return await launcher_chat_voice.negotiate(sdp, recent, instructions, settings["model"], voice)
-
-
-def _config():
-    import voice_settings
-    return {"provider": voice_settings.load()["provider"]}
-
-
 class Offer(Target):
     sdp: str = Field(min_length=10, max_length=65536)
 
@@ -90,22 +66,21 @@ def check_owner(sid, req):
 def voice_config(sid: str, background_tasks: BackgroundTasks, target: str = "system_ai", project_id: str = "", agent_id: str = ""):
     """클라이언트가 어느 전송(WebRTC·WebSocket)을 열지 먼저 묻는다. 키·모델은 내주지 않는다."""
     check_owner(sid, Target(target=target, project_id=project_id, agent_id=agent_id))
-    background_tasks.add_task(launcher_chat_voice.prepare_model_listing)
-    return _config()
+    return launcher_chat_voice.connection_config(background_tasks)
 
 
 @router.post("/{sid}/voice")
 async def create_voice(sid: str, req: Offer):
     store = await asyncio.to_thread(check_owner, sid, req)
     recent = await launcher_chat_voice.recent_messages(store, sid)
-    return await _open(recent, sdp=req.sdp)
+    return await launcher_chat_voice.open_session(recent, sdp=req.sdp)
 
 
 @router.post("/{sid}/voice-token")
 async def create_voice_token(sid: str, req: Target):
     store = await asyncio.to_thread(check_owner, sid, req)
     recent = await launcher_chat_voice.recent_messages(store, sid)
-    return await _open(recent)
+    return await launcher_chat_voice.open_session(recent)
 
 
 class SpokenMessage(BaseModel):
@@ -113,19 +88,27 @@ class SpokenMessage(BaseModel):
     text: str = Field(max_length=600)
 
 
-class PhoneOffer(BaseModel):
-    sdp: str = Field(default="", max_length=65536)
-    recent: list[SpokenMessage] = Field(max_length=4)
-    # 폰 자신의 음성 설정(폰에 그 공급자 키가 없어 허브 키를 빌릴 때). 없으면(옛 폰) 허브 설정.
+class PhoneChoice(BaseModel):
     provider: Literal["openai", "gemini"] | None = None
     model: str = Field(default="", max_length=100, pattern=r"^$|^[A-Za-z0-9][A-Za-z0-9._-]*$")
     voice: str = Field(default="", max_length=100, pattern=r"^$|^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
+class PhoneOffer(PhoneChoice):
+    sdp: str = Field(default="", max_length=65536)
+    recent: list[SpokenMessage] = Field(max_length=4)
 
 
 def _phone_session(request):
     from api_launcher_web import verify_session
     if not verify_session(request):
         raise HTTPException(401, "등록된 런처로 로그인해 주세요.")
+
+
+@router.post("/phone-voice-config")
+def prepare_phone(req: PhoneChoice, request: Request, background_tasks: BackgroundTasks):
+    _phone_session(request)
+    return launcher_chat_voice.connection_config(background_tasks, req.model_dump() if req.provider else None)
 
 
 @router.post("/phone-voice")
@@ -137,7 +120,7 @@ async def connect_phone(req: PhoneOffer, request: Request):
         raise HTTPException(422, "SDP가 올바르지 않습니다.")
     chosen = ({"provider": req.provider, "model": req.model, "voice": req.voice}
               if req.provider else None)
-    return await _open([message.model_dump() for message in req.recent],
+    return await launcher_chat_voice.open_session([message.model_dump() for message in req.recent],
                        launcher_chat_voice.PHONE_INSTRUCTIONS, req.sdp or None,
                        "Gemini 음성모델을 쓰려면 폰의 인디비즈 앱을 업데이트해 주세요.", chosen)
 

@@ -1,6 +1,12 @@
 /* Realtime voice and foreground chat control shared by the remote HTML, phone and desktop React hosts.
    The hub's voice settings pick the transport: OpenAI GPT-Live over WebRTC or Gemini Live over WebSocket.
    The bound request function always targets the chat selected at call creation. */
+// Called both when a voice-enabled view becomes ready and when its button is pressed.
+async function prepareChatVoice(request) {
+  try { return await request('/voice-config','GET',{}); }
+  catch { return {}; } // Older hubs and phones only support the OpenAI transport.
+}
+
 function createChatVoice(request, changed, observer = {}) {
   let closed = false, ready = false, timer, handshakeTimer, transport = null, stream;
   let pending = Promise.resolve(), consumed = -1;
@@ -389,8 +395,7 @@ function createChatVoice(request, changed, observer = {}) {
         throw Error('HTTPS로 원격런처를 열고 마이크 사용을 허용해 주세요.');
       window.addEventListener('pagehide', leave);
       document.addEventListener('visibilitychange', visibility);
-      // Older hubs and phones have no config route; they only speak OpenAI.
-      const configRequest = request('/voice-config','GET',{}).catch(() => ({}));
+      const configRequest = prepareChatVoice(request);
       const microphoneRequest = navigator.mediaDevices.getUserMedia({audio:{
         echoCancellation:true,noiseSuppression:true,autoGainControl:true
       }}).then(media => {
@@ -411,4 +416,4 @@ function createChatVoice(request, changed, observer = {}) {
   return {start, stop, audioActive: () => transport ? transport.audioActive() : Promise.resolve(false)};
 }
 /* --- ESM export (classic-script hosts omit only this tail) --- */
-export {createChatVoice};
+export {createChatVoice, prepareChatVoice};

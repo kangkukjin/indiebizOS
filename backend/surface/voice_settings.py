@@ -93,9 +93,9 @@ def _version(name):
     return tuple(int(p) for p in match[1].split(".")) if match else ()  # path-ok: 모델 판 번호(예: 3.8) 비교 — 경로 아님
 
 
-async def gemini_models(client):
+async def gemini_models(client, headers=None):
     """키가 열 수 있는 Gemini Live 대화 모델. 새 버전이 앞, 같은 버전이면 기본형이 앞."""
-    response = await client.get(GEMINI_API + "/models", params={"pageSize": 1000})
+    response = await client.get(GEMINI_API + "/models", params={"pageSize": 1000}, headers=headers)
     if response.status_code in (400, 401, 403):
         raise HTTPException(502, "Gemini API 키 인증에 실패했습니다.")
     if response.is_error:

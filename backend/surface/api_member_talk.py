@@ -175,14 +175,12 @@ async def enroll_status(req: Enroll, request: Request):
 # ── 대화 ──
 
 @router.post("/m/talk/hello")
-def hello(req: Keyed, request: Request, background_tasks: BackgroundTasks):
-    from launcher_chat_voice import prepare_model_listing
+def hello(req: Keyed, request: Request):
     import limb_keys
     from member_session import load_policy
     rec, _, _ = _member(req.key)
     limb_keys.touch(req.key, host=_device_hint(request.headers.get("user-agent", "")),
                     env={"client": "talk"})
-    background_tasks.add_task(prepare_model_listing)
     _trace(rec, "접속")
     return {"alias": rec.get("alias", ""), "notice": load_policy().get("notice", ""), "now": int(time.time())}
 
@@ -391,23 +389,21 @@ class VoiceOpen(Keyed):
 @router.post("/m/talk/voice-config")
 def voice_config(req: Keyed, background_tasks: BackgroundTasks):
     """브라우저가 어느 전송(WebRTC·WebSocket)을 열지 먼저 묻는다. 키·모델은 내주지 않는다."""
-    import voice_settings
-    from launcher_chat_voice import prepare_model_listing
+    from launcher_chat_voice import connection_config
     _member(req.key)
-    background_tasks.add_task(prepare_model_listing)
-    return {"provider": voice_settings.load()["provider"]}
+    return connection_config(background_tasks)
 
 
 @router.post("/m/talk/voice")
 async def voice_open(req: VoiceOpen):
     """허브의 음성 설정으로 연결을 연다 — sdp 가 있으면 OpenAI 협상, 없으면 Gemini 임시 토큰."""
-    from api_voice_chat import _open
+    from launcher_chat_voice import open_session
     rec, _, _ = _member(req.key)   # 주체를 이 요청의 문맥에 세운다
     if req.sdp and len(req.sdp) < 10:
         raise HTTPException(422, "SDP가 올바르지 않습니다.")
     began = time.monotonic()
     try:
-        opened = await _open([item.model_dump() for item in req.recent], MEMBER_INSTRUCTIONS, req.sdp or None)
+        opened = await open_session([item.model_dump() for item in req.recent], MEMBER_INSTRUCTIONS, req.sdp or None)
     except HTTPException as exc:
         _trace(rec, f"음성 연결 실패 {exc.status_code}: {exc.detail} ({time.monotonic() - began:.1f}초)")
         raise

@@ -11,6 +11,7 @@ import httpx
 from fastapi import FastAPI, Request, Body
 from fastapi.responses import HTMLResponse, JSONResponse
 import uvicorn
+from phone_chat_voice import voice_lifespan
 
 # serve() 에서 정본 트리 경로가 정해진 뒤 채워진다(트리의 모듈을 import 하므로 지연 바인딩).
 _lw = None
@@ -124,7 +125,7 @@ def _ensure_phone_ai_configs(base_path):
         print(f"[phone_api] 맥 위임 대상(빌림 전용): {_mac_url} (비번 {'설정됨' if _mac_password else '없음'})")
 
 
-app = FastAPI()
+app = FastAPI(lifespan=voice_lifespan)
 
 
 # #3 폰 인증 게이트 — LAN 노출(0.0.0.0 바인드) 시 인바운드 보호.

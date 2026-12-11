@@ -55,8 +55,8 @@ async function apSessionSnapshot(s,id,before){
  if(!before){s.snapshot=d;s.running=d.turn?.state==='running'}
  // Prepare the hub's model list once when the voice button first becomes available.
  // The click still checks the current config in its own new voice session.
- if(!s.loaded&&!IS_PHONE&&!apVoiceOpening){
-  void apSessionRequest(s,'/'+encodeURIComponent(id)+'/voice-config').catch(()=>{});
+ if(!s.loaded&&!apVoiceOpening&&(!IS_PHONE||window.phoneConversation?.enabled)){
+  void prepareChatVoice((path,method,body)=>apSessionRequest(s,'/'+encodeURIComponent(id)+path,method,body));
  }
  s.loaded=true;apRenderSessionMessages(s,Boolean(before));apSessionControls(s);
 }

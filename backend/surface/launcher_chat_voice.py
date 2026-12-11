@@ -39,7 +39,8 @@ def _check_openai_response(response):
 # Only the model catalogue and HTTPS connection can be prepared before a click.
 # SDP, transcripts and paid voice sessions always belong to one authenticated request.
 class _ModelListing:
-    def __init__(self):
+    def __init__(self, provider):
+        self.provider = provider
         self.client = None
         self.task = None
         self.identity = None
@@ -47,6 +48,9 @@ class _ModelListing:
 
     async def fetch(self, key):
         try:
+            if self.provider == "gemini":
+                import voice_settings
+                return await voice_settings.gemini_models(self.client, {"x-goog-api-key": key})
             return await _live_models(self.client, {"Authorization": "Bearer " + key})
         except (httpx.HTTPError, HTTPException):
             return None  # The actual start retries and reports the upstream error if it persists.
@@ -76,27 +80,42 @@ _listings = {}
 @asynccontextmanager
 async def model_listing_lifespan(app):
     loop = asyncio.get_running_loop()
-    listing = _listings[loop] = _ModelListing()
+    listings = _listings[loop] = {p: _ModelListing(p) for p in ("openai", "gemini")}
     try:
         yield
     finally:
         _listings.pop(loop, None)
-        if listing.task:
-            listing.task.cancel()
-            with suppress(asyncio.CancelledError):
-                await listing.task
-        if listing.client:
-            await listing.client.aclose()
+        for listing in listings.values():
+            if listing.task:
+                listing.task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await listing.task
+            if listing.client:
+                await listing.client.aclose()
 
 
-async def prepare_model_listing():
+def _listing(provider):
+    return _listings.get(asyncio.get_running_loop(), {}).get(provider)
+
+
+def connection_config(background_tasks, settings=None, *, borrow_listing=None):
+    """Every voice surface uses the caller's settings. Only the credential holder opens upstream connections."""
     import voice_settings
-    listing = _listings.get(asyncio.get_running_loop())
+    settings = settings or voice_settings.load()
+    provider = settings["provider"]
+    if not settings["model"]:
+        key = os.environ.get("OPENAI_API_KEY" if provider == "openai" else "GEMINI_API_KEY")
+        if key:
+            background_tasks.add_task(_prepare_local_listing, provider, key)
+        elif borrow_listing:
+            background_tasks.add_task(borrow_listing, provider)
+    return {"provider": provider}
+
+
+async def _prepare_local_listing(provider, key):
+    listing = _listing(provider)
     if listing:
-        settings = voice_settings.load()
-        key = os.environ.get("OPENAI_API_KEY")
-        if settings["provider"] == "openai" and not settings["model"] and key:
-            listing.prepare(key)
+        listing.prepare(key)
 
 
 async def _live_models(client, headers=None):
@@ -161,7 +180,7 @@ async def negotiate(sdp, recent, instructions="", model="", voice="noeul"):
                            "instructions": VOICE_INSTRUCTIONS + instructions, "input": prior},
                "transport": {"type": "webrtc", "sdp": sdp}}
     headers = {"Authorization": "Bearer " + key}
-    listing = _listings.get(asyncio.get_running_loop())
+    listing = _listing("openai")
     try:
         async with AsyncExitStack() as stack:
             client = listing.client if listing else None
@@ -282,14 +301,21 @@ async def gemini_session(recent, instructions="", model="", voice="Kore"):
     if not key:
         raise HTTPException(503, "인디비즈 설정에 Gemini API 키를 등록해 주세요.")
     try:
-        async with httpx.AsyncClient(timeout=20, headers={"x-goog-api-key": key}) as client:
+        async with AsyncExitStack() as stack:
+            listing = _listing("gemini")
+            client = listing.client if listing else None
+            if client is None:
+                client = await stack.enter_async_context(httpx.AsyncClient(timeout=20))
+            headers = {"x-goog-api-key": key}
             if not model:
                 import voice_settings
-                models = await voice_settings.gemini_models(client)
+                task = listing.take(key) if listing else None
+                prepared = await task if task else None
+                models = prepared or await voice_settings.gemini_models(client, headers)
                 if not models:
                     raise HTTPException(503, "현재 Gemini 키로 연결 가능한 Live 대화 모델을 찾지 못했습니다.")
                 model = models[0]
-            result = await client.post(GEMINI_TOKEN_URL, json={
+            result = await client.post(GEMINI_TOKEN_URL, headers=headers, json={
                 "uses": 1, "expireTime": _iso(30 * 60), "newSessionExpireTime": _iso(60),
                 "bidiGenerateContentSetup": gemini_setup(model, voice, recent, instructions)})
     except httpx.HTTPError as exc:
@@ -306,3 +332,22 @@ async def gemini_session(recent, instructions="", model="", voice="Kore"):
     except (KeyError, ValueError, TypeError) as exc:
         raise HTTPException(502, "Gemini 음성 연결 응답을 해석할 수 없습니다.") from exc
     return {"provider": "gemini", "url": GEMINI_LIVE_URL, "token": token, "model": model}
+
+
+CHANGED = "음성모델 설정이 바뀌었습니다. 음성대화를 다시 시작해 주세요."
+
+
+async def open_session(recent, instructions="", sdp=None, mismatch=CHANGED, settings=None):
+    """설정된 공급자로 음성 연결을 연다 — OpenAI 는 SDP 협상, Gemini 는 임시 토큰.
+    클라이언트가 연 전송(SDP 유무)이 설정과 다르면 돈이 드는 세션을 열지 않고 거절한다.
+    settings 를 주면(폰이 자기 설정으로 빌릴 때) 허브 설정 대신 그것을 쓴다."""
+    import voice_settings
+    settings = settings or voice_settings.load()
+    voice = voice_settings.voice_for(settings)
+    if settings["provider"] == "gemini":
+        if sdp is not None:
+            raise HTTPException(409, mismatch)
+        return await gemini_session(recent, instructions, settings["model"], voice)
+    if sdp is None:
+        raise HTTPException(409, CHANGED)
+    return await negotiate(sdp, recent, instructions, settings["model"], voice)

@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel, Field
 
 KEY_ENV = {"openai": "OPENAI_API_KEY", "gemini": "GEMINI_API_KEY"}
@@ -102,6 +102,12 @@ def settings_router():
     return router
 
 
+def voice_lifespan(app):
+    # The extracted engine is on sys.path by the time uvicorn starts serving.
+    from launcher_chat_voice import model_listing_lifespan
+    return model_listing_lifespan(app)
+
+
 def register(router, store_for, hub_post, project_manager=None):
     def checked(sid, req):
         from conversation_sessions import connection
@@ -151,44 +157,42 @@ def register(router, store_for, hub_post, project_manager=None):
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
 
+    async def prepare_on_hub(provider):
+        # Older hubs may return 404. Negotiation still uses the existing authenticated route.
+        await hub_post("/chat-sessions/phone-voice-config", {"provider": provider}, timeout=5)
+
     @router.get("/{sid}/voice-config")
-    async def config(sid: str, target: str = "system_ai", project_id: str = "", agent_id: str = ""):
+    async def config(sid: str, background_tasks: BackgroundTasks, target: str = "system_ai", project_id: str = "", agent_id: str = ""):
         await asyncio.to_thread(checked, sid, Target(target=target, project_id=project_id, agent_id=agent_id))
-        return {"provider": _phone_settings()[0]["provider"]}
+        from launcher_chat_voice import connection_config
+        return connection_config(background_tasks, borrow_listing=prepare_on_hub if hub_ready() else None)
 
-    @router.post("/{sid}/voice")
-    async def connect(sid: str, req: Offer):
-        """OpenAI GPT-Live — 폰이 자기 키로 SDP 를 협상한다."""
+    async def connect_phone(sid, req, provider, sdp=None):
         import launcher_chat_voice
         store, _ = await asyncio.to_thread(checked, sid, req)
         settings, voice = _phone_settings()
-        if settings["provider"] != "openai":
-            raise HTTPException(409, "음성모델 설정이 바뀌었습니다. 음성대화를 다시 시작해 주세요.")
+        if settings["provider"] != provider:
+            raise HTTPException(409, launcher_chat_voice.CHANGED)
         recent = await launcher_chat_voice.recent_messages(store, sid)
-        if os.environ.get("OPENAI_API_KEY"):
-            return await launcher_chat_voice.negotiate(req.sdp, recent, launcher_chat_voice.PHONE_INSTRUCTIONS,
-                                                       settings["model"], voice)
-        result = await borrow(settings, voice, recent, req.sdp)
-        if not isinstance(result.get("sdp"), str):
-            raise HTTPException(502, "런처가 음성 연결을 열지 못했습니다.")
-        return {"sdp": result["sdp"]}
-
-    @router.post("/{sid}/voice-token")
-    async def token(sid: str, req: Target):
-        """Gemini Live — 폰이 자기 키로 한 번만 쓰는 임시 토큰을 만든다. 키 자체는 웹 화면에 가지 않는다."""
-        import launcher_chat_voice
-        store, _ = await asyncio.to_thread(checked, sid, req)
-        settings, voice = _phone_settings()
-        if settings["provider"] != "gemini":
-            raise HTTPException(409, "음성모델 설정이 바뀌었습니다. 음성대화를 다시 시작해 주세요.")
-        recent = await launcher_chat_voice.recent_messages(store, sid)
-        if os.environ.get("GEMINI_API_KEY"):
-            return await launcher_chat_voice.gemini_session(recent, launcher_chat_voice.PHONE_INSTRUCTIONS,
-                                                            settings["model"], voice)
-        result = await borrow(settings, voice, recent)
+        if os.environ.get(KEY_ENV[provider]):
+            return await launcher_chat_voice.open_session(recent, launcher_chat_voice.PHONE_INSTRUCTIONS,
+                                                          sdp, settings=settings)
+        result = await borrow(settings, voice, recent, sdp)
+        if provider == "openai":
+            if not isinstance(result.get("sdp"), str):
+                raise HTTPException(502, "런처가 음성 연결을 열지 못했습니다.")
+            return {"sdp": result["sdp"]}
         if not all(isinstance(result.get(k), str) for k in ("token", "url", "model")):
             raise HTTPException(502, "런처가 음성 연결을 열지 못했습니다.")
         return {"provider": "gemini", **{k: result[k] for k in ("token", "url", "model")}}
+
+    @router.post("/{sid}/voice")
+    async def connect(sid: str, req: Offer):
+        return await connect_phone(sid, req, "openai", req.sdp)
+
+    @router.post("/{sid}/voice-token")
+    async def token(sid: str, req: Target):
+        return await connect_phone(sid, req, "gemini")
 
     @router.post("/{sid}/voice-intent")
     async def intent(sid: str, req: Intent):

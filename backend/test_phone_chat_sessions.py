@@ -61,7 +61,8 @@ def phone(tmp_path, monkeypatch, request):
     class PM:
         def get_project_path(self, pid):
             return tmp_path if pid == 'p' else None
-    app = FastAPI()
+    from phone_chat_voice import voice_lifespan
+    app = FastAPI(lifespan=voice_lifespan)
     app.include_router(module.create_router(PM, system, agent, getattr(request, "param", None)))
     with TestClient(app) as client:
         yield client, seen, started, release
@@ -265,3 +266,62 @@ def test_phone_owns_its_voice_settings_and_calls_the_model_directly(phone, monke
     assert client.put("/voice-settings", json={"provider": "gemini", "voice": "x y"}).status_code == 400
     assert client.put("/voice-settings", json={"provider": "gemini", "api_key": "a b"}).status_code == 400
     assert keys == __import__("json").loads((tmp_path / "files/secrets/keys.json").read_text())
+
+@pytest.mark.parametrize("provider", ["openai", "gemini"])
+def test_phone_uses_shared_prepared_catalogue_for_first_connection(phone, monkeypatch, provider):
+    from functools import partial
+    import httpx
+    import launcher_chat_voice as live
+    import voice_settings
+    calls = []
+    settings = {"provider": provider, "model": "", "voice": "Kore" if provider == "gemini" else "noeul"}
+    monkeypatch.setattr(voice_settings, "load", lambda: settings)
+    monkeypatch.setenv("OPENAI_API_KEY" if provider == "openai" else "GEMINI_API_KEY", "phone-key")
+    def upstream(request):
+        calls.append(request.method)
+        if provider == "openai":
+            assert request.headers["Authorization"] == "Bearer phone-key"
+            body = {"data": [{"id": "gpt-live-1"}]} if request.method == "GET" else {"transport": {"sdp": "answer"}}
+        else:
+            assert request.headers["x-goog-api-key"] == "phone-key"
+            body = ({"models": [{"name": "models/gemini-4-live", "supportedGenerationMethods": ["bidiGenerateContent"]}]}
+                    if request.method == "GET" else {"name": "token"})
+        return httpx.Response(200, json=body)
+    monkeypatch.setattr(live.httpx, "AsyncClient", partial(httpx.AsyncClient, transport=httpx.MockTransport(upstream)))
+    client = phone[0]
+    root = "/chat-sessions/" + client.post("/chat-sessions", json={}).json()["id"]
+    for _ in range(2):
+        assert client.get(root + "/voice-config").json() == {"provider": provider}
+    assert calls == ["GET"]
+    endpoint = "/voice" if provider == "openai" else "/voice-token"
+    body = {"sdp": "fixture offer"} if provider == "openai" else {}
+    assert client.post(root + endpoint, json=body).is_success
+    assert calls == ["GET", "POST"]
+
+
+async def phone_prepare_broker(path, payload, **options):
+    assert path == "/chat-sessions/phone-voice-config"
+    assert payload == {"provider": "openai"}
+    import httpx
+    return httpx.Response(200, json={"provider": "openai"})
+
+
+@pytest.mark.parametrize("phone", [phone_prepare_broker], indirect=True)
+def test_phone_without_key_prepares_on_registered_hub(phone, monkeypatch):
+    import voice_settings
+    monkeypatch.setattr(voice_settings, "load", lambda: {"provider": "openai", "model": "", "voice": "noeul"})
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("INDIEBIZ_MAC_URL", "https://hub.test")
+    monkeypatch.setenv("INDIEBIZ_MAC_PASSWORD", "fixture")
+    seen = []
+    import launcher_chat_voice as live
+    config = live.connection_config
+    def observe(background_tasks, **kwargs):
+        result = config(background_tasks, **kwargs)
+        seen.extend(t.func for t in background_tasks.tasks)
+        return result
+    monkeypatch.setattr(live, "connection_config", observe)
+    client = phone[0]
+    sid = client.post("/chat-sessions", json={}).json()["id"]
+    assert client.get("/chat-sessions/" + sid + "/voice-config").is_success
+    assert len(seen) == 1

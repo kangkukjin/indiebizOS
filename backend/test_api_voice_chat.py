@@ -330,6 +330,9 @@ def test_phone_without_its_own_key_borrows_the_hub_key_for_its_own_choice(voice_
     monkeypatch.setattr(launcher, 'sessions', {'phone-session': {}})
     voice_settings.save('openai', 'gpt-live-1', 'marin')  # 허브 자신은 OpenAI
     auth = {'X-Launcher-Session': 'phone-session'}
+    assert client.post('/chat-sessions/phone-voice-config', json={'provider':'gemini'}).status_code == 401
+    assert client.post('/chat-sessions/phone-voice-config', json={'provider':'gemini'}, headers=auth).json() == {'provider':'gemini'}
+    assert seen == []  # preparing the catalogue must not mint a token
     body = {'recent': [], 'provider': 'gemini', 'model': 'gemini-3.8-live', 'voice': 'ko-kr-assistant-7'}
     token = client.post('/chat-sessions/phone-voice', json=body, headers=auth).json()
     assert token['model'] == 'gemini-3.8-live' and set(token) == {'provider', 'url', 'token', 'model'}

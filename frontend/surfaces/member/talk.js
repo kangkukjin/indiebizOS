@@ -169,6 +169,7 @@ function openTalk(me) {
   $('who').textContent = me.alias || '';
   $('notice').textContent = me.notice || '';
   freshConversation();
+  void prepareChatVoice(voiceRequest);
   voiceShown('off', '');
   resize();
 }

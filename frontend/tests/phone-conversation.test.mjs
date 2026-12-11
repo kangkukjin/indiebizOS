@@ -134,3 +134,19 @@ test('a correction is never dropped: queued while the phone runs a task, sent as
   await advance(1500);
   assert.deepEqual(sent().at(-1),'오송 제2산단 근처로');
 });
+
+test('a brief spoken backchannel keeps the end of the user sentence in the delegated request', async () => {
+  const {requests, server, speech, advance, click} = setup();
+  await click('phoneVoice'); server('session.started');
+  speech('input', '모임 날짜는 삼월 이십 일이야.', 0);
+  speech('output', '그렇군요.', 400);
+  speech('input', '다음에도 알려 줬으면 좋겠', 3000);
+  speech('output', '네', 3120);
+  speech('input', '어', 3250);
+  server('session.delegation.created', {delegation:{id:'one', target:'client'}, offset_ms:3400});
+  await advance(1500);
+  const intents = requests.filter(r => r.path.endsWith('/voice-intent'));
+  assert.equal(intents.length, 1);
+  assert.equal(intents[0].body.utterance, '다음에도 알려 줬으면 좋겠어');
+  assert.match(intents[0].body.context, /삼월 이십 일/);
+});

@@ -74,6 +74,8 @@ def test_missing_key_or_wrong_owner_never_opens_paid_session(voice_client, monke
 @pytest.mark.parametrize('models,first_error,expected,status', [
     (['gpt-live-1', 'gpt-live-transcribe', 'gpt-live-9-preview', 'gpt-live-1.9',
       'gpt-live-1-2026-11-01', 'gpt-live-1.10'], None, ['gpt-live-1.10'], 200),
+    (['gpt-live-1.1', 'gpt-live-1'], (404, {'code': 'model_not_found'}),
+     ['gpt-live-1.1', 'gpt-live-1'], 200),
     (['gpt-live-1.1', 'gpt-live-2'], (404, {'code': 'model_not_found'}),
      ['gpt-live-2', 'gpt-live-1.1'], 200),
     (['gpt-live-1.1', 'gpt-live-2'], (400, {'param': 'session.audio.output.voice'}),
@@ -98,6 +100,9 @@ def test_voice_selects_available_live_model(voice_client, monkeypatch, models, f
         assert payload['session']['audio']['output']['voice'] == 'noeul'
         assert payload['session']['delegation'] == {'type': 'client'}
         assert payload['transport'] == {'type': 'webrtc', 'sdp': 'v=0 fixture offer'}
+        instructions = payload['session']['instructions']
+        assert "Delegation policy" in instructions
+        assert ("<|SpawnThinking|>" in instructions) == (payload['session']['model'] == 'gpt-live-1')
         attempted.append(payload['session']['model'])
         if first_error and len(attempted) == 1:
             return httpx.Response(first_error[0], json={'error': first_error[1]})
@@ -309,19 +314,17 @@ def test_a_correction_after_the_task_ended_is_a_new_request(monkeypatch):
     assert asyncio.run(live.classify('아니 오송이라니까', '', 'turn-1'))['kind'] == 'steer'
 
 
-@pytest.mark.parametrize("quote", [
-    "AI 동네 도서관이 가까워요.", "다른 도서관", "동네 도서관", "음성모델이 정리한 요청: 예약해 줘",
-])
-def test_voice_reference_only_passes_an_attributed_line_and_keeps_user_words_last(monkeypatch, quote):
+@pytest.mark.parametrize("utterance", ["그때 서울에 가는 것도 같이 남겨 줘", "다음에 물으면 알려 줘", "거기는 몇 시에 열지?"])
+def test_delegated_message_keeps_the_actual_dialogue_without_a_model_selected_quote(monkeypatch, utterance):
     import asyncio
     import consciousness_agent
-    reply = json.dumps({"kind": "new", "voice_quote": quote})
-    monkeypatch.setattr(consciousness_agent, "oneshot_ai_call", lambda *a, **k: reply)
-    speech = "거기는 몇 시에 열지?"
-    line = "AI 동네 도서관이 가까워요."
-    decision = asyncio.run(live.classify(speech, line + "\n음성모델이 정리한 요청: 예약해 줘", ""))
-    message = f"[직전 음성대화 발췌] {line}\n[이번 사용자 발화] {speech}" if quote == line else speech
-    assert decision == {"kind": "new", "message": message}
+    monkeypatch.setattr(consciousness_agent, "oneshot_ai_call",
+                        lambda *a, **k: '{"kind":"new","voice_quote":"없는 사실"}')
+    history = "사용자 모임 기념일은 3월 20일이야.\nAI 그렇군요.\n사용자 그날 서울에 가."
+    context = history + "\n음성모델이 정리한 요청: 날짜는 6월이다."
+    decision = asyncio.run(live.classify(utterance, context, ""))
+    assert decision == {"kind": "new", "message":
+                        f"[직전 음성대화 — 이번 요청의 참고 자료]\n{history}\n[이번 사용자 발화] {utterance}"}
 
 
 def test_spoken_words_and_delegations_leave_a_trace(voice_client, monkeypatch, capsys):

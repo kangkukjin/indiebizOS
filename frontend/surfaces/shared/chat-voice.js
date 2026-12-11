@@ -108,7 +108,10 @@ function createChatVoice(request, changed, observer = {}) {
     const newest = [];
     for (const f of fresh) {
       const previous = newest.at(-1);
-      if (previous && timeline.some(other => !other.user && other.start >= previous.end && other.end <= f.start)) newest.length = 0;
+      // A backchannel can land between two syllables of uninterrupted user speech.
+      // A speaker change separates requests only if the user also paused.
+      const paused = previous && f.start - previous.end > 700;
+      if (paused && timeline.some(other => !other.user && other.start >= previous.end && other.end <= f.start)) newest.length = 0;
       newest.push(f);
     }
     // Gemini also names the request; it is a fallback for missing transcripts, never a substitute for the user's words.

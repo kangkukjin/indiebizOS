@@ -11,6 +11,7 @@ import time
 import uuid
 
 LOCK = threading.RLock()
+LOCATION_READY = threading.Condition(LOCK)
 TURNS = {}
 KEEP_SECONDS = 1800
 MAX_TURNS = 256
@@ -52,6 +53,8 @@ def _run(row, rec, member_id, level, message, images=None, voice_memory=False):
     from member_session import MemberSessionManager
 
     def event(value):
+        if value.get("type") == "request_location":
+            return _request_location(row, value["deadline"])
         if value.get("type") == "tool_start" and row["state"] == "running":
             row["progress"] = str(value.get("name") or "")[:80]
     try:
@@ -69,10 +72,38 @@ def _run(row, rec, member_id, level, message, images=None, voice_memory=False):
                             else "cancelled" if result.get("error_type") == "cancelled" else "failed")
         row["response"] = str(result.get("response") or "")
         row["error"] = str(result.get("error") or "")
+        row.pop("location", None)
+        LOCATION_READY.notify_all()
         row["finished"] = time.monotonic()
         print(f"[회원대화] {rec.get('alias') or rec['device_id']}({rec['device_id']}) 턴 끝 turn={row['id']} "
               f"상태={row['state']} {row['finished'] - row['started']:.1f}초 task={result.get('task_id') or '-'}"
               + (f" 오류={row['error']}" if row["error"] else ""))
+
+
+def _request_location(row, deadline):
+    """같은 턴에서는 한 번 측정한다. 다음 턴은 새 권한 상태와 현재 좌표를 받는다."""
+    with LOCATION_READY:
+        if row["state"] != "running":
+            return {"success": False, "error": "위치 요청이 종료됐습니다."}
+        job = row.setdefault("location", {"id": uuid.uuid4().hex, "result": None})
+        LOCATION_READY.wait_for(lambda: job["result"] is not None or row["state"] != "running",
+                                timeout=max(0, min(60, deadline - time.monotonic())))
+        if job["result"] is None:
+            job["result"] = {"success": False, "error": "회원 기기의 현재 위치를 확인하지 못했습니다. 기준 장소를 물어보세요."}
+        return job["result"]
+
+
+def report_location(device, turn_id, request_id, result):
+    with LOCATION_READY:
+        row = TURNS.get(turn_id)
+        if not row or row["device"] != device or row["state"] != "running":
+            return False
+        job = row.get("location")
+        if not job or job["id"] != request_id or job["result"] is not None:
+            return False
+        job["result"] = result
+        LOCATION_READY.notify_all()
+        return True
 
 
 def state(rec, turn_id="", conversation=""):
@@ -89,7 +120,11 @@ def state(rec, turn_id="", conversation=""):
         if row is None:
             return {"turn_id": "", "state": "idle", "detail": "", "response": ""}
         if row["state"] == "running":
-            return {"turn_id": row["id"], "state": "running", "detail": row["progress"], "response": ""}
+            status = {"turn_id": row["id"], "state": "running", "detail": row["progress"], "response": ""}
+            job = row.get("location")
+            if turn_id and job and job["result"] is None:
+                status["location_request"] = job["id"]
+            return status
         full = row["response"] or row["error"]
         # 화면에는 전문을, 음성에는 앞의 주장과 끝의 단서가 함께 가도록 줄인 것을 준다.
         spoken = full if len(full) <= 850 else full[:480] + " …(중간 생략)… " + full[-330:]
@@ -102,6 +137,7 @@ def cancel(rec, turn_id):
         if not row or row["device"] != rec["device_id"] or row["state"] != "running":
             return {"cancelled": False}
         row["state"] = "cancelled"
+        LOCATION_READY.notify_all()
     from member_session import MemberSessionManager
     manager = MemberSessionManager._instance
     if manager:

@@ -25,6 +25,7 @@ router = APIRouter(route_class=MemberRoute)
 MEMBER_INSTRUCTIONS = (
     " 이 대화창은 회원용이고 여기서 사용자는 회원이다. 백엔드의 에이전트는 회원이 묻는 것을 찾아 답하는 일을 하며, "
     "갖고 있는 기록은 이 회원의 것이다. 백엔드가 닿지 않는 것은 허브 주인의 기기·설정·파일·개인 자료다. "
+    "회원이 여기나 내 주변의 장소를 찾으면 회원 기기의 현재 위치를 써서 찾도록 원래 요청을 에이전트에 맡긴다. "
     "진행 중인 작업에 지시를 덧붙이는 통로는 없고, 새 요청은 앞 작업이 끝난 뒤 이어서 맡겨진다."
 )
 _ID = r"^[A-Za-z0-9_-]{1,80}$"
@@ -266,6 +267,34 @@ def turn_state(req: TurnRef):
         _trace(rec, f"재생 명령 {media.get('action')} {media.get('name') or ''}")
         result["media"] = media
     return result
+
+
+class BrowserPosition(BaseModel):
+    lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    lng: float = Field(ge=-180, le=180, allow_inf_nan=False)
+    accuracy_m: float = Field(ge=0, allow_inf_nan=False)
+
+
+class LocationResult(Keyed):
+    turn_id: str = Field(pattern=_ID)
+    id: str = Field(pattern=_ID)
+    position: BrowserPosition | None = None
+    error: Literal["denied", "unavailable", "timeout", "unsupported"] | None = None
+
+
+@router.post("/m/talk/location-result")
+def location_result(req: LocationResult):
+    import member_talk
+    rec, _, _ = _member(req.key)
+    if (req.position is None) == (req.error is None):
+        raise HTTPException(422, "위치 또는 오류 중 하나를 보내세요.")
+    if req.position is not None:
+        result = {"success": True, "source": "browser", **req.position.model_dump()}
+    else:
+        reason = {"denied": "브라우저의 위치 권한이 꺼져 있습니다.", "timeout": "위치 측정 시간이 초과됐습니다.",
+                  "unsupported": "브라우저가 위치 조회를 지원하지 않습니다.", "unavailable": "폰이 위치를 측정하지 못했습니다."}
+        result = {"success": False, "error": reason[req.error] + " 검색할 기준 장소를 물어보세요."}
+    return {"accepted": member_talk.report_location(rec["device_id"], req.turn_id, req.id, result)}
 
 
 class MediaResult(Keyed):

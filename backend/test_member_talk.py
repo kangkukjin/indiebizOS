@@ -325,3 +325,66 @@ def test_voice_question_and_followup_reach_the_same_member_conversation(turns, m
         assert code == 200
         assert _until(post, turn["turn_id"], "completed")["detail"] == answers[i]
     assert calls == [(word, "talk-1") for word in words]
+
+
+def test_browser_location_is_fresh_scoped_and_optional(hub, monkeypatch, tmp_path):
+    import member_bridge
+    import member_profile
+    import member_runtime
+    import principal
+    from api_launcher_web import is_public_remote_path
+    from member_session import MemberSessionManager
+
+    assert is_public_remote_path("POST", "/m/talk/location-result")
+    from pathlib import Path
+    repo = Path(__file__).resolve().parents[1]
+    results = []
+
+    def turn(self, member, device, level, name, message, *, local_task_id, on_event):
+        with principal.narrow(principal.member(member, 4, device), "test"), member_runtime.turn_scope(
+                tmp_path, device, local_task_id, threading.Event(), {}) as state:
+            state["on_event"] = on_event
+            entry = member_profile.entry("sense", "here", repo)
+            assert member_profile._body_supported(entry)
+            results.append(member_bridge.execute(entry, {}))
+        return {"success": True, "response": "검색 결과"}
+
+    monkeypatch.setattr(MemberSessionManager, "instance", classmethod(lambda cls: cls.__new__(cls)))
+    monkeypatch.setattr(MemberSessionManager, "turn", turn)
+
+    def client():
+        browser = Browser()
+        registration = _enroll(hub, browser)["request_id"]
+        enrollment.approve(registration)
+        key = _status(hub, browser, registration)["key"]
+
+        def post(route, **fields):
+            path = "/m/talk/" + route
+            return hub.post(path, **browser.signed(path, {"key": key, **fields}))
+        assert post("hello").status_code == 200
+        return post
+
+    first, other = client(), client()
+    samples = [{"position": {"lat": 37, "lng": 127, "accuracy_m": 20}},
+               {"position": {"lat": 35, "lng": 129, "accuracy_m": 8}}, {"error": "denied"}]
+    for i, sample in enumerate(samples):
+        turn_id = first("messages", conversation="c", message="근처 맛집 찾아줘", request_id=str(i)).json()["turn_id"]
+        for _ in range(200):
+            job = first("state", turn_id=turn_id).json().get("location_request")
+            if job:
+                break
+            time.sleep(.01)
+        assert job and "location_request" not in other("state", turn_id=turn_id).json()
+        report = {"turn_id": turn_id, "id": job, **sample}
+        assert not other("location-result", **report).json()["accepted"]
+        assert first("location-result", turn_id=turn_id, id=job,
+                     position={"lat": 91, "lng": 0, "accuracy_m": 1}).status_code == 422
+        assert first("location-result", **report).json()["accepted"]
+        assert not first("location-result", **report).json()["accepted"]
+        for _ in range(200):
+            if first("state", turn_id=turn_id).json()["state"] == "completed":
+                break
+            time.sleep(.01)
+        assert "location" not in member_talk.TURNS[turn_id]
+    assert results[:2] == [{"success": True, "source": "browser", **sample["position"]} for sample in samples[:2]]
+    assert results[2]["success"] is False and "권한" in results[2]["error"]

@@ -281,7 +281,34 @@ function settle(status) {
 // 맡긴 턴을 서버가 모르면(허브가 다시 떴다) 결과를 알 수 없다고 적는다.
 const known = (turn, status) => status.state === 'idle'
   ? {turn_id:turn, state:'failed', response:'서버가 다시 시작되어 결과를 알 수 없습니다. 다시 물어봐 주세요.'} : status;
+function readPosition() {
+  if (!navigator.geolocation) return Promise.resolve({error:'unsupported'});
+  return new Promise(resolve => {
+    navigator.geolocation.getCurrentPosition(({coords}) => resolve({position:{
+      lat:coords.latitude, lng:coords.longitude, accuracy_m:coords.accuracy
+    }}), error => resolve({error:({1:'denied', 3:'timeout'})[error.code] || 'unavailable'}),
+    {enableHighAccuracy:true, maximumAge:0, timeout:15000});
+  }).catch(() => ({error:'unavailable'}));
+}
+
+// 위치 측정은 브라우저 권한을 따른다. 전송이 끊기면 같은 측정 결과만 다시 보낸다.
+function locationReporter(turn) {
+  let reading, sending = false, delivered = false;
+  return async id => {
+    if (!id || sending || delivered) return;
+    sending = true;
+    try {
+      reading ??= readPosition();
+      await call('/m/talk/location-result', {key:device.key, turn_id:turn, id, ...await reading});
+      delivered = true;
+      reading = null;
+    } catch (error) {
+      lost(error);
+    } finally { sending = false; }
+  };
+}
 async function follow(turn) {
+  const reportLocation = locationReporter(turn);
   // 맡긴 요청은 글이든 음성이든 이 화면이 직접 결과를 기다린다. 음성 쪽도 상태를 묻지만, 음성은 화면이 꺼지거나
   // 연결이 한 번 끊기면 멈추고 그 턴을 놓는다 — 그때도 답은 화면에 와야 한다(2026-12-10 답이 사라진 일).
   for (;;) {
@@ -291,6 +318,7 @@ async function follow(turn) {
     try { status = await call('/m/talk/state', {key:device.key, turn_id:turn, conversation}); }
     catch (error) { if (lost(error)) return; continue; }
     void playCommand(status.media);
+    void reportLocation(status.location_request);
     settle(known(turn, status));
     if (status.state !== 'running') return;
   }

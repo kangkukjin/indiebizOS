@@ -131,8 +131,8 @@ def _body_supported(e: dict) -> bool:
     rec = limb_keys.get_by_device(principal.current().device_id) or {}
     import member_home
     if member_home.serves(rec):
-        # 대화창 회원의 자리는 허브의 회원 폴더다 — 파일 낱말과, 대화창 페이지가 트는 재생만 소개한다(2026-12-10).
-        return (e.get("limb_op") or {}).get("op") in member_home.LIMB_OPS | {"media"}
+        # 대화창 회원의 자리는 허브의 회원 폴더다 — 파일 낱말과 대화창 자체가 실행하는 재생·위치 조회를 소개한다.
+        return (e.get("limb_op") or {}).get("op") in member_home.LIMB_OPS | {"media", "location"}
     if e.get("member_transform") or (rec.get("env") or {}).get("client") != "web":
         return True
     return (e.get("limb_op") or {}).get("op") in {

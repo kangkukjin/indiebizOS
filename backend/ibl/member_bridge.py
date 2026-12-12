@@ -43,6 +43,14 @@ def _home_request(p, state, command):
             return {"success": False, "error_type": "limit", "error": "이 턴의 기기 작업 한도에 닿았습니다"}
         state["step"] += 1
         key = f'{p.key()}:{state["task_id"]}:{state["step"]}'
+    if command.get("op") == "location":
+        # 위치는 이 턴을 시작한 회원 대화창에서만 받는다.
+        emit = state.get("on_event")
+        if emit:
+            result = emit({"type": "request_location", "deadline": state["deadline"]})
+            if isinstance(result, dict):
+                return result
+        return {"success": False, "error": "위치를 요청할 회원 대화창이 없습니다."}
     if command.get("op") == "media":
         # 대화창 회원의 재생기는 대화창 페이지다 — 턴을 지켜보는 대화창이 가져가 튼다(2026-12-10).
         import member_player

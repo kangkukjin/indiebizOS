@@ -1,28 +1,10 @@
-"""회원 설치 교환과 재접속 가능한 데스크톱 요청 표면."""
+"""기등록 회원 데스크톱의 작업 접수·상태·취소. 신규 회원은 /m/talk에서 등록한다."""
 from typing import Literal
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field
 from member_device_auth import MemberRoute
 
 router = APIRouter(route_class=MemberRoute)
-
-
-class Enrollment(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    code: str = Field(max_length=16)
-    request_id: str = Field(max_length=36)
-    installation_id: str = Field(max_length=36)
-    public_key: str = Field(max_length=64)
-    signature: str = Field(max_length=100)
-
-
-@router.post('/m/enroll/exchange')
-def exchange(req: Enrollment):
-    from member_enrollment import exchange
-    try:
-        return exchange(**req.model_dump())
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
 
 
 class DesktopRequest(BaseModel):
@@ -82,38 +64,3 @@ def status(req: DesktopRequest):
 def cancel(req: DesktopRequest):
     import member_desktop_requests as service
     return service.cancel(identity(req), req.request_id)
-
-
-INSTALLERS = {'mac-arm64': ('IndieBizMember-mac-arm64.zip', 'macOS · Apple Silicon'),
-              'mac-x64': ('IndieBizMember-mac-x64.zip', 'macOS · Intel'),
-              'win-x64': ('IndieBizMember-win-x64.exe', 'Windows · 64비트')}
-
-
-def installer_path(target):
-    from pathlib import Path
-    if target not in INSTALLERS:
-        raise HTTPException(404, '지원하지 않는 설치물')
-    path = Path(__file__).resolve().parents[2] / 'member-desktop' / 'dist' / INSTALLERS[target][0]
-    if not path.is_file() or path.is_symlink():
-        raise HTTPException(404, '이 OS의 설치물이 아직 준비되지 않았습니다')
-    return path
-
-
-@router.get('/m/desktop/installers')
-def installers():
-    rows = []
-    for target, (_, label) in INSTALLERS.items():
-        try:
-            path = installer_path(target)
-            rows.append({'target': target, 'label': label, 'bytes': path.stat().st_size,
-                         'url': '/m/desktop/download?target=' + target})
-        except HTTPException:
-            pass
-    return {'installers': rows, 'notice': '개발 미리보기 설치물입니다. 외부 배포 전에 배포자 서명과 OS별 인수를 완료해야 합니다.'}
-
-
-@router.get('/m/desktop/download')
-def download(target: str):
-    from fastapi.responses import FileResponse
-    path = installer_path(target)
-    return FileResponse(path, filename=path.name, headers={'Cache-Control': 'no-store'})

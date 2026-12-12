@@ -169,22 +169,6 @@ def unregister(device_id: str):
     return {"success": True}
 
 
-@router.post("/{device_id}/invite")
-def invite(device_id: str):
-    from member_enrollment import issue
-    from urllib.parse import urlencode, urlsplit
-    _require(device_id)
-    try:
-        result = issue(device_id)
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
-    address = member_address()
-    parsed = urlsplit(address["url"])
-    hub = f"{parsed.scheme}://{parsed.netloc}" if parsed.netloc else ""
-    return {**result, "address": address, "hub": hub,
-            "link": "indiebiz-member://enroll?" + urlencode({"hub": hub, "code": result["code"]})}
-
-
 @router.get("/{device_id}/activity")
 def activity(device_id: str):
     from member_activity import recent

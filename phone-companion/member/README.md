@@ -1,5 +1,7 @@
 # Android 회원 앱
 
+**신규 배포 종료.** 신규 회원은 중앙 PC의 `/m/talk`에서 등록한다. 아래 빌드·복구 절차는 기존 설치본의 유지보수용이다. 기존 앱의 로컬 파일·기억은 웹에 자동 이전되지 않는다.
+
 `member`는 기존 `:app`과 설치 ID가 다른 얇은 앱이다. Chaquopy, Python, 온디바이스 Gemini,
 BaseBundle을 연결하지 않는다.
 채팅 HTML과 Markdown 렌더러는 공통 소스에서 PC helper와 함께 빌드한다.

@@ -13,6 +13,9 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "PhoneAgent"
-// memberOnly 빌드는 기존 앱의 Chaquopy/BaseBundle 구성까지 제외한다.
-if (!gradle.startParameter.projectProperties.containsKey('memberOnly')) include ':app'
-include ':member'
+// 기본 빌드는 주인 폰 앱만 구성한다. 기존 회원 설치본의 유지보수 빌드는 별도로 실행한다.
+if (gradle.startParameter.projectProperties.containsKey('memberOnly')) {
+    include ':member'
+} else {
+    include ':app'
+}

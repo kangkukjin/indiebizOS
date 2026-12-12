@@ -20,6 +20,7 @@ def test_member_pc_management(tmp_path):
     url = f'http://127.0.0.1:{server.server_port}/'
     pcs = []
     calls = []
+    requests = [dict(id='test', name='회원 폰', device='Android', code='123456', created=1)]
     address = {'url': 'https://hub.example/m/app', 'warning': ''}
     try:
         with sync_playwright() as pw:
@@ -33,14 +34,16 @@ def test_member_pc_management(tmp_path):
                 body = route.request.post_data_json if route.request.post_data else {}
                 calls.append((method, path, body))
                 result = {'success': True}
-                if method == 'GET':
-                    result = {'address': address, 'pcs': pcs, 'daily_limit': 40, 'global_daily_limit': 400}
+                if method == 'GET' and path == '/member-pcs':
+                    result = {'address': address, 'talk_url': 'https://hub.example/m/talk', 'requests': requests, 'pcs': pcs, 'daily_limit': 40, 'global_daily_limit': 400}
+                elif method == 'POST' and path == '/member-pcs/requests/test/approve':
+                    requests.clear()
                 elif method == 'POST' and path == '/member-pcs':
                     assert 'neighbor_id' not in body
                     pcs.append({'device_id': 'memberpc-test', 'name': body['name'], 'user_label': body['user_label'],
                                 'note': body['note'], 'enabled': True, 'status': 'pending', 'created_at': 1,
                                 'expires_at': None, 'last_seen': None, 'host': '', 'os': '', 'client': '',
-                                'turns_today': 0, 'tokens_today': 0, 'active_tasks': 0, 'daily_limit': 40})
+                                'turns_today': 0, 'tokens_today': 0, 'tokens_total': 0, 'active_tasks': 0, 'daily_limit': 40})
                     result = {'key': 'synthetic-only-key', 'alias': body['name'], 'device_id': 'memberpc-test', 'address': address}
                 elif method == 'PATCH':
                     pcs[0].update(body)
@@ -56,11 +59,16 @@ def test_member_pc_management(tmp_path):
             page.get_by_title('메뉴', exact=True).click()
             page.get_by_role('button', name='회원 PC 관리', exact=True).click()
             expect(page.get_by_text('등록된 회원 PC가 없습니다.', exact=True)).to_be_visible()
-            page.get_by_role('button', name='PC 등록', exact=True).click()
+            expect(page.get_by_label('회원 대화창 주소')).to_have_value('https://hub.example/m/talk')
+            expect(page.get_by_label('확인 번호')).to_have_text('123456')
+            page.get_by_role('button', name='허락', exact=True).click()
+            expect(page.get_by_label('확인 번호')).to_have_count(0)
+            page.get_by_text('키로 접속하는 웹 작업 공간', exact=True).click()
+            page.get_by_role('button', name='웹 작업 공간 키 발급', exact=True).click()
             page.get_by_label('PC 이름', exact=True).fill('연구실 노트북')
             page.get_by_label('사용자 표시명 (선택)').fill('연구 담당')
             page.get_by_label('메모 (선택)').fill('문서와 분석 작업')
-            page.get_by_role('button', name='등록하고 키 발급').click()
+            page.get_by_role('button', name='등록 키 발급').click()
             expect(page.get_by_label('회원 PC 등록 키')).to_have_value('synthetic-only-key')
             expect(page.get_by_label('회원 PC 등록 키')).to_have_attribute('type', 'password')
             expect(page.get_by_role('cell', name='연결 대기')).to_be_visible()

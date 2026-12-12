@@ -52,7 +52,7 @@ def test_foreign_spill_cannot_read_owner_or_symlink(tmp_path):
 
 def test_new_routes_use_member_auth_without_owner_login():
     from api_launcher_web import is_public_remote_path
-    for path in ['/m/run', '/m/apps', '/m/bootstrap']:
+    for path in ['/m/run', '/m/apps']:
         assert is_public_remote_path('POST', path)
         assert not is_public_remote_path('DELETE', path)
 
@@ -132,24 +132,25 @@ def test_app_executes_real_ibl_without_model_initialization(tmp_path, monkeypatc
     assert any(c == {'op': 'list', 'path': '.'} for c in sent)
 
 
-def test_bootstrap_validates_key_and_returns_local_member_bundle(tmp_path, monkeypatch):
-    from fastapi import HTTPException
-    import api_member, runtime_utils, io, zipfile
-    binary = tmp_path / 'helper/dist/indiebiz-helper-linux'
-    binary.parent.mkdir(parents=True)
-    binary.write_bytes(b'synthetic binary')
-    monkeypatch.setattr(runtime_utils, 'get_base_path', lambda: str(tmp_path))
-    monkeypatch.setattr(api_member, '_member_of', lambda key: (({'alias': 'test'}, 'a', 4), None) if key == 'synthetic-key' else (None, {'error': 'invalid'}))
-    req = api_member.MemberBootstrap(key='synthetic-key',platform='linux',base='https://hub.example')
-    response = api_member.member_bootstrap(req)
-    with zipfile.ZipFile(io.BytesIO(response.body)) as archive:
-        config = json.loads(archive.read('indiebiz-helper.json'))
-        assert config['mode'] == 'member' and config['key'] == 'synthetic-key'
-        assert archive.read(binary.name) == b'synthetic binary'
-        assert archive.getinfo(binary.name).external_attr >> 16 & 0o111
-    req.key = 'invalid'
-    with pytest.raises(HTTPException):
-        api_member.member_bootstrap(req)
+@pytest.mark.parametrize(("method", "path"), [
+    ("POST", "/m/bootstrap"), ("GET", "/m/desktop/installers"),
+    ("GET", "/m/desktop/download"), ("POST", "/m/enroll/exchange"),
+    ("POST", "/member-pcs/test/invite"),
+])
+def test_native_distribution_is_retired(method, path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from api_launcher_web import is_public_remote_path
+    import api_member
+    import api_member_desktop
+    import api_member_pcs
+
+    app = FastAPI()
+    for router in (api_member.router, api_member_desktop.router, api_member_pcs.router):
+        app.include_router(router)
+    with TestClient(app) as client:
+        assert client.request(method, path).status_code == 404
+    assert not is_public_remote_path(method, path)
 
 
 if __name__ == '__main__':

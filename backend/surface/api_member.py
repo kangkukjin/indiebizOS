@@ -320,44 +320,6 @@ def member_apps(req: MemberAppsRequest):
         return {'success': False, 'error': str(exc)}
 
 
-class MemberBootstrap(MemberKey):
-    platform: str
-    base: str
-
-
-@router.post('/m/bootstrap')
-def member_bootstrap(req: MemberBootstrap):
-    import io
-    import json
-    import zipfile
-    from pathlib import Path
-    from urllib.parse import urlsplit
-    from fastapi import HTTPException
-    from fastapi.responses import Response
-    from runtime_utils import get_base_path
-    ident, err = _member_of(req.key)
-    if err:
-        raise HTTPException(403, err['error'])
-    targets = {'mac-arm64': 'indiebiz-helper-mac-arm64', 'mac-amd64': 'indiebiz-helper-mac-amd64',
-               'win': 'indiebiz-helper-win.exe', 'linux': 'indiebiz-helper-linux'}
-    if req.platform not in targets:
-        raise HTTPException(400, '지원하지 않는 플랫폼')
-    url = urlsplit(req.base)
-    if url.scheme != 'https' or not url.hostname or url.username or url.password or url.query or url.fragment or url.path not in ('', '/'):
-        raise HTTPException(400, 'HTTPS 허브 주소가 필요합니다')
-    binary = Path(get_base_path()) / 'helper' / 'dist' / targets[req.platform]
-    if not binary.is_file():
-        raise HTTPException(503, '연결 프로그램 배포 파일이 없습니다')
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
-        info = zipfile.ZipInfo(binary.name)
-        info.external_attr = 0o100755 << 16
-        z.writestr(info, binary.read_bytes())
-        z.writestr('indiebiz-helper.json', json.dumps({'mode':'member','base':req.base.rstrip('/'),'key':req.key,'alias':ident[0].get('alias','회원')}, ensure_ascii=False))
-        z.writestr('시작하기.txt', '실행파일과 설정파일을 같은 폴더에 두고 실행파일을 여세요. 브라우저의 회원 작업 공간에서 작업 폴더를 선택하세요. 설정파일에는 회원 키가 있으므로 다른 사람에게 보내지 마세요.')
-    return Response(buf.getvalue(), media_type='application/zip', headers={'Cache-Control':'no-store','Content-Disposition':'attachment; filename="indiebiz-member.zip"'})
-
-
 class ArtifactReceipt(MemberKey):
     request_id: str
     artifact_id: str

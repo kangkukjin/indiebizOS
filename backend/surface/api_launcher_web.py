@@ -648,7 +648,7 @@ def is_public_remote_path(method: str, path: str) -> bool:
     # 외부 서비스 앱 회원 표면(/m/*) — 회원 열쇠(limb key) 자체 인증. 주체는 라우트가 세운다(principal.authenticate).
     if (method, path) in {("POST", "/m/chat"), ("POST", "/m/session/close"),
                            ("POST", "/m/profile"), ("GET", "/m/app"),
-                           ("GET", "/m/desktop/installers"), ("GET", "/m/desktop/download"), ("POST", "/m/enroll/exchange"), ("POST", "/m/desktop/submit"), ("POST", "/m/desktop/status"), ("POST", "/m/desktop/cancel"), ("POST", "/m/run"), ("POST", "/m/requests"), ("POST", "/m/receipts"), ("POST", "/m/apps"), ("POST", "/m/bootstrap")}:
+                           ("POST", "/m/desktop/submit"), ("POST", "/m/desktop/status"), ("POST", "/m/desktop/cancel"), ("POST", "/m/run"), ("POST", "/m/requests"), ("POST", "/m/receipts"), ("POST", "/m/apps")}:
         return True
     # 회원 대화창(/m/talk) — 화면과 등록 요청은 공개, 나머지는 회원 열쇠 + 등록한 기기의 서명(MemberRoute).
     if (method, path) in {("GET", "/m/talk"), ("POST", "/m/talk/enroll"), ("POST", "/m/talk/enroll/status"),

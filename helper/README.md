@@ -66,7 +66,7 @@ resources는 프로그램 폴더 안의 자원 상대경로, dependencies는 필
 전달받은 media 명령은 한 번만 획득한다. 새로고침·연결 종료로 결과를 잃어도 자동 재생하지 않는다.
 
 회원 승인 화면은 접속한 허브에서 받아 실행하지 않는다. scripts/build_member_shell.py가 공통 member_shell/launcher_app_common을
-PC 바이너리와 APK의 정적 자산으로 파생한다. /m/app은 별도 웹 폴백이다. `build_member_shell.py --check`로 번들 드리프트를 검사한다.
+PC 바이너리와 APK의 정적 자산으로 파생한다. 회원용 연결 ZIP 신규 배포는 종료했다. 신규 회원은 /m/talk에서 등록한다. `build_member_shell.py --check`로 번들 드리프트를 검사한다.
 
 
 ## 상주 PC 등록 (resident-v1)

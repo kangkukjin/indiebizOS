@@ -391,8 +391,10 @@ def access_type(compiler, node, base, key, key_type=None):
         if key in fields:
             return select_type(base, key)[0]
         if not base.open:
+            available = ', '.join(list(fields)[:24])
             compiler.issue(node, 'MISSING_FIELD',
-                           f'선언된 필드가 없습니다: {key}. 선택 필드는 has/get을 쓰세요.')
+                           f'선언된 필드가 없습니다: {key}. 선택 필드는 has/get을 쓰세요.'
+                           + (f' 사용 가능한 필드: {available}' if available else ''))
         else:
             if base.observed:
                 observed = [k for k, _ in base.fields]

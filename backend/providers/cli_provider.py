@@ -1013,6 +1013,8 @@ class CliSubprocessProvider(BaseProvider):
                         self._terminate_cli(proc)
                     proc.wait(timeout=5)
                     stderr_drain.close()
+                    if _idle["reason"]:
+                        boundary('deadline', **stderr_drain.deadline_diagnostics(_idle))
                     if observation:
                         observation.close()
                     boundary('process_reaped', returncode=proc.returncode, stop_reason=_idle['reason'])

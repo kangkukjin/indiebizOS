@@ -41,7 +41,7 @@ revision_digest를 보존한다. omitted_fields는 답·목록에서 빠진 양�
 
 ## 근거 연결
 
-self:notebook search/read로 현재 실행에서 자료를 읽는다. 검색 한 행의 text는 한 원문
+현재 연구의 project_ref를 지정하고 self:notebook search의 `items`로 발췌를, read의 `text`로 원문을 읽는다. 검색 한 행의 text는 한 원문
 위치의 정확한 부분이며, version_ref·extraction_revision·loc를 함께 유지한다.
 loc를 locator로, text의 정확한 부분을 quote로 전달해 supporting 또는 contradicting 목록에 넣는다.
 형식은 `{version_ref,extraction_revision,locator,quote}`. 다른 대화 자료, 없는 문장,

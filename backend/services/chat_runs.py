@@ -84,10 +84,14 @@ class ChatRuns:
             if store and binding:
                 from conversation_sessions import connection
                 with connection(store.path) as conn:
-                    failed = conn.execute("SELECT 1 FROM conversation_events WHERE turn_id=? AND payload LIKE ? LIMIT 1",
-                                          (binding.turn_id, '%"type": "error"%')).fetchone()
+                    failure = conn.execute("""
+                        SELECT json_extract(payload, '$.message') FROM conversation_events
+                        WHERE turn_id=? AND json_extract(payload, '$.type')='error'
+                        ORDER BY id DESC LIMIT 1
+                    """, (binding.turn_id,)).fetchone()
+                reason = execution_error or (failure[0] if failure else None)
                 store.finish(binding, "cancelled" if run.cancelled.is_set() else
-                             "failed" if execution_error or failed else "completed", error=execution_error)
+                             "failed" if execution_error or failure else "completed", error=reason)
             sessions.detach(run)
             run.finished = True
             if self.active.get(run.client_id) is run:

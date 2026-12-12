@@ -112,3 +112,17 @@ class StderrDrain:
 
     def close(self):
         self.thread.join(timeout=1)
+
+    def deadline_diagnostics(self, state):
+        """Only the local trajectory receives the masked tail. Never feed it to the model."""
+        import re
+        from logging_utils import mask_secrets
+        text = self.text
+        details = {"stop_reason": state["reason"], "idle_ms": round(state["fired"] * 1000),
+                   "stderr_drained": not self.thread.is_alive(), "stderr_retained_chars": len(text)}
+        if text:
+            # 인증 헤더와 URL 질의는 값의 형식에 관계없이 통째로 제외한다.
+            safe = re.sub(r"(?im)^.*(?:authorization|cookie)\s*[:=].*$", "[redacted]", text)
+            safe = re.sub(r"(https?://[^?\s]+)\?[^\s]+", r"\1?[redacted]", safe)
+            details["stderr_tail"] = mask_secrets(safe).strip()[-2048:]
+        return details

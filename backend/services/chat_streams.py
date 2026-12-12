@@ -118,6 +118,44 @@ def progress_event_payload(event: dict, agent: str) -> dict:
     return payload
 
 
+_STREAM_SILENCE_SECONDS = 600
+
+
+def _start_stream_worker(client_id, worker, queue, loop):
+    """초기화나 제너레이터 정리 중 예외가 나도 종료 신호가 마지막에 도착한다."""
+    from conversation_sessions import current
+
+    def pump():
+        try:
+            worker()
+        except Exception as exc:
+            # 워커 내부의 일반 실행 오류 처리가 감싸지 않는 준비·정리 단계.
+            error = {"type": "error", "content": str(exc) or type(exc).__name__}
+            asyncio.run_coroutine_threadsafe(queue.put(error), loop)
+        finally:
+            asyncio.run_coroutine_threadsafe(queue.put(None), loop)
+
+    # 에피소드와 대화 신원을 워커에 전파한다. 연결을 교체해도 원래 턴이 소유한다.
+    owned = runs.registry.current(client_id)
+    future = executor.submit(contextvars.copy_context().run, pump)
+    if owned is not None:
+        owned.workers.append(future)
+    return bool(current() or (owned and owned.connection is not None))
+
+
+async def _next_stream_event(queue, client_id, agent, attached):
+    """대화가 소유한 실행의 마감 판정은 실행기에서만 한다."""
+    try:
+        return await asyncio.wait_for(queue.get(), timeout=_STREAM_SILENCE_SECONDS)
+    except asyncio.TimeoutError:
+        if not attached:
+            # 연결과 세션이 모두 없는 직접 호출은 기존처럼 워커에 인계한다.
+            raise
+        await manager.send_message(client_id, progress_event_payload(
+            {"detail": "응답을 기다리고 있습니다. 실행이 끝나면 결과나 오류를 알려드립니다."}, agent))
+        return await queue.get()
+
+
 def make_progress_sink(put):
     """supervision_bus 진행 신고 → 이 런의 이벤트 큐(put). 워커·MCP 재진입 스레드에서 불린다.
 
@@ -500,10 +538,6 @@ async def handle_chat_message_stream(client_id: str, data: dict):
         final_evaluation = None
         stream_error = ""
         stream_cancelled = False
-        from conversation_sessions import current as current_session
-        from dataclasses import asdict
-        from late_results import deliver as deliver_late
-        source_binding = current_session()
         timed_out = False  # 타임아웃 발생 여부 (워커 스레드에서 확인)
         loop = asyncio.get_running_loop()
 
@@ -655,15 +689,11 @@ async def handle_chat_message_stream(client_id: str, data: dict):
                 if timed_out:
                     # 타임아웃 이후 완주분 인계 — 소비자는 이미 떠났으므로 저장·태스크
                     # 닫기·원장 닫기를 실제로 끝낸 여기서 한다(시스템 AI 경로와 대칭).
-                    if final_content and not stream_error and not stream_cancelled:
+                    if not stream_cancelled and (stream_error or final_content):
                         try:
                             filtered = final_content if final_evaluation else filter_internal_markers(final_content)
-                            if source_binding:
-                                receipt = deliver_late(asdict(source_binding), 'timeout:'+task_id, filtered,
-                                                       kind='timeout_completion')
-                                msg_id = receipt['message_id']
-                            else:
-                                msg_id = db.save_message_undelivered(target_agent_id, user_id, filtered)
+                            msg_id = db.save_message_undelivered(
+                                target_agent_id, user_id, stream_error or filtered)
                             print(f"[WS run_stream] 타임아웃 후 미전달 메시지 저장 완료: message_id={msg_id}")
                         except Exception as save_err:
                             print(f"[WS run_stream] 타임아웃 후 메시지 저장 실패: {save_err}")
@@ -678,36 +708,18 @@ async def handle_chat_message_stream(client_id: str, data: dict):
                         _cac()
                     except Exception:
                         pass
-                asyncio.run_coroutine_threadsafe(
-                    event_queue.put(None),  # 종료 신호
-                    loop
-                )
 
-        # 별도 스레드에서 스트리밍 시작
-        # 현재 컨텍스트(에피소드 contextvar 포함)를 복사해 executor 스레드로 전파 —
-        # run_stream 의 로그가 이 요청의 에피소드 버퍼로 모인다(동시 실행 격리). 에피소드가
-        # 없으면 None 컨텍스트라 무해.
-        future = executor.submit(contextvars.copy_context().run, run_stream)
-        owned = runs.registry.current(client_id)
-        if owned is not None:
-            owned.workers.append(future)
+        attached = _start_stream_worker(client_id, run_stream, event_queue, loop)
 
         # 이벤트 수신 및 클라이언트 전송
-        # 영상 제작 등 오래 걸리는 작업을 위해 타임아웃을 10분으로 설정
+        # 연결된 대화는 무응답 구간을 지나서도 실제 종료 사건까지 소비한다.
         while True:
             try:
-                event = await asyncio.wait_for(event_queue.get(), timeout=600)
+                event = await _next_stream_event(event_queue, client_id, agent_name, attached)
             except asyncio.TimeoutError:
                 timed_out = True
                 print(f"[WS] 에이전트 타임아웃 발생 (600초), final_content 길이: {len(final_content)}")
-                await manager.send_message(client_id, {
-                    "type": "error",
-                    "message": "응답 시간 초과 (10분). 작업은 계속 진행 중이며, "
-                               "끝나면 미전달 메시지로 저장됩니다."
-                })
-                # 뒷정리는 하지 않는다 — 워커가 살아 있다(시스템 AI 경로와 같은 부류의
-                # 고아 실행 수리, 2026-08-22). 저장·태스크 닫기·Episode END 는 워커의
-                # finally 가 완주 시점에 한다. 이벤트 루프에는 작업 TLS를 쓰지 않는다.
+                # 대화 세션 없는 호출자는 여기서 복귀한다. 실제 결과는 워커가 저장한다.
                 return
 
             if event is None:
@@ -790,9 +802,10 @@ async def handle_chat_message_stream(client_id: str, data: dict):
                 print(f"[WS while루프] final 이벤트 수신 (len={len(final_content)})")
 
             elif event_type == "error":
+                stream_error = event.get("content") or "알 수 없는 오류"
                 await manager.send_message(client_id, {
                     "type": "error",
-                    "message": event.get("content", "알 수 없는 오류")
+                    "message": stream_error
                 })
                 # 뒤따르는 _turn_meta와 종료 신호를 받아 실패 원장·도구 이력을 보존한다.
 
@@ -940,13 +953,11 @@ async def handle_system_ai_chat_stream(client_id: str, data: dict):
         event_queue = asyncio.Queue()
         final_content = ""
         final_evaluation = None
+        stream_error = ""
+        stream_cancelled = False
         turn_budget = {}  # 턴 토큰·캐시 적중 — _turn_meta 에서 수신, end 이벤트에 동봉(고정물이 읽음)
         tool_results_list = []  # 도구 실행 결과 기록용
         collected_tool_images = []  # 도구 결과 이미지 수집
-        from conversation_sessions import current as current_session
-        from dataclasses import asdict
-        from late_results import deliver as deliver_late
-        source_binding = current_session()
         timed_out = False  # 타임아웃 발생 여부 (워커 스레드에서 확인)
         loop = asyncio.get_running_loop()
 
@@ -957,7 +968,7 @@ async def handle_system_ai_chat_stream(client_id: str, data: dict):
             runner.cognitive_stream(agent_pipeline.py) 안에서 일어난다 — 프로젝트
             경로(#handle_chat_message_stream)와 같은 드라이버, _is_system_ai 플래그 분기.
             """
-            nonlocal final_content, final_evaluation
+            nonlocal final_content, final_evaluation, stream_error, stream_cancelled
             # 스레드별로 컨텍스트를 다시 설정해야 함 (thread-local storage)
             set_current_task_id(task_id)
             from thread_context import set_task_origin_for_author as _set_origin
@@ -981,6 +992,7 @@ async def handle_system_ai_chat_stream(client_id: str, data: dict):
                 for event in gen:
                     # 중단 요청 시 루프 탈출 (gen.close()가 제너레이터 뒷정리 실행)
                     if is_cancelled(client_id):
+                        stream_cancelled = True
                         asyncio.run_coroutine_threadsafe(
                             event_queue.put({"type": "cancelled", "content": "사용자가 중단했습니다."}),
                             loop
@@ -988,6 +1000,10 @@ async def handle_system_ai_chat_stream(client_id: str, data: dict):
                         break
 
                     event_type = event.get("type")
+                    if event_type == "error":
+                        stream_error = event.get("content") or "알 수 없는 오류"
+                    elif event_type == "cancelled":
+                        stream_cancelled = True
                     if event_type == "_turn_meta":
                         for _k in ("turn_tokens", "turn_cache_read"):
                             if event.get(_k) is not None:
@@ -1001,6 +1017,7 @@ async def handle_system_ai_chat_stream(client_id: str, data: dict):
                         final_content = event.get("content", "")
                         final_evaluation = event.get("evaluation")
             except Exception as e:
+                stream_error = str(e) or type(e).__name__
                 asyncio.run_coroutine_threadsafe(
                     event_queue.put({"type": "error", "content": str(e)}),
                     loop
@@ -1013,24 +1030,22 @@ async def handle_system_ai_chat_stream(client_id: str, data: dict):
                 if timed_out:
                     # 타임아웃 이후 완주분 인계 — 소비자(WS)는 이미 떠났으므로 저장·
                     # 전송·원장 닫기를 실제로 끝낸 쪽인 여기서 한다.
-                    if final_content:
+                    if not stream_cancelled:
                         try:
                             filtered = final_content if final_evaluation else filter_internal_markers(final_content)
-                            if source_binding:
-                                deliver_late(asdict(source_binding), 'timeout:'+task_id, filtered, kind='timeout_completion')
-                            else:
-                                message_id = save_conversation("assistant", filtered, source=conv_source)
-                                print(f"[WS run_stream] 시스템AI 타임아웃 후 대화 저장 완료")
-                                # ★저장만 하면 사용자는 결과를 영영 못 본다 — 창이 다시
-                                #  열려 있으면(재접속·다른 창) 밀어 준다. auto_report 는
-                                #  프론트가 response 와 같은 자리에 그린다.
-                                asyncio.run_coroutine_threadsafe(
-                                    manager.send_to_system_ai_chat({
-                                        "type": "auto_report",
-                                        "content": filtered,
-                                        "evaluation": final_evaluation, "message_id": message_id,
-                                        "agent": "system_ai",
-                                    }), loop)
+                            filtered = stream_error or filtered or "최종 응답 없이 작업이 종료되었습니다."
+                            message_id = save_conversation("assistant", filtered, source=conv_source)
+                            print(f"[WS run_stream] 시스템AI 타임아웃 후 대화 저장 완료")
+                            # ★저장만 하면 사용자는 결과를 영영 못 본다 — 창이 다시
+                            #  열려 있으면(재접속·다른 창) 밀어 준다. auto_report 는
+                            #  프론트가 response 와 같은 자리에 그린다.
+                            asyncio.run_coroutine_threadsafe(
+                                manager.send_to_system_ai_chat({
+                                    "type": "auto_report",
+                                    "content": filtered,
+                                    "evaluation": final_evaluation, "message_id": message_id,
+                                    "agent": "system_ai",
+                                }), loop)
                         except Exception as save_err:
                             print(f"[WS run_stream] 시스템AI 타임아웃 후 저장 실패: {save_err}")
                     # 태스크 정리 — 위임이 걸려 있으면 남긴다(결과를 기다리는 주인이 있다).
@@ -1056,38 +1071,17 @@ async def handle_system_ai_chat_stream(client_id: str, data: dict):
                         clear_all_context()
                     except Exception:
                         pass
-                asyncio.run_coroutine_threadsafe(event_queue.put(None), loop)
 
-        # 스레드에서 스트리밍 시작
-        # 현재 컨텍스트(에피소드 contextvar 포함)를 복사해 executor 스레드로 전파 —
-        # run_stream 의 로그가 이 요청의 에피소드 버퍼로 모인다(동시 실행 격리). 에피소드가
-        # 없으면 None 컨텍스트라 무해.
-        future = executor.submit(contextvars.copy_context().run, run_stream)
-        owned = runs.registry.current(client_id)
-        if owned is not None:
-            owned.workers.append(future)
+        attached = _start_stream_worker(client_id, run_stream, event_queue, loop)
 
         # 이벤트 수신 및 클라이언트 전송
-        # 영상 제작 등 오래 걸리는 작업을 위해 타임아웃을 10분으로 설정
+        # 연결된 대화는 무응답 구간을 지나서도 실제 종료 사건까지 소비한다.
         while True:
             try:
-                event = await asyncio.wait_for(event_queue.get(), timeout=600)
+                event = await _next_stream_event(event_queue, client_id, "system_ai", attached)
             except asyncio.TimeoutError:
                 timed_out = True
                 print(f"[WS] 시스템AI 타임아웃 발생 (600초), final_content 길이: {len(final_content)}")
-                await manager.send_message(client_id, {
-                    "type": "error",
-                    "message": "응답 시간 초과 (10분). 작업은 계속 진행 중이며, "
-                               "끝나면 채팅창에 자동으로 표시됩니다."
-                })
-                # ★뒷정리를 여기서 하지 않는다 (2026-08-22 수리). 워커 스레드는 아직
-                #  살아 있다 — 옛 판은 여기서 곧장 아래로 떨어져 부분 응답 저장 ·
-                #  response/end 전송 · 태스크 삭제 · Episode END 를 전부 찍었고,
-                #  그 뒤로도 워커가 3분간 보고서 파일을 계속 편집했다(고아 실행).
-                #  게다가 워커의 finally 가 완성본을 또 저장해 대화가 이중 적재됐다.
-                #  살아 있는 실행 위에 "끝남"을 찍지 않는다 — 뒷정리 전부를
-                #  워커의 finally 한 곳으로 넘기고 여기서는 전송만 끝낸다.
-                #  작업 TLS는 워커에만 설정하므로 공유 이벤트 루프를 비울 필요가 없다.
                 return
 
             if event is None:

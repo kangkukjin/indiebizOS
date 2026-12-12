@@ -293,3 +293,23 @@ def test_claude_background_receipt_does_not_bypass_other_deadlines(monkeypatch, 
         assert '취소' in events[-1]['content']
     else:
         assert p.last_failure_details['phase'] == mode + '_deadline'
+
+
+def test_deadline_retains_masked_diagnostics_only_in_trajectory(monkeypatch):
+    import cli_lifecycle
+    records = []
+    monkeypatch.setattr(cli_lifecycle, 'boundary', lambda stage, **data: records.append((stage, data)))
+
+    class BrokenCli(_FakeCli):
+        CHILD_CODE = ("import sys,time; sys.stderr.write('x'*9000 + "
+                      "'\\nAuthorization: Bearer private-value\\nconnection reset api_key=secret123456'); "
+                      "sys.stderr.flush(); time.sleep(60)")
+
+    p = _make(BrokenCli, STREAM_IDLE_TIMEOUT_SEC=.6)
+    events = list(p.process_message_stream('query', history=[]))
+    assert events[-1]['type'] == 'error' and 'connection reset' not in str(events)
+    diagnostic, = [data for stage, data in records if stage == 'deadline']
+    assert diagnostic['stop_reason'] == 'idle_deadline' and diagnostic['idle_ms'] >= 600
+    assert diagnostic['stderr_drained'] and len(diagnostic['stderr_tail']) <= 2048
+    assert 'connection reset' in diagnostic['stderr_tail']
+    assert 'private-value' not in str(records) and 'secret123456' not in str(records)

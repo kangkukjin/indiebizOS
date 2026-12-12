@@ -250,3 +250,30 @@ def test_all_derived_vocabulary_row_declarations_resolve_without_observations(tm
                 assert actual == base, (key, op, actual)
             checked += 1
     assert checked > 0
+
+
+def test_read_document_and_search_rows_are_distinct_before_execution(tmp_path, monkeypatch):
+    """ep7513. The document and the search both succeeded before a bad field access."""
+    import ibl_typecheck
+    from dataclasses import replace
+
+    registry = load_registry(str(tmp_path))
+    calls = []
+    def saved(rt, args):
+        calls.append(args['op'])
+        return {'text': '원문'} if args['op'] == 'read' else {'items': [{'text': '발췌'}]}
+
+    # A stale observation cannot add items to a closed document.
+    monkeypatch.setattr(ibl_typecheck, 'catalog_entry',
+                        lambda *a, **kw: {'kind': 'items', 'keys': ['text']})
+    registry['self:notebook'] = replace(registry['self:notebook'], run=saved)
+    prefix = ('$p="p"; $v="v"; $a=[self:notebook]{op:"read",project_ref:$p,version_ref:$v};'
+              '$b=[self:notebook]{op:"search",project_ref:$p,query:"q"};')
+    bad = Runtime(compile_program(prefix + 'return [keys($a),$a.items[:2],$b.items]', registry)).run()
+    assert not bad['executed'] and not calls
+    assert any(e['code'] == 'MISSING_FIELD' and 'text' in e['message'] for e in bad['issues'])
+    good = Runtime(compile_program(prefix + 'return [$a.text,$b.items[0].text]', registry)).run()
+    assert good['success'] and good['value'] == ['원문', '발췌'], good
+    assert calls == ['read', 'search']
+    for field in ['raw_path', 'locator_spans', 'blocks', 'next_cursor']:
+        assert not compile_program(prefix + 'return $a.' + field, registry).issues

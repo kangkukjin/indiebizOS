@@ -362,6 +362,14 @@ def observed_result(key, contract, params, result_type):
     열은 입력이 정한다. 관측은 계약 지문에 들어가지 않으므로 스윕 갱신이 재개 지문을 바꾸지 않는다."""
     if (contract.get("adapter") or {}).get("protocol") != "legacy-envelope" or ":" not in key:
         return result_type
+    # 닫힌 단일 문서는 가능한 필드의 합집합을 선언한다. 관측이 이를 행으로
+    # 바꾸지 못한다. 조건부 필드가 있어 실행 시 전부를 요구하지 않는다.
+    from ibl_v2_types import Type, UNKNOWN
+    op = params.get("op", contract.get("defaults", {}).get("op"))
+    if isinstance(op, str) and result_type.kind == "Record" and not result_type.fields:
+        names = contract.get("analysis", {}).get("closed_scalar_ops", {}).get(op)
+        if names is not None:
+            return Type("Record", tuple((name, UNKNOWN) for name in names), open=False)
     node, action = key.split(":", 1)
     try:
         from ibl_typecheck import catalog_entry
@@ -370,7 +378,6 @@ def observed_result(key, contract, params, result_type):
         return result_type
     if not entry or not entry.get("keys"):
         return result_type
-    from ibl_v2_types import Type, UNKNOWN
     record = Type("Record", tuple((k, UNKNOWN) for k in entry["keys"]), open=True, observed=True)
     if entry.get("kind") == "scalar":
         # ⟨키⟩ = 봉투 최상위 필드 — `$r.키` 로 읽는 자리
@@ -457,6 +464,15 @@ def load_registry(project_path=".", agent_id=None):
             contract["analysis"]["row_ops"] = (
                 [op for op in names if op_returns(action_config, op) == "items"] if names
                 else action_config.get("returns") == "items")
+            shapes = action_config.get("result_shape_variants", {})
+            closed_ops = {}
+            for op in names:
+                shape = shapes.get(f"op={op}", {})
+                if (op_returns(action_config, op) == "scalar" and shape.get("kind") == "scalar"
+                        and shape.get("closed") is True and shape.get("cols")):
+                    closed_ops[op] = list(shape["cols"])
+            if closed_ops:
+                contract["analysis"]["closed_scalar_ops"] = closed_ops
             if action_config.get('requires'):
                 # 같은 선언을 관문과 사전 안내가 읽는다. 검사에서는 gate/exists/토큰을 호출하지 않는다.
                 contract['analysis']['approval_policy'] = {

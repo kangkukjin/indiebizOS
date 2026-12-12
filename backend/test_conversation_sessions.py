@@ -415,3 +415,82 @@ def test_late_project_report_preserves_owner_visibility_and_receipt(project, mon
         assert conn.execute('SELECT state FROM conversation_turns WHERE id=?', (target.turn_id,)).fetchone()[0] == 'completed'
         events = conn.execute('SELECT payload FROM conversation_events WHERE turn_id=?', (target.turn_id,)).fetchall()
     assert [json.loads(row[0])['message_id'] for row in events if json.loads(row[0]).get('late')] == [saved['message_id']]
+
+
+@pytest.mark.parametrize('target', ['system_ai', 'agent'])
+@pytest.mark.parametrize('fail', [False, True])
+def test_silence_does_not_end_session_before_worker(tmp_path, monkeypatch, target, fail):
+    import threading
+    import chat_session_service as service
+    import chat_streams
+    import system_ai_core as core
+    import system_ai_memory as memory
+    from websocket_manager import WebSocketManager
+
+    monkeypatch.setattr(memory, 'MEMORY_DB_PATH', tmp_path / 'system.db')
+    monkeypatch.setattr(memory, '_ckpt_schedule', None)
+    monkeypatch.setattr(memory, '_ckpt_apply', None)
+    (tmp_path / 'agents.yaml').write_text('agents:\n  - id: writer\n    name: Writer\n')
+    pm = SimpleNamespace(get_project_path=lambda _: tmp_path)
+    monkeypatch.setattr(service, 'project_manager', pm)
+    monkeypatch.setattr(chat_streams, 'project_manager', pm)
+    monkeypatch.setattr(chat_streams, '_STREAM_SILENCE_SECONDS', .03)
+    manager = WebSocketManager()
+    monkeypatch.setattr(chat_streams, 'manager', manager)
+    release = threading.Event()
+    reason = 'Codex 무응답 마감 (idle_deadline)'
+
+    class Runner:
+        ai = SimpleNamespace(get_last_tool_images=lambda: [])
+
+        def cognitive_stream(self, *args, **kwargs):
+            assert release.wait(5)
+            if fail:
+                yield {'type': 'error', 'content': reason}
+            else:
+                yield {'type': 'final', 'content': '늦은 본문'}
+
+    monkeypatch.setattr(core, '_resolve_system_ai_config', lambda: {'provider': 'ollama'})
+    monkeypatch.setattr(core, 'get_system_ai_runner', Runner)
+    monkeypatch.setattr(chat_streams, '_ensure_agent_runner', lambda *a: {'runner': Runner()})
+    data = {'message': '질문'}
+    handler = chat_streams.handle_system_ai_chat_stream
+    if target == 'agent':
+        data.update(project_id='p', agent_name='Writer')
+        handler = chat_streams.handle_chat_message_stream
+    store = service.from_data(data)
+    sid = data['session_id'] = store.create()['id']
+    sent = []
+    send = manager.send_message
+
+    async def capture(client, payload):
+        sent.append(payload)
+        result = await send(client, payload)  # disconnected, still persisted
+        if payload['type'] == 'progress':
+            assert service.snapshot(store, sid)['turn']['state'] == 'running'
+            release.set()
+        return result
+
+    monkeypatch.setattr(manager, 'send_message', capture)
+    asyncio.run(asyncio.wait_for(handler('test-delay', data), 8))
+    snapshot = service.snapshot(store, sid)
+    assert release.is_set()
+    assert snapshot['turn']['state'] == ('failed' if fail else 'completed')
+    assert snapshot['turn']['error'] == (reason if fail else None)
+    assert [e['message'] for e in snapshot['events'] if e['type'] == 'error'] == ([reason] if fail else [])
+    assert sum(e.get('content') == '늦은 본문' for e in sent) == (0 if fail else 1)
+
+
+def test_worker_setup_exception_still_terminates_stream():
+    import chat_streams
+
+    def broken():
+        raise RuntimeError('작업 초기화 실패')
+
+    async def run():
+        queue = asyncio.Queue()
+        chat_streams._start_stream_worker('test-init', broken, queue, asyncio.get_running_loop())
+        assert await queue.get() == {'type': 'error', 'content': '작업 초기화 실패'}
+        assert await queue.get() is None
+
+    asyncio.run(asyncio.wait_for(run(), 3))

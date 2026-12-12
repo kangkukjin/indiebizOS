@@ -115,6 +115,9 @@ AI나 외부 자료의 주장을 사용자 입장으로 바꾸지 않는다. 질
 thread_send의 task_ref는 기존 self:task로 조회·취소한다. 같은 request_id와 같은 내용의
 재전송은 새 턴을 만들지 않는다. project_ref가 있는 notebook은 전역 name과 함께 쓸 수 없고 thread_ref가 필요하다. 연구 실행 중에는 생략하면 현재 대화를 사용한다. thread_send는 attachments:[{path,name}]도 받는다.
 
+연구 자료실의 `search` 결과는 `$검색.items`로 순회한다. `read` 결과에서는 `$원문.text`로 본문을 읽는다.
+`read`에는 `items`가 없다. 텍스트를 추출하지 못한 경우 `blocks`에 사유가, `raw_path`에 원본 경로가 담긴다.
+
 read의 `max_chars`는 반환 본문의 문자 수(인용 표식 포함)로 1~12,000의 정수이며 기본은 12,000이다.
 여러 자료를 table:ai 등에 묶어 전달할 때 자료별 분량을 줄이고 필요한 부분을 이어 읽을 수 있다.
 `total_chars`는 전체 길이, `next_cursor`는 다음 문자 위치다. 다음 요청에는 같은 `version_ref`와

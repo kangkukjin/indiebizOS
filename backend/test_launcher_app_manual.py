@@ -80,7 +80,8 @@ def test_information_panels_mobile_and_desktop(cockpit, tmp_path):
     page.locator('#t-manual').click()
     expect(page.locator('#cpHealthSummary')).to_have_text('IBL 주의')
     assert page.locator('#p-manual .wrap').evaluate("el=>el.firstElementChild.classList.contains('dash-head')")
-    assert page.locator('#p-manual .wrap').evaluate("el=>Array.from(el.children).slice(-4).map(x=>x.id)") == ['cpLimbs', 'cpStatus', 'cpModelTiers', 'cpVoice']
+    footer = page.locator('#p-manual .wrap').evaluate("el=>Array.from(el.children).slice(-5).map(x=>x.id)")
+    assert footer == ['cpLimbs', 'cpStatus', 'cpModelTiers', 'cpVoice', 'cpMembers']
     assert page.locator('#p-manual .cockpit-info').count() == 5
     for removed in ('cpActive', 'cpStructure', 'cpLogs', 'cpBody', 'cpPursuits', 'cpRecall', 'cpHistory'):
         expect(page.locator('#'+removed)).to_have_count(0)

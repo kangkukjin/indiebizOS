@@ -42,15 +42,6 @@
       </div>
       <!-- IBL 사전(액션 팔레트) -->
       <div id="paletteHome"><div id="palette" class="palette" style="display:none"></div></div>
-      <details class="card cockpit-info" id="cpMembers" hidden>
-        <summary>회원앱 허가 신청 <span id="cpMemberCount" aria-live="polite">…</span></summary>
-        <div class="cp-member-tools">
-          <span class="muted">15초마다 갱신합니다.</span>
-          <button class="btn2" id="cpMemberReload" onclick="cpLoad('members')">새로고침</button>
-        </div>
-        <p id="cpMemberMessage" role="status"></p>
-        <div id="cpMembersBody"></div>
-      </details>
       <!-- 다른 몸(피어) 연결상태 — 폰이면 맥, 맥-원격이면 폰 -->
       <div id="peerStatus" style="display:none"></div>
       <!-- 모델 기어 — 계기판 변속 레버 (절약/균형/최대) + 설정(프리셋·핀) -->
@@ -159,6 +150,15 @@
           <p class="muted" role="status"></p>
           <button class="btn2" type="button" hidden>다시 시도</button>
         </form>
+      </details>
+      <details class="card cockpit-info" id="cpMembers" hidden>
+        <summary>회원앱 허가 신청 <span id="cpMemberCount" aria-live="polite">…</span></summary>
+        <div class="cp-member-tools">
+          <span class="muted">15초마다 갱신합니다.</span>
+          <button class="btn2" id="cpMemberReload" onclick="cpLoad('members')">새로고침</button>
+        </div>
+        <p id="cpMemberMessage" role="status"></p>
+        <div id="cpMembersBody"></div>
       </details>
     </div>
   </div>

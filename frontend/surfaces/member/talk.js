@@ -714,30 +714,6 @@ function toggleVoice() {
 $('voice').addEventListener('click', toggleVoice);
 
 /* ---- 앱으로 설치 ---- */
-// 설치 창을 띄울 수 있는 브라우저(안드로이드·PC 크롬 계열)에는 버튼을, 아이폰·아이패드에는 길 안내를 보인다.
-// 아이폰의 홈 화면 앱은 Safari 와 저장소가 따로라, 기기 열쇠도 그 앱 안에서 새로 만들어진다.
-const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-let installPrompt = null, justInstalled = false;
-function installShown() {
-  for (const box of document.querySelectorAll('.install')) {
-    box.hidden = justInstalled || installed() || !(installPrompt || apple);
-    box.querySelector('span').textContent = installPrompt ? '' : box.dataset.apple;
-    box.querySelector('button').hidden = !installPrompt;
-  }
-}
-addEventListener('beforeinstallprompt', event => { event.preventDefault(); installPrompt = event; installShown(); });
-addEventListener('appinstalled', () => { installPrompt = null; justInstalled = true; installShown(); });
-for (const button of document.querySelectorAll('.install button')) {
-  button.addEventListener('click', async () => {
-    const prompt = installPrompt;
-    if (!prompt) return;
-    installPrompt = null;
-    try { await prompt.prompt(); await prompt.userChoice; } catch {}
-    installShown();
-  });
-}
-installShown();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/m/talk/sw.js', {scope:'/m/talk'}).catch(() => {});
 
 /* ---- 시작 ---- */

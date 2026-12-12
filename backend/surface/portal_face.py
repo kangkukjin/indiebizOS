@@ -21,14 +21,15 @@ router = APIRouter()
 # ── 공개 홈 (포털별 절단면) ──────────────────────────────────────────────
 
 @router.get("/page/{slug}")
-async def page(slug: str, request: Request, x_showcase_secret: str = Header(default="")):
+def page(slug: str, request: Request, x_showcase_secret: str = Header(default="")):
     _check_secret(x_showcase_secret)
     core = _core()
     state = core.load_state()
     portal = _portal_or_404(core, state, slug)
     viewer = _viewer(core, portal, request, slug)
     tiles = core.visible_tiles(state, portal, viewer.get("level") if viewer else None)
-    html = _renderer().render_home(portal, viewer, tiles)
+    from surface_pwa import with_install
+    html = with_install(_renderer().render_home(portal, viewer, tiles), "header")
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 
@@ -99,6 +100,7 @@ async def pwa_manifest(slug: str, x_showcase_secret: str = Header(default="")):
     title = (portal.get("title") or "포털").strip()
     base = f"/h/{slug}/"
     return JSONResponse({
+        "id": base,
         "name": title,
         "short_name": title[:12],
         "start_url": base,

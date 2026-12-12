@@ -952,6 +952,7 @@ async def finder_manifest():
     """웹 앱 매니페스트 — IBFind 아이콘·이름·창 모양 선언."""
     from fastapi.responses import JSONResponse
     return JSONResponse({
+        "id": "/nas/app",
         "name": "IBFind — Remote Finder",
         "short_name": "IBFind",
         "description": "내 파일을 어디서나 — 원격 파인더",
@@ -1018,7 +1019,7 @@ def _finder_asset(name: str):
 # ============ 웹앱 서빙 ============
 
 @router.get("/app", response_class=HTMLResponse)
-async def serve_nas_webapp(request: Request):
+def serve_nas_webapp(request: Request):
     """NAS 웹앱 HTML 반환"""
     config = load_config()
 
@@ -1038,7 +1039,9 @@ async def serve_nas_webapp(request: Request):
     # 1) static/nas/index.html 우선
     static_webapp = Path(__file__).parent.parent / "static" / "nas" / "index.html"
     if static_webapp.exists():
-        return HTMLResponse(content=static_webapp.read_text(encoding='utf-8'))
+        from surface_pwa import with_install
+        html = static_webapp.read_text(encoding='utf-8')
+        return HTMLResponse(content=with_install(html, "#loginForm", compact="#app .tab-bar"))
     # 2) nas_webapp.html 폴백
     webapp_path = Path(__file__).parent.parent / "nas_webapp.html"
     if webapp_path.exists():

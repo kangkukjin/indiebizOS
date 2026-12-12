@@ -606,6 +606,7 @@
     "surface/response_images",
     "surface/surface_assets",
     "surface/surface_display",
+    "surface/surface_pwa",
     "surface/voice_settings",
     "surface/warehouse_likes"
   ],
@@ -643,8 +644,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 632,
-    "engine": 606,
+    "total": 633,
+    "engine": 607,
     "blocklist": 26
   }
 }

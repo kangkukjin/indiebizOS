@@ -59,7 +59,5 @@ input:focus,textarea:focus,button:focus-visible{outline:2px solid #5f9c82;outlin
 #chips span b{font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px;padding-left:4px}
 #chips button{background:transparent;color:#62716d;padding:2px 6px;font-size:18px}
 .bubble .shots{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.bubble .shots img{width:96px;height:96px;object-fit:cover;border-radius:8px}
-
-.install{margin-top:22px;display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;justify-content:center;font-size:15px;color:#62716d;text-align:center;word-break:keep-all}
-.install span:empty{display:none}
-.install button{background:#e2e8e2;color:#284f3e;padding:8px 14px;font-size:16px}
+#gate .talk-install p{margin:0 0 10px;font-size:15px;word-break:keep-all}
+#talk button.ib-install{color:#245644;background:#e2e8e2;border-color:transparent}

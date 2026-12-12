@@ -1,0 +1,136 @@
+<style>
+button.ib-install {
+  display:block; width:100%; margin:14px auto 0; padding:11px 14px; cursor:pointer;
+  border:1px solid currentColor; border-radius:12px; font:600 15px/1.4 system-ui,sans-serif;
+  color:var(--acc2,inherit); background:transparent; white-space:nowrap;
+}
+button.ib-install[hidden] {display:none!important}
+button.ib-install.compact {width:auto; flex:none; margin:0 0 0 8px; padding:7px 10px; font-size:13px; align-self:center}
+.tab-bar button.ib-install {margin-right:10px}
+header button.ib-install {width:auto; margin-left:0; color:#805426}
+#loginScreen button.ib-install {background:transparent; border:1px solid #9287ff; color:#dad6ff; padding:11px}
+#gate button.ib-install {margin:0 0 16px; background:#e2ece4; color:#245644; border-color:#bccfc3; font-size:16px}
+dialog.ib-install-help {
+  margin:auto; width:min(360px,calc(100vw - 32px)); padding:22px; border:0; border-radius:18px;
+  background:#fff; color:#26332e; font:16px/1.6 system-ui,sans-serif; text-align:left; word-break:keep-all;
+}
+dialog.ib-install-help::backdrop {background:rgba(10,18,25,.5)}
+.ib-install-help strong {font-size:19px}
+.ib-install-help p {margin:12px 0 18px; white-space:pre-line}
+.ib-install-help button {width:100%; padding:11px; border:none; border-radius:10px; color:white; background:#295748; cursor:pointer; font:600 16px system-ui,sans-serif}
+.ib-install-help button.close {margin-top:8px; background:#e2ece4; color:#245644}
+</style>
+<script data-install="@@target@@" data-compact="@@compact@@">
+(() => {
+  'use strict';
+  const mode = matchMedia('(display-mode: standalone)');
+  if (window.top !== window || mode.matches || navigator.standalone) return;
+  const {install, compact} = document.currentScript.dataset;
+  const ua = navigator.userAgent;
+  const apple = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const embedded = /KAKAOTALK|Instagram|FBAN|FBAV|; wv\)/i.test(ua);
+  const buttons = [];
+  let direct = typeof navigator.install === 'function';
+  let pending = null, busy = false, done = false, help;
+
+  function render() {
+    for (const button of buttons) {
+      button.hidden = done || mode.matches;
+      button.disabled = busy;
+      button.textContent = direct || pending ? '앱 설치' : '앱 설치 방법';
+    }
+    if (help?.open) {
+      if (done || mode.matches) help.close();
+      else if (direct || pending) {
+        help.querySelector('p').textContent = '이제 이 화면에서 바로 설치할 수 있습니다.';
+        help.querySelector('.ready').hidden = false;
+      }
+    }
+  }
+
+  function guide(button) {
+    let text;
+    if (!window.isSecureContext) {
+      text = '설치하려면 이 앱의 HTTPS 주소를 열어 주세요.';
+    } else if (embedded) {
+      text = '현재 화면의 메뉴에서 ‘외부 브라우저로 열기’를 선택하세요.\n' +
+        (apple ? 'Safari에서 공유 → 홈 화면에 추가를 누르세요.' : 'Chrome에서 이 페이지의 앱 설치 버튼을 누르세요.');
+    } else if (apple) {
+      text = '공유 버튼을 누르고 ‘홈 화면에 추가’를 선택하세요.\n‘웹 앱으로 열기’를 켜고 ‘추가’를 누르세요.';
+    } else if (/Android/.test(ua)) {
+      text = 'Chrome 메뉴(⋮)에서 ‘홈 화면에 추가’ → ‘설치’를 선택하세요.';
+    } else if (/Mac/.test(navigator.platform) && /Safari/.test(ua) && !/Chrome/.test(ua)) {
+      text = 'Safari의 파일 메뉴에서 ‘Dock에 추가’를 선택하세요.';
+    } else {
+      text = 'Chrome 또는 Edge에서 이 주소를 열고 주소창의 설치 아이콘이나 브라우저 메뉴의 앱 설치를 선택하세요.';
+    }
+    const note = button.parentElement.querySelector('[data-apple]');
+    if (apple && note) text += '\n\n' + note.textContent;
+    if (!window.HTMLDialogElement) return alert(text);
+    if (!help) {
+      help = document.createElement('dialog');
+      help.className = 'ib-install-help';
+      help.setAttribute('aria-label', '앱 설치 방법');
+      help.innerHTML = '<strong>앱 설치 방법</strong><p></p><button class="ready" type="button">앱 설치</button><button class="close" type="button">닫기</button>';
+      help.querySelector('.close').onclick = () => help.close();
+      document.body.append(help);
+    }
+    const ready = help.querySelector('.ready');
+    ready.hidden = true;
+    ready.onclick = () => { help.close(); button.click(); };
+    help.querySelector('p').textContent = text;
+    help.showModal();
+  }
+
+  async function request(event) {
+    if (busy || done) return;
+    const button = event.currentTarget;
+    if (!direct && !pending) return guide(button);
+    busy = true;
+    render();
+    try {
+      if (direct) {
+        await navigator.install();
+        done = true;
+      } else {
+        const prompt = pending;
+        pending = null; // 브라우저의 설치 제안은 한 번만 쓸 수 있다.
+        const result = await prompt.prompt();
+        const choice = result || await prompt.userChoice;
+        if (choice?.outcome === 'accepted') done = true;
+      }
+    } catch (error) {
+      if (error.name !== 'AbortError') {
+        direct = false;
+        if (!pending && !done) guide(button);
+      }
+    } finally {
+      busy = false;
+      render();
+    }
+  }
+
+  addEventListener('beforeinstallprompt', event => {
+    event.preventDefault();
+    pending = event;
+    render();
+  });
+  addEventListener('appinstalled', () => { done = true; pending = null; render(); });
+  mode.addEventListener?.('change', render);
+  document.addEventListener('DOMContentLoaded', () => {
+    for (const container of document.querySelectorAll([install, compact].filter(Boolean).join(','))) {
+      const small = compact && container.matches(compact);
+      const note = container.querySelector('[data-apple]');
+      if (apple && note && !small) note.hidden = false;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ib-install';
+      if (small) button.classList.add('compact');
+      button.addEventListener('click', request);
+      buttons.push(button);
+      container.append(button);
+    }
+    render();
+  });
+})();
+</script>

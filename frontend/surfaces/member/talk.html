@@ -12,14 +12,14 @@
 <body>
 <main id="gate" hidden><small>INDIEBIZ · 대화</small>
 <h1 id="gateTitle"></h1><p id="gateText"></p>
+<div class="talk-install"><p hidden data-apple>아이폰·아이패드에서는 먼저 홈 화면에 추가하고, 설치한 앱을 열어 기기를 등록하세요. 브라우저에서 한 등록은 앱으로 넘어가지 않습니다.</p></div>
 <form id="enrollForm" hidden><label>이름<input id="enrollName" maxlength="40" required autocomplete="name" placeholder="관리자가 알아볼 이름"></label><button id="enrollButton">등록 요청</button></form>
 <p id="gateCode" hidden aria-label="확인 번호"></p>
 <button id="gateRetry" type="button" hidden>다시 시도</button>
-<div class="install" hidden data-apple="아이폰·아이패드에서는 먼저 공유 버튼 → ‘홈 화면에 추가’로 설치한 뒤, 설치된 앱에서 등록하세요. 여기서 한 등록은 앱으로 넘어가지 않습니다."><span></span><button type="button">앱으로 설치</button></div></main>
+</main>
 <main id="talk" hidden>
-<header><h1>IndieBiz 대화</h1><span id="who"></span><nav id="tools"><button id="pastTalks" type="button">지난 대화</button><button id="myFiles" type="button">내 파일</button><button id="newTalk" type="button">새 대화</button></nav></header>
-<section id="log" aria-live="polite"><div id="empty"><h2>무엇이든 물어보세요</h2><p>대화 시작을 누르고 말하거나, 아래에 글로 써 주세요.</p><p id="notice"></p>
-<div class="install" hidden data-apple="공유 버튼 → ‘홈 화면에 추가’로 앱처럼 쓸 수 있습니다. 설치된 앱에서는 등록을 한 번 더 요청합니다."><span></span><button type="button">앱으로 설치</button></div></div></section>
+<header><h1>IndieBiz 대화</h1><span id="who"></span><div class="talk-install"><span hidden data-apple>설치한 앱에서는 기기 등록을 다시 요청해야 합니다.</span></div><nav id="tools"><button id="pastTalks" type="button">지난 대화</button><button id="myFiles" type="button">내 파일</button><button id="newTalk" type="button">새 대화</button></nav></header>
+<section id="log" aria-live="polite"><div id="empty"><h2>무엇이든 물어보세요</h2><p>대화 시작을 누르고 말하거나, 아래에 글로 써 주세요.</p><p id="notice"></p></div></section>
 <footer><div id="player" hidden><span id="playerName"></span><audio id="playerAudio" controls preload="none"></audio><button id="playerStop" type="button">끄기</button></div>
 <p id="voiceStatus" role="status"></p>
 <button id="voice" type="button" aria-pressed="false">대화 시작</button>

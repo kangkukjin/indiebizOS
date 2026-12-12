@@ -1070,6 +1070,7 @@ _LAUNCHER_ASSETS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 async def launcher_manifest():
     """웹 앱 매니페스트 — 아이콘·이름·창 모양 선언."""
     return JSONResponse({
+        "id": "/launcher/app",
         "name": "IndieBiz OS",
         "short_name": "IndieBiz",
         "description": "내 시스템을 어디서나 — 자율주행·조종실·앱·공유창고",
@@ -1152,7 +1153,8 @@ def get_launcher_webapp_html():
     (폰네이티브 3탭)에 산다. ★renderPrim(p.type 디스패치)은 launcher_web_render.py —
     뷰-렌더러 가드가 그 파일 경로를 스캔한다.
     """
-    return _launcher_surface_html()
+    from surface_pwa import with_install
+    return with_install(_launcher_surface_html(), ".login-box", compact="#app > .top")
 
 
 @router.get('/owner-display')

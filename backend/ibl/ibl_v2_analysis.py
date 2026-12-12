@@ -106,7 +106,7 @@ HINTS = {
 }
 
 
-def constant_value(node, depth=0, *, partial_records=False, bindings=None):
+def constant_value(node, depth=0, *, partial_records=False, partial_lists=False, bindings=None):
     """Observe literals, proven bindings and bounded arithmetic; never execute calls."""
     from ibl_callable_contract import UNRESOLVED
     if depth > 16:
@@ -142,6 +142,10 @@ def constant_value(node, depth=0, *, partial_records=False, bindings=None):
         except Fault:
             return UNRESOLVED  # 타입 오류는 기존 타입 검사기가 보고한다.
     if node.kind == 'list':
+        if partial_lists:
+            # 구조 검사에만 쓴다. 일부 행이나 인용이 동적이어도 다른 칸의 키는 확인할 수 있다.
+            return [constant_value(v, depth + 1, partial_records=True, partial_lists=True, bindings=bindings)
+                    for v in node.data['values']]
         values = [constant_value(v, depth + 1, bindings=bindings) for v in node.data['values']]
         return UNRESOLVED if any(v is UNRESOLVED for v in values) else values
     if node.kind == 'record':
@@ -149,7 +153,8 @@ def constant_value(node, depth=0, *, partial_records=False, bindings=None):
         # 값 검사를 건너뛰었다 — 등록 런타임은 같은 값을 거절했다. 모르는 전개(...$x)가 섞이면 미상.
         fields = {}
         for key, child in node.data.get('entries', node.data.get('fields', {}).items()):
-            value = constant_value(child, depth + 1, partial_records=partial_records, bindings=bindings)
+            value = constant_value(child, depth + 1, partial_records=partial_records,
+                                   partial_lists=partial_lists, bindings=bindings)
             if key is None:
                 if not isinstance(value, dict):
                     # Both complete and partial observations must preserve an

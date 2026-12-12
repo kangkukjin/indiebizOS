@@ -96,8 +96,7 @@ def project(selection):
                             for r in citations)
         lines.append(f"{line['label']} · {line['text']} {pointers}".rstrip())
     result['text'] = '\n'.join(lines)
-    if selection.get('view') == 'html':
-        result['html'] = html_view(result)
+    result['html'] = html_view(result) if selection.get('view') == 'html' else ''
     return result
 
 

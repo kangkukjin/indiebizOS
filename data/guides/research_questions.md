@@ -113,6 +113,8 @@ extraction_revision을 보존하며 서로 연속된 문장이라는 뜻이 아�
 {"nodes":[{"id":"o","kind":"observation","text":"첫 카드에서 Enter 입력 후에도 답이 숨겨져 있었다.","subject":"첫 카드","actor":"시험자","sources":[]},{"id":"j","kind":"judgment","field":"provisional_answer","subject":"첫 카드","actor":"실행자","state":"proposed"}],"links":[{"from":"o","to":"j","verb":"수정을 제안한다","scope":"첫 카드의 키보드 동작","sources":[]}]}
 ```
 
+각 nodes 항목에는 id, kind, subject가 필요하다. 각 links 항목에는 from, to, verb, scope가 필요하다.
+연결의 scope는 해당 관계가 성립하는 범위다. 질문에 scope가 있어도 연결마다 별도로 쓴다.
 칸은 question/observation/judgment/attempt 중 하나다. 문구는 text 또는 field 하나로 지정한다.
 원요청이나 착수 메모가 있으면 question 칸 하나에 role:"goal"과 출처를 붙인다.
 field에는 text, provisional_answer, gaps[0], next_probes[0] 등의 불변 위치를 쓴다.
@@ -126,14 +128,15 @@ started, observed, failed, unknown이다. 착수·관측 결과·실패에는 �
 응답이 유실되면 재작성 전에 이력에서 이전 해시와 저장한 본문을 대조한다.
 
 ```ibl
-[self:script]{op:"run",id:"연구판단보기",args:{selection:{selected:$pin,history:$rows,goal:$goal,view:"html"}}}
+$r=[self:script]{op:"run",id:"연구판단보기",args:{selection:{selected:$pin,history:$rows,goal:$goal,view:"html"}}}
+return {text:$r.text,missing:$r.missing,html:$r.html}
 ```
 
 pin은 project_ref, thread_ref, question_id, revision, revision_digest다. rows에는 같은 대화의
 저장 영수증 또는 question_history 이력 중 핀과 직접 연결된 판본만 넣는다. missing의 참조는
 해당 질문 이력의 next_cursor를 따라 해시까지 일치할 때 회수한다. 새 판본이나 다른 대화로
 대체하지 않는다. goal과 goal_sources는 확인한 원래 목표와 보존 인용이 있을 때 전달한다.
-text는 실행자 인계용이며 HTML은 같은 관계와 검증된 인용을 로컬에서 읽는 용도다.
+`$r.text`는 실행자 인계용이다. `$r.html`은 같은 관계와 검증된 인용을 로컬에서 읽는 용도이며 `view:"html"`을 생략하면 빈 문자열이다.
 다음 선택에 쓸 최신 판본의 관측·선택 이유·다음 시험이 현재 입력에 있으면 바로 그 시험을 한다.
 경로·지문·이전 판의 요지만 있으면 같은 대화·질문의 저장 영수증이나 질문 조회로 최신 판본을
 식별하고 위 호출의 `text`에서 관련 대목을 받는다. 예정된 되돌아보기에는 관측과 선택 이유, 다음 행동을 전한다. 현재 실행에서 저장한 판단 판본은 점검에 자동 전달된다. 새로 남길 판단이 없으면 `unchanged_reason`에 이유를 적는다.

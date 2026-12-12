@@ -355,3 +355,79 @@ def test_two_views_share_only_the_selected_revision_and_its_direct_edges(world):
     later = update(questions, second, provisional_answer='후속 답')
     assert '이유 미기록' in render(later, [later, *history])['text']
     assert questions.context()['items'][0]['last_change_ref']['revision_digest'] == second['revision_digest']
+
+
+@pytest.fixture(scope='module')
+def research_registry(tmp_path_factory):
+    from ibl_v2_adapters import load_registry
+    registry = load_registry(str(tmp_path_factory.mktemp("research")))
+    return {key: registry[key] for key in ('self:project', 'self:script')}
+
+
+def test_change_contract_checks_each_link_before_writing(world, research_registry):
+    from ibl_v2_compile import compile_program
+    _, _, questions = world
+    node = {'id': 'j', 'kind': 'judgment', 'subject': '대상', 'text': '판단'}
+    link = {'from': 'j', 'to': 'j', 'verb': '한정', 'scope': '판단 범위'}
+    typo = {**link, 'scpoe': link['scope']}
+    del typo['scope']
+    batch = [{'text': '첫 질문', 'expected_revision': 0},
+             {'text': '둘째 질문', 'expected_revision': 0, 'scope': '질문 범위',
+              'change': {'nodes': [node], 'links': [link, typo]}}]
+
+    def check():
+        code = '[self:project]{op:"thread_update",questions:' + json.dumps(batch, ensure_ascii=False) + '}'
+        return compile_program(code, research_registry).issues
+
+    problem, = check()
+    assert problem['code'] == 'ARGUMENT_CONTRACT'
+    assert 'questions[1].change.links[1].scope 필수 필드 누락' in problem['message']
+    assert 'questions[1].change.links[1].scpoe 허용되지 않은 필드' in problem['message']
+    with pytest.raises(ValueError) as exc:
+        questions.apply(batch)
+    assert str(exc.value) == problem['message']
+    assert not questions.read()['items']
+    typo['scope'] = typo.pop('scpoe')
+    assert not check()
+    assert len(questions.apply(batch)['items']) == 2
+
+
+def test_change_known_fields_and_dynamic_values(research_registry):
+    from ibl_v2_compile import compile_program
+    from ibl_v2_runtime import Runtime
+    code = ('[self:project]{op:"thread_update",questions:[{expected_revision:0,text:$title,'
+            'change:{nodes:[{id:"j",kind:"judgment",subject:"대상",text:$title}],'
+            'links:[{from:"j",to:"j",verb:"한정",sources:$refs}]}}]}')
+    inputs = {'title': '질문', 'refs': []}
+    problem, = compile_program(code, research_registry, inputs).issues
+    assert 'questions[0].change.links[0].scope' in problem['message']
+    assert not compile_program(code.replace('sources:', 'scope:$title,sources:'), research_registry, inputs).issues
+    dynamic = '[self:project]{op:"thread_update",questions:$batch}'
+    args = {'batch': [{'change': {'nodes': [], 'links': [{'from': 'x', 'to': 'y', 'verb': '한정'}]}}]}
+    plan = compile_program(dynamic, research_registry, args)
+    assert not plan.issues
+    result = Runtime(plan, args).run()
+    assert not result['success'] and 'questions[0].change.links[0].scope' in result['error']
+    assert not compile_program('[self:project]{op:"thread_update",notes:"메모"}', research_registry).issues
+
+
+def test_registered_judgment_result_contract(research_registry):
+    from pathlib import Path
+    from ibl_v2_compile import compile_program
+    from ibl_v2_runtime import Runtime
+    data = Path(__file__).resolve().parents[1] / 'data'
+    args = json.loads((data / 'ibl_contract_samples.json').read_text())['scripts']['연구판단보기'][0]
+    prefix = '$r=[self:script]{op:"run",id:"연구판단보기",args:{selection:$selection}};return '
+    for field in ('value', 'bogus'):
+        problem, = compile_program(prefix + '$r.' + field, research_registry, args).issues
+        assert problem['code'] == 'MISSING_FIELD' and field in problem['message'] and 'html' in problem['message']
+    for html in (False, True):
+        if html:
+            args['selection']['view'] = 'html'
+        plan = compile_program(prefix + '[$r.text,$r.missing,$r.html]', research_registry, args)
+        assert not plan.issues
+        result = Runtime(plan, args).run()
+        assert result['success'], result
+        text, missing, page = result['value']
+        assert text and not missing
+        assert page.startswith('<!doctype html>') if html else page == ''

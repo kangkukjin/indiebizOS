@@ -170,8 +170,8 @@ class ResearchQuestions:
                         'omitted_refs도 빠졌으면 questions_only 목록을 페이지별로 읽으세요. open은 이번 답변 실패나 전체 목표 미달과 같지 않습니다.'}
 
     def apply(self, changes, *, origin='user', run=None):
-        if not isinstance(changes, list) or not 1 <= len(changes) <= 20:
-            raise ValueError('questions는 변경할 질문 1~20개의 목록입니다')
+        from research_question_change import check_question_changes, validate_change
+        check_question_changes(changes)
         if origin not in {'user', 'agent'} or (origin == 'agent' and not run):
             raise ValueError('질문 작성 주체와 실행 신원이 필요합니다')
         results, seen = [], set()
@@ -182,8 +182,6 @@ class ResearchQuestions:
                 raise ResearchConflict('종료된 연구 실행은 질문을 수정할 수 없습니다')
             committed_through = db.execute('SELECT COALESCE(MAX(sequence),0) FROM research_events').fetchone()[0]
             for change in changes:
-                if not isinstance(change, dict):
-                    raise ValueError('질문 변경은 객체여야 합니다')
                 qid = change.get('question_id') or identifier()
                 if not isinstance(qid, str) or not re.fullmatch('[a-f0-9]{32}', qid) or qid in seen:
                     raise ValueError('질문 ID는 중복되지 않는 32자리 UUID hex여야 합니다')
@@ -196,7 +194,6 @@ class ResearchQuestions:
                     raise ValueError('다른 대화의 질문은 변경할 수 없습니다')
                 body = self._body(db, change, current, run if origin == 'agent' else None)
                 if 'change' in change:
-                    from research_question_change import validate_change
                     body['change'] = validate_change(self, db, change['change'], body, run, committed_through)
                 stamp = now()
                 previous = current['revision_digest'] if current else None

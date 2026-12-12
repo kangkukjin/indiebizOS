@@ -27,6 +27,7 @@ MANAGER_MODULES = {"backend/datastore/calendar_manager.py", "backend/services/ca
 
 # 규칙 B — value_validator → (공유 판정 함수, 그 함수를 불러야 하는 런타임 입구[(파일, 함수)]).
 VALIDATOR_ENTRIES = {
+    "research_questions": ("check_question_changes", [("backend/datastore/research_questions.py", "apply")]),
     "trigger": ("resolve_trigger_config", [("backend/ibl/trigger_engine.py", "_create_trigger"),
                                            ("backend/ibl/trigger_engine.py", "_update_trigger_locked")]),
     "schedule": ("schedule_request", [("backend/cognition/system_ai_plans.py", "_execute_schedule")]),

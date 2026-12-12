@@ -4,21 +4,64 @@ import re
 from research_evidence import validate_reference
 
 
-def _record(value, allowed, required):
-    if not isinstance(value, dict) or set(value) - set(allowed) or not set(required) <= value.keys():
-        raise ValueError(f'change 객체 필드를 확인하세요. 필수: {", ".join(required)}')
-    return dict(value)
+def _record(value, path, required, optional=(), either=None):
+    if not isinstance(value, dict):
+        raise ValueError(f'{path}에는 객체가 필요합니다')
+    errors = [f'{path}.{k} 필수 필드 누락' for k in required if k not in value]
+    allowed = (*required, *optional, *(either or ()))
+    errors.extend(f'{path}.{k} 허용되지 않은 필드' for k in value if k not in allowed)
+    if either and sum(k in value for k in either) != 1:
+        errors.append(f'{path}에는 {" 또는 ".join(either)} 중 하나만 지정하세요')
+    if errors:
+        raise ValueError(" / ".join(errors) + f' (허용 필드 {", ".join(allowed)})')
 
 
-def _label(value, name, limit=1000):
+def check_question_changes(changes, *, unknown=object()):
+    """DB 없이 확인 가능한 중첩 구조. 미확정 값은 호출 시점에 같은 검사로 확인한다."""
+    if not isinstance(changes, list) or not 1 <= len(changes) <= 20:
+        raise ValueError('questions는 변경할 질문 1~20개의 목록입니다')
+    for i, question in enumerate(changes):
+        if question is unknown:
+            continue
+        if not isinstance(question, dict):
+            raise ValueError(f'questions[{i}] 질문 변경은 객체여야 합니다')
+        change = question.get('change', unknown)
+        if change is unknown:
+            continue
+        path = f'questions[{i}].change'
+        _record(change, path, ('nodes', 'links'))
+        for group, limit in (('nodes', 40), ('links', 60)):
+            items = change[group]
+            if items is unknown:
+                continue
+            for j, item in enumerate(_list(items, limit, f'{path}.{group}')):
+                if item is unknown:
+                    continue
+                at = f'{path}.{group}[{j}]'
+                if group == 'nodes':
+                    _record(item, at, ('id', 'kind', 'subject'), ('actor', 'state', 'sources', 'role'),
+                            either=('field', 'text'))
+                    continue
+                _record(item, at, ('from', 'to', 'verb', 'scope'), ('sources',))
+                for name, maximum in (('verb', 120), ('scope', 1000)):
+                    if item[name] is not unknown:
+                        _label(item[name], name, maximum, at)
+                for name in ('from', 'to'):
+                    endpoint = item[name]
+                    if endpoint is not unknown and not isinstance(endpoint, str):
+                        _record(endpoint, f'{at}.{name}', ('question_id', 'revision', 'revision_digest'),
+                                either=('node', 'field'))
+
+
+def _label(value, name, limit=1000, path='change'):
     if not isinstance(value, str) or not value.strip() or len(value) > limit:
-        raise ValueError(f'change.{name}: 비어 있지 않은 {limit}자 이내의 문자열이 필요합니다')
+        raise ValueError(f'{path}.{name}: 비어 있지 않은 {limit}자 이내의 문자열이 필요합니다')
     return value.strip()
 
 
-def _list(value, limit):
+def _list(value, limit, path='change'):
     if not isinstance(value, list) or len(value) > limit:
-        raise ValueError(f'change 목록은 최대 {limit}개입니다')
+        raise ValueError(f'{path} 목록은 최대 {limit}개입니다')
     return value
 
 
@@ -33,7 +76,7 @@ def _field(body, path):
 
 
 def validate_change(questions, db, raw, body, run, committed_through):
-    raw = _record(raw, ('nodes', 'links'), ('nodes', 'links'))
+    """check_question_changes를 통과한 변경분의 실제 필드·판본·인용을 검증한다."""
     verified = {r['evidence_id']: r for k in ('supporting', 'contradicting') for r in body[k]}
     local = set()
     prior = {}
@@ -52,9 +95,8 @@ def validate_change(questions, db, raw, body, run, committed_through):
         return result
 
     nodes = []
-    for item in _list(raw['nodes'], 40):
-        node = _record(item, ('id', 'kind', 'subject', 'actor', 'state', 'field', 'text', 'sources', 'role'),
-                       ('id', 'kind', 'subject'))
+    for item in raw['nodes']:
+        node = dict(item)
         key = _label(node['id'], 'id', 80)
         if key != node['id'] or key in local:
             raise ValueError('change 칸 ID는 고유해야 합니다')
@@ -64,8 +106,6 @@ def validate_change(questions, db, raw, body, run, committed_through):
         if 'role' in node and (node['role'] != 'goal' or node['kind'] != 'question' or
                                any(n.get('role') == 'goal' for n in nodes)):
             raise ValueError('한 변경분에 원래 목표를 담는 question 칸은 하나만 지정할 수 있습니다')
-        if ('field' in node) == ('text' in node):
-            raise ValueError('칸마다 field 또는 text 하나를 지정하세요')
         if 'field' in node:
             _field(body, node['field'])
         for k in ('text', 'subject', 'actor', 'state'):
@@ -80,13 +120,13 @@ def validate_change(questions, db, raw, body, run, committed_through):
         nodes.append(node)
 
     def endpoint(value):
-        if isinstance(value, str) and value in local:
+        if isinstance(value, str):
+            if value not in local:
+                raise ValueError(f'현재 변경분에 없는 칸 ID입니다: {value}')
             return value
-        pin = _record(value, ('question_id', 'revision', 'revision_digest', 'node', 'field'),
-                      ('question_id', 'revision', 'revision_digest'))
+        pin = dict(value)
         if (type(pin['revision']) is not int or pin['revision'] < 1 or
-                not all(isinstance(pin[k], str) for k in ('question_id', 'revision_digest')) or
-                ('node' in pin) == ('field' in pin)):
+                not all(isinstance(pin[k], str) for k in ('question_id', 'revision_digest'))):
             raise ValueError('이전 끝점에는 질문·판본·해시와 node 또는 field가 필요합니다')
         key = (pin['question_id'], pin['revision'], pin['revision_digest'])
         if key not in prior:
@@ -104,12 +144,11 @@ def validate_change(questions, db, raw, body, run, committed_through):
         return pin
 
     links = []
-    for item in _list(raw['links'], 60):
-        link = _record(item, ('from', 'to', 'verb', 'scope', 'sources'), ('from', 'to', 'verb', 'scope'))
+    for link in raw['links']:
         if not any(isinstance(link[k], str) for k in ('from', 'to')):
             raise ValueError('적어도 한 끝점은 현재 변경분의 칸이어야 합니다')
         links.append({'from': endpoint(link['from']), 'to': endpoint(link['to']),
-                      'verb': _label(link['verb'], 'verb', 120), 'scope': _label(link['scope'], 'scope'),
+                      'verb': link['verb'].strip(), 'scope': link['scope'].strip(),
                       'sources': sources(link.get('sources', []))})
     if not nodes:
         raise ValueError('판단 변화가 없으면 change를 생략하세요')

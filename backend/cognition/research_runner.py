@@ -177,7 +177,7 @@ cursor로 앞선 기록도 읽어 필요한 주장을 복원한다. 기존 메�
 JUDGMENT_ROLE = """도구 관측·사용자 정정이 선택을 바꾸면 questions[].change에 주체·대상·시도 상태와 결과의 출처를 적고
 provisional_answer에 관측을 근거로 어느 갈래를 먼저 택했는지 쓰고 next_probes에 첫 행동과 전환 조건을 적는다.
 판단 해석 한 칸의 형식은 change:{nodes:[{id:"j",kind:"judgment",subject:"판단 대상",field:"provisional_answer",state:"interpretation"}],links:[]}이다.
-관측한 사실은 자료실 인용으로 연결한다.
+관측한 사실은 자료실 인용으로 연결한다. links의 각 항목에는 from·to·verb·scope가 필수다. scope는 그 연결이 성립하는 범위다.
 후임은 근거가 있는 결과를 이어 쓰고 남은 의문을 풀 자료만 실제 조회한다. 독립 조회는 함께 해도 된다(guides/research_questions.md).
 현재 입력에 같은 대화·질문의 최신 판본 본문(관측·선택 이유·다음 시험)이 있으면 첫 호출은 그 시험에 쓴다.
 이미 받은 판본을 연구판단보기로 다시 열지 않는다. 본문 없이 경로·지문·옛 요지만 있을 때 저장 영수증이나

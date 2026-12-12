@@ -207,7 +207,7 @@ CLI는 코드·stdin 지문, 보존 기간을 확인한 뒤 동일 인터프리�
 
 현재 IBL에서는 기존 스크립트도 직접 호출한다. 기존 스크립트의 JSON stdin 형식은 그대로다.
 JSON stdout은 객체·목록·스칼라 전체가 값이고, 평문 stdout은 완전한 문자열이다.
-실행 결과는 `value`에 담긴다. `.items` 자동 추출이나 문자열 JSON 봉투를 가정하지 않는다.
+등록 계약이 `ibl-script/2`이면 실행기가 응답의 `value`를 꺼내 IBL 변수에 넣는다. 예를 들어 `value`가 `{"text":"본문"}`이면 `$r.text`로 읽는다. `.items` 자동 추출은 없다.
 
 ```ibl
 #!ibl edition=2

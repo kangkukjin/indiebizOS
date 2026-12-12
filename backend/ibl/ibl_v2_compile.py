@@ -821,7 +821,9 @@ class Compiler(CallAnalysis):
             contract = spec.specialize(contract, selectors)
         self.component_variants.setdefault(key, {})[digest(contract)] = contract
         from ibl_value_checks import value_problems
-        for problem in ([] if arg_type.open else problems(contract, values)) + value_problems(contract, values, self.registry, self.definitions):
+        checks = value_problems(contract, values, self.registry, self.definitions,
+                                fields=fields, bindings=self.constant_bindings)
+        for problem in ([] if arg_type.open else problems(contract, values)) + checks:
             self.issue(node, 'ARGUMENT_CONTRACT', problem)
         if any(values.get(k) is UNRESOLVED for variant in spec.contract.get('variants', []) for k in variant['when']):
             self.guards.append({'source_span': span(self.source, node), 'expected': '동적 인자에 따른 도구 계약은 실행 직전에 확인합니다.'})

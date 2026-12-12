@@ -197,9 +197,10 @@ if __name__ == "__main__":
 @pytest.mark.parametrize('code,expected', [
     ('[self:notebook]{op:"versions",project_ref:"p",thread_ref:"t"}', 'source_ref'),
     ('[self:notebook]{op:"read",project_ref:"p",thread_ref:"t"}', 'version_ref'),
-    ('[self:project]{op:"thread_update",questions:[],notes:"memo"}', 'questions'),
-    ('[self:project]{op:"thread_update",questions:[],title:"title"}', 'questions'),
-    ('[self:project]{op:"thread_update",questions:[],mode:"research"}', 'questions'),
+    ('[self:project]{op:"thread_update",questions:[]}', '1~20'),
+    ('[self:project]{op:"thread_update",questions:[{text:"질문",expected_revision:0}],notes:"memo"}', 'questions'),
+    ('[self:project]{op:"thread_update",questions:[{text:"질문",expected_revision:0}],title:"title"}', 'questions'),
+    ('[self:project]{op:"thread_update",questions:[{text:"질문",expected_revision:0}],mode:"research"}', 'questions'),
 ])
 def test_research_op_preconditions_reject_before_any_execution(code, expected):
     from ibl_v2_adapters import load_registry
@@ -213,7 +214,7 @@ def test_research_op_preconditions_reject_before_any_execution(code, expected):
 @pytest.mark.parametrize('code', [
     '[self:notebook]{op:"versions",project_ref:"p",source_ref:"s"}',
     '[self:notebook]{op:"read",project_ref:"p",version_ref:"v"}',
-    '[self:project]{op:"thread_update",questions:[]}',
+    '[self:project]{op:"thread_update",questions:[{text:"질문",expected_revision:0}]}',
     '[self:project]{op:"thread_update",notes:"memo",title:"title"}',
 ])
 def test_research_op_preconditions_accept_separate_valid_requests(code):

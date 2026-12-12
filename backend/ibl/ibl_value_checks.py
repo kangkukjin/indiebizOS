@@ -10,6 +10,7 @@ _depth = ContextVar("ibl_code_check_depth", default=0)
 # 관문 scripts/iblbuild_schedule_rules.py 가 이 표와 어휘의 value_validator 선언, 런타임 입구가 같은 함수를
 # 부르는지를 대조한다(75회차 후속 B75-4 밭 이관).
 VALIDATOR_READS = {
+    "research_questions": ("op", "questions"),
     "trigger": ("op", "type", "cron", "config", "id", "trigger_id"),
     "schedule": ("at", "date", "time", "start_time", "minutes", "seconds", "repeat",
                  "weekdays", "month", "day", "interval_hours"),
@@ -25,6 +26,14 @@ def _validator_problem(validator, values):
         return None
     known = {k: values[k] for k in reads if k in values}
     op = known.get("op", "create")
+    if validator == "research_questions":
+        if op == "thread_update" and "questions" in known:
+            from research_question_change import check_question_changes
+            try:
+                check_question_changes(known["questions"], unknown=UNRESOLVED)
+            except ValueError as exc:
+                return str(exc)
+        return None
     if validator == "trigger":
         if op not in ("create", "watch", "update"):
             return None
@@ -43,7 +52,7 @@ def _validator_problem(validator, values):
     return calendar_request(known, executable=executable, check_past=False).get("error")
 
 
-def value_problems(contract, values, registry=None, definitions=None):
+def value_problems(contract, values, registry=None, definitions=None, *, fields=None, bindings=None):
     known = {k: v for k, v in values.items() if v is not UNRESOLVED}
     errors = []
     for name, nested in contract.get('nested_contracts', {}).items():
@@ -61,6 +70,12 @@ def value_problems(contract, values, registry=None, definitions=None):
             errors.append(f'{name}: {exc}')
     validator = contract.get("value_validator")
     if validator:
+        # 부분 관측은 구조 검사에만 전달한다. 실행 인자나 의존성에는 미확정 값을 섞지 않는다.
+        if (validator == "research_questions" and fields and "questions" in fields
+                and values.get("questions") is UNRESOLVED):
+            from ibl_v2_analysis import constant_value
+            partial = constant_value(fields["questions"], partial_records=True, partial_lists=True, bindings=bindings)
+            values = {**values, "questions": partial}
         problem = _validator_problem(validator, values)
         if problem:
             errors.append(problem)

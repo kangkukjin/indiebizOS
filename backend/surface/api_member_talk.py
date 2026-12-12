@@ -185,7 +185,7 @@ def hello(req: Keyed, request: Request):
     limb_keys.touch(req.key, host=_device_hint(request.headers.get("user-agent", "")),
                     env={"client": "talk"})
     _trace(rec, "접속")
-    return {"alias": rec.get("alias", ""), "notice": load_policy().get("notice", ""), "now": int(time.time())}
+    return {"continuity": 1, "alias": rec.get("alias", ""), "notice": load_policy().get("notice", ""), "now": int(time.time())}
 
 
 class Photo(BaseModel):
@@ -199,6 +199,7 @@ class Message(Keyed):
     conversation: str = Field(pattern=_ID)
     message: str = Field(min_length=1, max_length=8000)
     request_id: str = Field(pattern=_ID)
+    after_turn_id: str = Field(default="", max_length=80)
     images: list[Photo] = Field(default_factory=list, max_length=4)
     attachments: list[str] = Field(default_factory=list, max_length=10)   # /m/talk/upload 가 돌려준 회원 폴더 경로
 
@@ -208,12 +209,13 @@ def _quota():
     return load_policy().get("home_quota_bytes")
 
 
-def _attached(rec, member_id, req):
+def _attached(rec, member_id, req, created):
     """사진·파일을 회원 폴더에 두고(사진도 — 나중에 다시 볼 수 있게) 에이전트에게 경로를 알린다.
     사진은 실행자가 read_attached_image 로 직접 본다(member_cli)."""
     import base64 as b64
     import member_home
-    lines, images = [], []
+    import hashlib
+    lines, files = [], []
     for i, photo in enumerate(req.images):
         try:
             data = b64.b64decode(photo.base64, validate=True)
@@ -223,36 +225,45 @@ def _attached(rec, member_id, req):
         saved = member_home.save_upload(member_id, f"photo-{time.strftime('%H%M%S')}-{i + 1}.{ext}", data, quota=_quota())
         if not saved.get("success"):
             raise HTTPException(409, saved.get("error") or "사진을 저장하지 못했습니다.")
-        images.append({"base64": photo.base64, "media_type": photo.media_type})
+        created.append(saved)
+        files.append({"path": saved["path"], "sha256": saved["sha256"], "media_type": photo.media_type})
         lines.append(f"사진 {i + 1}: {saved['path']}")
     for raw in req.attachments:
         try:
-            member_home.file_path(member_id, raw)
+            path = member_home.file_path(member_id, raw)
+            files.append({"path": raw, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
         except ValueError as exc:
             raise HTTPException(404, f"첨부 파일이 없습니다: {raw}") from exc
         lines.append(f"파일: {raw}")
     if lines:
         _trace(rec, "첨부 " + ", ".join(lines))
     note = ("\n\n[첨부 — 회원 폴더 안 경로]\n" + "\n".join(lines)) if lines else ""
-    return note, images
+    return {"message": req.message + note, "count": len(files), "files": files,
+            "memory": req.memory if not files else None}
 
 
 @router.post("/m/talk/messages")
 def messages(req: Message):
     import member_talk
     rec, member_id, level = _member(req.key)
-    note, images = _attached(rec, member_id, req)
+    from turn_followups import fingerprint
+    digest = fingerprint(req.model_dump(exclude={"key", "request_id", "after_turn_id"}))
+    import member_receipts
     try:
-        result = member_talk.submit(rec, member_id, level, req.conversation, req.message + note, req.request_id,
-                                    images=images, **({"voice_memory": req.memory} if req.memory and not note else {}))
+        with member_receipts.preparing(member_id) as created:
+            result = member_talk.submit(rec, member_id, level, req.conversation, req.request_id, digest,
+                                    req.after_turn_id, lambda: _attached(rec, member_id, req, created))
     except member_talk.Refused as exc:
         _trace(rec, f"요청 거절: {exc} — {req.message[:80]!r}")
         raise HTTPException(409, str(exc)) from exc
-    _trace(rec, f"요청 접수 turn={result['turn_id']} 상태={result['state']} 대화={req.conversation} — {req.message[:80]!r}")
+    _trace(rec, f"요청 접수 turn={result.get('turn_id', '-')} 상태={result['state']} 대화={req.conversation} — {req.message[:80]!r}")
     return result
 
 
 class TurnRef(Keyed):
+    restore: bool = False
+    observe: bool = False
+    pending_id: str = Field(default="", max_length=80)
     turn_id: str = Field(default="", max_length=80)
     conversation: str = Field(default="", max_length=80)
 
@@ -262,7 +273,10 @@ def turn_state(req: TurnRef):
     import member_talk
     import member_player
     rec, _, _ = _member(req.key)
-    result = member_talk.state(rec, req.turn_id, req.conversation)
+    result = member_talk.state(rec, req.turn_id, req.conversation, req.restore)
+    if req.restore or req.observe:
+        result.pop("location_request", None)
+        return result
     # 턴이 맡긴 재생 명령 — 이 대화창이 페이지 안에서 틀고 /m/talk/media-result 로 알린다(member_player).
     media = member_player.take(rec["device_id"])
     if media:
@@ -331,6 +345,11 @@ async def play(token: str):
 def turn_cancel(req: TurnRef):
     import member_talk
     rec, _, _ = _member(req.key)
+    if req.pending_id:
+        if req.turn_id or not req.conversation:
+            raise HTTPException(422, "대기 요청을 하나만 지정해 주세요.")
+        import member_receipts
+        return member_receipts.cancel_pending(rec, req.conversation, req.pending_id)
     result = member_talk.cancel(rec, req.turn_id)
     _trace(rec, f"중단 요청 turn={req.turn_id} 받아들임={result['cancelled']}")
     return result
@@ -362,6 +381,7 @@ def my_file(req: FileRef):
 
 
 class Upload(Keyed):
+    request_id: str = Field(default="", pattern=_ID)
     name: str = Field(min_length=1, max_length=200)
     data: str = Field(min_length=1, max_length=30_000_000)   # base64 — 원본 20MB 남짓까지
 
@@ -376,7 +396,14 @@ def upload(req: Upload):
         data = b64.b64decode(req.data, validate=True)
     except ValueError as exc:
         raise HTTPException(422, "파일 내용을 읽지 못했습니다.") from exc
-    saved = member_home.save_upload(member_id, req.name, data, quota=_quota())
+    if req.request_id:
+        import member_receipts
+        try:
+            saved = member_receipts.upload(rec, req.request_id, req.name, data, _quota())
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+    else:
+        saved = member_home.save_upload(member_id, req.name, data, quota=_quota())
     if not saved.get("success"):
         raise HTTPException(409, saved.get("error") or "파일을 올리지 못했습니다.")
     _trace(rec, f"파일 올림 {saved['path']} {len(data)}바이트")
@@ -392,8 +419,13 @@ class ConversationRef(Keyed):
 @router.post("/m/talk/history")
 def history(req: Keyed):
     import member_home
-    _, member_id, _ = _member(req.key)
-    return member_home.conversations(member_id)
+    import member_receipts
+    rec, member_id, _ = _member(req.key)
+    result = member_home.conversations(member_id)
+    active = member_receipts.active_chat(rec)
+    if active and all(item["id"] != active["id"] for item in result["conversations"]):
+        result["conversations"].insert(0, active)
+    return result
 
 
 @router.post("/m/talk/history/open")
@@ -413,6 +445,7 @@ class Spoken(BaseModel):
 
 
 class VoiceOpen(Keyed):
+    conversation: str = Field(default="", max_length=80)
     sdp: str = Field(default="", max_length=65536)
     recent: list[Spoken] = Field(default_factory=list, max_length=4)
 
@@ -434,7 +467,13 @@ async def voice_open(req: VoiceOpen):
         raise HTTPException(422, "SDP가 올바르지 않습니다.")
     began = time.monotonic()
     try:
-        opened = await open_session([item.model_dump() for item in req.recent], MEMBER_INSTRUCTIONS, req.sdp or None)
+        instructions = MEMBER_INSTRUCTIONS
+        if req.conversation:
+            import member_talk
+            from chat_session_service import task_note
+            current = await asyncio.to_thread(member_talk.state, rec, "", req.conversation)
+            instructions += task_note(current)
+        opened = await open_session([item.model_dump() for item in req.recent], instructions, req.sdp or None)
     except HTTPException as exc:
         _trace(rec, f"음성 연결 실패 {exc.status_code}: {exc.detail} ({time.monotonic() - began:.1f}초)")
         raise

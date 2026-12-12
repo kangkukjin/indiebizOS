@@ -1,4 +1,5 @@
 """대화 세션의 영속 소유권. 원문은 기존 테이블에, 실행/사건은 세션 아래에 보존한다."""
+import turn_followups
 import json
 import sqlite3
 import time
@@ -248,6 +249,7 @@ def connection(path):
 def ensure_schema(conn, table):
     import turn_checkpoints
     turn_checkpoints.schema(conn)
+    turn_followups.schema(conn)
     conn.execute('''CREATE TABLE IF NOT EXISTS conversation_owned_receipts (session_id TEXT NOT NULL, kind TEXT NOT NULL, task_id TEXT NOT NULL, ref TEXT NOT NULL, turn_id TEXT NOT NULL, PRIMARY KEY(session_id,kind,task_id))''')
     if table not in ("messages", "conversations"):
         raise ValueError("잘못된 대화 테이블")
@@ -377,6 +379,9 @@ class SessionStore:
             if recover_turns:
                 conn.execute("""UPDATE conversation_turns SET state='interrupted',finished_at=?
                 WHERE state='running' AND process!=?""", (now(), _PROCESS))
+                conn.execute("""UPDATE turn_followups SET state='held' WHERE state='queued'
+                    AND EXISTS (SELECT 1 FROM conversation_turns t WHERE t.id=turn_followups.parent
+                    AND (t.state='interrupted' OR t.process!=?))""", (_PROCESS,))
 
     def require(self, conn, sid):
         # 이전 DB의 archived 열은 읽거나 갱신하지 않는다. 모든 대화는 항상 재개할 수 있다.
@@ -457,7 +462,8 @@ class SessionStore:
     def begin(self, sid):
         return self.begin_request(sid)[0]
 
-    def begin_request(self, sid, request_id=None, digest=None):
+    def begin_request(self, sid, request_id=None, digest=None, *, after="", payload=None,
+                      claim=False, expected=None, attachments=0):
         """턴을 열고 (Binding, 새로 열었는가)를 돌려준다. 같은 요청 키·같은 내용의 재전송은 최초 턴의 영수증이다.
 
         키와 턴은 한 트랜잭션에 남는다 — 턴을 열지 못하면 키도 남지 않는다. 다른 내용에 같은 키는 거절한다."""
@@ -466,6 +472,9 @@ class SessionStore:
             conn.execute("BEGIN IMMEDIATE")
             self.require(conn, sid)
             import turn_checkpoints
+            current_rev = turn_checkpoints.revision(conn, sid)
+            if expected is not None and expected != current_rev:
+                raise ValueError("대화 판본이 바뀌었습니다.")
             if request_id:
                 conn.execute("""CREATE TABLE IF NOT EXISTS chat_request_keys (
                     sid TEXT NOT NULL, request_id TEXT NOT NULL, digest TEXT NOT NULL, tid TEXT NOT NULL,
@@ -477,6 +486,9 @@ class SessionStore:
                         raise ValueError("같은 요청 키로 다른 내용을 보낼 수 없습니다")
                     return Binding(self.path, sid, self.owner, old["tid"], old["revision"]), False
             turn_checkpoints.assert_unlocked(conn, sid)
+            receipt = turn_followups.check(conn, sid, current_rev, request_id, digest, after, payload, claim)
+            if receipt:
+                return None, receipt
             if request_id:
                 conn.execute("INSERT INTO chat_request_keys VALUES (?,?,?,?,?)",
                              (sid, request_id, digest, tid, turn_checkpoints.revision(conn, sid)))
@@ -485,6 +497,11 @@ class SessionStore:
                              (tid, sid, "running", _PROCESS, now(), None, None))
             except sqlite3.IntegrityError as exc:
                 raise ValueError("이 세션에는 이미 실행 중인 작업이 있습니다") from exc
+            if attachments:
+                conn.execute("INSERT INTO conversation_events(session_id,turn_id,created_at,payload) VALUES (?,?,?,?)",
+                             (sid, tid, now(), json.dumps({"type": "attachments_received", "count": attachments})))
+            if claim:
+                turn_followups.assigned(conn, sid, current_rev, request_id, tid)
             turn_checkpoints.capture(conn, self.table, sid, tid)
             revision = turn_checkpoints.revision(conn, sid)
         return Binding(self.path, sid, self.owner, tid, revision), True
@@ -516,6 +533,7 @@ class SessionStore:
                 state, error = 'completed', None
             conn.execute("UPDATE conversation_turns SET state=?,finished_at=?,error=?,progress='' WHERE id=?",
                          (state, now(), error, binding.turn_id))
+            turn_followups.close(conn, binding.session_id, binding.turn_id, state == 'completed')
             touch(conn, binding.session_id)
 
 

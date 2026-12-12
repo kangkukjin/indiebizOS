@@ -139,6 +139,9 @@ def snapshot(store, sid, before=None):
         turn = conn.execute("SELECT * FROM conversation_turns WHERE session_id=? ORDER BY started_at DESC,id DESC LIMIT 1", (sid,)).fetchone()
         from turn_checkpoints import revision
         result['revision'] = revision(conn, sid)
+        import turn_followups
+        result["continuity"] = 1
+        result["pending"] = turn_followups.pending(conn, sid, result['revision'])
         if result['revision']:
             turn = visible_turn(conn, sid, turn)
         result["turn"] = dict(turn) if turn else None
@@ -230,3 +233,32 @@ def reset_cli_session(target="system_ai", project_id="", agent_id=""):
         sid = sessions.resolve(conn, store.path, store.owner, store.table)
     registry = f"{project_id}:{config.get('id', agent_id)}" if target == "agent" else "system:system_ai"
     return clear_cli_sessions_for_agent(registry + "@session:" + sid)
+
+
+def task_state(conn, sid, row, status, expected=None):
+    """현재 소유자가 볼 수 있는 정확한 턴. 읽기만 하며 기기 명령을 소비하지 않는다."""
+    import turn_checkpoints
+    import turn_followups
+    revision = turn_checkpoints.revision(conn, sid)
+    if expected is not None and expected != revision:
+        return {"turn_id": "", "state": "idle", "detail": "", "lookup": "unavailable"}
+    attachments = conn.execute("""SELECT json_extract(payload,'$.count') FROM conversation_events
+        WHERE session_id=? AND turn_id=? AND json_extract(payload,'$.type')='attachments_received'
+        ORDER BY id LIMIT 1""", (sid, row['id'])).fetchone() if row else None
+    return {**status, "continuity": 1, "lookup": "found" if row else "empty",
+            "revision": revision, "session_id": sid,
+            "pending": turn_followups.pending(conn, sid, revision),
+            "attachments": attachments[0] if attachments else 0}
+
+
+def task_note(status):
+    """음성 시작에 실을 관측 사실만 만든다. 자유 입력이나 도구 응답은 지시문에 넣지 않는다."""
+    states = {"running": "실행 중", "completed": "답변 완료", "waiting_input": "입력 대기",
+              "cancelled": "취소됨", "interrupted": "중단됨", "failed": "실패"}
+    state = states.get(status.get("state"))
+    if not state:
+        return ""
+    files = int(status.get("attachments") or 0)
+    reading = "사진 읽기 확인" if status.get("image_read") else "판독 여부 미확인"
+    return (f" 연결 시점 작업 상태는 {state}입니다. 첨부 {files}건 접수, {reading}. "
+            "현재 상태와 완료 결과는 위임해 확인합니다. 이미 접수된 첨부는 다시 요청하지 않습니다.")

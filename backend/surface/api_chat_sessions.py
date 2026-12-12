@@ -22,6 +22,7 @@ class Steering(Target):
 
 
 class Cancel(Target):
+    pending_id: str = Field(default="", max_length=128)
     turn_id: str | None = Field(default=None, max_length=128)
 
 
@@ -30,6 +31,8 @@ class Change(Target):
 
 
 class Message(Target):
+    after_turn_id: str = Field(default="", max_length=128)
+    revision: int | None = None
     memory: Literal["read", "write"] | None = None
     message: str = Field(min_length=1, max_length=200000)
     images: list = Field(default_factory=list, max_length=20)
@@ -75,24 +78,37 @@ def get_session(sid: str, target: str = "system_ai", project_id: str = "", agent
 
 @router.post("/{sid}/messages", status_code=202)
 async def send(sid: str, req: Message):
+    return _start(sid, req)
+
+
+def _start(sid, req, *, claim=False):
     from chat_runs import registry
     import chat_streams
     from websocket_manager import manager
     store, config = get_store(req.target, req.project_id, req.agent_id)
     try:
+        body = req.model_dump(exclude={"after_turn_id", "revision"})
         digest = None
         if req.request_id:
             import hashlib
             import json
-            digest = hashlib.sha256(json.dumps(req.model_dump(exclude={"request_id"} if req.memory else {"request_id", "memory"}), ensure_ascii=False,
+            digest = hashlib.sha256(json.dumps(req.model_dump(exclude={"request_id", "revision", "after_turn_id"} |
+                                                (set() if req.memory else {"memory"})), ensure_ascii=False,
                                                sort_keys=True, default=str).encode()).hexdigest()
-        binding, fresh = store.begin_request(sid, req.request_id, digest)
+        if req.after_turn_id and req.panel_action:
+            raise ValueError("확인 응답은 대기시킬 수 없습니다.")
+        binding, fresh = store.begin_request(
+            sid, req.request_id, digest, after=req.after_turn_id, payload=req.model_dump(),
+            claim=claim, expected=req.revision, attachments=len(req.images) + len(req.documents))
+        if binding is None:
+            return fresh
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     if not fresh:
         # 같은 소유자·세션·키·내용 — 최초 턴의 영수증을 돌려주고 다시 실행하지 않는다.
         return {"turn_id": binding.turn_id, "session_id": sid, "replayed": True}
-    data = req.model_dump(exclude={"request_id"})
+    data = body
+    data.pop("request_id")
     data.update(session_id=sid, _session_binding=binding)
     if req.target == "agent":
         data["agent_name"] = config["name"]
@@ -102,11 +118,32 @@ async def send(sid: str, req: Message):
     try:
         if req.panel_action:
             service.respond_panel(binding, req.panel_action, req.message)
-        registry.start(handler, "session_" + uuid.uuid4().hex, data, None, manager)
+        task = registry.start(handler, "session_" + uuid.uuid4().hex, data, None, manager)
+        if task is not None:
+            task.add_done_callback(lambda _: _advance(store, binding))
     except Exception as exc:
         store.finish(binding, "failed", str(exc))
         raise HTTPException(503, str(exc)) from exc
     return {"turn_id": binding.turn_id, "session_id": sid}
+
+
+def _advance(store, binding):
+    import turn_followups
+    payload = turn_followups.next_request(store, binding)
+    while payload:
+        try:
+            panels = service.snapshot(store, binding.session_id).get("panels", {})
+            if (panels.get("question", {}).get("status") == "pending"
+                    or panels.get("plan_mode", {}).get("phase") == "pending"):
+                turn_followups.hold(store, binding)
+                return
+            result = _start(binding.session_id, Message(**payload), claim=True)
+            if result.get("state") != "cancelled":
+                return
+            payload = turn_followups.next_request(store, binding)
+        except (HTTPException, ValueError):
+            turn_followups.hold(store, binding)
+            return
 
 
 @router.post("/{sid}/steer")
@@ -123,6 +160,11 @@ async def steer(sid: str, req: Steering):
 @router.post("/{sid}/cancel")
 def cancel(sid: str, req: Cancel):
     try:
+        if req.pending_id:
+            if req.turn_id:
+                raise ValueError("취소할 대상을 하나만 지정해 주세요.")
+            import turn_followups
+            return turn_followups.cancel(get_store(req.target, req.project_id, req.agent_id)[0], sid, req.pending_id)
         return {"cancelled": service.cancel(get_store(req.target, req.project_id, req.agent_id)[0], sid, req.turn_id)}
     except ValueError as exc:
         raise HTTPException(404, str(exc)) from exc

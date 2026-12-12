@@ -42,7 +42,13 @@ async def settings_options(provider: str):
     return await voice_settings.options(provider)
 
 
-class Offer(Target):
+class Source(Target):
+    source_turn: str = Field(default="", max_length=128)
+    revision: int | None = None
+    fresh: bool = False
+
+
+class Offer(Source):
     sdp: str = Field(min_length=10, max_length=65536)
 
 
@@ -72,15 +78,28 @@ def voice_config(sid: str, background_tasks: BackgroundTasks, target: str = "sys
 @router.post("/{sid}/voice")
 async def create_voice(sid: str, req: Offer):
     store = await asyncio.to_thread(check_owner, sid, req)
-    recent = await launcher_chat_voice.recent_messages(store, sid)
+    recent = await _voice_history(store, sid, req)
     return await launcher_chat_voice.open_session(recent, sdp=req.sdp)
 
 
 @router.post("/{sid}/voice-token")
-async def create_voice_token(sid: str, req: Target):
+async def create_voice_token(sid: str, req: Source):
     store = await asyncio.to_thread(check_owner, sid, req)
-    recent = await launcher_chat_voice.recent_messages(store, sid)
+    recent = await _voice_history(store, sid, req)
     return await launcher_chat_voice.open_session(recent)
+
+
+async def _voice_history(store, sid, req):
+    from chat_session_service import task_note
+    recent = await launcher_chat_voice.recent_messages(store, sid, carry=False) if req.fresh or req.source_turn else (
+        await launcher_chat_voice.recent_messages(store, sid))
+    if req.source_turn:
+        status = await asyncio.to_thread(voice_state, sid, req.target, req.project_id, req.agent_id,
+                                         req.source_turn, True, req.revision)
+        if status["state"] == "idle":
+            raise HTTPException(409, "원래 작업을 확인할 수 없습니다.")
+        recent = recent[-3:] + [{"role": "assistant", "text": task_note(status)}]
+    return recent
 
 
 class SpokenMessage(BaseModel):
@@ -169,7 +188,7 @@ async def voice_intent(sid: str, req: VoiceRequest):
 
 @router.get("/{sid}/voice-state")
 def voice_state(sid: str, target: str = "system_ai", project_id: str = "",
-                agent_id: str = "", turn_id: str = ""):
+                agent_id: str = "", turn_id: str = "", continuity: bool = False, revision: int | None = None):
     """음성으로 돌려줄 상태와 최종 응답만 읽는다. 이전 턴의 답을 대신 읽지 않는다."""
     store, _ = get_store(target, project_id, agent_id)
     try:
@@ -182,15 +201,18 @@ def voice_state(sid: str, target: str = "system_ai", project_id: str = "",
                 params.append(turn_id)
             row = conn.execute(query + " ORDER BY started_at DESC,id DESC LIMIT 1", params).fetchone()
             row = visible_turn(conn, sid, row)
-            if row is None:
-                return {"turn_id": "", "state": "idle", "detail": ""}
+            from chat_session_service import task_state
+            extra = task_state(conn, sid, row, {}, revision) if continuity else {}
+            if row is None or extra.get("lookup") == "unavailable":
+                return {**extra, "turn_id": "", "state": "idle", "detail": "",
+                        "lookup": "unavailable" if turn_id else "empty"}
             import outbound_calls
             call = outbound_calls.for_turn(conn, sid, row["id"])
             if call and call["state"] != "choosing":
                 ready = conn.execute("SELECT state FROM outbound_call_effects WHERE call_id=? AND sequence=0",
                                      (call["call_id"],)).fetchone()
                 if not ready or ready[0] != 'done':
-                    return {"turn_id": row["id"], "state":"running", "detail":call["progress"] or "전화를 준비하고 있어요"}
+                    return {**extra, "turn_id": row["id"], "state":"running", "detail":call["progress"] or "전화를 준비하고 있어요"}
             result_turn = call['turn_id'] if call and call['state'] != 'choosing' else row['id']
             kind = "tool_start" if row["state"] == "running" else "response"
             event = conn.execute(
@@ -209,4 +231,6 @@ def voice_state(sid: str, target: str = "system_ai", project_id: str = "",
     text = str(detail)
     if len(text) > 850:
         text = text[:480] + " …(중간 생략)… " + text[-330:]
-    return {"turn_id": row["id"], "state": row["state"], "detail": text}
+    if continuity and row["state"] == "failed":
+        text = "요청을 처리하지 못했습니다."
+    return {**extra, "turn_id": row["id"], "state": row["state"], "detail": text}

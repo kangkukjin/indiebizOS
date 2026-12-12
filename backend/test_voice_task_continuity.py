@@ -1,0 +1,180 @@
+"""음성 연결과 독립적인 작업 접수, 재조회, 다음 요청."""
+import time
+
+from test_member_talk import hub, turns, _until  # noqa: F401
+from test_phone_chat_sessions import phone  # noqa: F401
+
+
+def test_member_restore_and_queue(turns):
+    import member_talk
+    post, release, calls, _ = turns
+    def send(text, key, **extra):
+        return post('/m/talk/messages', conversation='talk-a', message=text, request_id=key, **extra)
+    a = send('조사', 'r1')[1]['turn_id']
+    assert send('다른 내용', 'r1')[0] == 409
+    receipt = send('계속', 'r2', after_turn_id=a)[1]
+    assert receipt['state'] == 'queued'
+    assert send('계속', 'r2', after_turn_id=a)[1]['request_id'] == 'r2'
+    assert send('삭제', 'r3', after_turn_id=a)[1]['position'] == 2
+    assert post('/m/talk/cancel', conversation='talk-a', pending_id='r3')[1]['cancelled']
+    assert post('/m/talk/state', conversation='talk-b', turn_id=a)[1]['state'] == 'idle'
+    release.set()
+    for _ in range(150):
+        result = post('/m/talk/state', conversation='talk-a')[1]
+        if result.get('response') == '답: 계속':
+            break
+        time.sleep(.02)
+    assert result['state'] == 'completed' and result['turn_id'] != a
+    assert calls == [('조사', 'talk-a'), ('계속', 'talk-a')]
+    member_talk.TURNS.clear()
+    restored = post('/m/talk/state', turn_id=a)[1]
+    assert restored['response'] == '답: 조사'
+    assert restored['next_turn_id'] == result['turn_id']
+    assert send('조사', 'r1')[1]['turn_id'] == a
+    assert post('/m/talk/state', restore=True)[1]['conversation'] == 'talk-a'
+
+
+def test_phone_queue_once_and_cancel(phone):
+    client, seen, started, release = phone
+    sid = client.post('/chat-sessions', json={}).json()['id']
+    root = '/chat-sessions/' + sid
+    def send(text, key, **extra):
+        return client.post(root+'/messages', json=dict(message=text, request_id=key, **extra))
+    tid = send('wait', 'first').json()['turn_id']
+    assert started.wait(2)
+    assert send('next', 'b', after_turn_id=tid).json()['state'] == 'queued'
+    assert send('next', 'b', after_turn_id=tid).json()['position'] == 1
+    assert send('changed', 'b', after_turn_id=tid).status_code == 409
+    assert send('skip', 'c', after_turn_id=tid).json()['position'] == 2
+    assert client.post(root+'/cancel',json={'pending_id':'c'}).json()['cancelled']
+    release.set()
+    for _ in range(150):
+        state = client.get(root+'/voice-state').json()
+        if state.get('detail') == 'reply next':
+            break
+        time.sleep(.02)
+    assert state['detail'] == 'reply next'
+    assert send('next', 'b', after_turn_id=tid).json()['turn_id'] == state['turn_id']
+    assert [m for m, _ in seen] == ['wait', 'next']
+
+
+def test_failed_turn_is_not_an_answer(tmp_path):
+    import member_home
+    member_home.execute('m', {'op':'memory_save','task_id':'talk-1','record':{
+        'id':'t','user':'test','assistant':'internal provider error','episode':{'success':False}}}, tmp_path)
+    assert not member_home.conversation('m','talk-1',tmp_path)['turns']
+    assert not member_home.execute('m', {'op':'memory_recall','task_id':'talk-2'}, tmp_path)['earlier_conversations']
+
+
+def test_photo_retry_and_rejected_followup_leave_one_file(turns, tmp_path, monkeypatch):
+    import base64
+    post, release, calls, manager = turns
+
+    def turn(*args, images, on_event, **kwargs):
+        calls.append(images)
+        on_event({'type':'image_read', 'index':0})
+        release.wait(5)
+        return {'success':True, 'response':'사진 분석을 마쳤습니다.'}
+
+    monkeypatch.setattr(manager, 'turn', turn)
+    payload = dict(conversation='photos', request_id='photo', message='조사',
+                   images=[{'base64':base64.b64encode(b'photo').decode()}])
+    tid = post('/m/talk/messages', **payload)[1]['turn_id']
+    assert post('/m/talk/messages', **payload)[1]['turn_id'] == tid
+    assert post('/m/talk/messages', **{**payload,'request_id':'rejected'})[0] == 409
+    assert len(list(tmp_path.rglob('photo-*.jpg'))) == 1
+    release.set()
+    status = _until(post, tid, 'completed')
+    assert status['attachments'] == 1 and status['image_read'] and len(calls) == 1
+
+
+def test_provider_failure_is_private_and_holds_queue(turns, monkeypatch):
+    post, release, calls, manager = turns
+    def turn(*args, **kwargs):
+        calls.append(args)
+        release.wait(5)
+        return {'success':False, 'response':'private provider body', 'error':'internal error'}
+    monkeypatch.setattr(manager, 'turn', turn)
+    first = post('/m/talk/messages', conversation='work', message='A', request_id='first')[1]['turn_id']
+    assert post('/m/talk/messages',conversation='work', message='B', request_id='second',
+                after_turn_id=first)[1]['state'] == 'queued'
+    release.set()
+    failed = _until(post, first, 'failed')
+    assert 'private' not in str(failed) and 'internal' not in str(failed)
+    assert failed['pending'][0]['state'] == 'held' and len(calls) == 1
+
+
+def test_hub_background_turn_drains_in_order(tmp_path, monkeypatch):
+    import asyncio
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    import api_chat_sessions as chat
+    import api_voice_chat as live
+    import chat_session_service as service
+    import conversation_sessions as sessions
+    import chat_streams
+    import threading
+
+    path = tmp_path / 'chat.db'
+    with sessions.connection(path) as conn:
+        conn.execute('CREATE TABLE conversations(id INTEGER PRIMARY KEY, role TEXT, content TEXT, source TEXT, timestamp TEXT)')
+    store = sessions.SessionStore(path, 'conversations', 'system_ai')
+    monkeypatch.setattr(service, 'store_for', lambda *args: (store, {}))
+    seen, release = [], threading.Event()
+
+    async def handle(client_id, data):
+        seen.append(data['message'])
+        if data['message'] == 'first':
+            await asyncio.to_thread(release.wait, 4)
+        sessions.record_event({'type':'response','content':'답 ' + data['message']})
+
+    monkeypatch.setattr(chat_streams, 'handle_system_ai_chat_stream', handle)
+    app = FastAPI()
+    app.include_router(chat.router)
+    app.include_router(live.router)
+    root = '/chat-sessions/' + store.create()['id']
+    with TestClient(app) as client:
+        tid = client.post(root+'/messages', json={'message':'first','request_id':'a'}).json()['turn_id']
+        other = '/chat-sessions/' + store.create()['id']
+        assert client.get(other+'/voice-state',params={'turn_id':tid}).json()['state']=='idle'
+        assert client.get(root+'/voice-state',params={'turn_id':tid,'continuity':True,'revision':7}).json()['lookup']=='unavailable'
+        for word in ['b','c']:
+            queued = client.post(root+'/messages', json={'message':word,'request_id':word,'after_turn_id':tid})
+            assert queued.json()['state']=='queued'
+        release.set()
+        for _ in range(200):
+            if client.get(root+'/voice-state').json()['detail']=='답 c':
+                break
+            time.sleep(.02)
+        assert seen==['first','b','c']
+        assert client.get(root+'/voice-state',params={'turn_id':tid}).json()['detail']=='답 first'
+        assert client.get(root).json()['pending']==[]
+
+
+def test_upload_replay_and_failed_batch_leave_no_extra_files(turns, tmp_path):
+    post, *_ = turns
+    body = dict(request_id='doc-1', name='hello.txt', data='aGVsbG8=')
+    path = post('/m/talk/upload', **body)[1]['path']
+    assert post('/m/talk/upload', **body)[1]['path'] == path
+    assert post('/m/talk/upload', **{**body, 'data':'b3RoZXI='})[0] == 409
+    assert len(list(tmp_path.rglob('hello*.txt'))) == 1
+    code, _ = post('/m/talk/messages', conversation='batch', request_id='a', message='검사',
+                   images=[{'base64':'aGVsbG8='}, {'base64':'!'}])
+    assert code == 422 and not list(tmp_path.rglob('photo-*.jpg'))
+
+
+def test_restart_uses_saved_evidence_without_replay(tmp_path, monkeypatch):
+    import member_receipts as receipts
+    import member_home
+    monkeypatch.setattr(member_home, 'root', lambda *args: tmp_path)
+    rec = dict(member_id='u', device_id='d')
+    with receipts.journal('u') as db:
+        first, _ = receipts.admit(db, 'd', 'a', 'one', 'digest', '', lambda:dict(count=0,message='test'))
+        receipts.admit(db, 'd', 'a', 'two', 'other', first['turn_id'], lambda:dict(count=0,message='next'))
+        db.execute("UPDATE talk_receipts SET task='t1' WHERE request='one'")
+        db.execute("INSERT INTO conversations VALUES('t1','test','saved',1,'a')")
+    monkeypatch.setattr(receipts, '_PROCESS', 'restart')
+    restored = receipts.status(rec, first['turn_id'], 'a')
+    assert restored['response'] == 'saved' and restored['state'] == 'completed'
+    assert restored['pending'][0]['state'] == 'held'
+    assert receipts.status({**rec,'device_id':'another'}, first['turn_id'], 'a') is None

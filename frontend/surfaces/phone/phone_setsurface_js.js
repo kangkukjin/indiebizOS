@@ -49,15 +49,15 @@ window.phoneConversation = (() => {
   function start(s) {
     const id = s.id;
     voiceSession = {s, id};
-    const request = (path, method, body) => {
+    const request = chatTasks.bind(id,(sid, path, method, body) => {
       if (!apSessionLive(s,id)) throw Error('대화가 변경되었습니다.');
       // 폰 실행자는 진행 중 수정을 받지 않는다 — 고친 요청은 지금 작업이 끝나면 이어서 맡긴다.
       if (path === '/steer') return Promise.resolve({accepted:false, after_turn:true});
       // 폰은 음성으로 오간 말을 그 대화에 직접 저장한다(/voice-transcript) — 흔적을 따로 보내지 않는다.
       if (path === '/voice-said') return Promise.resolve({});
-      return apSessionRequest(s,'/'+encodeURIComponent(id)+path,method,
+      return apSessionRequest(s,'/'+encodeURIComponent(sid)+path,method,
         path === '/messages' ? {...body,voice:true} : body);
-    };
+    });
     let lastActive = Date.now(), working = false, idleTimer = null, flushTimer, segment, chimed = false;
     let writes = Promise.resolve();
     function flush() {
@@ -71,6 +71,8 @@ window.phoneConversation = (() => {
       ).catch(e => { if (apSessionLive(s,id)) label('음성 기록 저장 실패 · '+e.message); });
     }
     const observer = {
+      inspect:text=>inspectTask(request,text,chatTasks.get(id)),
+      notice:text=>{if(active===call) label(text);},
       busy(value) {
         working = value;
         lastActive = Date.now();

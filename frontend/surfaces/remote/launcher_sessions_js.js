@@ -12,6 +12,7 @@ function apSessionsEnabled(){return ['system','agent'].includes(apChat.type)}
 function apOpenSessionHistory(){if(apChat.type==='research'){apResearchHistory();return}const d=document.getElementById('apSessionHistory');d.showModal()}
 function apCloseSessionHistory(){document.getElementById('apSessionHistory').close()}
 function apStopSessions(){
+ document.getElementById('apTaskPanel')?.remove();
  apStopVoice();document.getElementById("apVoiceControls").hidden=true;apCloseSessionHistory();
  if(apSessionContext)clearTimeout(apSessionContext.timer);
  apSessionContext=null;document.getElementById('apContextSize').textContent='';
@@ -42,17 +43,56 @@ async function apSessionList(s){
  }catch(e){apSessionError(s,'list',e,generation);return false}
 }
 
+function apTaskRequest(s,id) {
+ const generation=s.generation;
+ return chatTasks.bind(id,(sid,path,method,body)=>{
+  if(!apSessionLive(s,id)||s.generation!==generation)throw Error('대화가 변경되었습니다.');
+  return apSessionRequest(s,'/'+encodeURIComponent(sid)+path,method,body);
+ });
+}
+function apTaskPanel(s,id,d){
+ const box=document.getElementById('apSessionError');
+ if(!box)return;
+ let panel=document.getElementById('apTaskPanel');
+ if(!panel){panel=document.createElement('div');panel.id='apTaskPanel';box.after(panel)}
+ const ref=chatTasks.get(id);
+ panel.replaceChildren();
+ if(ref&&ref.sid!==id){
+  const open=document.createElement('button');
+  open.textContent='이전 작업과 답변 열기';
+  open.onclick=()=>apSelectSession(ref.sid);
+  panel.append(open);
+  void chatTasks.observe(id,apTaskRequest(s,id)).then(label=>{
+   if(open.isConnected&&label)open.textContent=label+' · 이전 작업과 답변 열기';
+  });
+ }
+ for(const item of d.pending||[]){
+  const button=document.createElement('button');button.type='button';
+  button.textContent=(item.state==='held'?'보류 ':'대기 ')+item.position+' · 취소';
+  button.onclick=async()=>{
+   try{await apSessionRequest(s,'/'+encodeURIComponent(id)+'/cancel','POST',{pending_id:item.request_id});
+    if(apSessionLive(s,id))await apSessionSnapshot(s,id);
+   }catch(e){apSessionError(s,'cancel',e,s.generation)}
+  };
+  panel.append(button);
+ }
+}
 async function apSessionSnapshot(s,id,before){
+ const seq=before?0:(s.seq=(s.seq||0)+1);
  const generation=s.generation,source=before?'older':'messages';
  let d;
  try{d=await apSessionRequest(s,'/'+encodeURIComponent(id),'GET',before?{before}:{})}
  catch(e){apSessionError(s,source,e,generation);return}
- if(!apSessionLive(s,id)||s.generation!==generation)return;
+ if(!apSessionLive(s,id)||s.generation!==generation||(!before&&seq!==s.seq))return;
  apSessionError(s,source,null,generation);
  const rows=new Map(s.messages.map(m=>[m.id,m]));for(const row of d.messages||[])rows.set(row.id,row);
  s.messages=[...rows.values()].sort((a,b)=>Number(a.id)-Number(b.id));
  if(before||!s.loaded)s.older=Boolean(d.has_older);
- if(!before){s.snapshot=d;s.running=d.turn?.state==='running'}
+ if(!before){
+  s.snapshot=d;s.running=d.turn?.state==='running';
+  chatTasks.snapshot(id,d);
+  apTaskPanel(s,id,d);
+ }
  // Prepare the hub's model list once when the voice button first becomes available.
  // The click still checks the current config in its own new voice session.
  if(!s.loaded&&!apVoiceOpening&&(!IS_PHONE||window.phoneConversation?.enabled)){
@@ -92,7 +132,7 @@ async function apUploadDocument(doc){
  return doc.attachment;
 }
 async function apSessionSend(){
- const s=apSessionContext;if(!s||!s.id||!s.loaded||s.running||s.pending.has(s.id))return;
+ const s=apSessionContext;if(!s||!s.id||!s.loaded||(s.running&&!s.snapshot?.continuity)||s.pending.has(s.id))return;
  const generation=s.generation,id=s.id,input=document.getElementById('apInput'),text=input.value;
  const photos=apImages.slice(),docs=apDocuments.slice(),attachments=[...photos,...docs];
  if(!text.trim()&&!attachments.length)return;
@@ -113,9 +153,15 @@ async function apSessionSend(){
    s.sendKey={id,text,attachments,key};
   }
   const message=text.trim()||(documents.length?'첨부 자료를 확인해주세요.':'첨부한 사진을 봐줘.');
-  await apSessionRequest(s,'/'+encodeURIComponent(id)+'/messages','POST',{
-   message, images:photos.map(im=>({base64:im.b64,media_type:im.media_type})),
-   ...(documents.length?{documents}:{}),request_id:s.sendKey.key
+  const request=apTaskRequest(s,id),key=s.sendKey;
+  if(s.snapshot?.continuity&&chatTasks.get(id)&&!key.route){
+   key.route=await routeTaskText(request,text,attachments.length,key.key,!IS_PHONE,
+    value=>{document.getElementById('apVoiceNotice').textContent=value;
+     if(IS_PHONE)document.getElementById('phoneVoiceStatus').textContent=value;})||{};
+  }
+  if(!key.route?.handled)await request('/messages','POST',{
+   message,images:photos.map(im=>({base64:im.b64,media_type:im.media_type})),
+   ...(documents.length?{documents}:{}),request_id:key.key,...key.route
   });
   if(!apSessionLive(s,id)||s.generation!==generation)return;
   apSessionError(s,'send',null,generation);s.sendKey=null;
@@ -128,7 +174,7 @@ async function apSessionSend(){
 async function apSessionCancel(){
  const s=apSessionContext;if(!s||!s.running)return;const id=s.id,generation=s.generation;
  try{
-  await apSessionRequest(s,'/'+encodeURIComponent(id)+'/cancel','POST');
+  await apSessionRequest(s,'/'+encodeURIComponent(id)+'/cancel','POST',{turn_id:s.snapshot.turn.id});
   if(!apSessionLive(s,id)||s.generation!==generation)return;
   apSessionError(s,'cancel',null,generation);await apSessionSnapshot(s,id);
  }catch(e){apSessionError(s,'cancel',e,generation)}
@@ -173,10 +219,14 @@ function apStopVoice() {
 /* 음성대화는 이 몸의 '대화' 프로젝트에서 한다. 음성 연결마다 새 세션을 열고 화면도 그 세션으로 옮긴다
    (끊겼다 이어도 실행 문맥이 쌓이지 않게 — 이어지는 것은 기억과 직전 말 4개). 열린 세션 문맥을 돌려준다. */
 async function apOpenVoiceSession() {
+  const prior = apSessionContext;
   const r = await jfetch('/chat-sessions/voice-start', {method:'POST', body:'{}'});
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw Error(d.detail || ('HTTP ' + r.status));
   const target = {target:'agent', project_id:d.project_id, agent_id:String(d.agent_id)};
+  if(!IS_PHONE && prior?.target?.project_id===target.project_id && prior.target.agent_id===target.agent_id)
+    chatTasks.inherit(prior.id,d.session.id);
+  else if (IS_PHONE) chatTasks.inherit('',d.session.id);
   try { localStorage.setItem('remote-conversation:' + JSON.stringify(target), d.session.id); } catch (e) {}
   apChat = {type:'agent', projectId:d.project_id, agentId:String(d.agent_id), agentName:d.project_id};
   apOpenChat(d.project_id + ' · 음성대화', '');
@@ -197,17 +247,16 @@ async function apToggleVoice() {
   finally { apVoiceOpening = false; }
   if (apVoiceCall) return;
   const id = s.id;
-  const call = createChatVoice((path, method, body) => {
-    if (!apSessionLive(s,id)) throw Error('대화가 변경되었습니다.');
-    return apSessionRequest(s, '/' + encodeURIComponent(id) + path, method, body);
-  }, (phase, message) => {
+  const request=apTaskRequest(s,id);
+  const call = createChatVoice(request, (phase, message) => {
     if (apVoiceCall !== call) return;
     const button = document.getElementById('apVoice');
     button.textContent = phase === 'off' ? '음성대화 시작' : phase === 'starting' ? '연결 취소' : '음성대화 종료';
     button.setAttribute('aria-pressed', String(phase !== 'off'));
     document.getElementById('apVoiceNotice').textContent = message;
     if (phase === 'off') apVoiceCall = null;
-  });
+  }, {inspect:text=>inspectTask(request,text,chatTasks.get(id)),
+      notice:text=>{if(apSessionLive(s,id))document.getElementById('apVoiceNotice').textContent=text;}});
   apVoiceCall = call;
   void call.start();
 }

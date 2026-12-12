@@ -71,7 +71,8 @@ async function boot() {
     try { return openTalk(await call('/m/talk/hello', {key:device.key})); }
     catch (error) {
       if (error.status !== 401) return gate('지금은 열 수 없습니다', error.message, {retry:boot});
-      device.key = ''; await saveDevice();
+      try { localStorage.removeItem(selectionKey()); } catch {}
+      device.key = ''; delete device.conversation; await saveDevice();
     }
   }
   if (device.requestId) return watch();
@@ -154,10 +155,80 @@ function wrote(role, kind, text) {
   return bubble(kind, text);
 }
 const recent = () => log.filter(item => item.text.trim()).slice(-4)
-  .map(item => ({role:item.role, text:item.text.trim().slice(0, 600)}));
+  .map(item => ({role:item.role, text:item.text.trim().length > 600 ? item.text.trim().slice(0,585)+' …(이하 생략)' : item.text.trim()}));
 
-function freshConversation() {
-  conversation = 'talk-' + crypto.randomUUID();
+let modern = false, lastTask = '', draft = null, epoch = 0;
+const tracking = new Set(), uploadPaths = new WeakMap();
+let waitingBox, observedTask;
+// 새 대화 직후 새로고침하면 비동기 IndexedDB 쓰기가 끝나지 않을 수 있다.
+const selectionKey = () => 'talk-selection:' + device.requestId;
+function pick(id) {
+  conversation = id;
+  try { localStorage.setItem(selectionKey(),id); } catch {}
+  device.conversation = id;
+  void saveDevice().catch(() => {});
+}
+function waiting(items = []) {
+  waitingBox?.remove(); waitingBox = null;
+  if (!items.length) return;
+  waitingBox = bubble('note','');
+  const selected = conversation;
+  for (const item of items) {
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.textContent = (item.state === 'held' ? '보류 ' : '대기 ') + item.position + ' · 취소';
+    cancel.onclick = async () => {
+      try {
+        const result = await call('/m/talk/cancel',{key:device.key,conversation:selected,pending_id:item.request_id});
+        if (result.cancelled) cancel.remove();
+        else if (selected === conversation) bubble('note','이미 처리된 요청입니다.');
+      } catch (e) { if (!lost(e)) bubble('note error',e.message); }
+    };
+    waitingBox.append(cancel);
+  }
+}
+async function recover(id, initial) {
+  const ticket = epoch;
+  const task = await call('/m/talk/state',{key:device.key,conversation:id || '',restore:true});
+  if (ticket !== epoch || !(task.conversation || id)) return;
+  if (initial) {
+    const target = task.conversation || id;
+    const data = await call('/m/talk/history/open',{key:device.key,conversation:target});
+    if (ticket !== epoch) return;
+    pick(target);
+    for (const turn of data.turns) { wrote('user','me',turn.user); wrote('assistant','agent',turn.assistant); }
+  }
+  if (!task.turn_id) return;
+  lastTask = task.turn_id;
+  waiting(task.pending);
+  if (task.state === 'running') {
+    if (task.question) wrote('user','me',task.question);
+    working(task.turn_id);
+    void follow(task.turn_id);
+  } else if (task.state === 'completed' || task.state === 'waiting_input') {
+    shown.add(task.turn_id);
+  } else settle(task);
+}
+async function accepted(result, ticket) {
+  if (ticket !== epoch) return;
+  if (result.state === 'queued' || result.state === 'held') {
+    bubble('note','후속 요청을 저장했습니다. 현재 작업에는 아직 반영되지 않았습니다.');
+    const latest = await call('/m/talk/state',{key:device.key,conversation,observe:true});
+    if (ticket !== epoch) return;
+    waiting(latest.pending);
+    if (tracking.has(ticket + ':' + lastTask)) return;
+    result = latest;
+  }
+  if (!result.turn_id) return;
+  lastTask = result.turn_id;
+  working(result.turn_id);
+  void follow(result.turn_id);
+}
+
+function freshConversation(id = '') {
+  epoch++; draft = null; lastTask = ''; waitingBox = null;
+  $('sendButton').disabled = $('voice').disabled = false;
+  pick(id || 'talk-' + crypto.randomUUID());
   log = []; spoken = null; shown = new Set(); notes = new Map();
   for (const element of Array.from($('log').querySelectorAll('.bubble'))) element.remove();
   $('empty').hidden = false;
@@ -168,7 +239,16 @@ function openTalk(me) {
   $('gate').hidden = true; $('talk').hidden = false;
   $('who').textContent = me.alias || '';
   $('notice').textContent = me.notice || '';
-  freshConversation();
+  modern = Boolean(me.continuity);
+  let prior = device.conversation;
+  try { prior = localStorage.getItem(selectionKey()) || prior; } catch {}
+  freshConversation(prior);
+  if (modern) {
+    const ticket = epoch;
+    $('sendButton').disabled = $('voice').disabled = true;
+    void recover(prior,true).catch(e=>{if(ticket===epoch && !lost(e)) bubble('note error',e.message);})
+      .finally(()=>{if(ticket===epoch) $('sendButton').disabled = $('voice').disabled = false;});
+  }
   void prepareChatVoice(voiceRequest);
   voiceShown('off', '');
   resize();
@@ -238,10 +318,10 @@ async function openPast(id, row) {
   row.disabled = true;
   try {
     const data = await call('/m/talk/history/open', {key:device.key, conversation:id});
-    stopVoice(); freshConversation(); voiceShown('off', '');
-    conversation = id;     // 이어서 물으면 같은 대화로 간다 — 에이전트도 앞의 질문과 답을 기억한다
+    stopVoice(); freshConversation(id); voiceShown('off', '');
+    if (modern) void recover(id,false).catch(e=>{if(!lost(e)) bubble('note error',e.message);});     // 이어서 물으면 같은 대화로 간다 — 에이전트도 앞의 질문과 답을 기억한다
     spoken = null;
-    bubble('note', when(data.turns[0]?.created || 0) + '에 시작한 대화');
+    if (data.turns.length) bubble('note', when(data.turns[0].created) + '에 시작한 대화');
     for (const turn of data.turns) { wrote('user', 'me', turn.user); wrote('assistant', 'agent', turn.assistant); }
     $('past').close();
   } catch (error) { if (!lost(error)) $('pastNote').textContent = error.message; }
@@ -272,7 +352,7 @@ function settle(status) {
   shown.add(status.turn_id);
   notes.get(status.turn_id)?.remove();
   notes.delete(status.turn_id);
-  if (status.state === 'completed') wrote('assistant', 'agent', status.response || status.detail || '(답이 비어 있습니다)');
+  if (status.state === 'completed' || status.state === 'waiting_input') wrote('assistant', 'agent', status.response || status.detail || '(답이 비어 있습니다)');
   else {
     spoken = null;
     bubble('note error', status.state === 'cancelled' ? '요청을 중단했습니다.' : (status.response || status.detail || '요청을 처리하지 못했습니다.'));
@@ -308,20 +388,38 @@ function locationReporter(turn) {
   };
 }
 async function follow(turn) {
+  const ticket = epoch, tag = ticket + ':' + turn;
+  if (tracking.has(tag)) return;
+  tracking.add(tag);
+  try {
   const reportLocation = locationReporter(turn);
   // 맡긴 요청은 글이든 음성이든 이 화면이 직접 결과를 기다린다. 음성 쪽도 상태를 묻지만, 음성은 화면이 꺼지거나
   // 연결이 한 번 끊기면 멈추고 그 턴을 놓는다 — 그때도 답은 화면에 와야 한다(2026-12-10 답이 사라진 일).
   for (;;) {
     await new Promise(resolve => setTimeout(resolve, 1200));
-    if (shown.has(turn)) return;
+    if (ticket !== epoch || shown.has(turn)) return;
     let status;
     try { status = await call('/m/talk/state', {key:device.key, turn_id:turn, conversation}); }
     catch (error) { if (lost(error)) return; continue; }
+    if (ticket !== epoch) return;
+    observedTask = {turn,at:Date.now(),status};
     void playCommand(status.media);
     void reportLocation(status.location_request);
+    waiting(status.pending);
+    if (status.state === 'running') {
+      const note = notes.get(turn);
+      if (note?.firstChild && (status.attachments || status.detail)) note.firstChild.textContent = taskNotice(status) + ' ';
+      continue;
+    }
     settle(known(turn, status));
-    if (status.state !== 'running') return;
+    if (modern && status.next_turn_id && !shown.has(status.next_turn_id)) {
+      // 한 번의 화면 갱신 사이에 여러 건이 끝나도 직후 턴부터 순서대로 표시한다.
+      await accepted({turn_id:status.next_turn_id},ticket);
+    }
+    return;
   }
+  } catch (e) { if (!lost(e) && ticket===epoch) bubble('note error',e.message); }
+  finally { tracking.delete(tag); }
 }
 /* ---- 재생기 — 회원이 "틀어 줘" 하면 턴이 맡긴 재생·정지를 이 페이지가 튼다(허브 member_player, 2026-12-10).
    라디오는 방송국 주소를 바로, 유튜브는 허브 중계(/m/talk/play/<열쇠>)를 튼다. 한국 방송은 HLS 라
@@ -462,36 +560,56 @@ async function chosen(event) {
   chips();
 }
 async function send() {
-  const text = $('message').value.trim();
-  if (!text && !photos.length && !documents.length) return;
-  const sendPhotos = photos.slice(), sendFiles = documents.slice();
-  photos = []; documents = []; chips();
-  $('message').value = ''; resize();
+  const input = $('message'), text = input.value.trim();
+  if ($('sendButton').disabled || (!text && !photos.length && !documents.length)) return;
+  const ticket = epoch, target = conversation;
+  const sendPhotos = photos.slice(), sendFiles = documents.slice(), files = [...sendPhotos,...sendFiles];
   const message = text || (sendFiles.length ? '첨부한 파일을 확인해 줘.' : '첨부한 사진을 봐줘.');
-  const label = [text, ...sendFiles.map(file => '📎 ' + file.name)].filter(Boolean).join('\n') || '(사진)';
-  const mine = wrote('user', 'me', label);
-  if (sendPhotos.length) {
-    const shots = Object.assign(document.createElement('div'), {className:'shots'});
-    for (const photo of sendPhotos) shots.append(Object.assign(document.createElement('img'), {src:photo.dataUrl, alt:'첨부한 사진'}));
-    mine.append(shots); scrollDown();
-  }
+  if (!draft || draft.target !== target || draft.text !== text || draft.files.length !== files.length ||
+      files.some((f,i) => draft.files[i] !== f)) draft = {target,text,files,key:'typed-'+crypto.randomUUID()};
+  const current = draft;
   $('sendButton').disabled = true;
-  let uploading = null;
+  let uploading;
   try {
-    const attachments = [];
-    if (sendFiles.length) uploading = bubble('note', '파일을 올리는 중…');
-    for (const file of sendFiles) {
-      const result = await call('/m/talk/upload', {key:device.key, name:file.name, data:await asBase64(file)});
-      attachments.push(result.path);
+    let notice;
+    if (!current.route && modern && lastTask) {
+      current.route = await routeTaskText(voiceRequest,text,files.length,current.key,false,value=>{notice=value;}) || {};
     }
-    uploading?.remove();
-    const result = await call('/m/talk/messages', {key:device.key, conversation, message, request_id:'typed-' + crypto.randomUUID(),
-      images:sendPhotos.map(photo => ({base64:photo.b64, media_type:'image/jpeg'})), attachments});
-    working(result.turn_id);
-    void follow(result.turn_id);
+    if (epoch !== ticket) return;
+    let result;
+    if (!current.route?.handled) {
+      const attachments = [];
+      if (sendFiles.length) uploading = bubble('note','파일을 올리는 중…');
+      for (const file of sendFiles) {
+        if (!uploadPaths.has(file)) {
+          const stored = await call('/m/talk/upload',{key:device.key,name:file.name,data:await asBase64(file),
+            ...(modern ? {request_id:current.key+'-'+attachments.length} : {})});
+          uploadPaths.set(file,stored.path);
+        }
+        attachments.push(uploadPaths.get(file));
+      }
+      uploading?.remove();
+      if (epoch !== ticket) return;
+      result = await call('/m/talk/messages',{key:device.key,conversation:target,message,request_id:current.key,
+        ...(current.route?.after_turn_id ? {after_turn_id:current.route.after_turn_id} : {}),
+        images:sendPhotos.map(photo=>({base64:photo.b64,media_type:'image/jpeg'})),attachments});
+    }
+    if (epoch !== ticket) return;
+    draft = null;
+    photos = photos.filter(f=>!files.includes(f)); documents = documents.filter(f=>!files.includes(f)); chips();
+    if (input.value.trim() === text) {input.value='';resize();}
+    const mine = wrote('user','me',[text,...sendFiles.map(file=>'📎 '+file.name)].filter(Boolean).join('\n') || '(사진)');
+    if (sendPhotos.length) {
+      const shots = Object.assign(document.createElement('div'),{className:'shots'});
+      for (const photo of sendPhotos) shots.append(Object.assign(document.createElement('img'),{src:photo.dataUrl,alt:'첨부한 사진'}));
+      mine.append(shots);scrollDown();
+    }
+    if (notice) bubble('note',notice);
+    if (result) await accepted(result,ticket);
   } catch (error) {
     uploading?.remove();
-    if (!lost(error)) { spoken = null; bubble('note error', error.message); }
+    if (error.status === 409) draft = null;
+    if (!lost(error) && ticket === epoch) bubble('note error',error.message);
   } finally { $('sendButton').disabled = false; }
 }
 $('attach').addEventListener('click', () => $('attachFile').click());
@@ -525,10 +643,10 @@ function stopVoice() { voice?.stop(); }
 
 // createChatVoice 가 쓰는 대화 요청을 회원 경로에 잇는다.
 async function voiceRequest(path, method, body = {}) {
-  const key = device.key;
+  const key = device.key, ticket = epoch;
   try {
     if (path === '/voice-config') return await call('/m/talk/voice-config', {key});
-    if (path === '/voice' || path === '/voice-token') return await call('/m/talk/voice', {key, sdp:body.sdp || '', recent:recent()});
+    if (path === '/voice' || path === '/voice-token') return await call('/m/talk/voice', {key, sdp:body.sdp || '', recent:recent(), ...(modern ? {conversation} : {})});
     // 음성으로 오간 말의 흔적(공용 음성 코드가 보낸다) — 허브 로그에 남는다.
     if (path === '/voice-said') return await call('/m/talk/voice-said', {key, role:body.role, text:body.text});
     if (path === '/voice-intent') return await call('/m/talk/voice-intent', {key, utterance:body.utterance, context:body.context || '', turn_id:body.turn_id || ''});
@@ -536,15 +654,18 @@ async function voiceRequest(path, method, body = {}) {
     if (path === '/steer') return {accepted:false, after_turn:true};
     if (path === '/cancel') return await call('/m/talk/cancel', {key, turn_id:body.turn_id || ''});
     if (path === '/messages') {
-      const result = await call('/m/talk/messages', {key, conversation, message:body.message, request_id:body.request_id, ...(body.memory ? {memory:body.memory} : {})});
-      working(result.turn_id);
-      void follow(result.turn_id);
+      const result = await call('/m/talk/messages', {key, conversation, message:body.message, request_id:body.request_id,
+        ...(body.after_turn_id ? {after_turn_id:body.after_turn_id} : {}), ...(body.memory ? {memory:body.memory} : {})});
+      await accepted(result,ticket);
       return result;
     }
     if (path === '/voice-state') {
-      const status = await call('/m/talk/state', {key, turn_id:body.turn_id || '', conversation});
-      void playCommand(status.media);
-      settle(body.turn_id ? known(body.turn_id, status) : status);
+      if (modern && body.watch && observedTask?.turn === body.turn_id &&
+          Date.now()-observedTask.at < 3500) return observedTask.status;
+      const status = await call('/m/talk/state', {key, turn_id:body.turn_id || (modern ? lastTask : ''), conversation, ...(modern ? {observe:true} : {})});
+      if (ticket !== epoch) throw Error('대화가 바뀌었습니다.');
+      if (modern && status.lookup === 'unavailable') throw Error('이전 작업을 확인하지 못했습니다.');
+      if (!modern) {void playCommand(status.media);settle(body.turn_id ? known(body.turn_id, status) : status);}
       return status;
     }
   } catch (error) {
@@ -582,6 +703,8 @@ function toggleVoice() {
       if (!idleTimer) { lastActive = Date.now(); idleTimer = setTimeout(checkIdle, 400); }
     }
   }, {
+    inspect:text=>inspectTask(voiceRequest,text,lastTask),
+    notice:text=>{if (voice === current) bubble('note',text);},
     busy(value) { busy = value; lastActive = Date.now(); if (voice === current && !value) voiceShown('on', ''); },
     transcript(fragment) { lastActive = Date.now(); said(fragment.user ? 'user' : 'assistant', fragment.text); },
   });

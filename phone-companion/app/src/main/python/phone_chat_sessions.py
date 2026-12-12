@@ -16,6 +16,9 @@ class SessionRequest(BaseModel):
     images: list[Any] = Field(default_factory=list, max_items=20)
     turn_id: str = Field(default="", max_length=128)
     request_id: str = Field(default="", max_length=128)
+    after_turn_id: str = Field(default="", max_length=128)
+    pending_id: str = Field(default="", max_length=128)
+    revision: int | None = None
     voice: bool = False
     title: str = Field(default="새 세션", max_length=120)
 
@@ -86,15 +89,34 @@ def create_router(project_manager, system_runner, agent_runner, hub_post=None):
                     key = (store.path, binding.session_id)
                     if running.get(key) == (binding.turn_id, cancel):
                         running.pop(key)
+            import turn_followups
+            payload = turn_followups.next_request(store, binding)
+            while payload:
+                try:
+                    result = start(binding.session_id, SessionRequest(**payload), claim=True)
+                    if result.get("state") != "cancelled":
+                        break
+                    payload = turn_followups.next_request(store, binding)
+                except (HTTPException, ValueError):
+                    turn_followups.hold(store, binding)
+                    break
 
     @router.post("/{sid}/messages", status_code=202)
     def send(sid: str, req: SessionRequest):
+        return start(sid, req)
+
+    def start(sid, req, *, claim=False):
         if not req.message.strip():
             raise HTTPException(422, "메시지를 입력하세요")
         store, config = store_for(req.target, req.project_id, req.agent_id)
         try:
-            digest = hashlib.sha256(json.dumps(dict(req), sort_keys=True).encode()).hexdigest() if req.request_id else None
-            binding, fresh = store.begin_request(sid, req.request_id, digest)
+            body = {k: v for k, v in dict(req).items() if k not in ("after_turn_id", "revision", "pending_id")}
+            digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest() if req.request_id else None
+            binding, fresh = store.begin_request(
+                sid, req.request_id, digest, after=req.after_turn_id, payload=dict(req),
+                claim=claim, expected=req.revision, attachments=len(req.images))
+            if binding is None:
+                return fresh
             if not fresh:
                 return {"session_id": sid, "turn_id": binding.turn_id, "replayed": True}
         except ValueError as exc:
@@ -117,6 +139,11 @@ def create_router(project_manager, system_runner, agent_runner, hub_post=None):
     def cancel(sid: str, req: SessionRequest):
         store = store_for(req.target, req.project_id, req.agent_id)[0]
         try:
+            if req.pending_id:
+                if req.turn_id:
+                    raise ValueError("취소 대상을 하나만 지정해 주세요.")
+                import turn_followups
+                return turn_followups.cancel(store, sid, req.pending_id)
             store.history(sid, limit=1)
         except ValueError as exc:
             raise HTTPException(404, str(exc)) from exc

@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {createChatVoice, prepareChatVoice} from '../../../surfaces/shared/chat-voice.js';
+import {createChatVoice, prepareChatVoice, chatTasks, inspectTask} from '../../../surfaces/shared/chat-voice.js';
 import {sessionCall, type SessionTarget} from './useConversationSession';
 
 /* 음성대화는 이 몸의 '대화' 프로젝트에서 한다(2026-12-09). 시작 버튼은 그 프로젝트의 새 세션을 열게 하고
@@ -25,17 +25,16 @@ export function VoiceConversation({sid, target, onStart}: {sid: string; target: 
       voice?.stop();
     };
   }, [sid, target]);
-  function request(path: string, method: string, body: Record<string,string>) {
-    return sessionCall('/' + encodeURIComponent(sid) + path,
-      method === 'GET' ? {...target,...body} : target, method, body);
-  }
+  const request = chatTasks.bind(sid,(dest:string,path:string,method:string,body:Record<string,string>) =>
+    sessionCall('/' + encodeURIComponent(dest) + path,
+      method === 'GET' ? {...target,...body} : target, method, body));
   function begin() {
     const call = createChatVoice(request,
       (next: string, message: string) => {
         if (current.current !== call) return;
         if (next === 'off') current.current = null;
         setPhase(next); setNotice(message);
-      });
+      }, {inspect:(text:string)=>inspectTask(request,text,chatTasks.get(sid)), notice:setNotice});
     current.current = call;
     void call.start();
   }

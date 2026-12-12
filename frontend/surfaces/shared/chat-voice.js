@@ -9,7 +9,12 @@ async function prepareChatVoice(request) {
 
 function createChatVoice(request, changed, observer = {}) {
   let closed = false, ready = false, timer, handshakeTimer, transport = null, stream;
-  let pending = Promise.resolve(), consumed = -1;
+  let pending = Promise.resolve(), consumed = -1, inspected = -1, observation;
+  const sentRequests = new Map();
+  const requestKey = id => {
+    if (!sentRequests.has(id)) sentRequests.set(id,'voice-'+crypto.randomUUID());
+    return sentRequests.get(id);
+  };
   let spoken = null, spokenTimer;   // 서버에 흔적으로 남길, 아직 보내지 않은 말(같은 사람의 이어진 말 한 덩이)
   const fragments = [], seen = new Set(), delegations = new Set(), watching = new Map();
   // 실행 중인 작업이 끝나면 맡길 요청(정정·새 요청). 버리지 않고 순서대로 넘긴다.
@@ -20,6 +25,7 @@ function createChatVoice(request, changed, observer = {}) {
 
   function stop(error = '') {
     if (closed) return;
+    clearTimeout(observation);
     flushSpoken();
     closed = true;
     clearTimeout(timer);
@@ -43,7 +49,7 @@ function createChatVoice(request, changed, observer = {}) {
   function data(id, text) { transport?.data(id, text); }
   function tellResult(id, status) {
     // Bound every append (OpenAI limit 500 tokens per append), preserving the conclusion of long reports.
-    const chars = Array.from(status.detail || '');
+    const chars = Array.from(status.continuity ? taskNotice(status) : status.detail || '');
     const size = transport?.chunk || 100;
     for (let i = 0; i < chars.length; i += size) {
       data(id, '작업 결과 자료: ' + chars.slice(i, i + size).join(''));
@@ -52,8 +58,13 @@ function createChatVoice(request, changed, observer = {}) {
     say(id, '작업 상태: ' + (states[status.state] || status.state) +
       (chars.length ? '. 방금 받은 자료의 확인된 핵심만 한 문장으로 알려주세요.' : '. 추가로 확인한 결과는 없습니다.'));
   }
-  async function submit(id, message, memory) {
-    const result = await request('/messages','POST',{message,request_id:'voice-'+id,...(memory ? {memory} : {})});
+  async function submit(id, message, memory, extra = {}) {
+    const result = await request('/messages','POST',{message,request_id:requestKey(id),...extra,...(memory ? {memory} : {})});
+    if (result.state === 'queued' || result.state === 'held') {
+      say(id, '후속 요청을 저장했습니다. 현재 작업에는 아직 반영되지 않았습니다.');
+      return;
+    }
+    if (!result.turn_id) throw Error('접수한 요청을 확인하지 못했습니다.');
     watching.set(result.turn_id,id);
     data(id,'에이전트가 작업을 접수했다. 실행 결과는 아직 없다.');
   }
@@ -63,7 +74,7 @@ function createChatVoice(request, changed, observer = {}) {
   }
   async function poll() {
     for (const [turn, id] of watching) {
-      const status = await request('/voice-state', 'GET', {turn_id:turn});
+      const status = await request('/voice-state', 'GET', {turn_id:turn,watch:true});
       if (closed) return;
       if (status.state !== 'running') {
         watching.delete(turn);
@@ -85,6 +96,24 @@ function createChatVoice(request, changed, observer = {}) {
   function heard(text, user, start, end) {
     fragments.push({text, user, start, end});
     observer.transcript?.(fragments.at(-1));
+    // 위임 없는 발화는 화면 갱신만 한다. 전사로 실행·취소를 시작하지 않는다.
+    if (user && observer.inspect) {
+      clearTimeout(observation);
+      observation = setTimeout(async () => {
+        if (closed || consumed >= start || dispatches) return;
+        const speech = typeof withoutEcho === 'function' ? withoutEcho(fragments) : fragments;
+        const text = speech.filter(f => f.user && f.start > Math.max(inspected,consumed) && f.start <= start)
+          .map(f => f.text).join('').trim().slice(-2400);
+        if (!text) return;
+        inspected = start;
+        try {
+          const status = await observer.inspect(text);
+          if (closed || consumed >= start || !status) return;
+          observer.notice?.(taskNotice(status));
+          if (transport?.notify) transport.notify(taskNotice(status));
+        } catch { /* 작업을 새 요청으로 바꾸지 않는다. */ }
+      }, 1600);
+    }
     if (fragments.length > 1200) fragments.shift();
     const role = user ? 'user' : 'assistant';
     if (spoken && (spoken.role !== role || spoken.text.length + text.length > 600)) flushSpoken();
@@ -138,25 +167,31 @@ function createChatVoice(request, changed, observer = {}) {
     if (closed) return;
     const decision = await request('/voice-intent','POST',{utterance, context, turn_id:turn});
     if (closed) return;
+    const ref = state.continuity && state.turn_id ? {turn_id:state.turn_id,session_id:state.session_id} : {};
+    const after = {...ref, after_turn_id:state.turn_id, revision:state.revision};
+    delete after.turn_id;
     if (decision.kind === 'status') {
-      const status = await request('/voice-state','GET',turn ? {turn_id:turn} : {});
+      const status = await request('/voice-state','GET',state.continuity ? ref : turn ? {turn_id:turn} : {});
       tellResult(id,status); return;
     }
     if (decision.kind === 'clarify') { say(id, Array.from(decision.message).slice(0,100).join('')); return; }
     // 끝난 작업에 대한 정정은 새 요청이다. 실행 중이면 끝나는 대로 이어서 맡긴다 — 어느 쪽도 버리지 않는다.
-    if (decision.kind === 'new' || (decision.kind === 'steer' && !turn)) {
+    if (state.continuity && state.turn_id && (decision.kind === 'followup' || (turn && decision.kind === 'new'))) {
+      await submit(id,decision.message,decision.memory,after);
+    } else if (decision.kind === 'new' || decision.kind === 'followup' || (decision.kind === 'steer' && !turn)) {
       if (turn || queued.length) enqueue(id, decision.message, decision.memory);
       else await submit(id, decision.message, decision.memory);
     } else if (!turn) {
       say(id,'중단할 실행 중인 작업이 없습니다.');
     } else if (decision.kind === 'steer') {
-      const receipt = await request('/steer','POST',{message:decision.message,turn_id:turn,request_id:id});
+      const receipt = await request('/steer','POST',{message:decision.message,turn_id:turn,request_id:requestKey(id),...ref});
       if (receipt.accepted && !watching.has(turn)) watching.set(turn,id);
       if (receipt.accepted) say(id,'추가 지시를 접수했습니다. 반영은 아직 확인되지 않았습니다.');
+      else if (receipt.after_turn && state.continuity) await submit(id,decision.message,undefined,after);
       else if (receipt.after_turn) enqueue(id, decision.message);
       else say(id,receipt.reason || '추가 지시를 접수하지 못했습니다.');
     } else if (decision.kind === 'cancel') {
-      const result = await request('/cancel','POST',{turn_id:turn});
+      const result = await request('/cancel','POST',{turn_id:turn,...ref});
       say(id,result.cancelled ? '작업에 중단을 요청했습니다.' : '대상 작업이 이미 끝났습니다.');
     }
   }
@@ -350,6 +385,9 @@ function createChatVoice(request, changed, observer = {}) {
         if (calls.has(id)) respond(id, content, 'WHEN_IDLE');
         else send({clientContent:{turns:[{role:'user', parts:[{text:'[작업 상태 알림] ' + content}]}], turnComplete:true}});
       },
+      notify(text) {
+        send({clientContent:{turns:[{role:'user', parts:[{text:'[작업 상태 알림] ' + text}]}], turnComplete:true}});
+      },
       data(id, text) { notes.set(id, (notes.get(id) || '') + text + '\n'); },
       settle(id) {
         // Every function call is answered once. Results that arrive later are sent as status notices.
@@ -415,5 +453,144 @@ function createChatVoice(request, changed, observer = {}) {
   }
   return {start, stop, audioActive: () => transport ? transport.audioActive() : Promise.resolve(false)};
 }
+// 화면이 가진 작업 참조. 음성 연결을 닫아도 원래 대화와 턴은 바뀌지 않는다.
+// 새 '대화' 세션으로 이동할 때에만 같은 프로젝트 안의 참조를 인계한다.
+const chatTasks = (() => {
+  const selected = new Map(), observed = new Map();
+  const storageKey = sid => 'voice-origin:' + sid;
+  function origin(sid) {
+    try { return JSON.parse(sessionStorage.getItem(storageKey(sid)) || 'null'); }
+    catch { return null; }
+  }
+  function remember(sid, ref) {
+    if (ref) selected.set(sid, ref); else selected.delete(sid);
+    try {
+      if (ref && ref.sid !== sid) sessionStorage.setItem(storageKey(sid), JSON.stringify(ref));
+      else sessionStorage.removeItem(storageKey(sid));
+    } catch { /* 현재 창에서는 이어 갈 수 있다. */ }
+  }
+  const get = sid => selected.get(sid) || origin(sid);
+  function inherit(from, to) {
+    if (from === to) return;
+    const ref = get(from);
+    remember(to, ref ? {sid:ref.sid, turn_id:ref.turn_id, revision:ref.revision} : null);
+  }
+  function snapshot(sid, data) {
+    if (!data.continuity) return;
+    if (data.turn) {
+      remember(sid, {sid,turn_id:data.turn.id,revision:data.revision || 0});
+      observed.set(sid,{turn_id:data.turn.id,state:data.turn.state,at:Date.now()});
+    }
+    else if (get(sid)?.sid === sid || data.revision) remember(sid, null);
+  }
+  async function observe(sid, request) {
+    const ref = get(sid);
+    if (!ref || ref.sid === sid) return '';
+    const last = observed.get(sid);
+    if (last?.turn_id === ref.turn_id && last.terminal) return last.label;
+    try {
+      const status = await request('/voice-state','GET',{session_id:ref.sid,turn_id:ref.turn_id});
+      if (get(sid)?.turn_id !== ref.turn_id) return '';
+      const label = taskNotice({...status,detail:''});
+      observed.set(sid,{turn_id:ref.turn_id,state:status.state,label,at:Date.now(),
+        terminal:['completed','failed','interrupted','cancelled'].includes(status.state)});
+      return label;
+    } catch { return '이전 작업 상태를 확인하지 못했습니다.'; }
+  }
+  function bind(sid, call) {
+    return async (path, method, body = {}) => {
+      const ref = get(sid);
+      const source = ref?.sid || sid;
+      let dest = sid;
+      if (path === '/voice' || path === '/voice-token') {
+        dest = source;
+        body = {...body, fresh:true, ...(ref ? {source_turn:ref.turn_id, revision:ref.revision} : {})};
+      } else if (path === '/voice-state') {
+        dest = body.session_id || source;
+        const last = observed.get(sid);
+        if (body.watch && last?.turn_id === body.turn_id && last.state === 'running' &&
+            Date.now()-last.at < 3500) return {state:'running',turn_id:body.turn_id};
+        body = {continuity:'true', ...(dest === source && ref ?
+          {turn_id:ref.turn_id,revision:String(ref.revision)} : {}), ...body};
+        delete body.session_id;
+        delete body.watch;
+      } else if (path === '/cancel' || path === '/steer' || path === '/voice-intent') {
+        dest = body.session_id || source;
+      } else if (path === '/messages') {
+        if (body.after_turn_id || body.followup) dest = body.session_id || source;
+        body = {...body};
+        delete body.followup;
+      }
+      if (body.session_id) {
+        body = {...body};
+        delete body.session_id;
+      }
+      const result = await call(dest, path, method, body);
+      if (path === '/voice-state' && !result.turn_id && result.state !== 'idle' && body.turn_id)
+        result.turn_id = body.turn_id;
+      if (path === '/voice-state' && ref && result.state === 'idle') {
+        if (get(sid)?.turn_id === ref.turn_id) remember(sid,null);
+        throw Error('이전 작업 상태를 확인하지 못했습니다. 원래 대화를 열어 주세요.');
+      }
+      if (path === '/messages' && result.turn_id) {
+        remember(sid,{sid:dest,turn_id:result.turn_id,revision:body.revision ?? (dest === source ? ref?.revision : 0) ?? 0});
+      }
+      return result;
+    };
+  }
+  return {get,inherit,snapshot,observe,bind};
+})();
+
+function taskNotice(status) {
+  const states = {running:'작업 중입니다.',completed:'작업이 끝났습니다.',waiting_input:'입력을 기다리고 있습니다.',
+    failed:'요청을 처리하지 못했습니다.',cancelled:'취소한 작업입니다.',interrupted:'중단된 작업입니다.'};
+  const attached = status.attachments ? ' 첨부 ' + status.attachments + '건 접수.' : '';
+  return (states[status.state] || '작업 상태를 확인하지 못했습니다.') + attached +
+    (status.image_read ? ' 사진을 읽었습니다.' : '') +
+    (status.detail && ['running','completed','waiting_input'].includes(status.state) ? ' ' + status.detail : '');
+}
+
+// 선행 턴을 읽어 온 뒤 분류한다. 실행·제어는 지금 읽은 대화와 턴에만 보낸다.
+async function routeTaskText(request, text, attached, key, steer, notify) {
+  const state = await request('/voice-state','GET',{});
+  if (!state.continuity || !state.turn_id) return null;
+  const ref = {turn_id:state.turn_id,session_id:state.session_id};
+  const running = state.state === 'running';
+  const decision = attached || !text.trim() || text.length > 2400 ? {kind:'new'} :
+    await request('/voice-intent','POST',{utterance:text,context:'선택된 작업 상태 ' + state.state,
+      ...ref,turn_id:running ? state.turn_id : ''});
+  if (decision.kind === 'status') {
+    const result = await request('/voice-state','GET',ref);
+    notify(taskNotice(result),result);
+    return {handled:true};
+  }
+  if (decision.kind === 'cancel') {
+    if (!running) throw Error('중단할 실행 중인 작업이 없습니다.');
+    const result = await request('/cancel','POST',ref);
+    notify(result.cancelled ? '중단을 요청했습니다.' : '이미 끝난 작업입니다.');
+    return {handled:true};
+  }
+  if (decision.kind === 'steer' && running && steer && !attached) {
+    const result = await request('/steer','POST',{...ref,request_id:key,message:text});
+    if (!result.accepted) throw Error(result.reason || '추가 지시가 접수되지 않았습니다.');
+    notify('추가 지시를 접수했습니다. 반영 여부는 아직 확인되지 않았습니다.');
+    return {handled:true};
+  }
+  if (decision.kind === 'clarify') throw Error(decision.message);
+  if (running || decision.kind === 'followup') {
+    return {session_id:state.session_id,revision:state.revision,after_turn_id:state.turn_id};
+  }
+  return null;
+}
+
+async function inspectTask(request,text,selected) {
+  if (!selected) return null;
+  const state = await request('/voice-state','GET',{});
+  if (!state.continuity || !state.turn_id) return null;
+  const result = await request('/voice-intent','POST',{utterance:text,context:'선택된 작업 상태 ' + state.state,
+    turn_id:state.state === 'running' ? state.turn_id : ''});
+  if (result.kind !== 'status') return null;
+  return request('/voice-state','GET',{turn_id:state.turn_id,session_id:state.session_id});
+}
 /* --- ESM export (classic-script hosts omit only this tail) --- */
-export {createChatVoice, prepareChatVoice};
+export {createChatVoice, prepareChatVoice, chatTasks, routeTaskText, taskNotice, inspectTask};

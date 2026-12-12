@@ -27,7 +27,7 @@ DEFAULT_QUOTA = 2 * 1024 * 1024 * 1024  # 회원 한 사람의 폴더 전체 —
 # 이 자리가 받는 낱말 봉투(limb_op.op) — 파일뿐이다. 재생(media)은 대화창 페이지가 맡는다(member_player),
 # 프로그램 실행·화면·위치는 회원 기기가 있어야 한다.
 LIMB_OPS = frozenset({"read", "write", "list", "mkdir", "file_move", "document_fill"})
-_lock = threading.Lock()
+_lock = threading.RLock()
 
 
 def _base() -> Path:
@@ -275,6 +275,17 @@ def _schema(conn):
         "CREATE INDEX IF NOT EXISTS conversations_task ON conversations(task_id, created);")
 
 
+    conn.execute("""CREATE TEMP VIEW talk_answers AS
+        SELECT c.rowid AS rowid,c.* FROM conversations c LEFT JOIN episodes e ON c.id=e.id
+        WHERE coalesce(json_extract(CASE WHEN json_valid(e.body) THEN e.body END,'$.success'),1)!=0""")
+
+
+@contextlib.contextmanager
+def talk_database(member_id):
+    with _lock, _db(root(member_id)) as db:
+        yield db
+
+
 def _memory_save(home, c):
     record = c.get("record") or {}
     identifier = record.get("id")
@@ -288,7 +299,7 @@ def _memory_save(home, c):
                 conn.execute("INSERT OR REPLACE INTO memories VALUES(?,?,?)", (identifier, content, time.time()))
         else:
             conn.execute("INSERT OR IGNORE INTO conversations(id,user,assistant,created,task_id) VALUES(?,?,?,?,?)",
-                         (identifier, str(record.get("user") or ""), str(record.get("assistant") or ""), time.time(),
+                         (identifier, str(record.get("user") or ""), ("" if (record.get("episode") or {}).get("success") is False else str(record.get("assistant") or "")), time.time(),
                           str(c.get("task_id") or "")))
             conn.execute("INSERT OR IGNORE INTO episodes VALUES(?,?)",
                          (identifier, json.dumps(record.get("episode"), ensure_ascii=False, default=str)))
@@ -306,11 +317,11 @@ def _memory_recall(home, files, c):
     limit = c.get("limit") if isinstance(c.get("limit"), int) and 1 <= c["limit"] <= 100 else 40
     task = str(c.get("task_id") or "")
     with _lock, _db(home) as conn:
-        pairs = conn.execute("SELECT user,assistant FROM conversations WHERE task_id=? ORDER BY created DESC, rowid DESC LIMIT ?",
+        pairs = conn.execute("SELECT user,assistant FROM talk_answers WHERE task_id=? ORDER BY created DESC, rowid DESC LIMIT ?",
                              (task, limit)).fetchall()
         memories = conn.execute("SELECT id,content,created FROM memories ORDER BY created DESC").fetchall()
         # 다른 대화에서 나눈 최근 말 — 새 대화를 열어도 이 회원을 처음 보는 사람처럼 대하지 않게 한다.
-        earlier = conn.execute("SELECT user,assistant,created FROM conversations WHERE task_id!=? ORDER BY created DESC LIMIT 6",
+        earlier = conn.execute("SELECT user,assistant,created FROM talk_answers WHERE task_id!=? ORDER BY created DESC LIMIT 6",
                                (task,)).fetchall()
     history = []
     for user, assistant in reversed(pairs):
@@ -331,7 +342,7 @@ def _memory_recall(home, files, c):
             "files_count": len(kept),
             "context_truncated": len(memories) > limit,
             "earlier_conversations": [{"when": time.strftime("%Y-%m-%d %H:%M", time.localtime(created)),
-                                       "user": user[:300], "assistant": assistant[:600]}
+                                       "user": user[:300], "assistant": assistant[:600] + (" …(이하 생략)" if len(assistant) > 600 else "")}
                                       for user, assistant, created in reversed(earlier)],
             "recent_results": [], "sentences": [], "workspace": "허브에 있는 이 회원의 폴더 — 경로는 그 안의 상대 경로로 쓴다(예: papers/a.pdf)",
             "files_available": True, "shell_available": False, "screen_available": False,
@@ -388,11 +399,11 @@ def conversations(member_id: str, base: Path = None, limit: int = 100) -> dict:
         return {"conversations": []}
     with _lock, _db(home) as conn:
         rows = conn.execute(
-            "SELECT task_id, COUNT(*), MIN(created), MAX(created) FROM conversations WHERE task_id!='' "
+            "SELECT task_id, COUNT(*), MIN(created), MAX(created) FROM talk_answers WHERE task_id!='' "
             "GROUP BY task_id ORDER BY MAX(created) DESC LIMIT ?", (limit,)).fetchall()
         out = []
         for task, count, started, updated in rows:
-            first = conn.execute("SELECT user FROM conversations WHERE task_id=? ORDER BY created, rowid LIMIT 1",
+            first = conn.execute("SELECT user FROM talk_answers WHERE task_id=? ORDER BY created, rowid LIMIT 1",
                                  (task,)).fetchone()
             out.append({"id": task, "title": " ".join(str(first[0] if first else "").split())[:80],
                         "count": count, "started": int(started or 0), "updated": int(updated or 0)})
@@ -405,7 +416,7 @@ def conversation(member_id: str, conversation_id: str, base: Path = None, limit:
     if not (home / "memory.sqlite3").exists():
         return {"id": conversation_id, "turns": []}
     with _lock, _db(home) as conn:
-        rows = conn.execute("SELECT user, assistant, created FROM conversations WHERE task_id=? "
+        rows = conn.execute("SELECT user, assistant, created FROM talk_answers WHERE task_id=? "
                             "ORDER BY created, rowid LIMIT ?", (str(conversation_id or ""), limit)).fetchall()
     return {"id": conversation_id,
             "turns": [{"user": user, "assistant": assistant, "created": int(created or 0)} for user, assistant, created in rows]}

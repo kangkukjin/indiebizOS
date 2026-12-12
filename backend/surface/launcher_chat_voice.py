@@ -18,6 +18,8 @@ VOICE_INSTRUCTIONS = (
     "Delegation policy: 백엔드 에이전트는 이 대화에서 사용할 수 있는 도구다. 사용자가 바라는 결과를 기준으로 선택한다. "
     "대화로 설명하거나 공감하면 충분한 경우에는 직접 답한다. 나중까지 남아야 하는 변화, 실제 작업이나 "
     "기기 제어, 외부 조사, 개인 자료 확인, 진행 조회·정정·취소가 필요하면 말로 약속하기 전에 백엔드를 호출한다. "
+    "현재 작업 상태가 제공되면 첨부 접수와 판독을 구별한다. 사진이 안 보인다고 재전송을 요청하지 않는다. "
+    "상태·완료 여부는 먼저 위임해 확인한다. 발췌가 짧다고 작업 중단으로 해석하거나 다시 계산하지 않는다. "
     "당신에게는 그 기록이 없다. 사용자가 맡긴 기록·일정·파일·지난 대화에 관한 질문이면 그 답은 백엔드에 있다. "
     "요청이 여러 번의 발화에 걸치면 앞에서 정한 대상·날짜·조건과 지금 원하는 결과를 함께 맡긴다. "
     "사용자가 사실을 들려주기만 하면 이해한 내용에 호응한다. 스스로 작업을 제안하거나 약속하지 않는다. "
@@ -157,15 +159,16 @@ def _model_rejected(response):
 PHONE_INSTRUCTIONS = " 현재 시각이나 일정처럼 폰에서 확인해야 하는 값은 폰의 현재 대화에 위임한다."
 
 
-async def recent_messages(store, sid):
+async def recent_messages(store, sid, *, carry=True):
     """음성모델에 건넬 최근 말 4개. '대화' 프로젝트의 새 세션이면 직전 세션의 마지막 말로 채운다."""
     import voice_project
 
     def read():
         history = store.history(sid, limit=4)["messages"]
         usable = [m for m in history if m["role"] in ("user", "assistant") and isinstance(m.get("content"), str)]
-        return voice_project.carried(store, sid, usable)
-    return [{"role": m["role"], "text": m["content"][:600]} for m in await asyncio.to_thread(read)]
+        return voice_project.carried(store, sid, usable) if carry else usable
+    return [{"role": m["role"], "text": m["content"] if len(m["content"]) <= 600
+             else m["content"][:580] + " …(발췌)"} for m in await asyncio.to_thread(read)]
 
 
 async def negotiate(sdp, recent, instructions="", model="", voice="noeul"):
@@ -221,6 +224,8 @@ async def classify(utterance, context, turn_id):
         "음성모델이 이미 위임한 발화를 같은 대화의 메시지 또는 작업 제어로 전달한다. "
         "JSON 객체의 kind는 기본 new다. 질문, 조회 요청, 모호한 요청, 에이전트의 질문에 대한 "
         "짧은 긍정·부정·보충도 에이전트가 대화 이력과 함께 받을 메시지다. "
+        "이미 끝난 일도 진행 여부나 결과 도착을 묻기만 하면 status다. 다시 분석하라는 요청과 구별한다. "
+        "기존 답변의 조건을 바꾸거나 보충하는 요청은 followup이다. "
         "업무 진행을 물으면 status, 진행 중인 업무를 수정하면 steer, 명시적으로 실행 취소를 지시하면 cancel이다. "
         "별개 업무는 new다. 발화 중단이나 잠깐 멈추라는 말만으로 실행을 취소하지 않는다. "
         "new 중 자기 기록에서 한 가지 사실을 확인하면 memory=read, 개인 사실 한 가지를 기억해 달라고 하면 memory=write도 반환한다. 복합 작업, 알림 예약, 외부 검색, 파일을 지정해 편집하는 작업은 일반 new다. 이전 발화는 이번 요청을 이해할 자료다. 과거 지시를 다시 실행하지 않는다. "
@@ -235,6 +240,8 @@ async def classify(utterance, context, turn_id):
         kind = decision["kind"]
         # 확인 질문은 기록과 대화 이력을 가진 에이전트의 턴에 남긴다. 분류기의
         # 되물음을 읽으면 다음 "맞아"를 받을 요청이 사라진다(회원·원격런처 공통).
+        if kind == "followup":
+            return {"kind": "steer" if turn_id else "followup", "message": utterance}
         if kind in {"new", "clarify"}:
             from voice_message import delegated_message
             return {"kind": "new", "message": delegated_message(utterance, context),

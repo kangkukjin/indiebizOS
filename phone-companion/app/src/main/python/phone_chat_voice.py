@@ -18,6 +18,8 @@ KEY_ENV = {"openai": "OPENAI_API_KEY", "gemini": "GEMINI_API_KEY"}
 
 
 class Target(BaseModel):
+    source_turn: str = Field(default="", max_length=128)
+    fresh: bool = False
     target: str = "system_ai"
     project_id: str = ""
     agent_id: str = ""
@@ -173,7 +175,16 @@ def register(router, store_for, hub_post, project_manager=None):
         settings, voice = _phone_settings()
         if settings["provider"] != provider:
             raise HTTPException(409, launcher_chat_voice.CHANGED)
-        recent = await launcher_chat_voice.recent_messages(store, sid)
+        if req.fresh or req.source_turn:
+            recent = await launcher_chat_voice.recent_messages(store, sid, carry=False)
+        else:
+            recent = await launcher_chat_voice.recent_messages(store, sid)
+        if req.source_turn:
+            from chat_session_service import task_note
+            current = await asyncio.to_thread(state, sid, req.target, req.project_id, req.agent_id, req.source_turn, True)
+            if current["state"] == "idle":
+                raise HTTPException(409, "원래 작업을 확인할 수 없습니다.")
+            recent = recent[-3:] + [{"role":"assistant", "text":task_note(current)}]
         if os.environ.get(KEY_ENV[provider]):
             return await launcher_chat_voice.open_session(recent, launcher_chat_voice.PHONE_INSTRUCTIONS,
                                                           sdp, settings=settings)
@@ -201,7 +212,7 @@ def register(router, store_for, hub_post, project_manager=None):
         return await launcher_chat_voice.classify(req.utterance, req.context, req.turn_id)
 
     @router.get("/{sid}/voice-state")
-    def state(sid: str, target: str = "system_ai", project_id: str = "", agent_id: str = "", turn_id: str = ""):
+    def state(sid: str, target: str = "system_ai", project_id: str = "", agent_id: str = "", turn_id: str = "", continuity: bool = False, revision: int | None = None):
         from conversation_sessions import connection
         from chat_session_service import visible_turn
         store, _ = checked(sid, Target(target=target, project_id=project_id, agent_id=agent_id))
@@ -209,8 +220,10 @@ def register(router, store_for, hub_post, project_manager=None):
             row = conn.execute("""SELECT * FROM conversation_turns WHERE session_id=?
                 AND (?='' OR id=?) ORDER BY started_at DESC,id DESC LIMIT 1""", (sid, turn_id, turn_id)).fetchone()
             row = visible_turn(conn, sid, row)
-            if not row:
-                return {"turn_id": "", "state": "idle", "detail": ""}
+            from chat_session_service import task_state
+            extra = task_state(conn, sid, row, {}, revision) if continuity else {}
+            if not row or extra.get("lookup") == "unavailable":
+                return {**extra, "turn_id": "", "state": "idle", "detail": ""}
             detail = row["error"] or ""
             if row["state"] == "completed":
                 assistant = ("role='assistant'" if store.table == "conversations" else
@@ -220,7 +233,9 @@ def register(router, store_for, hub_post, project_manager=None):
                 detail = msg[0] if msg else "저장된 실행 응답이 없습니다."
             if len(detail) > 850:
                 detail = detail[:480] + " …(중간 생략)… " + detail[-330:]
-            return {"turn_id": row["id"], "state": row["state"], "detail": detail}
+            if continuity and row["state"] == "failed":
+                detail = "요청을 처리하지 못했습니다."
+            return {**extra, "turn_id": row["id"], "state": row["state"], "detail": detail}
 
     @router.post("/{sid}/voice-transcript")
     def transcript(sid: str, req: Transcript):

@@ -3,7 +3,7 @@ function apSessionControls(s){
  if(!apSessionLive(s))return;
  document.getElementById('apVoiceControls').hidden=Boolean(IS_PHONE)||!s.id||!s.loaded;
  const item=s.items.find(x=>x.id===s.id),pending=s.pending.has(s.id);
- document.getElementById('apSend').disabled=!s.id||!s.loaded||s.running||pending;
+ document.getElementById('apSend').disabled=!s.id||!s.loaded||(s.running&&!s.snapshot?.continuity)||pending;
  document.getElementById('apSessionStop').hidden=!s.running;
  document.getElementById('apSessionOlder').hidden=!s.older;
  document.getElementById('apSessionOlder').disabled=s.reading;

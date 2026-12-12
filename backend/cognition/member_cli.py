@@ -83,6 +83,10 @@ class MemberToolBridge:
                     if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < len(self.images):
                         raise ValueError('첨부 이미지 번호 오류')
                     img = self.images[index]
+                    import member_runtime
+                    notify = (member_runtime.current() or {}).get("on_event")
+                    if notify:
+                        notify({"type": "image_read", "index": index})
                     return {'jsonrpc': '2.0', 'id': message['id'], 'result': {'content': [
                         {'type': 'image', 'data': img['base64'], 'mimeType': img.get('media_type', 'image/png')}]}}
                 raw = self.provider._execute_tool_to_completion(self.execute_tool, name, args,

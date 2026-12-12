@@ -98,7 +98,7 @@ see_also: [vision.md, harness_haerye.md, architecture.md, ibl.md, memory.md, pac
 
 회원 대화창·원격런처·데스크톱·폰에서 글과 음성으로 같은 작업을 이어 보는 방법은
 [음성·글·첨부의 작업 연속성 수리 설계](../../docs/VOICE_TASK_CONTINUITY_REPAIR_DESIGN_2026_12_12.md)에 있다.
-음성을 다시 연결해도 원래 대화의 작업 상태와 답을 찾고, 추가 요청의 접수와 실행을 구분하는 설계안이다. 구현 전이다.
+화면이 원래 대화와 턴을 기억한다. 음성을 다시 연결할 때 그 상태를 확인하고, 실행이 끝나기를 기다리는 추가 요청은 각 대화 DB에 보관한다.
 
 ---
 

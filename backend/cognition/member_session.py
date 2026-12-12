@@ -244,6 +244,8 @@ class MemberSessionManager:
             with principal.narrow(p, "member_session"), tc.actor_context(
                     agent_id=p.key(), task_id=task_id, origin="member"), mr.turn_scope(
                     s.dir, device_id, task_id, s.cancel, self.policy) as state:
+                if getattr(on_event, "track_receipt", False) and local_task_id:
+                    on_event({"type": "task_started", "task_id": task_id})
                 state['audit_base'] = self.base
                 member_activity.begin(self.base, task_id, nid, device_id, name, local_task_id, message)
                 # 회원 턴도 주인 턴과 같이 에피소드와 허브 로그로 남긴다(2026-12-10 — 분석 자료).
@@ -271,6 +273,8 @@ class MemberSessionManager:
                     recalled = request({"op": "memory_recall", "query": message, "limit": 40})
                     if recalled.get("success") is False:
                         return recalled
+                    if getattr(on_event, "track_receipt", False):
+                        recalled.pop("earlier_conversations", None)
                 mr.current()["files_available"] = bool(local_task_id and recalled.get("files_available"))
                 mr.current()["screen_available"] = bool(local_task_id and recalled.get("screen_available"))
                 mr.current()["shell_available"] = bool(local_task_id and recalled.get("shell_available"))
@@ -394,8 +398,9 @@ class MemberSessionManager:
                 status = 'cancelled' if s.cancel.is_set() else ('completed' if success else 'failed')
                 if state.get('input_required'):
                     status = 'waiting_input'
-                s.history.append({"role": "user", "content": message})
-                s.history.append({"role": "assistant", "content": response})
+                if success:
+                    s.history.append({"role": "user", "content": message})
+                    s.history.append({"role": "assistant", "content": response})
                 s.turns += 1
                 s.last_turn_at = time.time()
                 return {"success": success, "response": response,

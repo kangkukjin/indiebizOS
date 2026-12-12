@@ -66,18 +66,18 @@ def _scrub(text, env):
 
 
 async def _call_model(client, headers, account):
-    """발신 직전 계정 목록에서 정식 GPT-Live 대화 모델만 숫자 버전으로 비교한다."""
+    """발신 직전 계정의 정식 GPT-Live 대화 모델을 숫자 버전순으로 고른다. 목록 조회·해석 실패 시에만 기존 모델을 쓴다."""
+    versions: dict[str, tuple[int, ...]] = {}
     try:
         response = await client.get('https://api.openai.com/v1/models', headers=headers, timeout=5)
         response.raise_for_status()
         rows = response.json()['data']
         if not isinstance(rows, list):
             raise TypeError
-        versions = {}
-        for row in rows:
-            model = row.get('id') if isinstance(row, dict) else None
-            if not isinstance(model, str):
-                continue
+        ids = [row['id'] for row in rows if isinstance(row, dict) and isinstance(row.get('id'), str)]
+        if rows and not ids:
+            raise ValueError('모델 ID 누락')
+        for model in ids:
             match = re.fullmatch(r'gpt-live-([0-9]+(?:\.[0-9]+)*)', model)
             if match:
                 versions[model] = tuple(map(int, match[1].split('.')))  # path-ok: 모델 버전
@@ -88,7 +88,7 @@ async def _call_model(client, headers, account):
     for key, until in list(_rejected_until.items()):
         if until <= now:
             _rejected_until.pop(key, None)
-    for model in sorted(versions, key=versions.get, reverse=True):
+    for model in sorted(versions, key=versions.__getitem__, reverse=True):
         if (account, model) not in _rejected_until:
             return model
     raise Rejected('현재 계정에서 전화에 사용할 수 있는 GPT-Live 대화 모델을 찾지 못했습니다')

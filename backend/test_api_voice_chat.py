@@ -102,6 +102,8 @@ def test_voice_selects_available_live_model(voice_client, monkeypatch, models, f
         assert payload['transport'] == {'type': 'webrtc', 'sdp': 'v=0 fixture offer'}
         instructions = payload['session']['instructions']
         assert "Delegation policy" in instructions
+        assert "질문·부탁·지시는 모두 첫 요청부터" in instructions
+        assert "답이나 행동을 요청하지 않은 말에만 직접 호응" in instructions
         assert ("<|SpawnThinking|>" in instructions) == (payload['session']['model'] == 'gpt-live-1')
         attempted.append(payload['session']['model'])
         if first_error and len(attempted) == 1:
@@ -250,6 +252,7 @@ def test_gemini_session_locks_voice_tools_and_history_into_a_single_use_token(vo
     assert setup['generationConfig']['speechConfig']['voiceConfig']['prebuiltVoiceConfig']['voiceName'] == 'Kore'
     tool = setup['tools'][0]['functionDeclarations'][0]
     assert tool['name'] == 'delegate' and tool['behavior'] == 'NON_BLOCKING'
+    assert '질문·부탁·지시와 후속 답변' in tool['description']
     instruction = setup['systemInstruction']['parts'][0]['text']
     assert '존댓말' in instruction and '어제 산 책 이름이 뭐였지' in instruction
     assert setup['inputAudioTranscription'] == {} and setup['outputAudioTranscription'] == {}
@@ -400,3 +403,5 @@ def test_voice_model_is_told_where_the_users_records_are():
     setup = live.gemini_setup("gemini-live", "Kore", [], api_member_talk.MEMBER_INSTRUCTIONS)
     text = setup["systemInstruction"]["parts"][0]["text"]
     assert "그 답은 백엔드에 있다" in text and "여기서 사용자는 회원이다" in text
+    assert "질문·부탁·지시는 모두 첫 요청부터" in text and "실행 가능 여부는 에이전트가 판단" in text
+    assert "회원에게 허용된 도구로 질문에 답하고 작업을 수행" in text

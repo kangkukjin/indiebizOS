@@ -27,7 +27,8 @@ MEMBER_INSTRUCTIONS = (
     " 이 대화창은 회원용이고 여기서 사용자는 회원이다. 에이전트는 회원에게 허용된 도구로 질문에 답하고 작업을 수행한다. "
     "에이전트가 갖고 있는 기록은 이 회원의 것이다. 백엔드가 닿지 않는 것은 허브 주인의 기기·설정·파일·개인 자료다. "
     "회원이 여기나 내 주변의 장소를 찾으면 회원 기기의 현재 위치를 써서 찾도록 원래 요청을 에이전트에 맡긴다. "
-    "진행 중인 작업에 지시를 덧붙이는 통로는 없고, 새 요청은 앞 작업이 끝난 뒤 이어서 맡겨진다."
+    "잘못 알아들은 대상을 바로잡는 말은 즉시 위임한다. 앞 요청의 중단과 정정 접수 여부는 도구 응답으로 확인한다. "
+    "별개의 요청이나 추가 조건은 대기할 수 있다. 이미 실행된 동작이 취소됐다고 단정하지 않는다."
 )
 _ID = r"^[A-Za-z0-9_-]{1,80}$"
 
@@ -200,6 +201,7 @@ class Message(Keyed):
     message: str = Field(min_length=1, max_length=8000)
     request_id: str = Field(pattern=_ID)
     after_turn_id: str = Field(default="", max_length=80)
+    replace_turn_id: str = Field(default="", max_length=80)
     images: list[Photo] = Field(default_factory=list, max_length=4)
     attachments: list[str] = Field(default_factory=list, max_length=10)   # /m/talk/upload 가 돌려준 회원 폴더 경로
 
@@ -247,12 +249,19 @@ def messages(req: Message):
     import member_talk
     rec, member_id, level = _member(req.key)
     from turn_followups import fingerprint
-    digest = fingerprint(req.model_dump(exclude={"key", "request_id", "after_turn_id"}))
+    excluded = {"key", "request_id", "after_turn_id"}
+    if req.replace_turn_id:
+        if (not re.fullmatch(_ID, req.replace_turn_id) or req.after_turn_id or req.images or req.attachments
+                or req.memory or not req.request_id.startswith("voice-") or not req.message.strip()):
+            raise HTTPException(422, "음성 정정 요청이 올바르지 않습니다.")
+    else:
+        excluded.add("replace_turn_id")
+    digest = fingerprint(req.model_dump(exclude=excluded))
     import member_receipts
     try:
         with member_receipts.preparing(member_id) as created:
             result = member_talk.submit(rec, member_id, level, req.conversation, req.request_id, digest,
-                                    req.after_turn_id, lambda: _attached(rec, member_id, req, created))
+                                    req.after_turn_id, lambda: _attached(rec, member_id, req, created), req.replace_turn_id)
     except member_talk.Refused as exc:
         _trace(rec, f"요청 거절: {exc} — {req.message[:80]!r}")
         raise HTTPException(409, str(exc)) from exc
@@ -278,7 +287,7 @@ def turn_state(req: TurnRef):
         result.pop("location_request", None)
         return result
     # 턴이 맡긴 재생 명령 — 이 대화창이 페이지 안에서 틀고 /m/talk/media-result 로 알린다(member_player).
-    media = member_player.take(rec["device_id"])
+    media = member_player.take(rec["device_id"], result["turn_id"])
     if media:
         _trace(rec, f"재생 명령 {media.get('action')} {media.get('name') or ''}")
         result["media"] = media
@@ -495,6 +504,7 @@ def voice_said(req: Said):
 
 
 class Intent(Keyed):
+    voice_correction: bool = False
     utterance: str = Field(min_length=1, max_length=2400)
     context: str = Field(default="", max_length=2400)
     turn_id: str = Field(default="", max_length=80)
@@ -511,7 +521,8 @@ async def voice_intent(req: Intent):
     began = time.monotonic()
     try:
         with member_model_settings.scope():   # 회원 요청의 분류는 회원 모델 설정으로 한다
-            decision = await launcher_chat_voice.classify(req.utterance, req.context, req.turn_id)
+            options = {"allow_replace": True} if req.voice_correction and req.turn_id else {}
+            decision = await launcher_chat_voice.classify(req.utterance, req.context, req.turn_id, **options)
     except HTTPException as exc:
         _trace(rec, f"음성 분류 실패 {exc.status_code}: {exc.detail} ({time.monotonic() - began:.1f}초) — {req.utterance[:80]!r}")
         raise

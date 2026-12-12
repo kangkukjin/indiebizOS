@@ -24,10 +24,18 @@ def test_member_status_after_reload(hub, monkeypatch):
             release.wait(12)
             return {'success':True,'response':answer if args[4]=='분석 요청' else '답변 '+args[4]}
 
-    async def classify(text, context, turn):
+        def close(self, *args):
+            release.set()
+
+    async def classify(text, context, turn, *, allow_replace=False):
+        if text == '아니야, 백화야 백화':
+            assert allow_replace and turn and '액화' in context
+            return {'kind': 'replace', 'message': '백화라는 노래를 틀어줘'}
         return {'kind':'status' if text=='하고 있어?' else 'new','message':text}
 
-    monkeypatch.setattr(MemberSessionManager,'instance',classmethod(lambda cls:Manager()))
+    manager = Manager()
+    monkeypatch.setattr(MemberSessionManager, '_instance', manager)
+    monkeypatch.setattr(MemberSessionManager,'instance',classmethod(lambda cls:manager))
     monkeypatch.setattr(launcher_chat_voice,'classify',classify)
     with source_build():
         html = talk_html()
@@ -37,6 +45,8 @@ def test_member_status_after_reload(hub, monkeypatch):
         path = urlsplit(req.url).path
         if path == '/m/talk':
             return route.fulfill(content_type='text/html', body=html)
+        if path.endswith('/voice'):
+            return route.fulfill(json={'sdp': 'mock'})
         if path.endswith('/voice-config'):
             return route.fulfill(json={'provider':'openai'})
         if req.method != 'POST':
@@ -86,6 +96,37 @@ def test_member_status_after_reload(hub, monkeypatch):
             expect(page.locator('.bubble.agent')).to_have_text(
                 ['답변 첫째','답변 둘째','답변 셋째'],timeout=12000)
             assert calls==['분석 요청','첫째','둘째','셋째'] and not errors
+            # 실제 서명·접수·추적을 거친다. 마이크와 WebRTC 서버는 위임 사건으로 대신한다.
+            page.click('#newTalk')
+            release.clear()
+            page.evaluate("""() => {
+              navigator.mediaDevices.getUserMedia = async () => ({getTracks:()=>[]});
+              window.RTCPeerConnection = class {
+                iceGatheringState = 'complete';
+                createDataChannel() {
+                  return window.channel = {readyState:'open', send(){}, close(){}};
+                }
+                createOffer() {return {sdp:'offer'};}
+                setLocalDescription(offer) {this.localDescription = offer;}
+                setRemoteDescription() {emit({type:'session.started'});}
+                getStats() {return [];}
+                close() {}
+              };
+              window.emit = value => channel.onmessage({data:JSON.stringify(value)});
+              window.speak = (text,start) => {
+                emit({type:'session.input_transcript.delta',delta:text,start_ms:start,end_ms:start+300});
+                emit({type:'session.delegation.created',offset_ms:start+350,
+                  delegation:{id:'call-'+start,target:'client'}});
+              };
+            }""")
+            page.click('#voice')
+            expect(page.locator('#voiceStatus')).to_contain_text('듣고 있습니다')
+            page.evaluate("speak('액화란 노래를 틀어줘',100)")
+            expect(page.locator('#log')).to_contain_text('중단')
+            page.evaluate("speak('아니야, 백화야 백화',2000)")
+            expect(page.locator('#log')).to_contain_text('정정한 요청을 접수')
+            expect(page.locator('.bubble.agent')).to_have_text(['답변 백화라는 노래를 틀어줘'])
+            assert calls[4:] == ['액화란 노래를 틀어줘', '백화라는 노래를 틀어줘'] and not errors
         finally:
             release.set()
             browser.close()

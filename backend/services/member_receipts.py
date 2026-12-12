@@ -41,7 +41,14 @@ def pending(db, device, chat):
                    "AND state IN ('queued','held') ORDER BY seq", (device, chat)), 1)]
 
 
-def admit(db, device, chat, key, digest, after, prepare):
+def stop_receipt(db, device, chat, turn):
+    db.execute("UPDATE talk_receipts SET state='cancelled',payload='' WHERE turn=?", (turn,))
+    # 취소한 턴 아래에서 기다리던 일반 후속 요청만 보류한다.
+    db.execute("UPDATE talk_receipts SET state='held' WHERE device=? AND chat=? AND state='queued'",
+               (device, chat))
+
+
+def admit(db, device, chat, key, digest, after, prepare, replace=""):
     old = db.execute("SELECT * FROM talk_receipts WHERE device=? AND chat=? AND request=?",
                      (device, chat, key)).fetchone()
     if old:
@@ -51,6 +58,17 @@ def admit(db, device, chat, key, digest, after, prepare):
             return next(item for item in pending(db, device, chat) if item['request_id'] == key), None
         return {"turn_id": old['turn'] or "", "state": old['state']}, None
     active = db.execute("SELECT * FROM talk_receipts WHERE device=? AND state='running'", (device,)).fetchone()
+    if replace:
+        # 취소와 새 영수증은 같은 트랜잭션이다. 분류 중 끝난 턴을 다른 턴으로 바꾸지 않는다.
+        target = db.execute("SELECT * FROM talk_receipts WHERE device=? AND chat=? AND turn IS NOT NULL "
+                            "ORDER BY seq DESC LIMIT 1", (device, chat)).fetchone()
+        if (not target or target['turn'] != replace or not target['request'].startswith('voice-')
+                or target['attachments'] or target['state'] not in ('running', 'completed', 'waiting_input')
+                or (active and active['turn'] != replace)):
+            raise ValueError("정정할 음성 요청이 바뀌었습니다. 상태를 확인해 주세요.")
+        if active:
+            stop_receipt(db, device, chat, replace)
+            active = None
     if active and (active['turn'] != after or active['chat'] != chat):
         raise ValueError("앞 요청이 아직 진행 중입니다.")
     if after and not active:
@@ -84,6 +102,8 @@ def finish(row, result, allowed):
                        (task, row['message'], row['response'], time.time(), chat))
         db.execute("UPDATE talk_receipts SET state=?,task=coalesce(?,task),notice=?,payload='' WHERE turn=?",
                    (row['state'], task, notice, row['id']))
+        if row.get('stop_requested'):
+            return  # 보류 처리는 취소 접수 때 끝났다. 새 턴의 대기열을 건드리지 않는다.
         if row['state'] != 'completed' or not allowed or result.get('memory_saved') is False:
             db.execute("UPDATE talk_receipts SET state='held' WHERE device=? AND chat=? AND state='queued'",
                        (device, chat))

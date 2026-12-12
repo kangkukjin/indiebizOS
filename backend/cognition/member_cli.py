@@ -57,7 +57,7 @@ class MemberToolBridge:
 
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
         self.server.daemon_threads = True
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
         self.thread.start()
 
     def dispatch(self, message):
@@ -120,6 +120,9 @@ class MemberToolBridge:
 
 class MemberCliScope:
     """CLI 종류와 무관한 회원 턴의 신원·첨부·도구·임시 파일 수명."""
+    # 회원이 말을 고치면 출력 없는 CLI도 다음 출력이나 기본 5초 주기를 기다리지 않는다.
+    STREAM_IDLE_POLL_SEC = 0.2
+
     def _prepare_launch_context(self, tools_mode):
         env = self._build_env()
         self._on_launch_environment(env)

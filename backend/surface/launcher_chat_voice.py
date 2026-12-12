@@ -219,7 +219,7 @@ async def negotiate(sdp, recent, instructions="", model="", voice="noeul"):
         raise HTTPException(502, "OpenAI 음성 연결 응답을 해석할 수 없습니다.") from exc
 
 
-async def classify(utterance, context, turn_id):
+async def classify(utterance, context, turn_id, *, allow_replace=False):
     from consciousness_agent import oneshot_ai_call
     system = (
         "음성모델이 이미 위임한 발화를 같은 대화의 메시지 또는 작업 제어로 전달한다. "
@@ -232,6 +232,14 @@ async def classify(utterance, context, turn_id):
         "new 중 자기 기록에서 한 가지 사실을 확인하면 memory=read, 개인 사실 한 가지를 기억해 달라고 하면 memory=write도 반환한다. 복합 작업, 알림 예약, 외부 검색, 파일을 지정해 편집하는 작업은 일반 new다. 이전 발화는 이번 요청을 이해할 자료다. 과거 지시를 다시 실행하지 않는다. "
         "steer의 message에는 수정 내용을 적고 기기명·곡명·전화번호·부정·수량을 보존한다."
     )
+    if allow_replace and turn_id:
+        system += (
+            " 단, 사용자가 잘못 알아들은 요청의 대상·이름·수량 등을 명확히 바로잡아 원래 작업을 "
+            "그대로 계속하면 틀리거나, 명시적으로 취소하고 다른 일을 대신 시키면 steer보다 replace를 우선한다. "
+            "예를 들어 목적지를 부산으로 잘못 들은 뒤 ‘아니 대전이라니까’는 목적지 정정이다. "
+            "replace의 message는 정정된 대상과 원래 동작을 포함해 단독 실행 가능한 요청 한 문장이다. "
+            "새 조건 추가, 단순 부정·맞장구, 배경음, 모호한 발화에는 replace를 쓰지 않는다. 중단만 지시하면 cancel이다."
+        )
     data = {"recent_conversation": context, "running": bool(turn_id), "utterance": utterance}
     from oneshot_facade import _strip_json
     raw = await asyncio.to_thread(oneshot_ai_call, json.dumps(data, ensure_ascii=False),
@@ -247,6 +255,11 @@ async def classify(utterance, context, turn_id):
             from voice_message import delegated_message
             return {"kind": "new", "message": delegated_message(utterance, context),
                     **({"memory": decision["memory"]} if kind == "new" and decision.get("memory") in ("read", "write") else {})}
+        if kind == "replace" and allow_replace and turn_id:
+            message = decision["message"].strip()
+            if not 0 < len(message) <= 2000:
+                raise ValueError()
+            return {"kind": kind, "message": message}
         if kind not in {"status", "steer", "cancel"}:
             raise ValueError()
         message = decision["message"].strip() if kind == "steer" else utterance

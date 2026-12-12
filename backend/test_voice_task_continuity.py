@@ -178,3 +178,94 @@ def test_restart_uses_saved_evidence_without_replay(tmp_path, monkeypatch):
     assert restored['response'] == 'saved' and restored['state'] == 'completed'
     assert restored['pending'][0]['state'] == 'held'
     assert receipts.status({**rec,'device_id':'another'}, first['turn_id'], 'a') is None
+
+
+def test_member_voice_correction_replaces_only_the_named_turn(turns, monkeypatch):
+    import consciousness_agent
+    import threading
+    post, release, calls, manager = turns
+    started, stopped = threading.Event(), threading.Event()
+
+    def run(member, device, level, name, message, **kwargs):
+        calls.append(message)
+        if len(calls) == 1:
+            started.set()
+            assert release.wait(5)
+            return dict(success=True, input_required=True, response="가수는 누구인가요?")
+        return dict(success=True, response="정정한 곡")
+
+    monkeypatch.setattr(manager, 'turn', run)
+    monkeypatch.setattr(manager, 'close', lambda *_: stopped.set())
+
+    def send(text, key, chat='same', **extra):
+        return post('/m/talk/messages', conversation=chat, request_id='voice-'+key, message=text, **extra)
+
+    first = send('액화란 노래를 틀어줘', '1')[1]['turn_id']
+    assert started.wait(2)
+    assert post('/m/talk/state', turn_id=first)[1]['voice_request']
+    assert send('잘못된 대상', '2', chat='other', replace_turn_id=first)[0] == 409
+    assert send('동시 지정', '2', after_turn_id=first, replace_turn_id=first)[0] == 422
+    assert send('후속', '3', after_turn_id=first)[1]['state'] == 'queued'
+    assert not stopped.is_set()
+
+    def classify(*args, **kwargs):
+        assert 'replace' in kwargs['system_prompt']
+        return '{"kind":"replace","message":"백화라는 노래를 틀어줘"}'
+
+    monkeypatch.setattr(consciousness_agent, 'oneshot_ai_call', classify)
+    code, decision = post('/m/talk/voice-intent', turn_id=first, utterance='아니야, 백화야 백화',
+                          context='사용자 액화란 노래를 틀어줘', voice_correction=True)
+    assert code == 200 and decision['kind'] == 'replace' and not stopped.is_set()
+    code, receipt = send(decision['message'], '4', replace_turn_id=first)
+    assert code == 200 and receipt['replaced_turn_id'] == first and stopped.is_set()
+    second = receipt['turn_id']
+    assert send(decision['message'], '4', replace_turn_id=first)[1]['turn_id'] == second
+    assert send('중복 정정', '5', replace_turn_id=first)[0] == 409
+    assert calls == ['액화란 노래를 틀어줘']
+    assert _until(post, first, 'cancelled')['next_turn_id'] == second
+    assert _until(post, second, 'running')['pending'][0]['state'] == 'held'
+    release.set()
+    assert _until(post, second, 'completed')['response'] == '정정한 곡'
+    assert calls == ['액화란 노래를 틀어줘', '백화라는 노래를 틀어줘']
+
+
+def test_cancel_then_resubmit_during_cleanup(turns, monkeypatch):
+    import threading
+    post, release, calls, manager = turns
+    started = threading.Event()
+    run = manager.turn
+
+    def turn(*args, **kwargs):
+        started.set()
+        return run(*args, **kwargs)
+
+    monkeypatch.setattr(manager, 'turn', turn)
+    monkeypatch.setattr(manager, 'close', lambda *_: True)
+    first = post('/m/talk/messages', conversation='chat', request_id='typed-1', message='a')[1]['turn_id']
+    assert started.wait(2)
+    assert post('/m/talk/messages', conversation='chat', request_id='voice-2', message='b',
+                replace_turn_id=first)[0] == 409
+    assert post('/m/talk/cancel', turn_id=first)[1]['cancelled']
+    second = post('/m/talk/messages', conversation='chat', request_id='voice-3', message='c')[1]['turn_id']
+    third = post('/m/talk/messages', conversation='chat', request_id='voice-4', message='d',
+                 replace_turn_id=second)[1]['turn_id']
+    release.set()
+    assert _until(post, third, 'completed')['response'] == '답: d'
+    assert calls == [('a', 'chat'), ('d', 'chat')]
+
+
+def test_correction_while_original_finishes_with_question(turns, monkeypatch):
+    post, _, calls, manager = turns
+
+    def turn(*args, **kwargs):
+        calls.append(args[4])
+        return dict(success=True, input_required=len(calls) == 1, response='답')
+
+    monkeypatch.setattr(manager, 'turn', turn)
+    first = post('/m/talk/messages', conversation='chat', request_id='voice-a', message='a')[1]['turn_id']
+    _until(post, first, 'waiting_input')
+    code, receipt = post('/m/talk/messages', conversation='chat', request_id='voice-b', message='b',
+                         replace_turn_id=first)
+    assert code == 200 and 'replaced_turn_id' not in receipt and not manager.closed
+    _until(post, receipt['turn_id'], 'completed')
+    assert calls == ['a', 'b']

@@ -16,7 +16,7 @@ import member_home
 import member_receipts as receipts
 
 LOCK = threading.RLock()
-LOCATION_READY = threading.Condition(LOCK)
+TURN_CHANGED = threading.Condition(LOCK)
 TURNS = {}
 KEEP_SECONDS = 1800
 MAX_TURNS = 256
@@ -33,21 +33,22 @@ def _sweep():
             del TURNS[turn_id]
 
 
-def submit(rec, member_id, level, conversation, request_id, digest, after, prepare):
+def submit(rec, member_id, level, conversation, request_id, digest, after, prepare, replace=""):
     with LOCK:
         _sweep()
-        if any(r["device"] == rec["device_id"] and r["state"] == "cancelled"
-               and r["finished"] is None for r in TURNS.values()):
-            raise Refused("이전 작업을 중단하고 있습니다.")
         try:
             with receipts.journal(member_id) as db:
                 result, payload = receipts.admit(db, rec["device_id"], conversation, request_id,
-                                                 digest, after, prepare)
+                                                 digest, after, prepare, replace)
                 if payload and len(TURNS) >= MAX_TURNS:
                     raise Refused("지금은 요청이 많습니다. 잠시 뒤에 다시 시도해 주세요.")
         except ValueError as exc:
             raise Refused(str(exc)) from exc
         if payload:
+            previous = TURNS.get(replace)
+            if previous and previous["state"] == "running":
+                _stop(previous)
+                result["replaced_turn_id"] = replace
             _launch(rec, member_id, level, conversation, result["turn_id"], request_id, payload)
         return result
 
@@ -56,19 +57,36 @@ def _launch(rec, member_id, level, chat, turn, request_id, payload):
     row = {"id": turn, "device": rec["device_id"], "member": str(member_id), "request": request_id,
            "conversation": chat, "state": "running", "progress": "", "response": "", "error": "",
            "message": payload["message"], "started": time.monotonic(), "finished": None}
+    # 접수 번호는 바로 돌려주고, 실행만 앞 작업이 회원 세션을 놓을 때까지 기다린다.
+    previous = next((r for r in reversed(TURNS.values()) if r["device"] == row["device"]
+                     and r["finished"] is None), None)
+    if previous:
+        row["progress"] = "이전 작업을 중단하고 있습니다."
     TURNS[turn] = row
     context = contextvars.copy_context()
     try:
-        threading.Thread(target=context.run, args=(_run, row, rec, member_id, level, payload), daemon=True).start()
+        args = (_run, row, rec, member_id, level, payload, previous)
+        threading.Thread(target=context.run, args=args, daemon=True).start()
     except RuntimeError:
         row.update(state="failed", response="실행을 시작하지 못했습니다.", finished=time.monotonic())
         receipts.finish(row, {}, False)
 
 
-def _run(row, rec, member_id, level, payload):
+def _registered(rec, member_id):
+    import limb_keys
+    verified = limb_keys.validate(rec.get("key"))
+    if (verified and verified.get("member_id") == member_id and verified.get("approved")
+            and verified["device_id"] == rec["device_id"] and verified.get("web")):
+        return verified
+
+
+def _run(row, rec, member_id, level, payload, previous):
     from member_session import MemberSessionManager
 
     def event(value):
+        if value.get("type") == "task_started" and row["state"] == "cancelled":
+            # 접수와 실제 세션 생성 사이에 취소된 경우에도 첫 도구 호출 전에 멈춘다.
+            MemberSessionManager.instance().close(member_id, row["device"])
         if value.get("type") in ("task_started", "image_read"):
             with receipts.journal(member_id) as db:
                 if value["type"] == "task_started":
@@ -80,7 +98,18 @@ def _run(row, rec, member_id, level, payload):
         if value.get("type") == "tool_start" and row["state"] == "running":
             row["progress"] = str(value.get("name") or "")[:80]
     event.track_receipt = True
+    event.turn_id = row["id"]
+    with TURN_CHANGED:
+        if previous:
+            TURN_CHANGED.wait_for(lambda: previous["finished"] is not None)
+            row["progress"] = ""
+        if row["state"] == "cancelled":
+            row["finished"] = time.monotonic()
+            TURN_CHANGED.notify_all()
+            return
     try:
+        if previous and not _registered(rec, member_id):
+            raise Refused("회원 등록이 바뀌었습니다.")
         message, voice_memory = payload["message"], payload.get("memory")
         images = []
         for file in payload["files"]:
@@ -114,28 +143,25 @@ def _run(row, rec, member_id, level, payload):
         if result.get("input_required") and row["state"] == "completed":
             row["state"] = "waiting_input"
         row.pop("location", None)
-        LOCATION_READY.notify_all()
         row["finished"] = time.monotonic()
+        TURN_CHANGED.notify_all()
         print(f"[회원대화] {rec.get('alias') or rec['device_id']}({rec['device_id']}) 턴 끝 turn={row['id']} "
               f"상태={row['state']} {row['finished'] - row['started']:.1f}초 task={result.get('task_id') or '-'}"
               + (f" 오류={row['error']}" if row["error"] else ""))
 
-        import limb_keys
-        verified = limb_keys.validate(rec.get("key"))
-        allowed = (verified and verified.get("member_id") == member_id and verified.get("approved")
-                   and verified["device_id"] == row["device"] and verified.get("web"))
-        next_item = receipts.finish(row, result, allowed)
+        verified = _registered(rec, member_id)
+        next_item = receipts.finish(row, result, bool(verified))
         if next_item:
             _launch(verified, member_id, level, row["conversation"], *next_item)
 
 
 def _request_location(row, deadline):
     """같은 턴에서는 한 번 측정한다. 다음 턴은 새 권한 상태와 현재 좌표를 받는다."""
-    with LOCATION_READY:
+    with TURN_CHANGED:
         if row["state"] != "running":
             return {"success": False, "error": "위치 요청이 종료됐습니다."}
         job = row.setdefault("location", {"id": uuid.uuid4().hex, "result": None})
-        LOCATION_READY.wait_for(lambda: job["result"] is not None or row["state"] != "running",
+        TURN_CHANGED.wait_for(lambda: job["result"] is not None or row["state"] != "running",
                                 timeout=max(0, min(60, deadline - time.monotonic())))
         if job["result"] is None:
             job["result"] = {"success": False, "error": "회원 기기의 현재 위치를 확인하지 못했습니다. 기준 장소를 물어보세요."}
@@ -143,7 +169,7 @@ def _request_location(row, deadline):
 
 
 def report_location(device, turn_id, request_id, result):
-    with LOCATION_READY:
+    with TURN_CHANGED:
         row = TURNS.get(turn_id)
         if not row or row["device"] != device or row["state"] != "running":
             return False
@@ -151,7 +177,7 @@ def report_location(device, turn_id, request_id, result):
         if not job or job["id"] != request_id or job["result"] is not None:
             return False
         job["result"] = result
-        LOCATION_READY.notify_all()
+        TURN_CHANGED.notify_all()
         return True
 
 
@@ -166,6 +192,7 @@ def state(rec, turn_id="", conversation="", restore=False):
         found["lookup"] = "found"
         if row and row["state"] == "running":
             found["detail"] = row["progress"]
+            found["voice_request"] = row["request"].startswith("voice-") and not found["attachments"]
             job = row.get("location")
             if turn_id and job and job["result"] is None:
                 found["location_request"] = job["id"]
@@ -182,12 +209,19 @@ def cancel(rec, turn_id):
         row = TURNS.get(turn_id)
         if not row or row["device"] != rec["device_id"] or row["state"] != "running":
             return {"cancelled": False}
-        row["state"] = "cancelled"
         with receipts.journal(row["member"]) as db:
-            db.execute("UPDATE talk_receipts SET state='cancelled' WHERE turn=?", (turn_id,))
-        LOCATION_READY.notify_all()
+            receipts.stop_receipt(db, row["device"], row["conversation"], turn_id)
+        _stop(row)
+        return {"cancelled": True}
+
+
+def _stop(row):
+    """LOCK 안에서 세션을 닫는다. 늦은 close가 다음 실행에 닿지 않는다."""
+    import member_player
     from member_session import MemberSessionManager
+    row.update(state="cancelled", stop_requested=True)
+    TURN_CHANGED.notify_all()
     manager = MemberSessionManager._instance
     if manager:
-        manager.close(row["member"], rec["device_id"])
-    return {"cancelled": True}
+        manager.close(row["member"], row["device"])
+    member_player.cancel(row["device"], row["id"])

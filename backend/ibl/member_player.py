@@ -26,10 +26,17 @@ _grants = {}   # token -> {"device", "video_id", "until"}
 def request(device_id: str, command: dict, wait: float = WAIT_SECONDS) -> dict:
     """재생 명령 하나를 그 기기의 대화창에 맡기고 결과를 기다린다. 앞서 맡긴 명령은 새 것으로 바뀐다."""
     job = {"id": uuid.uuid4().hex, "command": dict(command), "taken": None, "result": None, "at": time.monotonic()}
+    import member_runtime
+    state = member_runtime.current() or {}
+    job["turn"] = getattr(state.get("on_event"), "turn_id", "")
     with _cond:
+        if state.get("cancel") and state["cancel"].is_set():
+            return {"success": False, "error_type": "cancelled", "error": "중단된 재생 요청"}
         _jobs[device_id] = job
         _cond.notify_all()
         _cond.wait_for(lambda: job["taken"] is not None or _jobs.get(device_id) is not job, TAKE_SECONDS)
+        if job.get("cancelled"):
+            return {"success": False, "error_type": "cancelled", "error": "중단된 재생 요청"}
         if job["taken"] is None:
             if _jobs.get(device_id) is job:
                 del _jobs[device_id]
@@ -38,21 +45,32 @@ def request(device_id: str, command: dict, wait: float = WAIT_SECONDS) -> dict:
         _cond.wait_for(lambda: job["result"] is not None or _jobs.get(device_id) is not job, max(0.0, wait - TAKE_SECONDS))
         if _jobs.get(device_id) is job:
             del _jobs[device_id]
+        if job.get("cancelled"):
+            return {"success": False, "error_type": "cancelled", "error": "중단된 재생 요청"}
         if job["result"] is None:
             return {"success": False, "error_type": "result_unknown",
                     "error": "대화창이 재생 결과를 아직 알리지 않았습니다. 같은 명령을 되풀이하지 말고 회원에게 소리가 나는지 물어보세요."}
         return job["result"]
 
 
-def take(device_id: str):
+def cancel(device_id, turn):
+    with _cond:
+        job = _jobs.get(device_id)
+        if job and turn and job["turn"] == turn:
+            job["cancelled"] = True
+            del _jobs[device_id]
+            _cond.notify_all()
+
+
+def take(device_id: str, turn_id=None):
     """대화창이 가져갈 명령 — 없으면 None. 한 명령은 한 번만 나간다."""
     with _cond:
         job = _jobs.get(device_id)
-        if not job or job["taken"] is not None:
+        if not job or job["taken"] is not None or (turn_id is not None and job["turn"] and job["turn"] != turn_id):
             return None
         job["taken"] = time.monotonic()
         _cond.notify_all()
-        return {"id": job["id"], **job["command"]}
+        return {**job["command"], "id": job["id"], "turn_id": job["turn"]}
 
 
 def report(device_id: str, job_id: str, result: dict) -> bool:

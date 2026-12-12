@@ -114,3 +114,30 @@ def test_youtube_play_is_only_for_talk_members(monkeypatch):
         result = module.control({"op": "play", "video_id": "V2Mzp7ewg9M"}, {}, lambda c: {"success": True}, None)
     assert result["success"] is False and result["error_type"] == "capability"
     assert not MP._grants
+
+
+@pytest.mark.parametrize("taken", [False, True])
+def test_cancel_wakes_only_matching_playback(tmp_path, taken):
+    from types import SimpleNamespace
+    result = {}
+
+    def run():
+        with MR.turn_scope(tmp_path, 'dev', 'task', threading.Event(), {}) as state:
+            state['on_event'] = SimpleNamespace(turn_id='old')
+            result.update(MP.request('dev', {'action': 'play'}))
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    with MP._cond:
+        assert MP._cond.wait_for(lambda: 'dev' in MP._jobs, 2)
+    MP.cancel('dev', 'other')
+    assert MP.take('dev', 'other') is None
+    if taken:
+        media = MP.take('dev', 'old')
+        assert media['turn_id'] == 'old'
+    MP.cancel('dev', 'old')
+    worker.join(1)
+    assert result['error_type'] == 'cancelled' and not worker.is_alive()
+    assert MP.take('dev') is None
+    if taken:
+        assert not MP.report('dev', media['id'], {'success': True})

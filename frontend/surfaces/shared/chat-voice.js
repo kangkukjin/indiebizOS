@@ -66,7 +66,11 @@ function createChatVoice(request, changed, observer = {}) {
     }
     if (!result.turn_id) throw Error('접수한 요청을 확인하지 못했습니다.');
     watching.set(result.turn_id,id);
-    data(id,'에이전트가 작업을 접수했다. 실행 결과는 아직 없다.');
+    if (extra.replace_turn_id) {
+      watching.delete(extra.replace_turn_id);
+      say(id, result.replaced_turn_id ? '앞 작업에 중단을 요청하고 정정한 요청을 접수했습니다.' :
+        '앞 작업이 끝나 정정한 요청을 새로 접수했습니다.');
+    } else data(id,'에이전트가 작업을 접수했다. 실행 결과는 아직 없다.');
   }
   function enqueue(id, message, memory) {
     queued.push({id, message, memory}); busy();
@@ -76,6 +80,7 @@ function createChatVoice(request, changed, observer = {}) {
     for (const [turn, id] of watching) {
       const status = await request('/voice-state', 'GET', {turn_id:turn,watch:true});
       if (closed) return;
+      if (!watching.has(turn)) continue;
       if (status.state !== 'running') {
         watching.delete(turn);
         tellResult(id, status);
@@ -165,8 +170,14 @@ function createChatVoice(request, changed, observer = {}) {
     const state = await request('/voice-state', 'GET', {});
     const turn = state.state === 'running' ? state.turn_id : '';
     if (closed) return;
-    const decision = await request('/voice-intent','POST',{utterance, context, turn_id:turn});
+    const correction = turn && state.voice_request && newest.some(f => f.text.trim());
+    const decision = await request('/voice-intent','POST',{utterance, context, turn_id:turn,
+      ...(correction ? {voice_correction:true} : {})});
     if (closed) return;
+    if (correction && decision.kind === 'replace') {
+      await submit(id,decision.message,undefined,{replace_turn_id:turn});
+      return;
+    }
     const ref = state.continuity && state.turn_id ? {turn_id:state.turn_id,session_id:state.session_id} : {};
     const after = {...ref, after_turn_id:state.turn_id, revision:state.revision};
     delete after.turn_id;

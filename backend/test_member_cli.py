@@ -105,3 +105,19 @@ def test_member_oneshot_never_reuses_or_populates_owner_cache(monkeypatch, tmp_p
 
 if __name__ == '__main__':
     raise SystemExit(pytest.main([__file__]))
+
+
+@pytest.mark.parametrize('provider_class', [MemberClaudeProvider, MemberCodexProvider])
+def test_silent_member_cli_observes_cancellation_promptly(provider_class, monkeypatch):
+    from cli_lifecycle import CliWatch
+    provider = provider_class(api_key='', model='test', system_prompt='', tools=[])
+    provider._completion_channel = None
+    stopped = threading.Event()
+    monkeypatch.setattr(provider, '_terminate_cli', lambda proc: stopped.set())
+    cancel = threading.Event()
+    watch = CliWatch(provider, SimpleNamespace(poll=lambda: None), cancel.is_set)
+    try:
+        cancel.set()
+        assert stopped.wait(2) and watch.state['cancelled']
+    finally:
+        watch.close()

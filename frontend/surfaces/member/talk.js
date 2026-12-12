@@ -211,6 +211,14 @@ async function recover(id, initial) {
 }
 async function accepted(result, ticket) {
   if (ticket !== epoch) return;
+  if (result.replaced_turn_id) {
+    const old = result.replaced_turn_id;
+    shown.add(old);
+    notes.get(old)?.remove();
+    notes.delete(old);
+    if (playingTurn === old) stopAudio();
+    bubble('note','앞 작업에 중단을 요청하고 정정한 요청을 접수했습니다.');
+  }
   if (result.state === 'queued' || result.state === 'held') {
     bubble('note','후속 요청을 저장했습니다. 현재 작업에는 아직 반영되지 않았습니다.');
     const latest = await call('/m/talk/state',{key:device.key,conversation,observe:true});
@@ -402,7 +410,9 @@ async function follow(turn) {
     try { status = await call('/m/talk/state', {key:device.key, turn_id:turn, conversation}); }
     catch (error) { if (lost(error)) return; continue; }
     if (ticket !== epoch) return;
+    if (shown.has(turn)) return;
     observedTask = {turn,at:Date.now(),status};
+    if (status.state === 'cancelled' && playingTurn === turn) stopAudio();
     void playCommand(status.media);
     void reportLocation(status.location_request);
     waiting(status.pending);
@@ -425,7 +435,7 @@ async function follow(turn) {
    라디오는 방송국 주소를 바로, 유튜브는 허브 중계(/m/talk/play/<열쇠>)를 튼다. 한국 방송은 HLS 라
    기본 재생이 안 되는 브라우저에서만 hls.js 를 그때 불러온다(원격런처와 같은 판). ---- */
 const SILENCE = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
-let hls = null, audioUnlocked = false;
+let hls = null, audioUnlocked = false, playingTurn = '', playback = 0;
 function unlockAudio() {
   // 아이폰은 사람이 누른 순간에 한 번 튼 <audio> 만 나중에 스스로 틀 수 있다 — 첫 손짓에 조용한 소리를 한 번 튼다.
   if (audioUnlocked) return;
@@ -448,20 +458,25 @@ function loadHls() {
   });
 }
 function stopAudio() {
+  playback++;
+  playingTurn = '';
   const a = $('playerAudio');
   if (hls) { try { hls.destroy(); } catch {} hls = null; }
   a.pause(); a.removeAttribute('src'); a.load();
   $('player').hidden = true;
 }
-async function playUrl(raw, name, volume) {
+async function playUrl(raw, name, volume, turn) {
   const a = $('playerAudio'), url = new URL(raw, location.href);
   if (!['http:', 'https:'].includes(url.protocol)) throw Error('스트림 주소 오류');
   stopAudio();
+  playingTurn = turn;
+  const ticket = playback;
   $('playerName').textContent = name || '라디오';
   $('player').hidden = false;
   if (volume !== undefined) a.volume = Math.max(0, Math.min(100, Number(volume))) / 100;
   if (/\.m3u8$/i.test(url.pathname) && !a.canPlayType('application/vnd.apple.mpegurl')) {
     const Hls = await loadHls();
+    if (ticket !== playback) throw Error('중단된 재생 요청');
     if (!Hls?.isSupported()) throw Error('이 브라우저는 이 방송 형식을 틀지 못합니다');
     hls = new Hls();
     hls.loadSource(url.href);
@@ -472,11 +487,12 @@ async function playUrl(raw, name, volume) {
   await Promise.race([a.play(), new Promise((_, reject) => setTimeout(() => reject(Error('스트림 응답 시간 초과')), 20000))]);
 }
 async function playCommand(media) {
-  if (!media?.id) return;
+  if (!media?.id || (media.turn_id && shown.has(media.turn_id))) return;
+  const ticket = playback + (media.action === 'play' ? 1 : 0);
   const a = $('playerAudio');
   let result;
   try {
-    if (media.action === 'play') await playUrl(media.url, media.name, media.volume);
+    if (media.action === 'play') await playUrl(media.url, media.name, media.volume, media.turn_id);
     else if (media.action === 'stop') stopAudio();
     else if (media.action === 'volume') {
       if (!a.currentSrc) throw Error('재생 중인 소리가 없습니다');
@@ -484,7 +500,9 @@ async function playCommand(media) {
     } else if (media.action !== 'status') throw Error('지원하지 않는 재생 동작');
     result = {success:true, playing:!a.paused && !!a.currentSrc};
   } catch (error) {
-    if (error.name === 'NotAllowedError') {
+    if (ticket !== playback) {
+      result = {success:false, error:'중단된 재생 요청'};
+    } else if (error.name === 'NotAllowedError') {
       result = {success:false, error:'브라우저가 자동 재생을 막았습니다 — 대화창 아래 재생기의 ▶ 를 누르면 나옵니다'};
     } else {
       stopAudio();
@@ -649,12 +667,14 @@ async function voiceRequest(path, method, body = {}) {
     if (path === '/voice' || path === '/voice-token') return await call('/m/talk/voice', {key, sdp:body.sdp || '', recent:recent(), ...(modern ? {conversation} : {})});
     // 음성으로 오간 말의 흔적(공용 음성 코드가 보낸다) — 허브 로그에 남는다.
     if (path === '/voice-said') return await call('/m/talk/voice-said', {key, role:body.role, text:body.text});
-    if (path === '/voice-intent') return await call('/m/talk/voice-intent', {key, utterance:body.utterance, context:body.context || '', turn_id:body.turn_id || ''});
-    // 회원 턴은 진행 중 수정을 받지 않는다 — 고친 요청은 지금 작업이 끝나면 이어서 맡긴다.
+    if (path === '/voice-intent') return await call('/m/talk/voice-intent', {key, utterance:body.utterance,
+      context:body.context || '', turn_id:body.turn_id || '', ...(body.voice_correction ? {voice_correction:true} : {})});
+    // 일반 조건 추가는 대기한다. 명확한 음성 정정은 /messages에서 앞 요청과 교체한다.
     if (path === '/steer') return {accepted:false, after_turn:true};
     if (path === '/cancel') return await call('/m/talk/cancel', {key, turn_id:body.turn_id || ''});
     if (path === '/messages') {
       const result = await call('/m/talk/messages', {key, conversation, message:body.message, request_id:body.request_id,
+        ...(body.replace_turn_id ? {replace_turn_id:body.replace_turn_id} : {}),
         ...(body.after_turn_id ? {after_turn_id:body.after_turn_id} : {}), ...(body.memory ? {memory:body.memory} : {})});
       await accepted(result,ticket);
       return result;

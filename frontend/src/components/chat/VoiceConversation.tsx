@@ -13,9 +13,13 @@ export function VoiceConversation({sid, target, onStart}: {sid: string; target: 
   const [notice,setNotice] = useState('');
   const [opening,setOpening] = useState(false);
   useEffect(() => {
-    if (autostart === sid) { autostart = ''; begin(); }
-    else if (sid) void prepareChatVoice(request);
+    // StrictMode가 곧바로 정리하는 첫 effect에서 일회성 시작 요청을 소비하지 않는다.
+    const start = window.setTimeout(() => {
+      if (autostart === sid) { autostart = ''; begin(); }
+      else if (sid) void prepareChatVoice(request);
+    }, 0);
     return () => {
+      window.clearTimeout(start);
       const voice = current.current;
       current.current = null;
       voice?.stop();

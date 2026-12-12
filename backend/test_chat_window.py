@@ -3,7 +3,7 @@ import socket
 import subprocess
 import time
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 from urllib.request import urlopen
 
 import pytest
@@ -125,7 +125,8 @@ def test_chat_scroll_survives_poll_and_new_messages(chat_ui_url, target):
             browser.close()
 
 
-def test_voice_opens_a_fresh_session_in_the_voice_project(chat_ui_url):
+@pytest.mark.parametrize(('provider', 'connect_path'), [('openai', 'voice'), ('gemini', 'voice-token')])
+def test_voice_opens_a_fresh_session_in_the_voice_project(chat_ui_url, provider, connect_path):
     """2026-12-09: 음성대화는 '대화' 프로젝트의 새 세션에서 한다 — 그 세션 창이 열리고 그 세션으로 음성이 시작된다."""
     from playwright.sync_api import sync_playwright, expect
     seen = []
@@ -143,8 +144,10 @@ def test_voice_opens_a_fresh_session_in_the_voice_project(chat_ui_url):
             payload = {'target': 'agent', 'project_id': '대화', 'agent_id': 'agent_001', 'session': room}
         elif path in ('/chat-sessions/sample', '/chat-sessions/room1'):
             payload = {'revision': 1, 'messages': [], 'has_older': False, 'turn': None, 'events': []}
-        elif path == '/chat-sessions/room1/voice-config':
-            payload = {'provider': 'openai'}
+        elif path.endswith('/voice-config'):
+            payload = {'provider': provider}
+        elif path == f'/chat-sessions/room1/{connect_path}' and route.request.method == 'POST':
+            return  # 연결 대기 중인 창을 검사한다. 브라우저를 닫으면 요청도 정리된다.
         elif path == '/switches':
             payload = {'switches': []}
         route.fulfill(status=status, json=payload,
@@ -157,14 +160,22 @@ def test_voice_opens_a_fresh_session_in_the_voice_project(chat_ui_url):
             page = browser.new_page(viewport={'width': 900, 'height': 850})
             page.route('http://127.0.0.1:8765/**', api)
             page.goto(chat_ui_url + '/#/system-ai')
-            page.get_by_role('button', name='음성대화 시작').first.click()
-            # 대화 프로젝트의 새 세션 창이 열리고, 그 세션으로 음성이 시작된다(시험 기기에서는 연결 중에 멈춘다)
+            with page.expect_request(lambda req: req.method == 'POST' and
+                                     urlparse(req.url).path.endswith('/' + connect_path)) as connecting:
+                page.get_by_role('button', name='음성대화 시작').first.click()
+            request = connecting.value
+            assert urlparse(request.url).path == f'/chat-sessions/room1/{connect_path}'
+            target = {'target': 'agent', 'project_id': '대화', 'agent_id': 'agent_001'}
+            assert {key: request.post_data_json[key] for key in target} == target
             dialog = page.locator('.fixed.inset-0')
             expect(dialog.get_by_text('대화에게 메시지를 보내보세요')).to_be_visible(timeout=10000)
             expect(dialog.get_by_role('button', name='연결 취소')).to_be_visible()
-            config = next(q for m, path, q in seen if path == '/chat-sessions/room1/voice-config')
-            assert 'target=agent' in config and 'agent_id=agent_001' in config
-            assert not any(path.startswith('/chat-sessions/sample/voice') for _, path, _ in seen)
+            config = next(q for method, path, q in seen
+                          if method == 'GET' and path == '/chat-sessions/room1/voice-config')
+            assert parse_qs(config) == {key: [value] for key, value in target.items()}
+            # 기존 세션은 모델 설정만 미리 읽을 수 있다. 음성 연결·상태·발화 요청은 새 세션에 속한다.
+            source_voice = {(method, path) for method, path, _ in seen if path.startswith('/chat-sessions/sample/voice')}
+            assert source_voice == {('GET', '/chat-sessions/sample/voice-config')}
             assert dialog.count() == 1
         finally:
             browser.close()

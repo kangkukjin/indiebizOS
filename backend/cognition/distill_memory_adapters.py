@@ -79,7 +79,7 @@ def fit_deep(section, fits):
     return best
 
 
-def apply_deep(job, prepared, candidate, key):
+def apply_deep(job, prepared, candidate, key, *, voice_note=None):
     from memory_evidence import grounded_fact
     ids = candidate.get('user_source_ids')
     if (not isinstance(ids, list) or not ids
@@ -96,6 +96,11 @@ def apply_deep(job, prepared, candidate, key):
     db, tree = memory_modules()
     if db.body_noun_leak(fact['content']):
         return {'status': 'rejected', 'reason': 'body_internal_information'}
+    if voice_note is not None:
+        # Keep the selected verbatim units in source_ref for auditing the voice note.
+        if db.body_noun_leak(voice_note):
+            return {'status': 'rejected', 'reason': 'body_internal_information'}
+        fact['content'] = voice_note
     if candidate.get('category') not in {'사용자선호', '사용자정보', '의사결정', '중요날짜'}:
         return {'status': 'rejected', 'reason': 'invalid_user_memory_category'}
     node = tree.norm_node(candidate.get('node', ''))

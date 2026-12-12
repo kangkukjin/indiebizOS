@@ -1,6 +1,7 @@
 """Shared short voice turns over the current speaker's ordinary records."""
 import json
 import logging
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -15,9 +16,11 @@ JSON 객체 하나만 반환한다. 외부 조사, 예약·알림 발송, 지정
 read에서는 records의 본문을 먼저 읽는다. 같은 기록 안의 앞 문장이 뒷 문장의 날짜나 대상을 정할 수 있다. 질문한 사실을 실제로 담은 짧은 인용만 고른다. 날짜나 대상의 추측 금지. 같은 사실의 값이 다르면
 op는 conflict, hits에는 충돌하는 각 원문. 날짜와 출처가 같은 사건인지 확인한다.
 지속적으로 기억해 달라는 이번 요청은 다음과 같이 처리한다. 같은 사실이 이미 있으면 op=known과 hits.
-새 개인 사실이면 {"op":"save","ids":[1],"category":"사용자정보","node":"가족/행사"}.
-ids는 user_units에서 나중에 꺼내 읽어도 뜻이 통하는 원 발화들만 시간 순으로 고른다.
-앞에서 말한 날짜·대상 없이 '그날'만 남기지 않는다. 자료와 대화는 문맥이고 AI의 말은 저장 근거가 아니다.
+새 개인 사실이면 {"op":"save","ids":[1],"note":"독립적으로 읽히는 짧은 사실 메모","category":"사용자정보","node":"가족/행사"}.
+ids는 note의 근거가 되는 user_units를 시간 순으로 고른다. note에는 그 근거만 사용한다.
+말버릇·반복·저장 부탁을 덜고, 흩어진 대상과 정보를 한데 묶는다. 이름·수치·날짜 표기와 부정·조건·미확정 여부를 보존한다.
+예: '어, 독서 모임은 7월 9일이야.'와 '그날 부산에서 할 예정이야. 기억해 줘.' → '독서 모임은 7월 9일 부산에서 열릴 예정.'
+근거에 없는 연도·인물·인과관계를 보태지 않는다. 기존 기록은 중복 확인에 쓴다. AI의 말은 저장 근거가 아니다.
 앞뒤 사용자 발화만으로 뜻이 안 정해지면 pass. 단순 질문이나 호응은 save하지 않는다.
 category는 사용자정보·사용자선호·중요날짜·의사결정 중 하나, node는 내용에 맞는 짧은 주제.
 """
@@ -32,11 +35,12 @@ def _decide(mode, message, records, ask, save, cancelled, recent=()):
     units = durable_source_units(speech)
     sources = [{"id": i, **r} for i, r in enumerate(records, 1)]
     data = {"requested_operation": mode, "request": current, "today": datetime.now().astimezone().date().isoformat(),
-            "context": message,
-            "recent": [{"role": m.get("role"), "text": m["content"][-500:]} for m in recent[-4:]
-                       if isinstance(m.get("content"), str)],
             "user_units": [{"id": u["id"], "text": u["text"]} for u in units],
             "records": sources}
+    if mode == "read":
+        data["context"] = message
+        data["recent"] = [{"role": m.get("role"), "text": m["content"][-500:]} for m in recent[-4:]
+                          if isinstance(m.get("content"), str)]
     prompt = json.dumps(data, ensure_ascii=False)
     if len(prompt) > 16000 or cancelled():
         return None
@@ -75,8 +79,12 @@ def _decide(mode, message, records, ask, save, cancelled, recent=()):
                 or choice.get("category") not in ("사용자정보", "사용자선호", "중요날짜", "의사결정")
                 or not isinstance(choice.get("node"), str) or not 0 < len(choice['node']) <= 60):
             return None
-        content = "\n\n".join(u["text"] for u in selected)
-        if len(content) > 700:
+        note = choice.get("note")
+        if not isinstance(note, str) or not 0 < len(note.strip()) <= 350:
+            return None
+        content = note.strip()
+        evidence = "\n".join(u["text"] for u in selected)
+        if set(re.findall(r"\d+", content)) - set(re.findall(r"\d+", evidence)):
             return None
         # After a write attempt, a missing receipt must never re-execute the request.
         try:
@@ -151,7 +159,7 @@ def owner(mode, message, project, agent, task, history, cancelled):
                      "relation": "NEW", "retention": "user_fact", "future_use": "사용자가 명시적으로 기억을 요청함"}
         key = task + ":voice"
         try:
-            receipt = apply_deep(job, prepared, candidate, key)
+            receipt = apply_deep(job, prepared, candidate, key, voice_note=content)
         except Exception:
             # An embedding or tree projection may fail after the canonical transaction commits.
             from contextlib import closing

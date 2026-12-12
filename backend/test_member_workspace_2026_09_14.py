@@ -1,11 +1,7 @@
 """회원 작업 공간: 실제 실행 관문, NDJSON 표면, 사적 경로와 공통 앱 격리."""
 import boot_paths
 import json
-import re
-import shutil
-import subprocess
 import threading
-from types import SimpleNamespace
 
 import pytest
 import principal as P
@@ -50,66 +46,6 @@ def test_foreign_spill_cannot_read_owner_or_symlink(tmp_path):
         assert read_ref({'path': str(spill / 'mine')}) == ('LOCAL', None)
 
 
-def test_new_routes_use_member_auth_without_owner_login():
-    from api_launcher_web import is_public_remote_path
-    for path in ['/m/run', '/m/apps']:
-        assert is_public_remote_path('POST', path)
-        assert not is_public_remote_path('DELETE', path)
-
-
-def test_member_stream_carries_local_task_and_events(monkeypatch):
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-    import api_member
-    from member_session import MemberSessionManager
-    seen = []
-    def turn(*args, **kw):
-        seen.append((P.current(), kw['local_task_id'], kw['code']))
-        kw['on_event']({'type': 'text', 'content': 'local progress'})
-        return {'success': True, 'response': 'done'}
-    monkeypatch.setattr(api_member, '_member_of', lambda key: (({'device_id': 'd'}, 'a', 4), None) if key == 'test-key' else (None, {'success': False, 'error': 'invalid'}))
-    monkeypatch.setattr(MemberSessionManager, 'instance', lambda: SimpleNamespace(turn=turn, close=lambda *args: None))
-    app = FastAPI(); app.include_router(api_member.router)
-    with TestClient(app) as client:
-        out = client.post('/m/run', json={'key': 'test-key', 'task_id': 'local-1', 'message': 'test'} )
-        rows = [json.loads(line) for line in out.text.splitlines()]
-        assert [r['type'] for r in rows] == ['event', 'result']
-        assert rows[-1]['result']['success']
-        assert client.post('/m/run', json={'key': 'wrong', 'task_id': 'local-1', 'message': 'test'}).json()['success'] is False
-    assert seen[0][0] == P.member('a', 4, 'd')
-    assert seen[0][1:] == ('local-1', None)
-
-
-def test_catalogue_removes_closed_modes_and_never_loads_owner_apps(monkeypatch, tmp_path):
-    import member_apps
-    import api_launcher_web
-    import runtime_utils
-    monkeypatch.setattr(runtime_utils, 'get_base_path', lambda: str(tmp_path))
-    monkeypatch.setattr(member_apps, 'load_nodes_installed', lambda: {'nodes': {'self': {'actions': {
-        'read': {'description': '파일 읽기', 'app': {'instrument': 'files'}},
-        'config': {'description': '비공개 설정'},
-    }}}})
-    monkeypatch.setattr(member_apps, 'visible', lambda node, name, action: name == 'read')
-    def derive(include_standalone):
-        assert include_standalone is False
-        return {'instruments': [{'id':'files', 'modes':[{'name':'read','action':'[self:read]{path:"$path"}'},{'name':'owner','action':'[self:config]{}'}]}]}
-    monkeypatch.setattr(api_launcher_web, '_derive_instruments', derive)
-    out = member_apps.catalogue()
-    assert [m['name'] for m in out['instruments'][0]['modes']] == ['read']
-    assert out['dictionary'] == [{'id': 'self:read', 'description': '파일 읽기'}]
-
-
-def test_app_frame_scripts_parse_and_have_no_local_credentials():
-    from member_app_frame import frame_html
-    html = frame_html()
-    assert "connect-src 'none'" in html
-    assert 'X-Member-Token' not in html and 'MemberBridge.request' not in html
-    if not shutil.which('node'):
-        pytest.skip('node required')
-    for script in re.findall(r'<script[^>]*>(.*?)</script>', html, re.S):
-        subprocess.run(['node','--check'],input=script,text=True,capture_output=True,check=True)
-
-
 def test_app_executes_real_ibl_without_model_initialization(tmp_path, monkeypatch):
     from member_session import MemberSessionManager, MemberSession
     import member_session, member_bridge, member_profile
@@ -133,7 +69,7 @@ def test_app_executes_real_ibl_without_model_initialization(tmp_path, monkeypatc
 
 
 @pytest.mark.parametrize(("method", "path"), [
-    ("POST", "/m/bootstrap"), ("GET", "/m/desktop/installers"),
+    ("GET", "/m/app"), ("POST", "/m/requests"), ("POST", "/m/desktop/submit"), ("POST", "/m/bootstrap"), ("GET", "/m/desktop/installers"),
     ("GET", "/m/desktop/download"), ("POST", "/m/enroll/exchange"),
     ("POST", "/member-pcs/test/invite"),
 ])
@@ -141,12 +77,11 @@ def test_native_distribution_is_retired(method, path):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from api_launcher_web import is_public_remote_path
-    import api_member
-    import api_member_desktop
+    import api_member_talk
     import api_member_pcs
 
     app = FastAPI()
-    for router in (api_member.router, api_member_desktop.router, api_member_pcs.router):
+    for router in (api_member_talk.router, api_member_pcs.router):
         app.include_router(router)
     with TestClient(app) as client:
         assert client.request(method, path).status_code == 404

@@ -25,4 +25,4 @@ def test_member_link_follows_direct_host(tmp_path, monkeypatch):
     assert card['url'] == ''
     assert card['summary'] == face_config.member_address()['warning']
     config['direct_hosts'] = ['member.example']
-    assert member_card()['url'] == 'https://member.example/m/app'
+    assert member_card()['url'] == 'https://member.example/m/talk'

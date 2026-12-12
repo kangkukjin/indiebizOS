@@ -18,7 +18,7 @@ func configureResidentDetached(c *exec.Cmd) {
 	c.SysProcAttr.HideWindow = true
 	c.SysProcAttr.CreationFlags |= 0x08000000
 }
-func configureResidentProcess(c *exec.Cmd) { configureMemberProcess(c); configureResidentDetached(c) }
+func configureResidentProcess(c *exec.Cmd) { configureCancellableProcess(c); configureResidentDetached(c) }
 
 func residentPowerShell(script string) *exec.Cmd {
 	units := utf16.Encode([]rune(script))

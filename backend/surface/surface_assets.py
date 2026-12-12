@@ -14,9 +14,7 @@ _build_sources = ContextVar('surface_build_sources', default=False)
 _snapshot = ContextVar('surface_snapshot', default=None)
 _cache = {}
 _reads = ContextVar('surface_input_reads', default=None)
-STATIC_INPUTS = ('app_render_core.js', 'member_app_requests.js',
-                 'member_browser_store.js', 'member_browser_files.js',
-                 'member_browser_runtime.js', 'member_browser_boot.js')
+STATIC_INPUTS = ('app_render_core.js',)
 
 
 def asset_sources():

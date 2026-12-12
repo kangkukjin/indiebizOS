@@ -21,7 +21,7 @@ def test_member_pc_management(tmp_path):
     pcs = []
     calls = []
     requests = [dict(id='test', name='회원 폰', device='Android', code='123456', created=1)]
-    address = {'url': 'https://hub.example/m/app', 'warning': ''}
+    address = {'url': 'https://hub.example/m/talk', 'warning': ''}
     try:
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=True)
@@ -38,19 +38,14 @@ def test_member_pc_management(tmp_path):
                     result = {'address': address, 'talk_url': 'https://hub.example/m/talk', 'requests': requests, 'pcs': pcs, 'daily_limit': 40, 'global_daily_limit': 400}
                 elif method == 'POST' and path == '/member-pcs/requests/test/approve':
                     requests.clear()
-                elif method == 'POST' and path == '/member-pcs':
-                    assert 'neighbor_id' not in body
-                    pcs.append({'device_id': 'memberpc-test', 'name': body['name'], 'user_label': body['user_label'],
-                                'note': body['note'], 'enabled': True, 'status': 'pending', 'created_at': 1,
-                                'expires_at': None, 'last_seen': None, 'host': '', 'os': '', 'client': '',
+                    pcs.append({'device_id': 'memberpc-test', 'name': '회원 폰', 'user_label': '',
+                                'note': '', 'enabled': True, 'status': 'pending', 'created_at': 1,
+                                'expires_at': None, 'last_seen': None, 'host': '', 'os': '', 'client': 'talk',
                                 'turns_today': 0, 'tokens_today': 0, 'tokens_total': 0, 'active_tasks': 0, 'daily_limit': 40})
-                    result = {'key': 'synthetic-only-key', 'alias': body['name'], 'device_id': 'memberpc-test', 'address': address}
                 elif method == 'PATCH':
                     pcs[0].update(body)
                     if 'enabled' in body:
                         pcs[0]['status'] = 'offline' if body['enabled'] else 'disabled'
-                elif path.endswith('/key'):
-                    result = {'key': 'synthetic-rotated', 'alias': pcs[0]['name'], 'device_id': 'memberpc-test', 'address': address}
                 elif method == 'DELETE':
                     pcs[0]['status'] = 'revoked'
                 route.fulfill(status=200, content_type='application/json', body=json.dumps(result), headers={'Access-Control-Allow-Origin': '*'})
@@ -63,14 +58,6 @@ def test_member_pc_management(tmp_path):
             expect(page.get_by_label('확인 번호')).to_have_text('123456')
             page.get_by_role('button', name='허락', exact=True).click()
             expect(page.get_by_label('확인 번호')).to_have_count(0)
-            page.get_by_text('키로 접속하는 웹 작업 공간', exact=True).click()
-            page.get_by_role('button', name='웹 작업 공간 키 발급', exact=True).click()
-            page.get_by_label('PC 이름', exact=True).fill('연구실 노트북')
-            page.get_by_label('사용자 표시명 (선택)').fill('연구 담당')
-            page.get_by_label('메모 (선택)').fill('문서와 분석 작업')
-            page.get_by_role('button', name='등록 키 발급').click()
-            expect(page.get_by_label('회원 PC 등록 키')).to_have_value('synthetic-only-key')
-            expect(page.get_by_label('회원 PC 등록 키')).to_have_attribute('type', 'password')
             expect(page.get_by_role('cell', name='연결 대기')).to_be_visible()
             page.get_by_role('button', name='수정', exact=True).click()
             page.get_by_label('PC 이름', exact=True).fill('연구실 PC')
@@ -84,10 +71,6 @@ def test_member_pc_management(tmp_path):
             page.get_by_role('dialog').get_by_role('button', name='확인', exact=True).click()
             expect(page.get_by_role('button', name='사용 재개', exact=True)).to_be_visible()
             page.get_by_role('button', name='사용 재개', exact=True).click()
-            page.get_by_role('button', name='키 재발급', exact=True).click()
-            page.get_by_role('dialog').get_by_role('button', name='확인', exact=True).click()
-            expect(page.get_by_label('회원 PC 등록 키')).to_have_value('synthetic-rotated')
-            page.get_by_label('발급 정보 닫기').click()
             page.screenshot(path=str(tmp_path / 'member-pcs-desktop.png'), full_page=True)
             page.set_viewport_size({'width': 760, 'height': 900})
             expect(page.get_by_role('button', name='수정', exact=True)).to_be_visible()

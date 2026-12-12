@@ -104,9 +104,6 @@ def release(build, *, root=ROOT):
         native = stage / "desktop_native"
         (native / "bin").mkdir(parents=True)
         shutil.copy2(helper / "desktop_native/mac.m", native / "mac.m")
-        # Generate the embedded member shell from its current source, in isolation.
-        run([sys.executable, str(root / "scripts/build_member_shell.py"),
-             "--output", str(stage / "member_app.html")], cwd=root)
         toolchain = {"go": run(["go", "version"], env=env).strip(),
                      "clang": run(["clang", "--version"]).strip(),
                      "sdk": run(["xcrun", "--show-sdk-version"]).strip()}

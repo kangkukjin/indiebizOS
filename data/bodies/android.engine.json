@@ -460,7 +460,6 @@
     "services/media_ops",
     "services/media_sessions",
     "services/media_signaling",
-    "services/member_desktop_requests",
     "services/member_talk",
     "services/model_settings_view",
     "services/multi_chat_manager",
@@ -538,6 +537,7 @@
     "surface/api_ibl",
     "surface/api_launcher_web",
     "surface/api_media",
+    "surface/api_member",
     "surface/api_member_pcs",
     "surface/api_models",
     "surface/api_multi_chat",
@@ -590,14 +590,8 @@
     "surface/launcher_web_app",
     "surface/launcher_web_render",
     "surface/launcher_web_shell",
-    "surface/member_app_actions",
-    "surface/member_app_frame",
-    "surface/member_apps",
-    "surface/member_browser",
     "surface/member_entry",
-    "surface/member_shell",
     "surface/member_talk_page",
-    "surface/member_workspace_ui",
     "surface/part_removal_check",
     "surface/portal_admin",
     "surface/portal_auth",
@@ -620,8 +614,6 @@
     "api_env": "via api_config",
     "api_lecture_workspace": "force_exclude (프로파일 명시)",
     "api_limb": "via member_device_auth",
-    "api_member": "via member_device_auth",
-    "api_member_desktop": "via member_device_auth",
     "api_member_talk": "via member_device_auth",
     "api_nas_hls": "force_exclude (프로파일 명시)",
     "api_records": "via member_device_auth",
@@ -634,7 +626,6 @@
     "ffmpeg_provision": "force_exclude (프로파일 명시)",
     "hls_ladder": "force_exclude (프로파일 명시)",
     "member_device_auth": "top-level import: cryptography",
-    "member_enrollment": "top-level import: cryptography",
     "member_web_enrollment": "top-level import: cryptography",
     "nip17": "top-level import: pynostr",
     "nip44": "top-level import: cryptography",
@@ -650,8 +641,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 639,
-    "engine": 610,
-    "blocklist": 29
+    "total": 630,
+    "engine": 604,
+    "blocklist": 26
   }
 }

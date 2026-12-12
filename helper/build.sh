@@ -13,7 +13,6 @@ esac
 mkdir -p dist
 # Embed signed native capture/input workers for both Mac architectures.
 bash desktop_native/build_mac.sh "$sign_mode"
-python3 ../scripts/build_member_shell.py
 
 echo "▶ windows/amd64"
 GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o dist/indiebiz-helper-win.exe .

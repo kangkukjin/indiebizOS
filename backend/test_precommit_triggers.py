@@ -93,7 +93,7 @@ def test_public_route_gate_runs_for_any_backend_python_file():
     hook = HOOK.read_text(encoding="utf-8")
     block = hook[:hook.index("check_public_routes.py\"; then")]
     regex = TRIGGER.findall(block)[-1]                # 그 검사를 감싼 if 의 발동 조건
-    for path in ("backend/surface/api_member_desktop.py", "backend/base/member_enrollment.py",
+    for path in ("backend/surface/api_member_talk.py", "backend/base/member_web_enrollment.py",
                  "backend/base/limb_keys.py", "scripts/check_public_routes.py"):
         assert re.search(regex, path), path
 

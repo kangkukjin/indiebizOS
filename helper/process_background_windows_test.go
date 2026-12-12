@@ -33,7 +33,7 @@ func TestWindowsBackgroundCommandHasNoConsole(t *testing.T) {
 func TestWindowsBackgroundPreservesProcessConfiguration(t *testing.T) {
 	cmd := backgroundCommandContext(context.Background(), "cmd", "/D", "/S", "/C", `echo "a b"`)
 	cmd.SysProcAttr.CreationFlags |= 0x00000200 // CREATE_NEW_PROCESS_GROUP
-	configureMemberProcess(cmd)
+	configureCancellableProcess(cmd)
 	line := cmd.SysProcAttr.CmdLine
 	configureBackgroundProcess(cmd)
 	if !cmd.SysProcAttr.HideWindow || cmd.SysProcAttr.CreationFlags&0x08000200 != 0x08000200 || line == "" || line != cmd.SysProcAttr.CmdLine || cmd.Cancel == nil {

@@ -65,7 +65,7 @@ def test_issue_list_and_revoke_real_member_key(client, tmp_path):
     assert issued.status_code == 200
     assert issued.headers['cache-control'] == 'no-store'
     key = issued.json()
-    assert key['address']['url'] == 'https://hub.example/m/app'
+    assert key['address']['url'] == 'https://hub.example/m/talk'
     assert key['expires_at'] > time.time()
     assert limb_keys.validate(key['key'])['approved']
     assert api_member._member_of(key['key'])[1] is None
@@ -105,7 +105,7 @@ def test_address_does_not_mistake_cdn_for_member_host(monkeypatch):
     assert admin.member_address()['url'] == ''
     monkeypatch.setattr(face_config, 'load_config', lambda: {
         "public_base": "https://hub.example:9443", "direct_hosts": ["hub.example:9443"]})
-    assert admin.member_address()['url'] == 'https://hub.example:9443/m/app'
+    assert admin.member_address()['url'] == 'https://hub.example:9443/m/talk'
 
 
 def test_one_step_invite_and_failed_issue_rolls_back_new_person(client, monkeypatch):

@@ -13,7 +13,7 @@ import (
 )
 
 func configureResidentDetached(c *exec.Cmd) { c.SysProcAttr = &syscall.SysProcAttr{Setsid: true} }
-func configureResidentProcess(c *exec.Cmd)  { configureMemberProcess(c) }
+func configureResidentProcess(c *exec.Cmd)  { configureCancellableProcess(c) }
 func residentDeleteSelf(path string) error  { return os.Remove(path) }
 
 // Windows-only branches in the shared installer/update state machine.

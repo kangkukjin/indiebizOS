@@ -342,7 +342,7 @@ def test_retry_with_zero_or_all_failures(current, all_failed):
 
 # 업무 교재도 표시된 실행 예제를 같은 컴파일러에 통과시킨다. 설명용 조각은 포함하지 않는다.
 DOMAIN_GUIDES = ('goal', 'trigger', 'sheet', 'ai_words', 'body',
-                 'document_edit', 'member_start', 'web_search')
+                 'document_edit', 'web_search')
 DOMAIN_EXAMPLES = dict(pair for name in DOMAIN_GUIDES for pair in re.findall(
     r'<!-- example:(\w+) -->\s*```ibl\n(.*?)\n```',
     (ROOT / 'data/guides' / (name + '.md')).read_text(), re.S))
@@ -402,13 +402,6 @@ def test_trigger_teaching_passes_real_id_and_preserves_explicit_inputs(domain_ru
     assert '$알림' in created['pipeline']
     assert all(p['trigger_id'] == 'trg_actual' for _, a, p in calls
                if a == 'trigger' and p['op'] in ('detail', 'history', 'update', 'disable'))
-
-
-def test_file_copy_teaching_passes_text_instead_of_document_envelope(domain_runtime):
-    domain_runtime('member_copy')
-    writes = [p for _, a, p in domain_runtime.calls if a == 'write']
-    assert len(writes) == 1
-    assert writes[0]['content'] == '원문 $변수 \"인용\"'
 
 
 def test_pdf_teaching_converts_columns_and_rows_to_sheet_records(domain_runtime):

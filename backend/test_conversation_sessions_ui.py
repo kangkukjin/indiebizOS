@@ -272,21 +272,6 @@ def test_session_workspace_in_browser(tmp_path):
                 expect(page.get_by_text('이 주제의 자료와 분석',exact=True)).to_be_visible()
                 expect(page.get_by_role('complementary',name='대화 세션')).to_have_count(0)
                 expect(page.get_by_role('button',name='새 세션',exact=True)).not_to_be_visible()
-                # Real IndexedDB migration preserves old member records once and keeps members apart.
-                page.add_script_tag(content=(root/'backend/static/member_browser_store.js').read_text())
-                migration=page.evaluate("""async () => {
-                  const store=await MemberBrowserStore.open('session-fixture');
-                  await store.put('conversations','old',{id:'old',user:'기존 질문',assistant:'기존 응답',created:1});
-                  const other=await MemberBrowserStore.open('another-member');
-                  await other.put('conversations','old',{id:'old',user:'다른 회원',created:1});
-                  await store.recover();await store.recover();
-                  const result={task:await store.get('tasks','legacy-conversation'),record:await store.get('conversations','old'),
-                    other:await other.get('conversations','old')};store.db.close();other.db.close();return result;
-                }""")
-                assert [e['value'] for e in migration['task']['events']]==['기존 질문','기존 응답']
-                assert migration['record']['task_id']=='legacy-conversation'
-                assert 'task_id' not in migration['other']
-                assert not errors,errors
             finally: browser.close()
     finally:
         server.terminate()

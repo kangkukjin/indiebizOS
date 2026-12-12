@@ -32,18 +32,11 @@ def render_all():
     from launcher_surface_remote import launcher_html
     from launcher_surface_phone import phone_html
     from launcher_lite import lite_html, lite_display
-    from member_shell import member_html
-    from member_app_frame import frame_html
-    from surface_display import member_display, launcher_display
     from launcher_surface_remote import remote_display
-    pages = dict(remote=launcher_html(), phone=phone_html(), lite=lite_html(),
-                 member=member_html(), browser=member_html(browser=True),
-                 desktop=member_html(desktop=True), frame=frame_html())
+    from surface_display import launcher_display
+    pages = dict(remote=launcher_html(), phone=phone_html(), lite=lite_html())
     displays = {
         'lite': lite_display(),
-        'member': member_display(member_html(display=False), 'member'),
-        'browser': member_display(member_html(browser=True, display=False), 'browser'),
-        'desktop': member_display(member_html(desktop=True, display=False), 'desktop'),
         'remote': remote_display(),
         'phone': launcher_display(phone_html(display=False), 'phone'),
     }

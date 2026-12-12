@@ -127,16 +127,6 @@ func main() {
 	if handled, code := residentMachineCLI(os.Args); handled {
 		os.Exit(code)
 	}
-	if len(os.Args) == 4 && os.Args[1] == "--member-db-backup" {
-		if err := memberDatabaseBackup(os.Args[2], os.Args[3]); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		return
-	}
-	if len(os.Args) == 2 && os.Args[1] == "--member-desktop" {
-		os.Exit(memberDesktopMain())
-	}
 	if len(os.Args) == 4 && os.Args[1] == "--resident-elevated" {
 		os.Exit(residentElevatedMain(os.Args[2], os.Args[3]))
 	}
@@ -196,27 +186,20 @@ func main() {
 		}
 		return
 	}
-	if cfg.Mode != "" && cfg.Mode != "limb" && cfg.Mode != "member" {
+	if cfg.Mode != "" && cfg.Mode != "limb" {
 		fmt.Fprintln(os.Stderr, "잘못된 mode")
 		os.Exit(1)
 	}
-	if cfg.Mode == "member" {
-		if err := startMember(cfg); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-	}
-
 	host := hostLabel()
 	fmt.Printf("indiebiz 손발 — %s 로서 %s 에 붙는 중…\n", cfg.Alias, cfg.Base)
 
 	// USB 더블클릭 직후 네트워크가 잠깐 흔들려도 바로 죽지 않게 — 짧은 재시도.
 	var connErr error
-	for attempt := 1; attempt <= 5 || cfg.Mode == "member"; attempt++ {
+	for attempt := 1; attempt <= 5; attempt++ {
 		if connErr = connect(cfg, host); connErr == nil {
 			break
 		}
-		if attempt < 5 || cfg.Mode == "member" {
+		if attempt < 5 {
 			fmt.Printf("접속 재시도 %d/5: %v\n", attempt, connErr)
 			time.Sleep(3 * time.Second)
 		}
@@ -229,7 +212,7 @@ func main() {
 
 	fmt.Println("붙었습니다. 명령을 기다립니다. (창을 닫으면 손발이 떨어집니다.)")
 	loop(cfg)
-	fmt.Println("허브가 이 손발을 해제했습니다. 회원 모드의 기억은 이 기기에 보존됩니다.")
+	fmt.Println("허브가 이 손발을 해제했습니다.")
 	waitKey()
 }
 
@@ -270,11 +253,6 @@ func connect(cfg *Config, host string) error {
 	// ★환경 프로브를 **접속 때 함께** 올린다 — 허브가 왕복 없이 그 PC 신상을 갖게 해서,
 	// AI 가 낯선 PC 에서 명령 문법·패키지매니저를 추측하다 실패하는 왕복을 없앤다.
 	env := doInfo()
-	if cfg.Desktop {
-		env["client"] = "desktop"
-		env["client_version"] = memberVersion
-		env["protocol"] = 2
-	}
 	body := map[string]interface{}{"key": cfg.Key, "host": host, "env": env, "mode": cfg.Mode}
 	var resp struct {
 		Success  bool   `json:"success"`
@@ -292,7 +270,7 @@ func connect(cfg *Config, host string) error {
 	if !resp.Approved {
 		fmt.Println("아직 승인 대기 중입니다 — 허브에서 이 손발을 승인하면 명령이 시작됩니다.")
 	}
-	setBodySession(resp.Session)
+	sessionID = resp.Session
 	return nil
 }
 
@@ -329,29 +307,11 @@ func loop(cfg *Config) {
 			return
 		}
 		if err != nil {
-			// 네트워크 흔들림 — 회원은 재접속해 허브 재시작 뒤 프레즌스도 다시 세운다.
-			if cfg.Mode == "member" {
-				if cfg.Desktop {
-					memberRuntime.mu.Lock()
-					memberRuntime.transportOnline = false
-					expired := time.Since(memberRuntime.lastContact) > 90*time.Second
-					memberRuntime.mu.Unlock()
-					if expired {
-						memberRuntime.stopLocalWork()
-						_ = connect(cfg, hostLabel())
-					}
-				} else {
-					_ = connect(cfg, hostLabel())
-				}
-			}
 			time.Sleep(backoff)
 			if backoff < 30*time.Second {
 				backoff *= 2
 			}
 			continue
-		}
-		if cfg.Desktop {
-			memberRuntime.contact()
 		}
 		backoff = time.Second
 		if !approved {
@@ -397,7 +357,7 @@ func loop(cfg *Config) {
 var errStale = fmt.Errorf("stale")
 
 func poll(cfg *Config) ([]Job, bool, error) {
-	body := map[string]interface{}{"key": cfg.Key, "wait": pollWait, "session": bodySession()}
+	body := map[string]interface{}{"key": cfg.Key, "wait": pollWait, "session": sessionID}
 	var resp struct {
 		Success  bool  `json:"success"`
 		Approved bool  `json:"approved"`
@@ -434,12 +394,12 @@ func postResult(cfg *Config, jobID string, result map[string]interface{}) error 
 // 실행하는 일을 이 창에 생중계한다(에피소드 로그처럼): AI 가 이 PC 에 뭘 시키는지
 // 헬퍼 창만 보고도 알 수 있게 — ◀ 명령 수신 / └ 결과 상태 / ※ 허브(AI) 서사(note).
 func runJob(j Job) map[string]interface{} {
-	if memberRuntime != nil {
-		return memberRuntime.run(j)
-	}
 	var c Command
 	if err := json.Unmarshal([]byte(j.Code), &c); err != nil {
 		return errResult("bad_command", err.Error())
+	}
+	if c.Member {
+		return errResult("invalid_command", "회원 작업을 손발에서 실행할 수 없습니다.")
 	}
 	c.JobID = j.ID // 진행 중계가 어느 작업인지 허브에 알리려면 필요
 	start := time.Now()
@@ -609,18 +569,12 @@ func postJSON(url string, body interface{}, out interface{}) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if err := signMember(req, b, hubCfg); err != nil {
-		return err
-	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 	limit := int64(maxOutput + 64*1024)
-	if hubCfg != nil && hubCfg.Desktop {
-		limit = 8 * 1024 * 1024
-	}
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(data)))

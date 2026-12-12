@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Copy, ExternalLink, Laptop, Plus, RefreshCw, X } from 'lucide-react';
+import { Copy, ExternalLink, Laptop, RefreshCw, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { openExternalLink } from '../lib/surface-navigation';
 import { MemberModelSettings } from './MemberModelSettings';
@@ -17,7 +17,6 @@ type Address = { url: string; warning: string };
 type EnrollRequest = { id: string; name: string; device: string; code: string; created: number };
 type Overview = { address: Address; pcs: PC[]; requests: EnrollRequest[]; talk_url: string; daily_limit: number | null; global_daily_limit: number | null };
 
-type Issued = { key: string; alias: string; device_id: string; expires_at: number | null; address: Address };
 const statuses: Record<PCStatus, string> = {
   pending: '연결 대기', online: '연결됨', offline: '오프라인', disabled: '사용 중지', expired: '키 만료', revoked: '등록 해제',
 };
@@ -36,12 +35,9 @@ export function MemberPCsView() {
   const [name, setName] = useState('');
   const [userLabel, setUserLabel] = useState('');
   const [note, setNote] = useState('');
-  const [ttl, setTtl] = useState('0');
-  const [issued, setIssued] = useState<Issued | null>(null);
-  const [showKey, setShowKey] = useState(false);
   const [query, setQuery] = useState('');
   const [showRevoked, setShowRevoked] = useState(false);
-  const [confirm, setConfirm] = useState<{ pc: PC; action: 'disable' | 'rotate' | 'revoke' } | null>(null);
+  const [confirm, setConfirm] = useState<{ pc: PC; action: 'disable' | 'revoke' } | null>(null);
   const sequence = useRef(0);
   const load = useCallback(async () => {
     const id = ++sequence.current;
@@ -62,37 +58,23 @@ export function MemberPCsView() {
     finally { setBusy(false); }
   };
   const copy = async (value: string) => { await navigator.clipboard.writeText(value); setMessage('복사했습니다.'); };
-  const edit = (pc?: PC) => {
-    setEditing(pc?.device_id ?? ''); setName(pc?.name ?? ''); setUserLabel(pc?.user_label ?? '');
-    setNote(pc?.note ?? ''); setTtl('0');
+  const edit = (pc: PC) => {
+    setEditing(pc.device_id); setName(pc.name); setUserLabel(pc.user_label); setNote(pc.note);
   };
   const save = async () => {
-    if (editing) {
-      await api.request(`/member-pcs/${encodeURIComponent(editing)}`, {
-        method: 'PATCH', body: JSON.stringify({ name: name.trim(), user_label: userLabel.trim(), note: note.trim() }),
-      });
-      setMessage('PC 등록 정보를 저장했습니다.');
-    } else {
-      const value = await api.request<Issued>('/member-pcs', { method: 'POST',
-        body: JSON.stringify({ name: name.trim(), user_label: userLabel.trim(), note: note.trim(), ttl_days: Number(ttl) }),
-      });
-      setIssued(value); setShowKey(false); setMessage('웹 작업 공간에 사용할 키를 발급했습니다.');
-    }
-    setEditing(null); await load();
+    if (!editing) return;
+    await api.request(`/member-pcs/${encodeURIComponent(editing)}`, {
+      method: 'PATCH', body: JSON.stringify({name: name.trim(), user_label: userLabel.trim(), note: note.trim()}),
+    });
+    setEditing(null); await load(); setMessage('PC 등록 정보를 저장했습니다.');
   };
   const manage = async () => {
     if (!confirm) return;
     const { pc, action } = confirm;
     const path = `/member-pcs/${encodeURIComponent(pc.device_id)}`;
-    if (action === 'rotate') {
-      const value = await api.request<Issued>(`${path}/key`, { method: 'POST' });
-      setIssued(value); setShowKey(false);
-    } else {
-      await api.request(path, action === 'revoke' ? { method: 'DELETE' } : { method: 'PATCH', body: JSON.stringify({ enabled: false }) });
-      if (issued?.device_id === pc.device_id) setIssued(null);
-    }
+    await api.request(path, action === 'revoke' ? { method: 'DELETE' } : { method: 'PATCH', body: JSON.stringify({ enabled: false }) });
     setConfirm(null); await load();
-    setMessage(action === 'rotate' ? '이전 키를 폐기하고 새 키를 발급했습니다.' : action === 'revoke' ? '등록을 해제했습니다. PC의 파일은 삭제하지 않습니다.' : '사용을 중지했습니다. 신규 요청과 명령 전달을 차단했습니다.');
+    setMessage(action === 'revoke' ? '등록을 해제했습니다. PC의 파일은 삭제하지 않습니다.' : '사용을 중지했습니다. 신규 요청과 명령 전달을 차단했습니다.');
   };
   const decide = async (request: EnrollRequest, approve: boolean) => {
     const path = `/member-pcs/requests/${encodeURIComponent(request.id)}`;
@@ -139,33 +121,15 @@ export function MemberPCsView() {
         </div>)}
       </section>}
       <MemberModelSettings />
-      {data && <details className={panel}>
-        <summary className="cursor-pointer text-sm font-medium">키로 접속하는 웹 작업 공간</summary>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          {data.address.url && <><input aria-label="웹 작업 공간 주소" readOnly value={data.address.url} className={`${input} w-full sm:flex-1`} />
-            <button className={button} onClick={() => openExternalLink(data.address.url)}><ExternalLink size={14} />열기</button></>}
-          <button className={button} disabled={busy} onClick={() => edit()}><Plus size={16} />웹 작업 공간 키 발급</button>
-        </div>
-      </details>}
       {editing !== null && <section className={panel}>
-        <div className="mb-4 flex justify-between"><h2 className="font-semibold">{editing ? 'PC 정보 수정' : '웹 작업 공간 키 발급'}</h2>
+        <div className="mb-4 flex justify-between"><h2 className="font-semibold">PC 정보 수정</h2>
           <button aria-label="등록 양식 닫기" disabled={busy} onClick={() => setEditing(null)}><X size={18} /></button></div>
         <form onSubmit={e => { e.preventDefault(); void run(save); }} className="grid gap-4 sm:grid-cols-2">
           <label className="grid gap-1 text-xs">PC 이름<input autoFocus required maxLength={100} className={input} value={name} onChange={e => setName(e.target.value)} placeholder="예: 사무실 노트북" /></label>
           <label className="grid gap-1 text-xs">사용자 표시명 (선택)<input maxLength={100} className={input} value={userLabel} onChange={e => setUserLabel(e.target.value)} placeholder="이웃 명부에 추가되지 않습니다" /></label>
           <label className="grid gap-1 text-xs sm:col-span-2">메모 (선택)<textarea maxLength={1000} className={input} value={note} onChange={e => setNote(e.target.value)} /></label>
-          {!editing && <label className="grid gap-1 text-xs">등록 키 유효기간<select className={input} value={ttl} onChange={e => setTtl(e.target.value)}><option value="0">무기한</option><option value="7">7일</option><option value="30">30일</option><option value="90">90일</option><option value="365">1년</option></select></label>}
-          <div className="flex items-end gap-2"><button className={`${button} !bg-stone-800 !text-white`} disabled={busy || !name.trim()}>{editing ? '변경 저장' : '등록 키 발급'}</button><button type="button" className={button} disabled={busy} onClick={() => setEditing(null)}>취소</button></div>
+          <div className="flex items-end gap-2"><button className={`${button} !bg-stone-800 !text-white`} disabled={busy || !name.trim()}>변경 저장</button><button type="button" className={button} disabled={busy} onClick={() => setEditing(null)}>취소</button></div>
         </form>
-      </section>}
-      {issued && <section className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-5">
-        <div className="flex justify-between"><h2 className="font-semibold">{issued.alias} 연결 준비</h2><button aria-label="발급 정보 닫기" onClick={() => setIssued(null)}><X size={18} /></button></div>
-        <p className="text-sm">이 등록 키는 해당 PC에만 전달하세요. 키를 닫은 뒤에는 다시 볼 수 없으며 재발급할 수 있습니다.</p>
-        <div className="flex flex-wrap gap-2"><input aria-label="회원 PC 등록 키" type={showKey ? 'text' : 'password'} readOnly value={issued.key} className={`${input} w-full sm:flex-1`} />
-          <button className={button} onClick={() => setShowKey(!showKey)}>{showKey ? '숨기기' : '보기'}</button>
-          <button className={button} disabled={busy} onClick={() => void run(() => copy(issued.key))}><Copy size={14} />키 복사</button>
-          <button className={button} disabled={busy || !issued.address.url} onClick={() => void run(() => copy(`회원 PC: ${issued.alias}\n접속 주소: ${issued.address.url}\n등록 키: ${issued.key}\n이 키는 해당 PC에서만 사용하세요.`))}>연결 안내 복사</button>
-        </div>
       </section>}
       <section className={`${panel} space-y-4`}>
         <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">등록 현황</h2>
@@ -184,7 +148,6 @@ export function MemberPCsView() {
                 <button className={button} disabled={busy} onClick={() => edit(pc)}>수정</button>
                 {pc.enabled ? <button className={button} disabled={busy} onClick={() => setConfirm({ pc, action: 'disable' })}>사용 중지</button> :
                   <button className={button} disabled={busy} onClick={() => void run(async () => { await api.request(`/member-pcs/${encodeURIComponent(pc.device_id)}`, { method: 'PATCH', body: JSON.stringify({ enabled: true }) }); await load(); setMessage('사용을 재개했습니다. 회원 PC에서 다시 연결하세요.'); })}>사용 재개</button>}
-                {pc.client !== 'talk' && <button className={button} disabled={busy} onClick={() => setConfirm({ pc, action: 'rotate' })}>키 재발급</button>}
                 <button className={`${button} text-red-700`} disabled={busy} onClick={() => setConfirm({ pc, action: 'revoke' })}>등록 해제</button>
               </div>}</td>
             </tr>)}</tbody></table></div>}
@@ -192,8 +155,8 @@ export function MemberPCsView() {
     </div></main>
     {activity && <MemberPCStatistics key={activity.deviceId} deviceId={activity.deviceId} name={activity.name} onClose={() => setActivity(null)} />}
     {confirm && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"><section role="dialog" aria-modal="true" aria-labelledby="pc-action-title" className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl">
-      <h2 id="pc-action-title" className="font-semibold">{confirm.pc.name} · {confirm.action === 'rotate' ? '키 재발급' : confirm.action === 'revoke' ? '등록 해제' : '사용 중지'}</h2>
-      <p className="text-sm text-stone-600">{confirm.action === 'rotate' ? '이전 키는 더 이상 사용할 수 없습니다. 기존 유효기간 설정으로 새 키를 발급하며 해당 PC에서 다시 연결해야 합니다.' : confirm.action === 'revoke' ? '이 PC의 중앙 서비스 이용을 해제합니다. 다시 쓰려면 새로 등록해야 합니다. PC의 파일과 로컬 기록은 삭제하지 않습니다.' : '새 요청과 명령 전달을 막고 중앙의 진행 작업에 중단을 요청합니다. 다시 허용하면 재연결할 수 있습니다.'}</p>
+      <h2 id="pc-action-title" className="font-semibold">{confirm.pc.name} · {confirm.action === 'revoke' ? '등록 해제' : '사용 중지'}</h2>
+      <p className="text-sm text-stone-600">{confirm.action === 'revoke' ? '이 PC의 중앙 서비스 이용을 해제합니다. 다시 쓰려면 새로 등록해야 합니다. PC의 파일과 로컬 기록은 삭제하지 않습니다.' : '새 요청과 명령 전달을 막고 중앙의 진행 작업에 중단을 요청합니다. 다시 허용하면 재연결할 수 있습니다.'}</p>
       <p className="text-xs text-stone-500">이미 PC에서 시작된 명령의 즉시 종료는 보장하지 않습니다.</p>
       <div className="flex justify-end gap-2"><button className={button} disabled={busy} onClick={() => setConfirm(null)}>취소</button><button className={`${button} !bg-stone-800 !text-white`} disabled={busy} onClick={() => void run(manage)}>확인</button></div>
     </section></div>}

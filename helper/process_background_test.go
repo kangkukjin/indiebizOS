@@ -70,7 +70,6 @@ func TestInternalCommandsUseBackgroundLaunch(t *testing.T) {
 		"screen.go":               {"runCapture"},
 		"media_session_ffmpeg.go": {"mediaListDevices", "mediaEncoders"},
 		"media_install.go":        {"newMediaInstaller"},
-		"member_diagnostics.go":   {"gitDiff"},
 	}
 	for path, names := range functions {
 		file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)

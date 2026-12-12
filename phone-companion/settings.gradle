@@ -13,9 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "PhoneAgent"
-// 기본 빌드는 주인 폰 앱만 구성한다. 기존 회원 설치본의 유지보수 빌드는 별도로 실행한다.
-if (gradle.startParameter.projectProperties.containsKey('memberOnly')) {
-    include ':member'
-} else {
-    include ':app'
-}
+include ':app'

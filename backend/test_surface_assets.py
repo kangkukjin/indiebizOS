@@ -199,10 +199,8 @@ def test_surface_assembly_does_not_import_dynamic_fragments(monkeypatch):
         monkeypatch.setattr(importlib.import_module(name), '__getattr__', reject)
     from launcher_surface_remote import launcher_html, remote_display
     from launcher_surface_phone import phone_html
-    from member_shell import member_html
-    from member_app_frame import frame_html
     with assets.source_build():
-        for render in (launcher_html, phone_html, member_html, frame_html):
+        for render in (launcher_html, phone_html):
             assert '<' in render(display=False)
         assert remote_display()
 

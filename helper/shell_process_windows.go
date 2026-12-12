@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-func configureMemberProcess(cmd *exec.Cmd) {
+func configureCancellableProcess(cmd *exec.Cmd) {
 	configureShellCommand(cmd)
 	configureBackgroundProcess(cmd)
 	cmd.Cancel = func() error {

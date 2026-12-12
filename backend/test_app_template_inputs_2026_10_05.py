@@ -150,34 +150,6 @@ def test_portal_template_allowed_requires_verbatim_template_and_declared_names()
     assert not ok and "허용되지 않는 동작" in why
 
 
-# ── 회원 앱 해소 ────────────────────────────────────────────────────────────
-
-def test_member_resolve_edition2_passes_inputs_without_substitution():
-    from member_app_actions import compile_apps, resolve
-    source = [{"id": "docs", "edition": 2, "inputs": [{"key": "path"}, {"key": "limit", "default": "5"}],
-               "action": '[self:list]{path: $path, limit: $limit}',
-               "view": [{"item_click": {"action": '[self:read]{path: $item.path, note: $item.meta.note}'}}]}]
-    wire, registry = compile_apps(source)
-    assert "[self:" not in __import__("json").dumps(wire)
-    r = resolve(registry, "docs", {"path": "a/b.md", "limit": ""})
-    assert r["edition"] == 2 and r["code"] == '[self:list]{path: $path, limit: $limit}'
-    assert r["inputs"] == {"path": "a/b.md"} and sorted(r["declared_inputs"]) == ["limit", "path"]
-    clicked = resolve(registry, "docs:view:0:item_click", {"_row": {"path": "x.md", "meta.note": "n"}})
-    assert clicked["inputs"]["item"] == {"path": "x.md", "meta": {"note": "n"}} and "item" in clicked["declared_inputs"]
-    with pytest.raises(ValueError):
-        resolve(registry, "docs:view:0:item_click", {"_row": {"owner": "private"}})
-    hostile = resolve(registry, "docs", {"path": '"} >> [self:config]{}'})
-    assert hostile["code"] == '[self:list]{path: $path, limit: $limit}' and hostile["inputs"]["path"].startswith('"}')
-
-
-def test_member_resolve_never_substitutes_and_keeps_input_types():
-    from member_app_actions import compile_apps, resolve
-    _, registry = compile_apps([{"id": "t", "edition": 2, "action": '[sense:search]{query: $query, limit: $limit}'}])
-    r = resolve(registry, "t", {"query": '1} >> [self:config]{}', "limit": 3})
-    assert r["code"] == '[sense:search]{query: $query, limit: $limit}' and r["edition"] == 2
-    assert r["inputs"] == {"query": '1} >> [self:config]{}', "limit": 3}
-
-
 # ── 앱 매니페스트: 잠든 패키지의 앱은 표면에서 빠진다 ───────────────────────────
 
 def test_manifest_hides_apps_of_sleeping_packages(monkeypatch):

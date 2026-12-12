@@ -102,7 +102,7 @@ def overview():
     import member_web_enrollment
     address = member_address()
     return {"address": address, "pcs": rows, "requests": member_web_enrollment.pending(),
-            "talk_url": address["url"][:-len("/m/app")] + "/m/talk" if address["url"].endswith("/m/app") else "",
+            "talk_url": address["url"],
             "daily_limit": policy["daily_turns"], "global_daily_limit": policy["global_daily_turns"]}
 
 

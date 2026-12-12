@@ -164,31 +164,6 @@ def test_clarification_releases_worker_and_resumes_only_same_conversation(tmp_pa
     assert seen[2][1] == []
 
 
-def test_new_http_contract_resolves_action_and_rejects_attachment_corruption(monkeypatch):
-    import api_member
-    import member_apps
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-    from member_session import MemberSessionManager
-    calls = []
-    manager = SimpleNamespace(turn=lambda *a, **kw: calls.append((a, kw)) or {'success': True, 'response': 'done'}, close=lambda *a: None)
-    monkeypatch.setattr(MemberSessionManager, 'instance', lambda: manager)
-    monkeypatch.setattr(api_member, '_member_of', lambda key: (({'device_id': 'd', 'session': 'generation'}, 'a', 4), None) if key == 'qa-key' else (None, {'success': False}))
-    monkeypatch.setattr(member_apps, 'resolve_request', lambda action, args: {'message': 'resolved by server', 'code': '[self:list]{path:"."}'})
-    app = FastAPI(); app.include_router(api_member.router)
-    with TestClient(app) as client:
-        body = {'key': 'qa-key', 'request_id': 'http-1', 'task_id': 'conversation', 'message': '', 'action_id': 'files:list', 'args': {}}
-        result = client.post('/m/requests', json=body)
-        rows = [json.loads(row) for row in result.text.splitlines()]
-        assert rows[0]['event']['type'] == 'accepted'
-        assert rows[-1]['result']['success']
-        assert calls[0][0][-1] == 'resolved by server'
-        assert calls[0][1]['client_context']['request_id'] == 'http-1'
-        assert client.post('/m/requests', json={**body, 'key': 'invalid'}).json()['success'] is False
-        assert client.post('/m/requests', json={**body, 'body_session': 'old'}).json()['error'] == 'stale_browser_session'
-        assert client.post('/m/requests', json={**body, 'attachments': [{'id': 'a', 'text': 'tampered', 'sha256': 'bad'}]}).json()['error'] == 'attachment_integrity'
-
-
 def test_old_browser_poll_cannot_consume_new_generation_job():
     import phone_jobs
     device = 'qa-client-generation-test'

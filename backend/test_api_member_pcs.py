@@ -40,7 +40,7 @@ def client(tmp_path, monkeypatch):
         is_external_request=lambda request: request.headers.get("x-test-external") == "yes",
         verify_session=lambda request: request.headers.get("x-test-owner") == "yes"))
     app = FastAPI()
-    for router in (api_member_pcs.router, api_member.router, api_limb.router):
+    for router in (api_member_pcs.router, api_limb.router):
         app.include_router(router)
     with TestClient(app) as c:
         yield c

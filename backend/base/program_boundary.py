@@ -37,7 +37,7 @@ CORE_MODULES = {
     'install_approvals': 'installation authority',
     'body_trust': 'body authority',
     'member_device_auth': 'device authority',
-    'member_enrollment': 'member identity',
+    'member_web_enrollment': 'member identity',
     'portal_auth': 'portal authority',
     'auth_manager': 'authentication authority',
     'task_cancellation': 'cancellation authority',

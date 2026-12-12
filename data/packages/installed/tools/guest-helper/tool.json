@@ -257,7 +257,7 @@
           },
           "neighbor_id": {
             "type": "integer",
-            "description": "기존 회원(이웃)에 이 손발을 결합 (op=issue — 외부 서비스 앱 회원 열쇠. 새 이웃을 만들지 않고 그 이웃의 body 연락처로 추가, 레벨은 그 사람 것을 상속)"
+            "description": "구형 회원 USB 발급 인자. 지정하면 발급을 거절한다. 회원 등록은 /m/talk에서 한다."
           },
           "target": {
             "type": "string",

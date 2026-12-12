@@ -39,9 +39,7 @@ def fake_release(release_module, monkeypatch, tmp_path):
 
     def run(args, **kwargs):
         calls.append(args)
-        if args[0] == module.sys.executable:
-            Path(args[-1]).write_text("generated member shell")
-        elif args[:2] == ["go", "build"]:
+        if args[:2] == ["go", "build"]:
             stage = kwargs["cwd"]
             Path(args[args.index("-o") + 1]).write_bytes(b"helper:" + (stage / "indiebiz-screen").read_bytes())
         elif args[0] == "clang" and "-o" in args:

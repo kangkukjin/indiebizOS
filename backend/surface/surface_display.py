@@ -23,21 +23,9 @@ def describe(html, surface, display, shared, *, rendered_code=None, raw_html=Non
     result = dict(format='indiebiz-display-1', surface=surface, state=1,
                   host=_digest(host + read_asset(kernel)),
                   code=rendered_code or code, names=names, styles=styles, template=template)
-    if surface == 'frame':
-        result['host'] = _digest(result['host'] + read_asset('member/frame-display-bridge.js'))
     result['messages'] = messages or {}
     result['requiredIds'] = sorted(set(re.findall(r"(?:getElementById|\$)\(['\"]([^'\"]+)['\"]\)", host)))
     result['version'] = _digest(json.dumps(result, sort_keys=True, ensure_ascii=False))
-    return result
-
-
-def member_display(html, surface):
-    from launcher_render_core import load_conversation_js
-    from member_app_frame import frame_display
-    result = describe(html, surface, read_asset('member/display.js'), load_conversation_js())
-    result['frame'] = frame_display()
-    result['host'] = _digest(result['host'] + result['frame']['host'])
-    result['version'] = _digest(json.dumps({k:v for k,v in result.items() if k != 'version'}, sort_keys=True, ensure_ascii=False))
     return result
 
 
@@ -49,9 +37,6 @@ def launcher_display(html, surface, *, raw_html=None, rendered_code=None, messag
 
 def display_bootstrap(descriptor, poll=None):
     value = json.dumps(descriptor, ensure_ascii=False).replace('<', '\\u003c')
-    if descriptor['surface'] in ('member', 'browser', 'desktop'):
-        refresh = 'function(){ getConversation().arrange(document.getElementById("taskSessionMenu"),{older:"taskOlder",history:"taskHistoryOpen",new:"newTask",dictionary:"memberDictionaryOpen"}); renderMemberDictionary();renderMemberFiles(memberFileDisplay); }'
-    else:
-        refresh = 'function(){getConversation().arrange(document.getElementById("apSessions"),{older:"apSessionOlder",history:"apHistory",new:"apSessionNew",dictionary:"apDictionary"});if(apSessionContext){apSessionContext.listSignature="";apRenderSessionList();}}'
+    refresh = 'function(){getConversation().arrange(document.getElementById("apSessions"),{older:"apSessionOlder",history:"apHistory",new:"apSessionNew",dictionary:"apDictionary"});if(apSessionContext){apSessionContext.listSignature="";apRenderSessionList();}}'
     return (read_asset('shared/display-host.js') + '\nIndieDisplay.start(' + value + ', ' + refresh + ');\n'
             + ('IndieDisplay.watch(' + json.dumps(poll) + ');\n' if poll else ''))

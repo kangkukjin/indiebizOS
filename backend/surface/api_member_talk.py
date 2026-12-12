@@ -17,6 +17,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+import api_member
 from member_device_auth import MemberRoute, request_message
 
 router = APIRouter(route_class=MemberRoute)
@@ -38,11 +39,12 @@ class Keyed(BaseModel):
 
 def _member(key):
     """회원 열쇠 → (rec, member_id, level). 서명은 MemberRoute 가 이미 확인했다."""
-    from api_member import _member_of, _principal_for
-    ident, error = _member_of(key)
+    ident, error = api_member._member_of(key)
     if error:
         raise HTTPException(401, error.get("message") or "등록이 해제되었거나 만료되었습니다.")
-    if _principal_for(*ident) is None:
+    if not ident[0].get("web"):
+        raise HTTPException(403, "이 브라우저에서 회원 등록을 요청해 주세요.")
+    if api_member._principal_for(*ident) is None:
         raise HTTPException(403, "회원 신원을 확인하지 못했습니다.")
     return ident
 

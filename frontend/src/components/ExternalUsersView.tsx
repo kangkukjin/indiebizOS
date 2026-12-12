@@ -18,7 +18,6 @@ type Overview = {
   address: Address; people: Person[]; keys: MemberKey[];
   daily_turns: number | null; global_daily_turns: number | null; notice: string;
 };
-type Invitation = { key: string; name: string; alias: string; address: Address };
 const button = 'inline-flex items-center justify-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm hover:bg-stone-50 disabled:opacity-40';
 const input = 'rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm min-w-0';
 const panel = 'rounded-xl border border-stone-200 bg-white p-5 space-y-4';
@@ -37,12 +36,6 @@ export function ExternalUsersView() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const [personId, setPersonId] = useState('');
-  const [name, setName] = useState('');
-  const [alias, setAlias] = useState('');
-  const [ttl, setTtl] = useState('0');
-  const [invitation, setInvitation] = useState<Invitation | null>(null);
-  const [showKey, setShowKey] = useState(false);
   const [revokeId, setRevokeId] = useState('');
   const [showInactive, setShowInactive] = useState(false);
 
@@ -72,14 +65,6 @@ export function ExternalUsersView() {
     await navigator.clipboard.writeText(value);
     setMessage('복사했습니다.');
   };
-  const issue = async () => {
-    setInvitation(null); setShowKey(false);
-    const result = await api.request<Invitation>('/external-users/invite', {
-      method: 'POST', body: JSON.stringify({ ...(personId ? { neighbor_id: Number(personId) } : { name: name.trim() }), alias, ttl_days: Number(ttl) }),
-    });
-    setInvitation(result);
-    await load();
-  };
   const rows = data?.keys.filter(row => showInactive || (!row.revoked && !row.expired)) || [];
 
   return <ToolWindowFrame title="외부사용자 관리" icon={<Users size={21} className="text-stone-600" />}
@@ -90,37 +75,14 @@ export function ExternalUsersView() {
         {message && <div role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{message}</div>}
         {!data ? <p className="py-8 text-center text-sm">{error ? '새로고침으로 다시 불러올 수 있습니다.' : '관리 정보를 불러오는 중…'}</p> : <>
           <section className={panel}>
-            <div><h2 className="font-semibold text-lg">외부사용자 작업 공간</h2>
-              <p className="mt-1 text-sm text-stone-500">이 주소와 초대 키를 받은 사람은 브라우저에서 작업 공간을 엽니다.</p></div>
+            <div><h2 className="font-semibold text-lg">회원 대화창</h2>
+              <p className="mt-1 text-sm text-stone-500">회원이 주소를 열고 등록을 요청하면 회원 PC 관리에서 승인합니다.</p></div>
             {data.address.url ? <div className="flex flex-wrap items-center gap-2">
               <input aria-label="외부사용자 페이지 주소" readOnly value={data.address.url} className={`${input} w-full sm:flex-1`} />
               <button className={button} disabled={busy} onClick={() => void run(() => copy(data.address.url))}><Copy size={14} />주소 복사</button>
               <button className={button} onClick={() => openExternalLink(data.address.url)}><ExternalLink size={14} />페이지 열기</button>
             </div> : <p className="text-sm text-amber-800">{data.address.warning}</p>}
-            <button className="text-sm underline underline-offset-4" onClick={() => openExternalLink(`${BACKEND_ORIGIN}/m/app`)}>이 기기에서 페이지 확인</button>
-          </section>
-
-          <section className={panel}>
-            <div><h2 className="font-semibold">사용자 초대</h2><p className="mt-1 text-sm text-stone-500">이름을 입력하고 키를 발급하면 바로 초대할 수 있습니다. 기능별 허가는 필요하지 않습니다.</p></div>
-            <form className="flex flex-wrap items-end gap-3" onSubmit={e => { e.preventDefault(); void run(issue); }}>
-              <label className="grid w-full sm:flex-1 gap-1 text-xs">사용자<select className={input} value={personId} onChange={e => setPersonId(e.target.value)}>
-                <option value="">새 사용자 초대</option>{data.people.map(p => <option key={p.id} value={p.id}>{p.name} · #{p.id}</option>)}
-              </select></label>
-              {!personId && <label className="grid w-full sm:flex-1 gap-1 text-xs">이름<input className={input} required maxLength={100} value={name} onChange={e => setName(e.target.value)} placeholder="초대할 사람의 이름" /></label>}
-              <label className="grid w-full sm:flex-1 gap-1 text-xs">키 이름 (선택)<input className={input} value={alias} maxLength={100} placeholder="예: 민수 노트북" onChange={e => setAlias(e.target.value)} /></label>
-              <label className="grid gap-1 text-xs">유효기간<select className={input} value={ttl} onChange={e => setTtl(e.target.value)}><option value="0">무기한</option><option value="7">7일</option><option value="30">30일</option><option value="90">90일</option><option value="365">1년</option></select></label>
-              <button className={`${button} !bg-stone-800 !text-white`} disabled={busy || (!personId && !name.trim())}>초대 키 발급</button>
-            </form>
-            {invitation && <div className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4">
-              <p className="font-medium">{invitation.name} · {invitation.alias} 키 발급 완료</p>
-              <p className="text-xs">키는 이 화면에서만 다시 볼 수 있습니다. 주소와 키를 복사해 보관하세요.</p>
-              <div className="flex flex-wrap gap-2"><input aria-label="발급된 초대 키" readOnly type={showKey ? 'text' : 'password'} value={invitation.key} className={`${input} w-full sm:flex-1`} />
-                <button className={button} onClick={() => setShowKey(!showKey)}>{showKey ? '키 숨기기' : '키 보기'}</button>
-                <button className={button} disabled={busy} onClick={() => void run(() => copy(invitation.key))}>키 복사</button>
-                <button className={button} disabled={busy || !invitation.address.url} onClick={() => void run(() => copy(`작업 공간: ${invitation.address.url}\n초대 키: ${invitation.key}\n브라우저에서 주소를 열고 초대 키를 입력하세요.`))}>초대 안내 복사</button>
-                <button className={button} onClick={() => setInvitation(null)}>닫기</button>
-              </div>
-            </div>}
+            <button className="text-sm underline underline-offset-4" onClick={() => openExternalLink(`${BACKEND_ORIGIN}/m/talk`)}>이 기기에서 페이지 확인</button>
           </section>
 
           <section className={panel}>
@@ -136,7 +98,7 @@ export function ExternalUsersView() {
                 <td className="py-3">{!row.revoked && (revokeId === row.device_id ? <div className="flex flex-wrap gap-2">
                   <button className={`${button} text-red-700`} disabled={busy} onClick={() => void run(async () => {
                     await api.request(`/external-users/keys/${encodeURIComponent(row.device_id)}`, { method: 'DELETE' });
-                    setRevokeId(''); setInvitation(null); await load(); setMessage('키를 폐기했습니다. 이 키로는 더 이상 접속할 수 없습니다.');
+                    setRevokeId(''); await load(); setMessage('키를 폐기했습니다. 이 키로는 더 이상 접속할 수 없습니다.');
                   })}>폐기 확인</button><button className={button} disabled={busy} onClick={() => setRevokeId('')}>취소</button>
                 </div> : <button className={button} disabled={busy} onClick={() => setRevokeId(row.device_id)}>키 폐기</button>)}</td>
               </tr>)}</tbody>

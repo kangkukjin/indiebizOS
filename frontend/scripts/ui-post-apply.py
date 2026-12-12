@@ -14,7 +14,7 @@ FILES = [
     'frontend/src/components/GenericInstrument.tsx',
     'frontend/src/components/VocabularyView.tsx',
     'frontend/src/components/chat/ActionGrimoire.tsx',
-    'data/bodies/android.engine.json', 'helper/member_app.html',
+    'data/bodies/android.engine.json',
     'frontend/i18n/README.md', 'frontend/i18n/catalog.json',
     'frontend/i18n/remote.json', 'frontend/i18n/runtime.mjs',
     'frontend/i18n/translations.json',
@@ -56,8 +56,6 @@ def main():
     os.environ.setdefault('INDIEBIZ_BASE_PATH', str(ROOT))
     os.environ.setdefault('INDIEBIZ_PYTHON', sys.executable)
     frontend = ROOT / 'frontend'
-    run(sys.executable, 'scripts/build_member_shell.py')
-    run(sys.executable, 'scripts/build_member_shell.py', '--check')
     run(sys.executable, 'scripts/build_body_bundle.py', 'android')
     run(sys.executable, 'scripts/build_body_bundle.py', 'android', '--check')
     run('npm', 'run', 'build', cwd=frontend)

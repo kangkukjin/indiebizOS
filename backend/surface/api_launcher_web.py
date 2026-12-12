@@ -645,11 +645,6 @@ def is_public_remote_path(method: str, path: str) -> bool:
     # 미디어 콘텐츠 전달(/media/content/<ref>) — 세션 grant 토큰 자체 인증(media_sessions.content_file). 장치가 원격에서 받는다.
     if method == "GET" and path.startswith("/media/content/"):
         return True
-    # 외부 서비스 앱 회원 표면(/m/*) — 회원 열쇠(limb key) 자체 인증. 주체는 라우트가 세운다(principal.authenticate).
-    if (method, path) in {("POST", "/m/chat"), ("POST", "/m/session/close"),
-                           ("POST", "/m/profile"), ("GET", "/m/app"),
-                           ("POST", "/m/desktop/submit"), ("POST", "/m/desktop/status"), ("POST", "/m/desktop/cancel"), ("POST", "/m/run"), ("POST", "/m/requests"), ("POST", "/m/receipts"), ("POST", "/m/apps")}:
-        return True
     # 회원 대화창(/m/talk) — 화면과 등록 요청은 공개, 나머지는 회원 열쇠 + 등록한 기기의 서명(MemberRoute).
     if (method, path) in {("GET", "/m/talk"), ("POST", "/m/talk/enroll"), ("POST", "/m/talk/enroll/status"),
                            ("POST", "/m/talk/hello"), ("POST", "/m/talk/messages"), ("POST", "/m/talk/state"),

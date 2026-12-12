@@ -39,7 +39,7 @@ class MemberCodexProvider(MemberCliScope, CodexProvider):
             model = {k: v for k, v in entry.items() if k in _MODEL_FIELDS}
         except (OSError, ValueError, KeyError, TypeError, StopIteration) as exc:
             # 알 수 없는 모델의 native 기본값으로 되돌아가지 않는다.
-            raise RuntimeError('중앙 Codex의 모델 목록을 갱신하고 회원 모델을 다시 선택하세요.') from exc
+            raise RuntimeError('중앙 PC에서 Codex 모델 목록을 갱신하고 현재 기어의 모델 설정을 확인하세요.') from exc
         model.update(
             base_instructions='회원 요청을 처리하세요. 실행은 제공된 회원 MCP 도구만 사용하세요.',
             apply_patch_tool_type=None, tool_mode='direct', multi_agent_version=None,

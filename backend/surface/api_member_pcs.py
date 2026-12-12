@@ -101,7 +101,7 @@ def overview():
                      "active_tasks": active, "daily_limit": policy["daily_turns"]})
     import member_web_enrollment
     address = member_address()
-    return {"address": address, "pcs": rows, "requests": member_web_enrollment.pending(),
+    return {"address": address, "model_gear": get_member_gear(), "pcs": rows, "requests": member_web_enrollment.pending(),
             "talk_url": address["url"],
             "daily_limit": policy["daily_turns"], "global_daily_limit": policy["global_daily_turns"]}
 
@@ -204,27 +204,6 @@ def get_models():
                            for tier, config in settings.load()['models'].items()}}
 
 
-@router.put("/models")
-def put_models(body: dict):
-    import member_model_settings as settings
-    import model_resolver as M
-    from api_config_tiers import _MODEL_PROVIDERS
-    models = body.get('models')
-    if not isinstance(models, dict) or set(models) != set(M.TIERS):
-        raise HTTPException(400, '경량·중급·고급 모델 설정이 필요합니다')
-    for config in models.values():
-        if not isinstance(config, dict) or config.get('provider') not in _MODEL_PROVIDERS:
-            raise HTTPException(400, '지원하는 AI 제공자를 선택하세요')
-        if not isinstance(config.get('model'), str) or not config['model'].strip():
-            raise HTTPException(400, '모델 이름을 입력하세요')
-    with settings.scope(), settings.lock:
-        value = settings.load()
-        value['models'] = {tier: M.merge_model_config(config, value['models'][tier], M.default_model_config(tier))
-                           for tier, config in models.items()}
-        settings.save(value)
-        return get_models()
-
-
 @router.get("/model-gear")
 def get_member_gear():
     import member_model_settings as settings
@@ -232,38 +211,13 @@ def get_member_gear():
         return _member_gear()
 
 
+# 이전 관리창에서 저장을 눌러도 중앙 PC 설정이나 공통 인증을 덮어쓰지 않는다.
+@router.put("/models")
 @router.put("/model-gear")
-def put_member_gear(body: dict):
-    import member_model_settings as settings
-    import model_resolver as M
-    with settings.scope(), settings.lock:
-        if not M.set_gear(body.get('gear')):
-            raise HTTPException(400, '알 수 없는 기어입니다')
-        return _member_gear()
-
-
 @router.put("/model-gear/presets")
-def put_member_presets(body: dict):
-    import member_model_settings as settings
-    import model_resolver as M
-    with settings.scope(), settings.lock:
-        presets = body.get('presets')
-        if not isinstance(presets, dict) or any(set(v) != set(M.AXES) for v in presets.values() if isinstance(v, dict)):
-            raise HTTPException(400, '각 기어의 네 가지 축을 모두 지정하세요')
-        if not M.set_presets(presets):
-            raise HTTPException(400, '올바른 기어 프리셋을 입력하세요')
-        return _member_gear()
-
-
 @router.put("/model-gear/consciousness")
-def put_member_consciousness(body: dict):
-    import member_model_settings as settings
-    import model_resolver as M
-    if not isinstance(body.get('enabled'), bool):
-        raise HTTPException(400, 'enabled는 참 또는 거짓이어야 합니다')
-    with settings.scope(), settings.lock:
-        M.set_consciousness(body['enabled'])
-        return _member_gear()
+def member_models_read_only():
+    raise HTTPException(409, "회원은 중앙 PC의 모델과 기어를 따릅니다. 중앙 PC에서 변경해 주세요.")
 
 
 @router.get("/{device_id}/statistics")

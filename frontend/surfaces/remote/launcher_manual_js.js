@@ -244,7 +244,8 @@ async function jAnalyze(id){
 /* 조종실 정보는 데스크톱과 같은 API의 관측값을 읽는다. 세션/표면이 보일 때만 폴링한다. */
 let cpTimer=null, cpTick=0;
 const cpGenerations={}, cpInFlight=new Set();
-const cpTargets={status:'cpStatusBody',limbs:'cpLimbsBody'};
+const cpTargets={status:'cpStatusBody',limbs:'cpLimbsBody',members:'cpMembersBody'};
+let cpMemberBusy=false;
 function cpVisible(){
   return !document.hidden && document.getElementById('app')?.classList.contains('on') &&
     document.getElementById('p-manual')?.classList.contains('on');
@@ -259,9 +260,46 @@ async function cpRequest(path,options){
 async function cpRead(kind){
   if(kind==='status') return cpRequest('/world-pulse/dashboard');
   if(kind==='limbs') return cpRequest('/remote-pcs');
+  if(kind==='members') return cpRequest('/member-pcs/requests/pending',{method:'POST'});
+}
+function cpMemberCount(count){
+  document.getElementById('cpMemberCount').textContent=String(count);
+  document.getElementById('cpMembers').classList.toggle('has-requests',count>0);
+}
+async function cpDecideMember(button,approve){
+  if(cpMemberBusy || !cpVisible()) return;
+  const row=button.closest('[data-request]');
+  const code=row.querySelector('.cp-member-code').textContent;
+  const name=row.querySelector('bdi').textContent;
+  if(!confirm(button.textContent+' · '+code+'\n'+name)) return;
+  const path='/member-pcs/requests/'+encodeURIComponent(row.dataset.request);
+  const message=document.getElementById('cpMemberMessage');
+  cpMemberBusy=true;
+  // 결정 전 시작된 조회가 처리 중인 버튼이나 처리 결과를 덮어쓰지 않게 한다.
+  const generation=++cpGenerations.members;
+  cpInFlight.delete('members');
+  document.querySelectorAll('#cpMembers button').forEach(b=>b.disabled=true);
+  message.classList.remove('cp-error');
+  message.textContent='처리 중…';
+  try{
+    if(approve) await cpRequest(path+'/approve',{method:'POST',body:'{}'});
+    else await cpRequest(path,{method:'DELETE'});
+    if(generation!==cpGenerations.members) return;
+    if(approve) message.textContent='회원 기기 등록을 허락했습니다.';
+    else message.textContent='회원 기기 등록을 거절했습니다.';
+  }catch(e){
+    if(generation!==cpGenerations.members) return;
+    message.classList.add('cp-error');
+    message.textContent=e.message;
+  }finally{
+    cpMemberBusy=false;
+    document.getElementById('cpMemberReload').disabled=false;
+    await cpLoad('members');
+  }
 }
 async function cpLoad(kind,background=false){
   if(!cpVisible()) return;
+  if(kind==='members' && (cpMemberBusy || document.getElementById('cpMembers')?.hidden!==false)) return;
   if(background&&cpInFlight.has(kind)) return;
   const box=document.getElementById(cpTargets[kind]); if(!box) return;
   const generation=(cpGenerations[kind]||0)+1; cpGenerations[kind]=generation;
@@ -271,12 +309,14 @@ async function cpLoad(kind,background=false){
     const data=await cpRead(kind);
     if(generation!==cpGenerations[kind]||!cpVisible()) return;
     box.innerHTML=cpRender(kind,data);
+    if(kind==='members') cpMemberCount(data.requests.length);
     if(kind==='status') document.getElementById('cpHealthSummary').textContent=cpHealthLabel(data.ibl_health||{});
   }catch(e){
     if(generation!==cpGenerations[kind]||!cpVisible()) return;
     box.innerHTML='<p role="alert" class="cp-error">불러오지 못했습니다 — '+esc(e.message)+'</p>'+
       '<button class="btn2" data-kind="'+kind+'" onclick="cpLoad(this.dataset.kind)">다시 시도</button>';
     if(kind==='status') document.getElementById('cpHealthSummary').textContent='조회 실패';
+    if(kind==='members') cpMemberCount('!');
   }finally{ if(generation===cpGenerations[kind]) cpInFlight.delete(kind); }
 }
 function cpToggle(kind,open){ if(open) cpLoad(kind); }
@@ -286,9 +326,13 @@ function cpSync(){
     // 화면을 떠난 뒤 도착한 응답은 다시 로그인한 화면을 덮어쓰지 않는다.
     for(const key of Object.keys(cpGenerations)) cpGenerations[key]++;
     cpInFlight.clear();
+    document.getElementById('cpMembersBody').replaceChildren();
+    document.getElementById('cpMemberMessage').textContent='';
+    cpMemberCount('…');
     return;
   }
   if(cpTick++%2===0) cpLoad('status',true);
+  cpLoad('members',true);
   if(document.getElementById('cpLimbs')?.open) cpLoad('limbs',true);
   cpTimer=setTimeout(cpSync,15000);
 }

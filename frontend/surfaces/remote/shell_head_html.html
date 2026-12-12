@@ -477,6 +477,18 @@ a{ color:var(--info); }
 #cpModelTiers .field { width:100%; min-width:0; }
 #cpModelTiers [role=status] { margin:4px 0; }
 .cockpit-info .cp-error { color:var(--danger,#c33); }
+#cpMembers summary { display:flex; align-items:center; gap:8px; font-size:14px; }
+#cpMembers summary::after { content:'▸'; margin-left:auto; color:var(--dim); }
+#cpMembers[open] summary::after { content:'▾'; }
+#cpMemberCount { padding:1px 9px; border-radius:20px; background:var(--bg3); }
+#cpMembers.has-requests { border-color:var(--acc); }
+#cpMembers.has-requests #cpMemberCount { background:var(--acc-soft); color:var(--acc2); }
+.cp-member-tools,#cpMembers .cp-entry { display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:space-between; }
+#cpMembers .cp-entry { border-top:1px solid var(--line); border-bottom:0; padding:14px 0; }
+#cpMembers .cp-member-info { flex:1 1 160px; min-width:0; font-size:15px; }
+#cpMembers .cp-member-code { color:var(--acc2); font:bold 21px monospace; letter-spacing:.12em; }
+#cpMembers p { margin:8px 0; }
+#cpMemberMessage:not(.cp-error) { color:var(--ok); }
 @media(max-width:600px){ .cockpit-info summary,.cockpit-info button { min-height:44px; } }
 </style>
 </head>

@@ -118,6 +118,13 @@ class Approval(BaseModel):
     name: str = Field(default="", max_length=100)
 
 
+@router.post("/requests/pending")
+def pending_requests():
+    """조종실은 등록 대기 목록만 읽는다. 로컬 브라우저도 주인 확인에 필요한 Origin을 보내도록 POST를 쓴다."""
+    import member_web_enrollment
+    return {"requests": member_web_enrollment.pending()}
+
+
 @router.post("/requests/{request_id}/approve")
 def approve_request(request_id: str, req: Approval):
     """브라우저 기기의 등록 요청을 허락한다 — 그 기기의 서명 열쇠에 묶인 회원 자격이 생긴다."""

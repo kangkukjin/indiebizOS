@@ -49,6 +49,8 @@ def cockpit(request, browser):
             result = {'has_password': False, 'host': state.get('host', 'desktop')}
         elif path == '/projects':
             result = {'projects': []}
+        elif path == '/member-pcs/requests/pending':
+            result = {'requests': []}
         elif path == '/launcher/instruments':
             result = {'instruments': []}
         elif path == '/world-pulse/dashboard':
@@ -79,7 +81,7 @@ def test_information_panels_mobile_and_desktop(cockpit, tmp_path):
     expect(page.locator('#cpHealthSummary')).to_have_text('IBL 주의')
     assert page.locator('#p-manual .wrap').evaluate("el=>el.firstElementChild.classList.contains('dash-head')")
     assert page.locator('#p-manual .wrap').evaluate("el=>Array.from(el.children).slice(-4).map(x=>x.id)") == ['cpLimbs', 'cpStatus', 'cpModelTiers', 'cpVoice']
-    assert page.locator('#p-manual .cockpit-info').count() == 4
+    assert page.locator('#p-manual .cockpit-info').count() == 5
     for removed in ('cpActive', 'cpStructure', 'cpLogs', 'cpBody', 'cpPursuits', 'cpRecall', 'cpHistory'):
         expect(page.locator('#'+removed)).to_have_count(0)
     expect(page.locator('#gearLever')).to_be_attached()
@@ -106,6 +108,83 @@ def test_information_panels_mobile_and_desktop(cockpit, tmp_path):
         assert page.locator('#p-manual').evaluate('el=>el.scrollWidth<=el.clientWidth')
     page.screenshot(path=str(tmp_path / 'cockpit.png'), full_page=True)
     assert not errors
+
+
+def test_member_requests_use_owner_session_and_real_enrollment(cockpit, tmp_path, monkeypatch):
+    import base64
+    import uuid
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from playwright.sync_api import expect
+
+    import api_launcher_web
+    import api_member_pcs
+    import limb_keys
+    import member_web_enrollment as enrollment
+
+    page, calls, errors, _, _ = cockpit
+    monkeypatch.setenv('INDIEBIZ_BASE_PATH', str(tmp_path))
+    monkeypatch.delenv('INDIEBIZ_USERDATA', raising=False)
+    monkeypatch.setattr(limb_keys, '_cache', None)
+    token = uuid.uuid4().hex
+    monkeypatch.setitem(api_launcher_web.sessions, token, {})
+    app = FastAPI()
+    app.include_router(api_member_pcs.router)
+    base = '/member-pcs/requests/'
+    assert not any(path.startswith(base) for path, _, _ in calls)
+    name = '<img src=x onerror="window.x=1">'
+    key = base64.b64encode(b'a' * 65).decode()
+    first = enrollment.request(str(uuid.uuid4()), key, name, 'Android')
+    other = enrollment.request(str(uuid.uuid4()), base64.b64encode(b'b' * 65).decode(), '다른 회원', 'PC')
+    with TestClient(app, base_url='https://cockpit.test') as client:
+        assert client.post(base + 'pending').status_code == 403
+        client.cookies.set('launcher_session', token)
+        listed = client.post(base + 'pending')
+        assert listed.headers['cache-control'] == 'no-store'
+        assert listed.json() == {'requests': enrollment.pending()} and key not in listed.text
+
+        def forward(route):
+            req = route.request
+            response = client.request(req.method, urlsplit(req.url).path, content=req.post_data,
+                                      headers={'content-type': 'application/json'})
+            route.fulfill(status=response.status_code, json=response.json())
+
+        page.route('**/member-pcs/requests/**', forward)
+        page.locator('#t-manual').click()
+        panel = page.locator('#cpMembers')
+        expect(panel.locator('summary')).to_contain_text('2')
+        panel.locator('summary').click()
+        row = panel.locator('.cp-entry').first
+        expect(row).to_contain_text(name)
+        expect(row).to_contain_text('Android')
+        expect(row).to_contain_text(first['code'])
+        assert panel.locator('img').count() == 0
+        page.set_viewport_size({'width': 320, 'height': 700})
+        assert panel.evaluate('el=>el.scrollWidth<=el.clientWidth')
+        page.once('dialog', lambda dialog: dialog.dismiss())
+        row.get_by_text('허락', exact=True).click()
+        assert len(enrollment.pending()) == 2
+        page.on('dialog', lambda dialog: dialog.accept())
+        row.get_by_text('허락', exact=True).click()
+        expect(panel.locator('summary')).to_contain_text('1')
+        assert enrollment.status(first['request_id'], key)['state'] == 'approved'
+        assert client.post(base + first['request_id'] + '/approve', json={}).status_code == 409
+        # PC에서 먼저 처리한 요청에는 성공을 표시하지 않고 목록을 갱신한다.
+        assert enrollment.reject(other['request_id'])
+        row.get_by_text('허락', exact=True).click()
+        expect(panel.get_by_role('status')).to_contain_text('대기 중인 등록 요청이 아닙니다')
+        expect(panel).to_contain_text('대기 중인 신청이 없습니다')
+        enrollment.request(str(uuid.uuid4()), base64.b64encode(b'c' * 65).decode(), '새 회원')
+        page.evaluate('cpSync()')
+        expect(row).to_contain_text('새 회원')
+        row.get_by_text('거절', exact=True).click()
+        expect(panel.get_by_role('status')).to_contain_text('거절했습니다')
+        expect(panel.locator('summary')).to_contain_text('0')
+        assert not enrollment.pending()
+        page.locator('#t-autopilot').click()
+        expect(panel.locator('#cpMembersBody')).to_be_empty()
+        assert not errors
 
 
 def test_remote_tier_model_selection(cockpit):
@@ -172,7 +251,7 @@ def test_remote_tier_model_selection(cockpit):
 def test_phone_cockpit_sets_the_phone_bodys_own_models(cockpit):
     """2026-12-09: 폰 조종실도 기어 모델 설정을 연다. 고르는 것은 폰 몸에서 실제로 도는 제공자뿐이다."""
     from playwright.sync_api import expect
-    page, _, errors, _, state = cockpit
+    page, calls, errors, _, state = cockpit
     state['host'] = 'phone-local'
     providers = [{'id': 'deepseek_http', 'label': 'DeepSeek', 'hasKey': True, 'models': ['deepseek-flash', 'deepseek-v4-pro']},
                  {'id': 'gemini_http', 'label': 'Google Gemini', 'hasKey': False, 'models': ['gemini-3.5-flash']}]
@@ -195,6 +274,8 @@ def test_phone_cockpit_sets_the_phone_bodys_own_models(cockpit):
     page.locator('#gearLever [data-act=models]').click()
     panel = page.locator('#cpModelTiers')
     expect(panel).to_contain_text('이 폰이 스스로 생각할 때 쓰는 모델입니다')
+    expect(page.locator('#cpMembers')).to_be_hidden()
+    assert not any(path.startswith('/member-pcs') for path, _, _ in calls)
     row = panel.locator('form[data-endpoint="/system-ai"]')
     expect(row.locator('[name=model]')).to_have_value('deepseek-v4-pro')
     options = row.locator('[name=provider] option')

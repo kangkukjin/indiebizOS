@@ -121,6 +121,11 @@ async function showApp(){
   //  로그아웃은 표면에 상주할 만큼 자주 쓰지 않는다. 세션 해제는 브라우저 데이터 삭제.)
   try{ const r=await jfetch('/launcher/config'); if(r.ok){ const c=await r.json();
     IS_PHONE=(c.host==='phone-local');
+    const members=document.getElementById('cpMembers');
+    if(members){
+      members.hidden=IS_PHONE || !!window.__PORTAL || !!window.__MEMBER;
+      if(!members.hidden && cpVisible()) cpLoad('members',true);
+    }
     /* 기어 모델 설정은 두 표면 모두 연다. 폰에서는 폰 몸 자신의 모델이다(허브 설정과 따로). */
     const modelTiers=document.getElementById('cpModelTiers');
     if(modelTiers){

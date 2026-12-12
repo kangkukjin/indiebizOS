@@ -63,6 +63,9 @@ def connect(client, key):
 def test_owner_gate_and_no_neighbor_creation(client, tmp_path):
     for method, path, payload in [
         ('GET', '/member-pcs', None), ('POST', '/member-pcs', {'name': 'pc'}),
+        ('POST', '/member-pcs/requests/pending', None),
+        ('POST', '/member-pcs/requests/unknown/approve', {}),
+        ('DELETE', '/member-pcs/requests/unknown', None),
         ('PATCH', '/member-pcs/missing', {'enabled': False}),
         ('POST', '/member-pcs/missing/key', None), ('DELETE', '/member-pcs/missing', None),
     ]:

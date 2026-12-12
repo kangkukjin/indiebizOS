@@ -335,7 +335,20 @@ function cpRender(kind,data){
         ' · '+(alive?'실행 중':'중지')+'</p>').join('');
   }
   if(kind==='limbs') return cpRenderLimbs(data);
+  if(kind==='members') return cpRenderMembers(data.requests);
   return '';
+}
+function cpRenderMembers(requests){
+  if(!requests.length) return '<p class="muted">대기 중인 신청이 없습니다.</p>';
+  return '<p>회원 화면의 확인 번호와 일치하는 기기만 허락하세요.</p>'+requests.map(row=>{
+    const created=new Date(row.created*1000).toLocaleString();
+    return '<div class="cp-entry" data-request="'+cpAttr(row.id)+'">'+
+      '<div class="cp-member-info" translate="no"><bdi>'+esc(row.name)+'</bdi>'+
+      '<div class="muted">'+esc([row.device,created].filter(Boolean).join(' · '))+'</div></div>'+
+      '<div><span class="muted">확인 번호</span> <b class="cp-member-code">'+esc(row.code)+'</b></div>'+
+      '<div class="cp-member-tools"><button class="btn2 prim" onclick="cpDecideMember(this,true)">허락</button>'+
+      '<button class="btn2" onclick="cpDecideMember(this,false)">거절</button></div></div>';
+  }).join('');
 }
 function cpRenderLimbs(data){
   const rows=(data.items||[]).filter(pc=>!pc.revoked&&pc.registration?.state!=='removed');

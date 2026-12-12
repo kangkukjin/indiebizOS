@@ -542,6 +542,98 @@ def test_cancel_before_and_during_the_call(hub):
     asyncio.run(scenario())
 
 
+def test_sip_selects_live_model_for_each_call():
+    job = {**TOFU, 'introduction': '민수님의'}
+    body = sip.payload('010-1111-2222', worker.instructions(job), worker.greeting(job), ENV)
+    models = ['gpt-live-1', 'gpt-live-1.1', 'gpt-live-transcribe', 'gpt-live-9-preview',
+              'gpt-live-8-2026-11-01', 'gpt-live-5-mini', 'gpt-realtime-10']
+    sent = []
+
+    def handle(request):
+        assert request.headers['authorization'] == 'Bearer sk-test-key'
+        if request.method == 'GET':
+            assert str(request.url) == 'https://api.openai.com/v1/models' and not request.content
+            return httpx.Response(200, json={'data': [{'id': name} for name in models]})
+        assert request.method == 'POST' and str(request.url) == sip.LIVE
+        data = json.loads(request.content)
+        sent.append(data['session'].pop('model'))
+        assert data == body
+        assert data['session']['audio'] == {'output': {'voice': 'noeul'}}
+        assert data['session']['delegation'] == {'type': 'client'}
+        assert '한국어' in data['session']['instructions']
+        return httpx.Response(201, json={'session': {'id': 'example'}, 'transport': {'type': 'sip'}})
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            for added in ([], ['gpt-live-1.10', 'gpt-live-1.9'], ['gpt-live-2']):
+                models.extend(added)
+                assert await sip.submit(body, ENV, client) == 'example'
+            models[:] = ['gpt-live-transcribe']
+            with pytest.raises(sip.Rejected):
+                await sip.submit(body, ENV, client)
+    asyncio.run(scenario())
+    assert sent == ['gpt-live-1.1', 'gpt-live-1.10', 'gpt-live-2']
+
+
+@pytest.mark.parametrize('failure', ['timeout', 'http', 'json', 'schema'])
+def test_sip_list_failure_falls_back_before_single_submission(failure):
+    methods = []
+
+    def handle(request):
+        methods.append(request.method)
+        if request.method == 'GET':
+            if failure == 'timeout':
+                raise httpx.ReadTimeout('list', request=request)
+            if failure == 'http':
+                return httpx.Response(503)
+            if failure == 'json':
+                return httpx.Response(200, text='!')
+            return httpx.Response(200, json={'data': None})
+        assert json.loads(request.content)['session']['model'] == 'gpt-live-1'
+        raise httpx.ReadTimeout('session', request=request)
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            with pytest.raises(sip.SubmissionUnknown):
+                await sip.submit(sip.payload('010-1111-2222', '지시', '인사', ENV), ENV, client)
+    asyncio.run(scenario())
+    assert methods == ['GET', 'POST']
+
+
+@pytest.mark.parametrize('status,error,next_model', [
+    (404, {'code': 'model_not_found'}, 'gpt-live-1.1'),
+    (400, {'param': 'session.audio.output.voice'}, 'gpt-live-1.1'),
+    (422, {'param': 'transport.type'}, 'gpt-live-1.1'),
+    (400, {'param': 'transport.destination'}, 'gpt-live-2'),
+    (429, {'code': 'rate_limit_exceeded'}, 'gpt-live-2'),
+])
+def test_sip_rejection_affects_only_future_calls_on_same_account(monkeypatch, status, error, next_model):
+    monkeypatch.setattr(sip, '_rejected_until', {})
+    sent = []
+    body = sip.payload('010-1111-2222', '지시', '인사', ENV)
+
+    def handle(request):
+        if request.method == 'GET':
+            return httpx.Response(200, json={'data': [{'id': 'gpt-live-1.1'}, {'id': 'gpt-live-2'}]})
+        sent.append(json.loads(request.content)['session']['model'])
+        if len(sent) == 1:
+            return httpx.Response(status, json={'error': error})
+        return httpx.Response(200, json={'session': {'id': 'example'}, 'transport': {'type': 'sip'}})
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            with pytest.raises(sip.Rejected):
+                await sip.submit(body, ENV, client)
+            assert sent == ['gpt-live-2']
+            await sip.submit(body, ENV, client)
+            await sip.submit(body, {**ENV, 'OPENAI_API_KEY': 'other'}, client)
+            for key in sip._rejected_until:
+                sip._rejected_until[key] = 0
+            await sip.submit(body, ENV, client)
+    asyncio.run(scenario())
+    assert sent == ['gpt-live-2', next_model, 'gpt-live-2', 'gpt-live-2']
+
+
 def test_sip_request_contract_and_ambiguous_responses(monkeypatch):
     body = sip.payload('010-1111-2222', '지시', '인사', ENV)
     assert body['transport'] == {'type': 'sip', 'destination': '+821011112222', 'trunk': {
@@ -557,6 +649,8 @@ def test_sip_request_contract_and_ambiguous_responses(monkeypatch):
 
     def answer(status, data=None, error=None):
         def handler(request):
+            if request.method == 'GET':
+                return httpx.Response(200, json={'data': [{'id': 'gpt-live-1.1'}]})
             if error:
                 raise error('x', request=request)
             assert request.headers['authorization'] == 'Bearer sk-test-key'

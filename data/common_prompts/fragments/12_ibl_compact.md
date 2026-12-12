@@ -54,7 +54,7 @@ Result는 is_ok($r)로 가르고 unwrap($r).필드/error_of($r)로 읽는다(.va
 할당은 즉시 실행된다. $a=A; $b=B; $a & $b는 순차 실행 뒤 결과 결합이다. 실행 병렬화는 A & B다.
 
 정해진 규칙은 table/순수 식, 새 의미 판단만 AI에 맡긴다. 관용구는 서명을 확인해 fn으로 호출하고 필요한 정의만 펼친다. 등록 함수도 같은 자리에서 해소한다.
-self:script{id,args}는 기존 등록 스크립트도 직접 호출한다. JSON stdout 전체가 값이고 .items를 자동 추출하지 않는다.
+self:script{id,args}는 기존 등록 스크립트도 직접 호출한다. 일반 JSON은 stdout 전체, ibl-script/2는 응답의 value 자체가 호출값이다. 반환 필드는 $r.text처럼 직접 읽는다. .items 자동 추출은 없다.
 저장 함수는 명시 인자와 #!ibl edition=2 헤더로 의미를 고정한다. 구형 원문을 실행할 때만 저장된 판본을 따른다.
 
 긴 프로그램은 check:true로 검사하고 execute_args.code로 실행한다. invalid는 실행 금지, incomplete는 런타임 검사 경계가 남았다.

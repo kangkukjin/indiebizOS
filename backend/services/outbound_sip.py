@@ -4,15 +4,18 @@
 200 또는 201 {session:{id}, transport:{type:"sip"}}. sideband 는 wss …/{id}/attach, 종료 요청은 POST …/{id}/hangup.
 회선 설정은 정본 루트 .env 에서 올라온 환경변수만 읽는다. 값은 서버 밖(로그·예외·모델 지시문)으로 내보내지 않는다.
 """
+import hashlib
 import os
 import re
+import time
 
 import httpx
 
 LIVE = 'https://api.openai.com/v1/live/sessions'
 ATTACH = 'wss://api.openai.com/v1/live/sessions/{id}/attach'
 FIELDS = ('OPENAI_API_KEY', 'SIP_DOMAIN', 'SIP_PORT', 'SIP_TRANSPORT', 'SIP_USERNAME', 'SIP_AUTH_ID', 'SIP_PASSWORD')
-MODEL, VOICE = 'gpt-live-1', 'noeul'
+FALLBACK_MODEL, VOICE = 'gpt-live-1', 'noeul'
+_rejected_until = {}  # (키 지문, 모델) → 다음 별도 통화에서 다시 후보로 삼을 시각
 
 
 class ConfigError(ValueError):
@@ -48,7 +51,7 @@ def trunk(env=None):
 
 def payload(number, instructions, greeting, env=None):
     """전화 상대용 세션. 사용자의 채팅 이력·도구는 싣지 않는다 — 소개와 상대 확인에 필요한 것만."""
-    return {'session': {'model': MODEL, 'store': False, 'audio': {'output': {'voice': VOICE}},
+    return {'session': {'store': False, 'audio': {'output': {'voice': VOICE}},
                         'delegation': {'type': 'client'}, 'instructions': instructions,
                         'input': [{'type': 'message', 'role': 'developer',
                                    'content': [{'type': 'input_text', 'text': greeting}]}]},
@@ -62,14 +65,48 @@ def _scrub(text, env):
     return text[:300]
 
 
+async def _call_model(client, headers, account):
+    """발신 직전 계정 목록에서 정식 GPT-Live 대화 모델만 숫자 버전으로 비교한다."""
+    try:
+        response = await client.get('https://api.openai.com/v1/models', headers=headers, timeout=5)
+        response.raise_for_status()
+        rows = response.json()['data']
+        if not isinstance(rows, list):
+            raise TypeError
+        versions = {}
+        for row in rows:
+            model = row.get('id') if isinstance(row, dict) else None
+            if not isinstance(model, str):
+                continue
+            match = re.fullmatch(r'gpt-live-([0-9]+(?:\.[0-9]+)*)', model)
+            if match:
+                versions[model] = tuple(map(int, match[1].split('.')))  # path-ok: 모델 버전
+    except (httpx.HTTPError, KeyError, TypeError, ValueError):
+        versions = {FALLBACK_MODEL: ()}
+
+    now = time.monotonic()
+    for key, until in list(_rejected_until.items()):
+        if until <= now:
+            _rejected_until.pop(key, None)
+    for model in sorted(versions, key=versions.get, reverse=True):
+        if (account, model) not in _rejected_until:
+            return model
+    raise Rejected('현재 계정에서 전화에 사용할 수 있는 GPT-Live 대화 모델을 찾지 못했습니다')
+
+
 async def submit(body, env=None, client=None):
     """접수를 한 번 요청하고 외부 세션 ID 를 돌려준다. 보내기 전 실패는 Rejected, 보낸 뒤의 불명은 SubmissionUnknown."""
     env = os.environ if env is None else env
+    key = env['OPENAI_API_KEY']
+    headers = {'Authorization': 'Bearer ' + key}
+    account = hashlib.sha256(key.encode()).digest()
     own = client is None
     client = client or httpx.AsyncClient(timeout=httpx.Timeout(45, connect=10))
     try:
+        model = await _call_model(client, headers, account)
+        request = {**body, 'session': {**body['session'], 'model': model}}
         try:
-            result = await client.post(LIVE, headers={'Authorization': 'Bearer ' + env['OPENAI_API_KEY']}, json=body)
+            result = await client.post(LIVE, headers=headers, json=request)
         except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
             raise Rejected('OpenAI 음성 서버에 연결하지 못했습니다') from exc
         except httpx.HTTPError as exc:
@@ -89,6 +126,15 @@ async def submit(body, env=None, client=None):
         return session_id
     try:
         error = result.json().get('error') or {}
+        # 목록에는 SIP·목소리 호환 정보가 없다. 명시적 거절만 다음 통화에서 한 시간 제외한다.
+        # 이 통화는 다른 모델로도 다시 발신하지 않는다.
+        if status in (400, 403, 404, 422) and (
+            error.get('code') in ('model_not_found', 'unsupported_model', 'model_not_supported')
+            or error.get('param') in ('model', 'session.model')
+            or (status in (400, 422) and error.get('param') in (
+                'session.audio.output.voice', 'session.delegation', 'session.delegation.type', 'transport.type'))
+        ):
+            _rejected_until[account, model] = time.monotonic() + 3600
         detail = _scrub(str(error.get('code') or '') + ' ' + str(error.get('message') or ''), env).strip()
     except (ValueError, AttributeError):
         detail = ''

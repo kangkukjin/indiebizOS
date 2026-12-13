@@ -9,9 +9,8 @@ from surface_pwa import with_install
 def talk_html():
     def inline(script):
         return script.replace('</script', '<\\/script')
-    # 음성 연결은 원격런처·폰과 같은 스크립트를 쓴다(끝의 ESM export 만 뗀다).
-    voice = read_asset('shared/chat-voice.js').split('/* --- ESM export', 1)[0]
+    from launcher_app_autopilot import load_chat_js
     html = render_template('member/talk.html', style=read_asset('member/talk.css'),
-                           now=str(int(time.time())), voice_js=inline(voice),
+                           now=str(int(time.time())), voice_js=inline(load_chat_js()),
                            talk_js=inline(read_asset('member/talk.js')))
     return with_install(html, '#gate .talk-install', compact='#talk .talk-install')

@@ -74,8 +74,17 @@ function apImgObjs(paths){
   });
 }
 function apRenderBubble(bubble,role,text,imgs,{pending=false,statusLabel=''}={}){
+  const media=role==='user'?null:chatMedia.split(String(text||''));
+  if(media) text=media.text;
   const displayText=statusLabel?text+'\n\n*('+statusLabel+')*':text;
   bubble.innerHTML=role==='user'?esc(displayText):mdChat(displayText);
+  if(media&&!pending) chatMedia.append(bubble,media,path=>{
+    if(apChat.type==='agent') return apImgObjs([path])[0].src;
+    if(path.startsWith('system_ai_images/')) return apImgObjs([path])[0].src;
+    if(/^(outputs|captures)\//.test(path)) path='/'+path;
+    if(!/\/(outputs|captures|system_ai_images)\//.test(path)||isBackendRoute(path)) return null;
+    return resolveMediaUrl(path, API);
+  });
   apAppendImgs(bubble,imgs);
   if(pending||!text)return;
 

@@ -2,9 +2,18 @@
 from surface_assets import read_asset
 
 
-def load_autopilot_js():
+def load_chat_js():
     voice = read_asset('shared/chat-voice.js').split('/* --- ESM export', 1)[0]
-    return voice + read_asset('remote/launcher_autopilot_js.js') + read_asset('remote/launcher_sessions_js.js')
+    try:
+        media = read_asset('shared/chat-media.js')
+    except KeyError:
+        # 이전 불변 화면으로 복구한 경우 옛 대화창은 음성만 공유한다.
+        return voice
+    return media + '\n' + voice
+
+
+def load_autopilot_js():
+    return load_chat_js() + read_asset('remote/launcher_autopilot_js.js') + read_asset('remote/launcher_sessions_js.js')
 
 
 def __getattr__(name):

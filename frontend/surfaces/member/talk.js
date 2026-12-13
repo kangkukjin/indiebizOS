@@ -134,7 +134,15 @@ function bubble(kind, text) {
   $('empty').hidden = true;
   const element = document.createElement('div');
   element.className = 'bubble ' + kind;
-  if (kind === 'agent') element.append(linked(text)); else element.textContent = text;
+  if (kind === 'agent') {
+    const media = chatMedia.split(text);
+    element.append(linked(media.text));
+    chatMedia.append(element, media, async path => {
+      if (path.startsWith('/') || path.includes(':')) return null;
+      const response = await signed('/m/talk/file', {key:device.key, path});
+      if (response.ok) return response.blob();
+    });
+  } else element.textContent = text;
   $('log').append(element);
   scrollDown();
   return element;

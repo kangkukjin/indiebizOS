@@ -36,21 +36,27 @@ def init_manager(pm):
 
 @router.get("/conversations/{project_id}/image")
 async def get_conversation_image(project_id: str, path: str, dl: int = 0):
-    """프로젝트 대화 첨부 이미지. 런처 인증 뒤 프로젝트 images 폴더만 서빙한다."""
+    """로그인한 런처에서 현재 프로젝트의 첨부 이미지와 생성한 그림을 표시한다."""
     from fastapi.responses import FileResponse
 
+    if project_id in (".", "..") or any(c in project_id for c in "/\\:"):
+        raise HTTPException(status_code=403, detail="프로젝트 이름을 확인하세요.")
     project_path = project_manager.get_project_path(project_id)
-    base = (project_path / "images").resolve()
+    if project_path.is_symlink():
+        raise HTTPException(status_code=403, detail="프로젝트 폴더를 확인하세요.")
+    project_path = project_path.resolve()
     target = (project_path / path).resolve()
-    if not target.is_relative_to(base) or target == base:
-        raise HTTPException(status_code=403, detail="대화 이미지 폴더만 허용됩니다.")
+    # 출력 폴더 자체가 바깥으로 연결된 경우에도 실제 도착지가 프로젝트 안이어야 한다.
+    relative = target.relative_to(project_path).parts if target.is_relative_to(project_path) else ()
+    if len(relative) < 2 or relative[0] not in ("images", "outputs"):
+        raise HTTPException(status_code=403, detail="대화 첨부와 산출물 폴더만 허용됩니다.")
     if target.suffix.lower() not in (".png", ".jpg", ".jpeg", ".gif", ".webp"):
         raise HTTPException(status_code=403, detail="이미지 파일만 허용됩니다.")
     if not target.is_file():
         raise HTTPException(status_code=404, detail="이미지가 없습니다.")
     return FileResponse(
         target, filename=target.name if dl else None,
-        headers={"Cache-Control": "private, max-age=86400"},
+        headers={"Cache-Control": "private, max-age=86400" if relative[0] == "images" else "private, no-cache"},
     )
 
 

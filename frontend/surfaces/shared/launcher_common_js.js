@@ -10,7 +10,6 @@ function esc(s){ const d=document.createElement('div'); d.textContent=(s==null?'
    버블은 white-space:pre-wrap 이라 블록 요소를 만들지 않고 인라인 치환만 한다(줄바꿈은 원문 그대로). */
 function mdChat(t){
   let s=String(t==null?'':t);
-  s=s.replace(/\s*\[MAP:\{[\s\S]*?\}\]\s*/g,'\n');  /* 지도 봉투(데스크탑 렌더 전용)는 원격 표시서 제거 */
   s=esc(s);
   const fences=[];
   s=s.replace(/```[a-zA-Z0-9_-]*\n?([\s\S]*?)```/g,function(_m,c){ fences.push(c.replace(/\n+$/,'')); return '\u0000F'+(fences.length-1)+'\u0000'; });

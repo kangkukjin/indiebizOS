@@ -22,8 +22,17 @@ const mkEl = () => {
     set(v){ el._t = v; } });
   return el;
 };
+const registered = new Map();
+class HTMLElement {}
 const sandbox = {
-  console,
+  console, HTMLElement,
+  customElements: {
+    define(name, ctor) {
+      if (registered.has(name) || !(ctor.prototype instanceof HTMLElement)) throw Error(name);
+      registered.set(name, ctor);
+    },
+    get: name => registered.get(name),
+  },
   document: { documentElement: mkEl(), createElement: mkEl, getElementById: () => null, querySelectorAll: () => [], body: mkEl(), addEventListener(){} },
   window: {}, navigator: { connection: undefined }, location: { search: '', href: '' },
   localStorage: { getItem: () => null, setItem(){}, removeItem(){} },
@@ -41,6 +50,8 @@ let fails = 0;
 const check = (name, cond, extra) => { console.log((cond ? '  ok   ' : '  FAIL ') + name + (cond ? '' : ' :: ' + extra)); if (!cond) fails++; };
 
 console.log('== 원격 렌더러 인프로세스 검증 ==');
+
+check('대화 지도·이미지 요소 등록', registered.has('ib-chat-map') && registered.has('ib-chat-image'));
 
 // 1) 템플릿 엔진 + 이스케이프
 check('tpl 필터 체인', sandbox.tpl('{a.b|round}·{n|num}·{d|arrow}', {a:{b:2.6}, n:12345, d:-1}) === '3·12,345·▼',

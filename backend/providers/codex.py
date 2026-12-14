@@ -864,6 +864,14 @@ class CodexProvider(CliSubprocessProvider):
             self._log(f"⚠ 네이티브 편집 기록 실패: {type(exc).__name__}: {exc}")
             return ""
 
+    def _confirmed_reply(self, event, deferred, start):
+        # codex exec 의 turn.completed는 한 요청 전체의 종결이다. item.completed로는 닫지 않는다.
+        if (event.get('type') == 'turn.completed' and not event.get('error')
+                and isinstance(event.get('usage'), dict) and not self._started_items
+                and len(deferred) == 1 and deferred[0].get('type') == 'final'
+                and (deferred[0].get('content') or '').strip()):
+            return deferred[0]
+
     def _translate_stream_event(
         self, event: Dict, accumulated_text: str, start_time: float
     ) -> List[tuple]:

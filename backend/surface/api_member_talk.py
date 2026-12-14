@@ -270,6 +270,7 @@ def messages(req: Message):
 
 
 class TurnRef(Keyed):
+    wait: bool = False
     restore: bool = False
     observe: bool = False
     pending_id: str = Field(default="", max_length=80)
@@ -278,7 +279,26 @@ class TurnRef(Keyed):
 
 
 @router.post("/m/talk/state")
-def turn_state(req: TurnRef):
+async def turn_state(req: TurnRef, request: Request):
+    # 서명·기기·대화 확인은 기존 경로 그대로. 구독 후 조회하여 이미 도착한 명령도 놓치지 않는다.
+    if not req.wait or req.restore or req.observe or not req.turn_id:
+        return await asyncio.to_thread(_read_state, req)
+    import member_player
+    rec, _, _ = await asyncio.to_thread(_member, req.key)
+    with member_player.listen(rec["device_id"], req.turn_id) as changed:
+        result = await asyncio.to_thread(_read_state, req)
+        if result.get("state") == "running" and not (result.get("media") or result.get("location_request")):
+            try:
+                await asyncio.wait_for(changed.wait(), timeout=15)
+            except asyncio.TimeoutError:
+                pass
+            if await request.is_disconnected():
+                return Response(status_code=204)
+            result = await asyncio.to_thread(_read_state, req)
+        return {**result, "push": True}
+
+
+def _read_state(req: TurnRef):
     import member_talk
     import member_player
     rec, _, _ = _member(req.key)
@@ -287,6 +307,8 @@ def turn_state(req: TurnRef):
         result.pop("location_request", None)
         return result
     # 턴이 맡긴 재생 명령 — 이 대화창이 페이지 안에서 틀고 /m/talk/media-result 로 알린다(member_player).
+    if result.get("state") != "running" or not result.get("turn_id"):
+        return result
     media = member_player.take(rec["device_id"], result["turn_id"])
     if media:
         _trace(rec, f"재생 명령 {media.get('action')} {media.get('name') or ''}")

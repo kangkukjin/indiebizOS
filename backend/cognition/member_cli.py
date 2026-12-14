@@ -1,5 +1,6 @@
 """중앙 CLI 기어를 회원 도구 관문에 연결한다. 주인 MCP/내장 도구는 공급하지 않는다."""
 import contextvars
+from contextlib import ExitStack
 import json
 import secrets
 import tempfile
@@ -13,7 +14,11 @@ from providers.claude_code import ClaudeCodeProvider
 class MemberToolBridge:
     """턴 수명의 loopback MCP. 신원은 헤더가 아니라 생성한 턴 문맥에서만 온다."""
     def __init__(self, provider, execute_tool, cancel_check):
+        import thread_context
         self.context = contextvars.copy_context()
+        # ContextVar와 달리 실행 신원(thread-local)은 새 HTTP 스레드로 넘어가지 않는다.
+        self.actor = thread_context.execution_key()
+        self.origin = thread_context.get_task_origin()
         self.provider = provider
         self.execute_tool = execute_tool
         self.cancel_check = cancel_check
@@ -25,6 +30,14 @@ class MemberToolBridge:
         if self.images:
             self.tools['read_attached_image'] = {'description': '첨부 이미지 하나를 번호로 읽는다. 서버 파일을 읽지 않는다.',
                 'input_schema': {'type': 'object', 'properties': {'index': {'type': 'integer'}}, 'required': ['index']}}
+        self.media_final = None
+        if 'execute_ibl' in self.tools and hasattr(provider, '_media_reply'):
+            from copy import deepcopy
+            tool = self.tools['execute_ibl'] = deepcopy(self.tools['execute_ibl'])
+            tool['input_schema'].setdefault('properties', {})['finish_media'] = {
+                'type': 'boolean',
+                'description': '현재 요청 전체가 한 번의 재생·정지·음량 조절이면 반드시 true. '
+                               '기기가 성공을 확인하면 그 결과로 답변을 마친다. 다른 요구나 후속 단계가 있으면 생략.'}
         bridge = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -44,7 +57,8 @@ class MemberToolBridge:
                     return
                 try:
                     message = json.loads(self.rfile.read(length))
-                    with bridge.lock:
+                    from thread_context import actor_context
+                    with bridge.lock, actor_context(*bridge.actor, origin=bridge.origin):
                         result = bridge.context.copy().run(bridge.dispatch, message)
                     body = json.dumps(result, ensure_ascii=False).encode() if result else b''
                     self.send_response(200 if result else 202)
@@ -78,6 +92,7 @@ class MemberToolBridge:
                     raise PermissionError('회원 작업이 종료됐습니다')
                 if name not in self.tools or not isinstance(args, dict):
                     raise PermissionError('회원에게 발행되지 않은 도구입니다')
+                self.media_final = None
                 if name == 'read_attached_image':
                     index = args.get('index')
                     if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < len(self.images):
@@ -89,8 +104,18 @@ class MemberToolBridge:
                         notify({"type": "image_read", "index": index})
                     return {'jsonrpc': '2.0', 'id': message['id'], 'result': {'content': [
                         {'type': 'image', 'data': img['base64'], 'mimeType': img.get('media_type', 'image/png')}]}}
-                raw = self.provider._execute_tool_to_completion(self.execute_tool, name, args,
+                import member_runtime
+                state = member_runtime.current() or {}
+                before = len(state.get('media_reports', ()))
+                finish = (name == 'execute_ibl' and args.get('finish_media') is True
+                          and hasattr(self.provider, '_media_reply'))
+                payload = {k: v for k, v in args.items() if k != 'finish_media'} if finish else args
+                raw = self.provider._execute_tool_to_completion(self.execute_tool, name, payload,
                                                                 cancel_check=self.cancel_check)
+                if finish:
+                    reply = self.provider._media_reply(payload, raw, state.get('media_reports', ())[before:])
+                    if reply:
+                        self.media_final = (args, reply)
                 if isinstance(raw, dict) and 'images' in raw:
                     blocks = [{'type': 'text', 'text': str(raw.get('content', ''))}]
                     blocks += [{'type': 'image', 'data': i['base64'], 'mimeType': i.get('media_type', 'image/png')}
@@ -148,7 +173,9 @@ class MemberCliScope:
         if images:
             message += f"\n첨부 이미지 {len(images)}개. read_attached_image(index=0부터)를 사용해 확인하세요."
         old_path = self.project_path
-        with tempfile.TemporaryDirectory(prefix='indiebiz-member-') as root:
+        with ExitStack() as files:
+            root = files.enter_context(tempfile.TemporaryDirectory(prefix='indiebiz-member-'))
+            self._member_files = files
             self._member_root = Path(root)
             self.project_path = root
             self.disable_session_persistence = True

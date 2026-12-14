@@ -1,6 +1,6 @@
 """회원 대화창(/m/talk)의 턴 접수와 상태 조회.
 
-음성 화면은 요청을 맡긴 뒤 상태를 물어 결과를 읽는다(주인 대화의 /messages·/voice-state 와 같은 모양).
+음성·글 화면은 서명한 상태 요청을 열어 두고 재생·위치·진행·종료 변화를 받는다.
 회원 턴 자체는 MemberSessionManager 가 돌린다 — 권한·한도·작업 기록은 기존 회원 경로 그대로다.
 회원별 접수 원장과 원래 답을 연결하고, 실행 중인 기기와의 통신만 메모리에 둔다.
 턴의 기록은 회원 턴이 남기는 에피소드와 허브 로그('[회원턴]'·'[회원대화]')에 있다.
@@ -13,6 +13,7 @@ import base64
 import hashlib
 
 import member_home
+import member_player
 import member_receipts as receipts
 
 LOCK = threading.RLock()
@@ -97,6 +98,7 @@ def _run(row, rec, member_id, level, payload, previous):
             return _request_location(row, value["deadline"])
         if value.get("type") == "tool_start" and row["state"] == "running":
             row["progress"] = str(value.get("name") or "")[:80]
+            member_player.notify(row["device"], row["id"])
     event.track_receipt = True
     event.turn_id = row["id"]
     with TURN_CHANGED:
@@ -145,6 +147,7 @@ def _run(row, rec, member_id, level, payload, previous):
         row.pop("location", None)
         row["finished"] = time.monotonic()
         TURN_CHANGED.notify_all()
+        member_player.notify(row["device"], row["id"])
         print(f"[회원대화] {rec.get('alias') or rec['device_id']}({rec['device_id']}) 턴 끝 turn={row['id']} "
               f"상태={row['state']} {row['finished'] - row['started']:.1f}초 task={result.get('task_id') or '-'}"
               + (f" 오류={row['error']}" if row["error"] else ""))
@@ -161,6 +164,7 @@ def _request_location(row, deadline):
         if row["state"] != "running":
             return {"success": False, "error": "위치 요청이 종료됐습니다."}
         job = row.setdefault("location", {"id": uuid.uuid4().hex, "result": None})
+        member_player.notify(row["device"], row["id"])
         TURN_CHANGED.wait_for(lambda: job["result"] is not None or row["state"] != "running",
                                 timeout=max(0, min(60, deadline - time.monotonic())))
         if job["result"] is None:
@@ -217,9 +221,9 @@ def cancel(rec, turn_id):
 
 def _stop(row):
     """LOCK 안에서 세션을 닫는다. 늦은 close가 다음 실행에 닿지 않는다."""
-    import member_player
     from member_session import MemberSessionManager
     row.update(state="cancelled", stop_requested=True)
+    member_player.notify(row["device"], row["id"])
     TURN_CHANGED.notify_all()
     manager = MemberSessionManager._instance
     if manager:

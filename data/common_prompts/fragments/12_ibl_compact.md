@@ -11,10 +11,9 @@ inputs로 값을 전달하고 check:true로 검사한다.
 <!-- GRAMMAR_OPERATORS:START -->
 `>>`: 성공 값 전달; `&`: 독립 병렬·순서 보존 목록; `??`: 실패만 대체(0건·덜 받은 값은 유지); `;`: 문장 경계·실패 즉시 중단.
 <!-- GRAMMAR_OPERATORS:END -->
-변수는 값이다. 목록에 가상 .items/.count는 없다. len($목록)을 사용한다.
-Record에서만 계약의 .items/.text 등을 읽는다.
-이전 호출의 변수는 자동 상속하지 않는다. inputs로 외부 값을 전달하고 정해진 절차는 한 프로그램으로 묶는다.
-큰 본문은 self:read로 읽은 .text를 전달한다. 파일 수정은 필요한 범위만 바꾸고 전체를 다시 생성하지 않는다.
+목록 길이는 len($목록). .items/.count/.text는 Record의 실제 필드만 읽는다.
+이전 호출 변수는 inputs로 넘긴다. 정해진 절차는 한 프로그램으로 묶는다.
+큰 본문은 self:read의 .text로 전달한다. 파일은 필요한 범위만 수정한다.
 
 복잡한 일은 사용자 요구 → 분해 이유 → 함수별 계약 → 구현 → 최상위 조합 순으로 작성한다.
 스케치를 실제 계약으로 구체화하되 목표·달성 기준은 유지한다.
@@ -41,8 +40,9 @@ if/try는 반환 프레임을 만들지 않는다. 빈 목록은 정상 값이�
 목록: unique/union/intersection/difference(순서 보존·기존 동등성), zip/enumerate, any/all(Bool 목록),
 sorted($목록,"키",true), keys/values/entries, from_entries([[Text키,값],…])→Record(중복 키 실패). 날짜: date_add(날짜,일수)·date_diff(a,b)·month_end(날짜)(ISO 표기). 슬라이스 $목록[1:3], 펼침 {**$기본,k:값}(뒤 필드 우선).
 실제 여러 줄은 삼중 따옴표. assert 조건,"메시지",{상세:값}은 실패 시 ASSERTION_FAILED와 근거를 남긴다.
-각 값의 필드는 has/get으로 확인한다. get(객체,키)는 누락 시 null, 셋째 인자는 기본값이다.
+필드는 has/get으로 확인한다. get(객체,키)는 누락 시 null, 셋째 인자는 기본값이다.
 호출은 연산·내장 함수 인자·보간에도 쓴다. 조건·람다·?:·and/or·기본값에는 효과 없는 지역 함수만 호출한다.
+람다 인자에 $it·$i·$error 금지. 예: map($목록,($r)=>$r.text).
 값의 분기는 조건 ? 참값 : 거짓값. 제어 블록 뒤 다음 문장은 같은 줄에도 쓴다. 줄 머리 +는 계속이 아니므로 괄호로 묶는다.
 
 표 계산은 filter{where:($r)=>Bool}, compute{set:($r)=>Record}, select{columns:[...]}, sort{by,descending}, take{n}이다.

@@ -409,16 +409,24 @@ async function follow(turn) {
   tracking.add(tag);
   try {
   const reportLocation = locationReporter(turn);
+  let delay = 0, push = true;
   // 맡긴 요청은 글이든 음성이든 이 화면이 직접 결과를 기다린다. 음성 쪽도 상태를 묻지만, 음성은 화면이 꺼지거나
   // 연결이 한 번 끊기면 멈추고 그 턴을 놓는다 — 그때도 답은 화면에 와야 한다(2026-12-10 답이 사라진 일).
   for (;;) {
-    await new Promise(resolve => setTimeout(resolve, 1200));
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
     if (ticket !== epoch || shown.has(turn)) return;
     let status;
-    try { status = await call('/m/talk/state', {key:device.key, turn_id:turn, conversation}); }
-    catch (error) { if (lost(error)) return; continue; }
+    // 서버가 명령·상태 변경 즉시 응답한다. 옛 서버와 연결 오류 때만 주기 조회한다.
+    delay = 1200;
+    try { status = await call('/m/talk/state', {key:device.key, turn_id:turn, conversation, ...(push ? {wait:true} : {})}); }
+    catch (error) {
+      if (push && error.status === 422) { push = false; delay = 0; continue; }
+      if (lost(error)) return;
+      continue;
+    }
     if (ticket !== epoch) return;
     if (shown.has(turn)) return;
+    if (status.push && !status.location_request) delay = 0;
     observedTask = {turn,at:Date.now(),status};
     if (status.state === 'cancelled' && playingTurn === turn) stopAudio();
     void playCommand(status.media);

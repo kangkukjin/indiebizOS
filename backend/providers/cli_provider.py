@@ -913,6 +913,9 @@ class CliSubprocessProvider(BaseProvider):
                 committed = False          # 실제 본문(text/tool/thinking)을 하나라도 받았나
                 final_seen = False         # 이번 attempt 에서 final 을 방출했나
                 resume_err_text = ""       # stdout 에러 텍스트 (보통 비어있음)
+                confirmed = getattr(self, '_confirmed_reply', None)
+                detached = False
+                failed = False
                 deferred: List[Dict] = []  # resume 시도 중 보류한 터미널 이벤트(error/final)
                 try:
                     for raw_line in proc.stdout:
@@ -947,6 +950,7 @@ class CliSubprocessProvider(BaseProvider):
                             if new_acc is not None:
                                 accumulated_text = new_acc
                             t2 = out_event.get("type")
+                            failed |= t2 == "error"
                             if t2 == "final":
                                 if committed or (out_event.get("content") or "").strip():
                                     watch.terminal()
@@ -969,9 +973,30 @@ class CliSubprocessProvider(BaseProvider):
                                     final_seen = True
                                 yield out_event
 
-                    boundary('stdout_eof')
-                    proc.wait(timeout=self.DEFAULT_TIMEOUT_SEC)
-                    boundary('process_exited', returncode=proc.returncode)
+                        # 제공자가 최종성을 보증하는 단발 실행만 분리한다. 중간 result는 EOF까지 읽는다.
+                        if (confirmed and not failed and not observation and not watch.background_tasks
+                                and getattr(self, 'execution_profile', '') != 'coding'
+                                and not _idle["reason"] and not _idle["cancelled"]
+                                and not pending_tickets(self._completion_channel)):
+                            reply = confirmed(event, deferred, start)
+                            if reply:
+                                from cli_lifecycle import reap_after_reply
+                                watch.close()
+                                if _idle["reason"] or _idle["cancelled"] or (cancel_check and cancel_check()):
+                                    yield {"type": "error", "content": "작업 취소 또는 마감"}
+                                    return
+                                deferred = [reply]
+                                cleanup = getattr(self, '_member_files', None)
+                                reap_after_reply(proc, stderr_drain, self.CLEANUP_TIMEOUT_SEC,
+                                                 cleanup, stop=reply.get('media_confirmed', False))
+                                detached = True
+                                boundary('cleanup_handoff')
+                                break
+
+                    if not detached:
+                        boundary('stdout_eof')
+                        proc.wait(timeout=self.DEFAULT_TIMEOUT_SEC)
+                        boundary('process_exited', returncode=proc.returncode)
 
                     if _idle["cancelled"]:
                         yield {"type": "error", "content": "사용자 취소"}
@@ -1008,20 +1033,21 @@ class CliSubprocessProvider(BaseProvider):
                     return
                 finally:
                     watch.close()
-                    if proc.poll() is None:
-                        cancel_channel(self._completion_channel)
-                        self._terminate_cli(proc)
-                    proc.wait(timeout=5)
-                    stderr_drain.close()
-                    if _idle["reason"]:
-                        boundary('deadline', **stderr_drain.deadline_diagnostics(_idle))
-                    if observation:
-                        observation.close()
-                    boundary('process_reaped', returncode=proc.returncode, stop_reason=_idle['reason'])
+                    if not detached:
+                        if proc.poll() is None:
+                            cancel_channel(self._completion_channel)
+                            self._terminate_cli(proc)
+                        proc.wait(timeout=5)
+                        stderr_drain.close()
+                        if _idle["reason"]:
+                            boundary('deadline', **stderr_drain.deadline_diagnostics(_idle))
+                        if observation:
+                            observation.close()
+                        boundary('process_reaped', returncode=proc.returncode, stop_reason=_idle['reason'])
 
                 # 비정상 종료 시 stderr 확보 (resume 실패 메시지가 여기에 담긴다)
                 stderr_text = ""
-                if proc.returncode is not None and proc.returncode != 0:
+                if not detached and proc.returncode is not None and proc.returncode != 0:
                     stderr_text = stderr_drain.text.strip()
 
                 # --- resume 실패 판정 (stdout 에러 텍스트 + stderr 종합) ---
@@ -1087,7 +1113,7 @@ class CliSubprocessProvider(BaseProvider):
                     self._log(
                         f"종결 이벤트 없이 종료 — 누적 본문 {len(accumulated_text)}자를 최종으로 승격")
                     yield {"type": "final", "content": accumulated_text.strip()}
-                if proc.returncode not in (0, None):
+                if not detached and proc.returncode not in (0, None):
                     self.last_failure_kind = "process_exit"
                     yield {
                         "type": "error",

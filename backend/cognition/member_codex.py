@@ -31,6 +31,67 @@ class MemberCodexProvider(MemberCliScope, CodexProvider):
         'default_mode_request_user_input', 'js_repl', 'sleep_tool',
     )
 
+    @staticmethod
+    def _media_reply(payload, raw, reports):
+        """모델이 한 동작으로 끝내도록 지정하고 실제 브라우저도 확인한 경우만."""
+        from common.expression_parser import parse, Fault
+        if len(reports) != 1 or payload.get('check'):
+            return
+        if str(payload.get('code') or '').lstrip().startswith('$checked:'):
+            from system_tools_ibl import _resolve_checked_code
+            payload, error = _resolve_checked_code(payload)
+            if error:
+                return
+        if set(payload) - {'code', 'edition', 'inputs', 'check'}:
+            return
+        try:
+            result = json.loads(raw) if isinstance(raw, str) else raw
+            if (not isinstance(result, dict) or result.get('success') is not True
+                    or result.get('executed') is not True or result.get('source_complete') is not True
+                    or result.get('run_status') != 'completed'):
+                return
+            statements = parse(payload.get('code') or '').data['statements']
+        except (ValueError, KeyError, TypeError, Fault):
+            return
+        if len(statements) != 1 or statements[0].kind != 'call':
+            return
+        call = statements[0].data
+        params = call['params']
+        if (call.get('body') or not params or params.kind != 'record' or set(params.data) != {'fields'}
+                or any(v.kind not in ('literal', 'ref') for v in params.data.get('fields', {}).values())):
+            return
+        action, playing, title = reports[0]
+        if action == 'stop' and playing is False:
+            return '음악을 멈췄어요.'
+        if action == 'play' and playing is True:
+            return f'재생을 시작했어요. {title}'.strip()
+        if action == 'volume' and playing is True:
+            return '음량을 조절했어요.'
+
+    def _confirmed_reply(self, event, deferred, start):
+        import time
+        bridge = self._member_bridge
+        answer = super()._confirmed_reply(event, deferred, start)
+        item = event.get('item') or {}
+        if not answer and (event.get('type') != 'item.completed' or self._started_items
+                           or self._tool_name(item) != 'mcp__member__execute_ibl'
+                           or item.get('status') != 'completed' or item.get('error')):
+            return
+        with bridge.lock:
+            if not answer:
+                match = bridge.media_final
+                bridge.media_final = None
+                usage = getattr(self._response_ledger, 'turn_usage', None)
+                # 실행 비용을 모르면 정상 종결의 usage를 기다린다. 도구만 보고 0으로 세지 않는다.
+                if (not match or item.get('arguments') != match[0] or not usage
+                        or not usage.get('input_tokens') or self._tool_result(item)[1]):
+                    return
+                self.metrics.record_usage((time.time() - start) * 1000, {
+                    k: int(usage.get(k) or 0) for k in ('input_tokens', 'output_tokens', 'cached_input_tokens')})
+                answer = {'type': 'final', 'content': match[1], 'media_confirmed': True}
+            bridge.closed = True
+            return answer
+
     def _write_model_catalog(self):
         slug, _ = self._model_and_effort()
         try:

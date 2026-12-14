@@ -43,8 +43,67 @@ def program_hash(source, edition=CURRENT_EDITION):
     return hashlib.sha256(f'ibl-edition:{CURRENT_EDITION}\0{source}'.encode('utf-8', 'replace')).hexdigest()
 
 
+def _local_callback_names(source):
+    """모델이 map/filter의 단일 위치 인자에 예약명을 썼을 때 그 지역 참조만 함께 바꾼다."""
+    from common.expression_parser import parse, Node, Fault
+
+    def walk(value):
+        if isinstance(value, Node):
+            yield value
+            yield from walk(value.data)
+        elif isinstance(value, (dict, list, tuple)):
+            for child in value.values() if isinstance(value, dict) else value:
+                yield from walk(child)
+
+    try:
+        edits = []
+        # 문자열·주석·필드와 each의 같은 이름은 손대지 않는다. 중첩 바인딩은 컴파일러에 맡긴다.
+        fresh = 'row'
+        names = set(re.findall(r'\w+', source))
+        while fresh in names:
+            fresh += '_'
+        for call in walk(parse(source)):
+            if call.kind != 'pure_call' or call.data['fn'].kind != 'builtin':
+                continue
+            if call.data['fn'].data['name'] not in ('map', 'filter') or not call.data['args']:
+                continue
+            fn = call.data['args'][-1]
+            if fn.kind != 'lambda' or len(fn.data['params']) != 1:
+                continue
+            name = fn.data['params'][0]
+            if name not in ('i', 'it', 'error'):
+                continue
+            body = fn.data['body']
+            head = re.fullmatch(r'\(\s*\$(' + name + r')\s*\)\s*=>\s*', source[fn.start:body.start])
+            if not head:
+                continue
+            nodes = list(walk(body))
+            if any(n.kind in ('lambda', 'call', 'format', 'sequence') for n in nodes):
+                continue
+            refs = [n for n in nodes if n.kind == 'ref' and n.data['name'] == name]
+            if not refs or any(source[n.start:n.end] != '$' + name for n in refs):
+                continue
+            edits.append((fn.start + head.start(1), fn.start + head.end(1)))
+            edits.extend((n.start + 1, n.end) for n in refs)
+        if edits:
+            chunks, cursor = [], 0
+            for start, end in sorted(edits):
+                chunks.extend((source[cursor:start], fresh))
+                cursor = end
+            return ''.join(chunks) + source[cursor:]
+    except (Fault, RecursionError):
+        pass  # 진단과 원문 위치는 기존 파서가 소유한다.
+    return source
+
+
 def authoring_request(request):
     source = request.get('code') or request.get('pipeline') or ''
+    if (isinstance(source, str) and re.search(r'\(\s*\$(?:i|it|error)\s*\)\s*=>', source)
+            and not any(k in request for k in ('approval', 'resume', 'repair', 'reuse'))
+            and request.get('edition', CURRENT_EDITION) == CURRENT_EDITION):
+        fixed = _local_callback_names(source)
+        if fixed != source:
+            request = {**request, ('code' if request.get('code') else 'pipeline'): fixed}
     if request.get('edition') is not None or (isinstance(source, str) and source.lstrip().startswith('#!ibl')):
         return request
     return {**request, 'edition': CURRENT_EDITION}

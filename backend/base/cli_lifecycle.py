@@ -15,6 +15,35 @@ def boundary(stage, **data):
         pass  # Instrumentation cannot change delivery.
 
 
+def reap_after_reply(proc, drain, timeout, cleanup=None, *, stop=False):
+    """Final usage and reply are committed. Only the child, pipes and private files travel."""
+    import subprocess
+    files = cleanup.pop_all() if cleanup is not None else None
+
+    def finish():
+        try:
+            if stop and proc.poll() is None:
+                proc.kill()
+            try:
+                proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                print(f"[CLI] 답변 전달 후 종료 마감 pid={proc.pid}")
+                proc.kill()
+                proc.wait()
+            if proc.returncode and not stop:
+                print(f"[CLI] 답변 전달 후 종료 코드 {proc.returncode} pid={proc.pid}")
+        finally:
+            drain.close()
+            proc.stdout.close()
+            if files:
+                files.close()
+
+    try:
+        threading.Thread(target=finish, name='cli-reap', daemon=False).start()
+    except RuntimeError:
+        finish()
+
+
 class CliWatch:
     def __init__(self, provider, proc, cancel_check, observation=None):
         self.provider, self.proc, self.cancel_check = provider, proc, cancel_check

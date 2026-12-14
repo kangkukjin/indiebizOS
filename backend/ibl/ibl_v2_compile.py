@@ -619,7 +619,7 @@ class Compiler(CallAnalysis):
         if kind == "lambda":
             params = d["params"]
             if len(set(params)) != len(params) or RESERVED.intersection(params):
-                self.issue(node, "PARAMETERS", "람다 인자는 중복·예약 이름을 쓸 수 없습니다.")
+                self.issue(node, "PARAMETERS", "람다 인자는 서로 달라야 합니다. $it·$i·$error 대신 ($row)=>$row.text처럼 선언과 참조를 함께 바꾸세요.")
             self.container_value(d["body"])
             typ = self.lambda_type(node, env, names, readonly)
             return typ

@@ -3,6 +3,20 @@ import json, os
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[2] / "outputs"
+if os.environ.get("INDIEBIZ_MEMBER_SCRIPT") == "1":
+    # 넘겨받은 사본의 크기만 센다. 실행 코드와 산출물은 입력으로 받을 수 없는 폴더에 있다.
+    totals = {}
+    for file in Path.cwd().rglob("*"):
+        parts = file.relative_to(Path.cwd()).parts
+        if parts[0] in {"data", "out", "backend"} or not file.is_file():
+            continue
+        folder = parts[0] if len(parts) > 1 else "."
+        totals[folder] = totals.get(folder, 0) + file.stat().st_size
+    rows = [{"title": name, "bytes": size, "mb": round(size / 1048576, 3)}
+            for name, size in sorted(totals.items(), key=lambda item: -item[1])]
+    print(json.dumps({"items": rows, "scope": "args._files"}))
+    raise SystemExit(0)
+
 items = []
 for p in sorted(root.iterdir()):
     if not p.is_dir():

@@ -87,6 +87,7 @@ WORKSPACE_PRIVATE = {
     'data/restart_control': ('activation records', True),
     'data/_backups': ('recovery records', False),
     'data/spill': ('execution evidence', False),
+    'data/member_python': ('member execution image', False),
     'data/script_runs': ('execution receipts', False),
     'data/backend_keeper_off': ('process control', False),
 }
@@ -101,6 +102,7 @@ CORE_PREFIXES = {
     'docs/generated_templates/': 'build templates',
     '.github/': 'validation configuration',
     # 각인(커밋)의 관문. 확정은 이 훅을 거쳐 커밋하므로, 훅을 고칠 수 있으면 자기 합격을 고친다.
+    'scripts/member_python/': 'member execution image',
     'scripts/git-hooks/': 'commit gate',
 }
 

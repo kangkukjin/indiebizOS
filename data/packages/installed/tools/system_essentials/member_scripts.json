@@ -16,5 +16,96 @@
     "description": "평탄한 팁 행을 출처가 중첩된 JSON으로 변환합니다. args에 _files, src, out(out/tips.json), topic, date, report, 선택 try_match를 지정하세요.",
     "sha256": "73443635f56fe973b975605602ab0d8250931c3bda6b009cbc4d095a0ea10314",
     "contract": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+  },
+  "이미지변환": {
+    "file": "이미지변환.py",
+    "description": "사진 크기·형식 변환과 EXIF 제거. _files와 path 또는 paths 지정. op:info는 조회, convert는 out/에 저장하고 메타데이터를 지웁니다. format, max_side, crop 지원.",
+    "sha256": "7dcf572f86186550adf12cbaf8c8a391a762c60079e84afcf25602525d7b1e67",
+    "contract": "2b9da15a4dbb5e19b1135463c9f9ee1a47a32745284752fd8f8447fa292955db",
+    "limits": {
+      "unless": {
+        "op": "info"
+      },
+      "fixed": {
+        "out_dir": "out",
+        "strip_exif": true
+      }
+    }
+  },
+  "보고서HTML": {
+    "file": "보고서HTML.py",
+    "description": "회원 Markdown 문서를 HTML 보고서로 변환합니다. src를 _files에 넣고 dst는 out/보고서.html 형식으로 지정하세요. 로컬 파일 전용입니다.",
+    "sha256": "8c6e5bc62ee7bdeadec3cc49f19d2f7a2bd9b02d228d3aca1fbaa980a9c58511",
+    "contract": "6d898ebb1c746a29a2e0af9a3fc672b891b705637b576acd1ae6d16369cbdb89",
+    "limits": {
+      "input": "src",
+      "output": "dst",
+      "fixed": {
+        "publish": "direct"
+      },
+      "forbid": [
+        "accent"
+      ]
+    }
+  },
+  "연구판단보기": {
+    "file": "연구판단보기.py",
+    "description": "제공한 selection.selected와 selection.history의 질문 판본·근거·판단 변화를 정리합니다. 회원이 준 이력만 사용합니다.",
+    "sha256": "47bddb6346ac107ec295fe5e25ec5a556cc9b136362964771369f5ba85b8bf8d",
+    "contract": "85f274c3734cb5947119cbf307ae7760df17f04b79d1a9e992b0edcd6d0aacb6"
+  },
+  "한달장사": {
+    "file": "한달장사.py",
+    "description": "회원이 제공한 수수료·운임으로 주문당 마진과 월 순이익을 추정합니다. 지식:\"자료\", 파는곳:\"가게\"이면 _files에 자료/장터/가게.md를 명시하세요. 판값, 매입, 월주문수 등 사용.",
+    "sha256": "d49fc8b8db4182bbebcd88f38a90d5c8a9bc08e6c204fa7f62edf251fb13edfd",
+    "contract": "11cec1b08bce14ff1b7e6c1d832015f462167b0802632d6a29a4c433813d6762"
+  },
+  "코드조사범위": {
+    "file": "targeted_code_read.py",
+    "description": "제공한 검색 결과와 본문의 발췌 범위를 정리합니다. op:prepare(targets), plan(config, searches), finish(plan, reads). 파일을 직접 검색하지 않습니다.",
+    "sha256": "c935db0d5ee635184ffdb49fcd94fec3be6563791435b4ec9fc9520bdf68bbec",
+    "contract": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+  },
+  "일감표본조회": {
+    "file": "work_market_samples.py",
+    "description": "회원의 일감 표본 JSON만 조회합니다. _files에 outputs/money_reports/samples/<source>/YYYY-MM-DD.json 지정. source는 g2b(기본), wishket, nia.",
+    "sha256": "7b52fd9a88fe15ec9e0a9f2419f51d016d3c09bb33be5e9c3936e9a45468b454",
+    "contract": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "limits": {
+      "files_match": "outputs/money_reports/samples/{source}/[0-9]{4}-[0-9]{2}-[0-9]{2}\\.json"
+    }
+  },
+  "폴더용량": {
+    "file": "샘플_폴더용량.py",
+    "description": "_files에 명시한 회원 파일 사본만 상위 폴더별 MiB로 집계합니다. 전체 폴더를 자동으로 읽지 않습니다.",
+    "sha256": "94e5692162db6dd743030edda8240f50b1ae9e607f33adaacd6089a978026217",
+    "contract": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "limits": {
+      "files_match": ".+"
+    }
+  },
+  "야후옥션낙찰": {
+    "file": "야후옥션낙찰.py",
+    "description": "저장된 야후옥션 HTML의 낙찰가와 분포를 추출합니다. 저장된_페이지에 _files로 복사한 HTML의 경로를 지정하세요. 온라인 검색은 없습니다.",
+    "sha256": "6b35f5421097d36d94926ecd0310313ce6c215f0b1acdb71940ecf21d3aad50b",
+    "contract": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "limits": {
+      "input": "저장된_페이지",
+      "forbid": [
+        "검색어",
+        "페이지_저장"
+      ]
+    }
+  },
+  "잔여추정": {
+    "file": "잔여추정.py",
+    "description": "탐색 누락 수와 Wilson 신뢰구간을 계산합니다. relevant, sampled, unseen을 입력하세요. mode는 estimate만 지원합니다.",
+    "sha256": "7abc71a5904f68ba9aeea916eaa6d368d08a2589b8f756c45d8435d52e40d441",
+    "contract": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "limits": {
+      "fixed": {
+        "mode": "estimate"
+      }
+    }
   }
 }

@@ -44,7 +44,8 @@ def _reviewed():
         source = path.read_bytes()
         if _sha(source) == spec["sha256"]:
             scripts[sid] = ({"id": sid, "description": spec["description"], "trust": "reviewed",
-                             "sha256": spec["sha256"], "callable_contract": contract}, source)
+                             "sha256": spec["sha256"], "callable_contract": contract,
+                             "limits": spec.get("limits", {})}, source)
     return scripts
 
 
@@ -101,8 +102,39 @@ def _inputs(files, names):
     return copies
 
 
+def _apply_limits(limits, args, paths):
+    """공개 검토를 통과한 기능·입력만 허용한다. 정책은 지문을 검증한 패키지에서만 받는다."""
+    if (not isinstance(paths, list) or len(paths) > sandbox.MAX_FILES
+            or any(not isinstance(name, str) or len(name) > 400 for name in paths)):
+        raise ValueError("args._files는 파일 경로 배열이어야 합니다")
+    for k in limits.get("forbid", ()):
+        if k in args:
+            raise ValueError(f"회원 공개 범위 밖의 인자입니다 ({k})")
+    unless = limits.get("unless")
+    fixed = {} if unless and all(args.get(k) == v for k, v in unless.items()) else limits.get("fixed", {})
+    for k, v in fixed.items():
+        if k in args and (type(args[k]) is not type(v) or args[k] != v):
+            raise ValueError(f"회원은 {k}={v}만 사용할 수 있습니다")
+        args[k] = v
+    if "input" in limits and args.get(limits["input"]) not in paths:
+        raise ValueError(f'{limits["input"]} 파일을 args._files에 넣어 주세요')
+    if "output" in limits:
+        name = _relative(args.get(limits["output"]))
+        if Path(name).parent != Path("out") or not name.lower().endswith(".html"):
+            raise ValueError("out/ 바로 아래 .html 파일을 지정하세요")
+    if "files_match" in limits:
+        pattern = limits["files_match"]
+        if "{source}" in pattern:
+            source = args.get("source") or "g2b"
+            if not isinstance(source, str) or not re.fullmatch(r"[a-z0-9_-]{1,32}", source):
+                raise ValueError("표본 출처를 확인하세요")
+            pattern = pattern.replace("{source}", re.escape(source))
+        if not paths or not all(re.fullmatch(pattern, name) for name in paths):
+            raise ValueError("등록 설명에 맞는 파일을 args._files에 지정하세요")
+
+
 def _run(params, runtime, state, key, files, reviewed, check):
-    from ibl_callable_contract import checked_values
+    from ibl_callable_contract import selected
     sid, path = params.get("id"), params.get("path")
     if ("id" in params) == ("path" in params):
         raise ValueError("run은 id 또는 path 하나를 사용하세요")
@@ -122,10 +154,14 @@ def _run(params, runtime, state, key, files, reviewed, check):
     if len(json.dumps(args, ensure_ascii=False, allow_nan=False).encode()) > 4 * 1024 * 1024:
         raise ValueError("args는 4 MiB까지 지원합니다")
     paths = args.pop("_files", [])
+    if registered:
+        _apply_limits(item["limits"], args, paths)
     if contract:
         from ibl_v2_ir import Fault
         try:
-            contract, args = checked_values(contract, args)
+            wire = runtime.v2_input({"callable_contract": contract}, args)
+            contract = selected(contract, args)
+            args = wire
         except Fault as exc:
             raise ValueError(str(exc)) from exc
     seconds = min(30, int(params.get("timeout", 30)), int(state["policy"].get("command_timeout_s", 120)))
@@ -225,7 +261,9 @@ def definition(spec):
     """주인 전용 ~turn 예제와 등록부 관리 설명을 대화창에 주지 않는다."""
     contract = spec["callable_contract"]
     keys = {"op", "id", "path", "args", "query", "timeout", "expected_source_hash"}
-    return {"description": "회원 폴더의 .py 또는 등록 id. 매번 새 Python 3.13 표준 라이브러리 환경, 망 없음.",
+    return {"description": ("회원 폴더의 .py 또는 등록 id. 매번 새 Python 3.13, 망 없음. "
+                            "Pillow, pandas, NumPy, openpyxl, XlsxWriter, xlrd, Matplotlib, pypdf, "
+                            "pdfplumber, ReportLab 지원. 한글 폰트 /opt/NanumGothic.ttf."),
             "operations": {"list": "query 또는 id로 검색", "register": "path를 회원 scripts/<id>.py로 신규 복사",
                            "run": "args._files로 입력 경로 지정. 30초, 파일 16개·합계 32MiB. JSON stdin, "
                                   "print 또는 INDIEBIZ_SCRIPT_RESULT에 JSON. out/ 바로 아래 결과는 saved_files로 확인."},

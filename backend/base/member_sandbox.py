@@ -3,6 +3,7 @@ import base64
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -11,7 +12,7 @@ import threading
 import time
 import uuid
 
-IMAGE = "python@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3"
+IMAGE_RECIPE = "4f2f6d0509d445de1af7a021525d30289d51c15f000d099615476f3b3fc98a0e"
 MAX_FILES = 16
 MAX_BYTES = 32 * 1024 * 1024
 MAX_VALUE = 256 * 1024
@@ -22,6 +23,30 @@ class SandboxError(Exception):
     def __init__(self, kind, message):
         super().__init__(message)
         self.kind = kind
+
+
+def image_pin():
+    from runtime_utils import get_base_path
+    return get_base_path() / "data/member_python" / (IMAGE_RECIPE + ".json")
+
+
+def validate_image(value):
+    if not isinstance(value, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", value):
+        raise ValueError("회원 Python 이미지 ID 오류")
+    return value
+
+
+def image_id():
+    try:
+        path = image_pin()
+        if path.is_symlink() or path.stat().st_size > 512:
+            raise ValueError
+        pin = json.loads(path.read_bytes())
+        if pin["recipe"] != IMAGE_RECIPE:
+            raise ValueError
+        return validate_image(pin["image"])
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        raise SandboxError("capability", "본체 관리자가 scripts/build_member_python.py로 회원 Python을 준비해야 합니다") from exc
 
 
 # PID 1의 수명도 제한한다. 작업자가 보낸 바이트는 이 코드의 응답까지 포함해 전부
@@ -64,7 +89,9 @@ out = root / "out"
 out.mkdir(exist_ok=True)
 result = Path("/tmp/result.json")
 env = {"HOME": "/tmp", "PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8",
-       "INDIEBIZ_SCRIPT_RESULT": str(result)}
+       "INDIEBIZ_SCRIPT_RESULT": str(result), "INDIEBIZ_MEMBER_SCRIPT": "1",
+       "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1",
+       "MPLBACKEND": "Agg", "MPLCONFIGDIR": "/tmp/matplotlib", "KOREAN_FONT": "/opt/NanumGothic.ttf"}
 with open("/tmp/stdout", "w+b") as stdout, open("/tmp/stderr", "w+b") as stderr:
     try:
         child = subprocess.run([sys.executable, "-I", "-B", str(entry)],
@@ -139,7 +166,7 @@ def _run(command, env, payload, stop, seconds):
         "--ulimit=fsize=33554432:33554432", "--shm-size=1m",
         "--tmpfs=/work:rw,noexec,nosuid,nodev,size=128m,nr_inodes=1024,mode=1777",
         "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=40m,nr_inodes=256,mode=1777",
-        "--workdir=/work", IMAGE, "/usr/local/bin/python", "-I", "-B", "-c", _WORKER,
+        "--workdir=/work", image_id(), "/usr/local/bin/python", "-I", "-B", "-c", _WORKER,
     ]
     deadline = time.monotonic() + seconds + 5
     overflow = threading.Event()

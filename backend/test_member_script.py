@@ -19,6 +19,10 @@ import principal
 from member_runner import MemberRunner
 
 
+REVIEWED = {"압축", "팁중첩변환", "이베이리서치행", "이미지변환", "보고서HTML", "연구판단보기",
+            "한달장사", "코드조사범위", "일감표본조회", "폴더용량", "야후옥션낙찰", "잔여추정"}
+
+
 @pytest.fixture
 def talk(tmp_path, monkeypatch):
     rec = {"member_id": "alice", "web": {"public_key": "test"}, "approved": True,
@@ -44,7 +48,7 @@ def talk(tmp_path, monkeypatch):
 def engine(tmp_path):
     try:
         command, env = sandbox._docker(str(tmp_path))
-        proc = subprocess.run(command + ["image", "inspect", sandbox.IMAGE], env=env,
+        proc = subprocess.run(command + ["image", "inspect", sandbox.image_id()], env=env,
                               capture_output=True, timeout=10)
     except (sandbox.SandboxError, OSError, subprocess.TimeoutExpired):
         pytest.skip("로컬 Linux Docker 필요")
@@ -63,7 +67,7 @@ def test_member_script_access_and_catalogue(talk, monkeypatch):
     assert "_files" in description and "~turn/" not in description
     result = ibl('[self:script]{op:"list"}')
     assert result["success"], result
-    assert {r["id"] for r in result["value"]["items"]} == {"압축", "팁중첩변환", "이베이리서치행"}
+    assert {r["id"] for r in result["value"]["items"]} == REVIEWED
     assert ibl('[self:script]{op:"list",query:"ZIP"}')["value"]["count"] == 1
     assert not ibl('[self:script]{id:"프로세스실행"}')["success"]
     assert not ibl('[self:script]{path:"main.py",args_file:"/etc/passwd"}')["success"]
@@ -92,7 +96,7 @@ def test_registration_scope_and_tamper(talk, tmp_path, monkeypatch):
         return entries
 
     monkeypatch.setattr(script_mutation, "registry_entries", tampered)
-    assert set(member_script._reviewed()) == {"팁중첩변환"}
+    assert set(member_script._reviewed()) == REVIEWED - {"압축", "이베이리서치행"}
     assert ibl('[self:write]{path:"code.py",content:"print(12)"}')["success"]
     add = '[self:script]{op:"register",path:"code.py",id:"sum"}'
     assert ibl(add)["value"]["trust"] == "member"
@@ -247,3 +251,137 @@ def test_limits_before_file_copy_and_untrusted_responses(monkeypatch):
     for invalid in (b"[]", b'{"stdout":"MQ==","files":{"x":"%%%"}}', b"[" * 5000):
         with pytest.raises((ValueError, sandbox.SandboxError)):
             sandbox._decode(invalid)
+
+
+def test_image_pin_and_recipe_are_checked(tmp_path, monkeypatch):
+    import hashlib
+    from pathlib import Path
+    folder = Path(__file__).resolve().parents[1] / "scripts/member_python"
+    recipe = [folder / "Dockerfile", folder / "requirements.lock"]
+    assert hashlib.sha256(b"\0".join(p.read_bytes().replace(b"\r\n", b"\n")
+                                     for p in recipe)).hexdigest() == sandbox.IMAGE_RECIPE
+    pin = tmp_path / "pin.json"
+    monkeypatch.setattr(sandbox, "image_pin", lambda: pin)
+    for bad in (None, {}, {"recipe": "stale", "image": "sha256:" + "0"*64},
+                {"recipe": sandbox.IMAGE_RECIPE, "image": "latest"}):
+        if bad is not None:
+            pin.write_text(json.dumps(bad))
+        with pytest.raises(sandbox.SandboxError):
+            sandbox.image_id()
+
+
+def test_reviewed_limits_deny_unsupported_operations(talk, monkeypatch):
+    _, _, _, ibl = talk
+    monkeypatch.setattr(sandbox, "run", lambda *a: pytest.fail("호출 전 인자 제한 누락"))
+    for name, args in (("잔여추정", {"mode": "sample"}), ("야후옥션낙찰", {"검색어": "X"}),
+                       ("일감표본조회", {"_files": ["wrong-path.json"]}), ("일감표본조회", {"source": ".*"}),
+                       ("폴더용량", {}), ("이미지변환", {"path": "f.png", "strip_exif": False}),
+                       ("보고서HTML", {"src": "a", "_files": ["a"], "dst": "out/a.html", "publish": "review"}),
+                       ("보고서HTML", {"src": "a", "_files": ["a"], "dst": "../a.html"})):
+        assert not ibl('[self:script]{id:$name,args:$args}', name=name, args=args)["success"]
+
+
+@pytest.mark.system
+def test_reviewed_offline_inputs(engine, talk, tmp_path):
+    _, _, _, ibl = talk
+
+    def run(name, **args):
+        result = ibl('[self:script]{id:$name,args:$args}', name=name, args=args)
+        assert result["success"], result
+        return result["value"]
+
+    root = home.files_root("alice", tmp_path)
+
+    def put(path, data):
+        assert home._write_bytes(root, path, data.encode())["success"]
+        return path
+
+    rates = put("자료/장터/가게.md", "```yaml\n판매_수수료율: 0.1\n```")
+    result = run("한달장사", _files=[rates], 지식="자료", 파는곳="가게", 판값=10000, 매입=6000, 월주문수=10)
+    assert result["items"][0]["월_순이익"] == 30000
+    assert run("잔여추정", relevant=2, sampled=10, unseen=100)["missed_estimate"] == 20
+    assert run("코드조사범위", op="prepare", targets=[{"name": "x", "pattern": "abc"}])["targets"][0]["name"] == "x"
+    sample = put("outputs/money_reports/samples/g2b/2026-12-14.json", '[{"title":"job","price":123}]')
+    assert run("일감표본조회", _files=[sample])["items"][0]["price_number"] == 123
+    assert run("폴더용량", _files=[rates])["items"] == [
+        {"title": "자료", "mb": 0, "bytes": (root / rates).stat().st_size}]
+    listing = {"items": [{"title": "A", "price": 900}, {"title": "B", "price": 1100}]}
+    for k in ("listing", "items", "search", "initialState", "pageProps", "props"):
+        listing = {k: listing}
+    page = put("page.html", '<script id="__NEXT_DATA__">' + json.dumps(listing) + "</script>")
+    assert run("야후옥션낙찰", _files=[page], 저장된_페이지=page, 포함="A|B")["고른_것"]["중앙값"] == 1000
+    ref = dict(project_ref="p", thread_ref="t", question_id="q", revision=1, revision_digest="d")
+    row = dict(**ref, origin="test", text="질문", status="open", scope="한정", provisional_answer="판단",
+               supporting=[], contradicting=[], gaps=[], next_probes=[])
+    assert "판단" in run("연구판단보기", selection={"selected": ref, "history": [row]})["text"]
+    md = put("doc.md", '# 표\n\n|A|B|\n|---|---|\n|1|2|\n\n<script>alert(1)</script>\n<img src="https://bad.invalid/">')
+    result = run("보고서HTML", _files=[md], src=md, dst="out/doc.html")
+    html = (root / result["saved_files"][0]["path"]).read_text(encoding="utf-8")
+    assert "<table>" in html and "<script" not in html and "bad.invalid" not in html
+
+
+@pytest.mark.system
+def test_office_files_round_trip_in_fresh_containers(engine, talk, tmp_path):
+    _, _, _, ibl = talk
+
+    def python(code, paths):
+        result = ibl('[self:write]{path:"task.py",content:$src}; [self:script]{path:"task.py",args:$a}',
+                     src=code, a={"_files": paths, "paths": paths})
+        assert result["success"], result
+        return result["value"]
+
+    upload = home.save_upload("alice", "orders.csv", "지역,액수\n서울,12\n부산,4\n서울,-2\n".encode(), tmp_path)
+    value = python("""
+import json, os, sys
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.font_manager import FontProperties
+from PIL import Image
+from reportlab.pdfgen.canvas import Canvas
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+region = pd.read_csv(json.load(sys.stdin)["paths"][0]).groupby("지역")["액수"].sum()
+total = int(np.sum(region.values))
+region.to_excel("out/summary.xlsx", engine="xlsxwriter")
+font = os.environ["KOREAN_FONT"]
+plt.bar(region.index, region.values)
+plt.xticks(fontproperties=FontProperties(fname=font))
+plt.savefig("out/chart.png")
+photo = Image.new("RGB", (120, 80), "blue")
+exif = Image.Exif()
+exif[315] = "private"
+photo.save("out/photo.jpg", exif=exif)
+pdfmetrics.registerFont(TTFont("Korean", font))
+pdf = Canvas("out/summary.pdf")
+pdf.setFont("Korean", 12)
+pdf.drawString(30, 730, f"총액 {total}")
+pdf.save()
+print(json.dumps({"total": total}))
+""", [upload["path"]])
+    assert value["total"] == 14
+    files = [row["path"] for row in value["saved_files"]]
+    jpg = next(f for f in files if f.endswith(".jpg"))
+    converted = ibl('[self:script]{id:"이미지변환",args:$a}',
+                    a={"_files": [jpg], "path": jpg, "width": 60, "format": "webp"})
+    assert converted["success"], converted
+    files.append(converted["value"]["saved_files"][0]["path"])
+    assert python("""
+import json, sys, openpyxl, pdfplumber
+from PIL import Image
+from pathlib import Path
+from pypdf import PdfReader
+files = {Path(f).suffix:f for f in json.load(sys.stdin)["paths"]}
+assert list(openpyxl.load_workbook(files[".xlsx"]).active.values)[1:] == [("부산",4),("서울",10)]
+assert "총액 14" in PdfReader(files[".pdf"]).pages[0].extract_text()
+with pdfplumber.open(files[".pdf"]) as pdf:
+    assert "총액" in pdf.pages[0].extract_text()
+assert Image.open(files[".jpg"]).getexif()[315] == "private"
+image = Image.open(files[".webp"])
+assert image.size == (60,40) and not image.getexif()
+Image.open(files[".png"]).verify()
+print(14)
+""", files) == 14
+    for name in files:
+        with pytest.raises(ValueError):
+            home.file_path("bob", name, tmp_path)

@@ -296,6 +296,12 @@ def render(args):
     elif theme == "briefing":
         body = _wrap_briefing(body)
 
+    if os.environ.get("INDIEBIZ_MEMBER_SCRIPT") == "1":
+        import nh3
+        # 회원의 원문에 들어 있던 스크립트·외부 이미지·스타일은 보고서에 옮기지 않는다.
+        body = nh3.clean(body, tags=nh3.ALLOWED_TAGS - {"img"}, url_schemes={"https", "http"})
+        accent = _THEMES[theme]
+
     css = _CSS % {"acc": accent, "acc_d": accent}
     if theme == "card":
         css += _CSS_CARD

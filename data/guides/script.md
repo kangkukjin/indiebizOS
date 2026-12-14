@@ -9,7 +9,7 @@
 ## 회원대화앱
 
 서명 등록된 `/m/talk`에서 파일은 회원 폴더의 상대 경로다. 회원 기기 설치가 필요 없다.
-검토한 공개본과 이 회원의 등록본만 검색한다. Python 3.13 표준 라이브러리로 매번 새로 실행하며 외부 통신은 없다.
+검토한 공개본과 이 회원의 등록본만 검색한다. Python 3.13 환경에서 매번 새로 실행하며 외부 통신은 없다.
 아래의 주인용 `~turn`, 실행 이력, 인터프리터·백그라운드·등록부 관리 기능은 대화창에 제공하지 않는다.
 
 ```ibl
@@ -38,6 +38,36 @@ print(json.dumps({"count": count}))
 `saved_files`는 시스템이 붙인 저장 영수증이다. 값이 객체가 아니면 `result`에 담긴다. 다운로드와 후속 입력에는
 `saved_files[0].path`를 사용한다. 재사용은 `[self:script]{op:"register",path:"count.py",id:"건수"}`로
 회원 폴더의 `scripts/건수.py`에 신규 복사한 뒤 `path` 대신 `id:"건수"`로 호출한다.
+
+### 회원용 업무 라이브러리
+
+- 이미지 처리는 Pillow(`PIL`)와 pillow_heif를 쓴다. 등록본은 `[self:script]{id:"이미지변환",args:{_files:[$input],path:$input,format:"webp",max_side:1200}}`로 크기를 조절하고 EXIF를 제거한다.
+- 엑셀은 openpyxl·XlsxWriter로 XLSX를 읽거나 쓰고 xlrd로 XLS를 읽는다. 외부 데이터에서 온 문자열을 수식이나 링크로 해석하지 않도록 처리한다. 수식의 계산 결과가 필요하면 Python에서 별도로 계산해 검산한다.
+- PDF 텍스트·표는 pypdf·pdfplumber로 읽고 ReportLab으로 생성한다. 한글 글꼴은 `pdfmetrics.registerFont(TTFont("KR", "/opt/NanumGothic.ttf"))`로 등록한다. 스캔 문서의 OCR은 포함하지 않는다.
+- 데이터 분석은 pandas·NumPy, 그래프는 Matplotlib(Agg)를 쓴다. 한글은 `FontProperties(fname="/opt/NanumGothic.ttf")`를 축과 제목에 지정한다. Markdown과 BeautifulSoup도 있다.
+- 큰 결과는 `out/`에 저장하고 다시 열어 검증한 뒤 요약만 반환한다. 계산은 30초, 384MiB, 입력·출력은 각각 16개 합계 32MiB까지다. 인터넷 접속과 패키지 추가 설치는 제공하지 않는다.
+
+다음 예시는 `args`에 `_files`로 명시한 주문 엑셀 상대 경로를 `path`로도 받아 매출을 집계한다.
+
+```python
+import json, sys
+import pandas as pd
+from pathlib import Path
+
+args = json.load(sys.stdin)
+orders = pd.read_excel(args["path"], engine="openpyxl")
+orders = orders.drop_duplicates("주문번호")
+orders["순매출"] = (orders["수량"] * orders["단가"]).where(orders["상태"] != "환불", lambda x: -x)
+sales = orders.groupby("지역", as_index=False)["순매출"].sum()
+dest = Path("out/지역별.xlsx")
+with pd.ExcelWriter(dest, engine="xlsxwriter", engine_kwargs={"options": {
+        "strings_to_formulas": False, "strings_to_urls": False}}) as writer:
+    sales.to_excel(writer, sheet_name="집계", index=False)
+check = pd.read_excel(dest, engine="openpyxl")
+assert check["순매출"].sum() == orders["순매출"].sum()
+print(json.dumps({"total": int(check["순매출"].sum())}))
+```
+
 [운영 한도와 격리 정책](../../docs/MEMBER_TALK_SCRIPT.md)
 
 ## 설계선 — 파일 실행과 IBL 연결 (2026-10-01 개정)

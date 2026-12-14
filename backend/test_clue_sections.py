@@ -52,6 +52,7 @@ def test_early_document_middle_survives_later_reads(tmp_path, monkeypatch):
             reason="기존 문장이 남아 있을 수 있다.", answer_quote=claim[:20])]))
 
     monkeypatch.setattr(clue_learning, "_select", select)
+    monkeypatch.setattr(clue_learning, "_background", lambda *args: '{"accepted":[1]}')
     with turn(tmp_path, principal.OWNER, "long"):
         padding = "다른 문단입니다. " * 8000
         clue_reading.collect("document", {"path": "책.pdf"},

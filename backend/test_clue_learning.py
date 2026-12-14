@@ -1,4 +1,5 @@
 """합성 자료와 모델을 써서 실제 대화 종료부터 다음 업무의 회상까지 검사한다."""
+from collections import Counter
 import json
 from unittest.mock import Mock
 
@@ -53,7 +54,12 @@ def env(tmp_path, monkeypatch):
     record = dict(member_id="a", approved=True, web=True, device_id="d", key="fixture", env={"client": "talk"})
     monkeypatch.setattr(limb_keys, "get_by_device", lambda _: record)
     monkeypatch.setattr(limb_keys, "validate", lambda _: record)
-    model = Mock(return_value=json.dumps(proposal()))
+    def respond(provider, payload, **kwargs):
+        if kwargs["system_prompt"] == clue_learning.REVIEW:
+            return json.dumps({"accepted": [row["id"] for row in json.loads(payload)]})
+        return model.return_value
+
+    model = Mock(return_value=json.dumps(proposal()), side_effect=respond)
     monkeypatch.setattr(consciousness_agent, "call_oneshot_provider", model)
     return model
 
@@ -84,9 +90,10 @@ def test_read_then_recall_across_turns(tmp_path, env, monkeypatch):
         handoff.recovery.return_value = ""
         events = list(dialogue_continuation.run(factory, "private-canary", [], member.key(), "first", handoff))
         assert events == [dict(type="final", content=ANSWER)]
-        assert env.call_count == 1 and env.call_args.args[0] == "member-model"
-        assert "private-canary" not in env.call_args.args[1]
-        assert env.call_args.kwargs["step_role"] == "clue_learning"
+        assert env.call_count == 2
+        for call in env.call_args_list:
+            assert call.args[0] == "member-model" and "private-canary" not in call.args[1]
+            assert call.kwargs["step_role"] == "clue_learning"
     graph = clue_experience.store()
     with turn(tmp_path, principal.OWNER, "second"):
         card = clue_memory.lookup(dict(op="search", query="냉각 비교"))["items"][0]
@@ -153,7 +160,7 @@ def test_research_read_receipt_and_withdrawal(tmp_path, env):
             return json.dumps(proposal())
         env.side_effect = revoke
         assert finish() is None
-        assert env.call_count == 2
+        assert env.call_count == 3
 
 
 def test_skip_and_fail_closed(tmp_path, env):
@@ -166,19 +173,6 @@ def test_skip_and_fail_closed(tmp_path, env):
         assert clue_learning.learn_from_reading(dict(content=ANSWER, evaluation={"review_status": "REWORK"}),
                                                 "", []) is None
         assert not env.called
-        for field, value in [("premises", [1, 9]), ("answer_quote", "판단이 포함되지 않은 전혀 다른 답변"),
-                             ("creator", "fake"), ("text", "private@example.org")]:
-            observe()
-            bad = proposal()
-            bad["judgments"][0][field] = value
-            env.return_value = json.dumps(bad)
-            assert finish() is None
-        for quote in ("가짜 근거가 여기에 들어갑니다.", B[:20]):
-            observe()
-            bad = proposal()
-            bad["facts"][0]["quote"] = quote
-            env.return_value = json.dumps(bad)
-            assert finish() is None
         for bad in ("not JSON", None, '{"facts":[],"judgments":[]}'):
             observe()
             env.return_value = bad
@@ -193,3 +187,114 @@ def test_skip_and_fail_closed(tmp_path, env):
         env.side_effect = cancel
         assert finish() is None
         assert not clue_experience.store().path.exists()
+
+
+def _read(row):
+    return clue_memory.lookup(dict(op="read", id=row["id"]))["items"][0]
+
+
+def test_only_reject_invalid_items_and_dependents(tmp_path, env):
+    with turn(tmp_path, principal.OWNER, "partial"):
+        for field, value in [("premises", [1, 9]), ("answer_quote", "판단이 포함되지 않은 전혀 다른 답변"),
+                             ("creator", "fake"), ("text", "private@example.org")]:
+            observe()
+            bad = proposal()
+            bad["judgments"][0][field] = value
+            env.return_value = json.dumps(bad)
+            rows = finish()
+            assert len(rows) == 3 and _read(rows[-1])["basis"] == "hypothesis"
+        for quote in ("가짜 근거가 여기에 들어갑니다.", B[:20]):
+            observe()
+            bad = proposal()
+            bad["facts"][0]["quote"] = quote
+            env.return_value = json.dumps(bad)
+            rows = finish()
+            assert len(rows) == 2 and _read(rows[0])["title"] == "야간 녹지"
+            assert _read(rows[1])["premises"][0]["id"] == rows[0]["id"]
+
+        observe()
+        bad = proposal()
+        bad["facts"].insert(0, None)
+        bad["facts"].extend([dict(bad["facts"][1], cues=["a", "a"]), dict(bad["facts"][1], title="가" * 121)])
+        bad["judgments"][0]["premises"] = [1, 2]
+        bad["judgments"][1]["premises"] = [3]
+        bad["judgments"].append(dict(bad["judgments"][1], reason="추가 필드"))
+        env.return_value = json.dumps(bad)
+        rows = finish()
+        assert len(rows) == 3 and _read(rows[2])["premises"][0]["id"] == rows[1]["id"]
+        cases = json.loads(env.call_args.args[1])
+        assert len(cases) == 1 and cases[0]["evidence"][0]["original"] == B
+        assert A not in env.call_args.args[1] and URL not in env.call_args.args[1]
+
+
+def test_explicit_boundary_survives_without_contradictions(tmp_path, env):
+    proof = "재검 결과 안정화 뒤 표시가 4칸 이상 이어진 시료만 다음 날 선명했다."
+    answer = "표시가 4칸 이상 이어진 결과물만 통과시키는 것이 타당하다."
+    good = dict(proposal()["judgments"][0], title="재검", scope="안정화 후", premises=[1],
+                answer_quote=answer, text="4칸 이상을 통과 기준으로 삼는다.", reason="이튿날 선명했다.")
+    facts = [dict(proposal()["facts"][0], text="4칸 이상에서 선명했다.", quote=proof[:24])]
+    judgments = [good, dict(good, text="4칸 초과만 통과시킨다."), dict(good, text="14칸 이상으로 한다."),
+                 dict(good, text=good["text"] + " 다만 4칸 자체와 경계 구간의 판정은 명확하지 않다.")]
+    with turn(tmp_path, principal.OWNER, "boundary"):
+        clue_experience.observe("sense", "crawl", {"items": [{"text": proof}], "url": URL}, {"url": URL})
+        env.return_value = json.dumps(dict(facts=facts, judgments=judgments))
+        rows = clue_learning.learn_from_reading(dict(content=answer), "", [])
+        assert len(rows) == 2 and _read(rows[1])["text"] == good["text"]
+        assert len(json.loads(env.call_args.args[1])) == 1
+
+
+@pytest.mark.parametrize("result", [None, RuntimeError(), '{"accepted":[true]}', '{"accepted":[3]}',
+                                    '{"accepted":[1],"creator":"fake"}', '{"accepted":[]}'])
+def test_failed_review_only_keeps_reports(tmp_path, env, result):
+    with turn(tmp_path, principal.OWNER, "review"):
+        observe()
+        env.side_effect = [json.dumps(proposal()), result]
+        rows = finish()
+        assert len(rows) == 2 and all(_read(r)["basis"] == "reported" for r in rows)
+
+
+def test_review_subset_and_cancellation(tmp_path, env):
+    with turn(tmp_path, principal.OWNER, "review"):
+        observe()
+        env.side_effect = [json.dumps(proposal()), '{"accepted":[2]}']
+        rows = finish()
+        assert len(rows) == 3 and _read(rows[-1])["basis"] == "hypothesis"
+
+        def cancel(provider, payload, **kwargs):
+            if kwargs["system_prompt"] == clue_learning.REVIEW:
+                execution_turn.current().cancel_check = lambda: True
+                return '{"accepted":[1,2]}'
+            return json.dumps(proposal())
+
+        observe()
+        env.side_effect = cancel
+        assert finish() is None
+
+def test_repeated_anchor_preserves_linked_version_and_remaps(env):
+    first = dict(source="one", text="같은 근거 요약", scope="연구")
+    other = dict(source="two", text="다른 출처", scope="연구")
+    linked = dict(first, text="실제로 판단에 쓴 요약")
+    distinct = dict(first, text="수치 5건 포함")
+    key = ("one", A, frozenset())
+    batches = [
+        ([first, other], [(dict(title="판단1"), [1], {})], [key, ("two", A, frozenset())]),
+        ([linked, distinct], [(dict(title="판단2"), [0], {})], [key, ("one", A, frozenset(["5"]))])]
+    rejected = Counter()
+    env.side_effect = ['{"accepted":[1,2]}']
+    binding = Mock(principal=principal.OWNER)
+    facts, judgments = clue_learning._review(binding, batches, rejected)
+    assert env.call_count == 1 and rejected == {"repeated_anchor": 1}
+    assert facts == [other, linked, distinct]
+    assert judgments == [(dict(title="판단1"), [0]), (dict(title="판단2"), [1])]
+
+
+def test_oversized_inference_cannot_abort_transaction(tmp_path, env):
+    with turn(tmp_path, principal.OWNER, "size"):
+        observe()
+        data = proposal()
+        data["facts"] = [dict(data["facts"][0], scope=scope) for scope in "가나다라마바"]
+        data["judgments"][0].update(premises=list(range(1, 7)), text="글 " * 120,
+                                    scope="범 " * 120, reason="이 " * 120)
+        env.return_value = json.dumps(data)
+        rows = finish()
+        assert len(rows) == 7 and _read(rows[-1])["basis"] == "hypothesis"

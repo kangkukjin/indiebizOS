@@ -366,17 +366,18 @@ def _load_tier_config(tier: str, gear: dict) -> dict:
     import member_model_settings as member_models
     if member_models.selected():
         cfg = member_models.load()["models"][tier]
-        return {**describe_model_config(cfg, source="중앙 PC"), "tier": tier}
+        return {**describe_model_config(cfg, source="member_models"), "tier": tier}
     fname, cfg = _read_tier_file(tier, gear)
     return {**describe_model_config(cfg, source=fname), "tier": tier}
 
 
-def _read_tier_file(tier: str, gear: dict) -> tuple[str, dict]:
+def _read_tier_file(tier: str, gear: dict, *, strict=False) -> tuple[str, dict]:
     """중앙과 회원이 동일한 티어 파일 매핑과 경량 구버전 대체 경로를 사용한다."""
     tiers = _tier_file_map(gear)
     fname = tiers.get(tier) or tiers.get("고급", "system_ai_config.json")
     fallback = _data_path() / "unconscious_ai_config.json" if fname == "lightweight_ai_config.json" else None
-    cfg = read_model_config(_data_path() / fname, fallback_path=fallback)
+    cfg = read_model_config(_data_path() / fname, default_model_config(tier) if strict else None,
+                            fallback_path=fallback, strict=strict)
     return fname, cfg
 
 
@@ -496,7 +497,8 @@ def _write_gear(gear: dict):
     """gear dict 를 파일에 쓰고 provider 캐시 무효화(핫리로드)."""
     import member_model_settings as member_models
     if member_models.selected():
-        raise PermissionError("회원 요청에서는 중앙 PC의 모델 기어를 변경할 수 없습니다")
+        member_models.save_gear(gear)
+        return
     _gear_path().write_text(json.dumps(gear, ensure_ascii=False, indent=2), encoding="utf-8")
     clear_provider_cache()
     # 쓰기 관문 원장 — 기어·핀 변경은 실행 모델을 바꾸는 사건(관측, 실패 무해)

@@ -25,12 +25,14 @@ const GEAR_DESC: Record<string, string> = {
 const AXES = ['분류', '평가', '실행', '의식'];
 const TIERS = ['경량', '중급', '고급'];
 
-export function ModelGearLever({ onToggleStruct, structOpen }: {
+export function ModelGearLever({ onToggleStruct, structOpen, member = false, revision = 0 }: {
+  member?: boolean;
+  revision?: number;
   onToggleStruct?: () => void;   // 'indiebizOS의 구조'(anatomy) 토글 — 설정 옆 작은 버튼으로 노출
   structOpen?: boolean;
 } = {}) {
   useLocale(); // Dynamic system attributes also follow language changes.
-  const endpoint = '/model-gear';
+  const endpoint = member ? '/member-pcs/model-gear' : '/model-gear';
   const [error, setError] = useState('');
   const updateGear = (suffix: string, body: unknown) => api.request<ModelGearState>(endpoint + suffix, {method: 'PUT', body: JSON.stringify(body)});
   const [gear, setGear] = useState<ModelGearState | null>(null);
@@ -51,13 +53,14 @@ export function ModelGearLever({ onToggleStruct, structOpen }: {
   const load = async () => {
     try { setGear(await api.request<ModelGearState>(endpoint)); setError(''); } catch (e) { setError(String(e)); }
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [member, revision]);
   useEffect(() => { if (showSettings) load(); }, [showSettings]);
 
   // 설정 패널 열 때 프리셋 드래프트 + 핀 현황 로드
   useEffect(() => {
     if (!showSettings) return;
     if (gear?.presets) setDraftPresets(JSON.parse(JSON.stringify(gear.presets)));
+    if (member) return;
     api.getModelGearOverrides()
       .then((r) => { setAgents(r.agents); setOverrides(r.overrides || {}); })
       .catch((e) => console.error('Failed to load overrides:', e));
@@ -67,7 +70,7 @@ export function ModelGearLever({ onToggleStruct, structOpen }: {
   // 프로젝트 창은 별도 Electron 윈도우 → 같은 origin localStorage 의 storage 이벤트로
   // 크로스-윈도우 통지(쓴 창 외 다른 창에서 발화). 실시간 폴링이 아니라 변경-이벤트 기반.
   const signalGearChange = () => {
-    try { localStorage.setItem('__model_gear_rev', String(Date.now())); } catch { /* ignore */ }
+    try { localStorage.setItem(member ? '__member_model_gear_rev' : '__model_gear_rev', String(Date.now())); } catch { /* ignore */ }
   };
 
   const change = async (name: string) => {
@@ -146,7 +149,7 @@ export function ModelGearLever({ onToggleStruct, structOpen }: {
           )}
           <button
             onClick={() => setShowSettings((v) => !v)}
-            title="기어 프리셋 편집 · 에이전트 핀"
+            title={member ? "회원 기어 프리셋 편집" : "기어 프리셋 편집 · 에이전트 핀"}
             className={`px-2 py-1 rounded-lg text-xs flex items-center gap-1 border transition-colors ${
               showSettings ? 'bg-stone-800 text-white border-stone-800' : 'bg-white border-stone-200 text-stone-500 hover:border-stone-400'
             }`}
@@ -187,11 +190,11 @@ export function ModelGearLever({ onToggleStruct, structOpen }: {
           {Object.entries(gear.axes).map(([axis, info]) => (
             <span key={axis} className="flex items-center gap-1">
               <span className="text-stone-400" title={ui.system(gear.axis_info?.[axis]?.description ?? '')}>{<UiSystemText value={axisLabel(axis)} />}</span>
-              <span className="text-stone-700 font-medium" title={`${info.provider} / ${info.model}`}><UiSystemText value={info.tier} /></span>
+              <span className="text-stone-700 font-medium" title={`${info.provider} / ${info.model}`}>{<UiSystemText value={info.tier} />}{member && ` · ${info.model}`}</span>
             </span>
           ))}
           <span className="text-stone-300">·</span>
-          <span className="text-stone-400">티어별 모델은 설정 → 모델 설정</span>
+          <span className="text-stone-400">{member ? '티어별 모델은 아래 회원 모델 설정' : '티어별 모델은 설정 → 모델 설정'}</span>
         </div>
       )}
 
@@ -276,7 +279,7 @@ export function ModelGearLever({ onToggleStruct, structOpen }: {
             </div>
           </div>
 
-          <div className="space-y-2">
+          {!member && <div className="space-y-2">
             <span className="text-xs font-semibold text-stone-600">시각·청각·기억 모델</span>
             <p className="text-[11px] text-stone-500">현재 선택 경로와 별도 설정입니다. 조회 전용 항목은 이 기어에서 변경하지 않습니다.</p>
             <div className="grid gap-2 sm:grid-cols-2">
@@ -290,10 +293,10 @@ export function ModelGearLever({ onToggleStruct, structOpen }: {
                 </div>
               ))}
             </div>
-          </div>
+          </div>}
 
           {/* 2. 에이전트 핀 */}
-          <div className="space-y-2">
+          {!member && <div className="space-y-2">
             <span className="text-xs font-semibold text-stone-600">에이전트 핀 — 특정 에이전트만 기어 무시·고정</span>
             <div className="max-h-56 overflow-y-auto space-y-1 pr-1">
               {agents.map((a) => (
@@ -327,7 +330,7 @@ export function ModelGearLever({ onToggleStruct, structOpen }: {
               )}
             </div>
             <p className="text-[10.5px] text-stone-400">📌 고정된 에이전트는 기어를 바꿔도 그 티어를 유지합니다.</p>
-          </div>
+          </div>}
         </div>
       )}
     </div>

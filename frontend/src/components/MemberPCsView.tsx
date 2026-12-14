@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Copy, ExternalLink, Laptop, RefreshCw, X } from 'lucide-react';
 import { api } from '../lib/api';
-import type { ModelGearState } from '../lib/api-system-ai';
 import { openExternalLink } from '../lib/surface-navigation';
 import { MemberModelSettings } from './MemberModelSettings';
 import { MemberPCStatistics } from './MemberPCStatistics';
@@ -16,7 +15,7 @@ type PC = {
 };
 type Address = { url: string; warning: string };
 type EnrollRequest = { id: string; name: string; device: string; code: string; created: number };
-type Overview = { model_gear: ModelGearState; address: Address; pcs: PC[]; requests: EnrollRequest[]; talk_url: string; daily_limit: number | null; global_daily_limit: number | null };
+type Overview = { address: Address; pcs: PC[]; requests: EnrollRequest[]; talk_url: string; daily_limit: number | null; global_daily_limit: number | null };
 
 const statuses: Record<PCStatus, string> = {
   pending: '연결 대기', online: '연결됨', offline: '오프라인', disabled: '사용 중지', expired: '키 만료', revoked: '등록 해제',
@@ -121,7 +120,7 @@ export function MemberPCsView() {
           <button className={button} disabled={busy} onClick={() => void run(() => decide(request, false))}>거절</button>
         </div>)}
       </section>}
-      {data?.model_gear && <MemberModelSettings gear={data.model_gear} />}
+      <MemberModelSettings />
       {editing !== null && <section className={panel}>
         <div className="mb-4 flex justify-between"><h2 className="font-semibold">PC 정보 수정</h2>
           <button aria-label="등록 양식 닫기" disabled={busy} onClick={() => setEditing(null)}><X size={18} /></button></div>

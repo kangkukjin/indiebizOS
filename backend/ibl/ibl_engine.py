@@ -1014,7 +1014,10 @@ def execute_ibl(tool_input: dict, project_path: str, agent_id: str = None) -> An
                                            producer=f"{node}:{action}"))
     # 회원 주체: 허브에서 돈 낱말의 결과에서 주인의 키 값·허브 경로를 가린 뒤 돌려준다(주인 주체에는 무영향).
     from member_profile import scrub_hub_result
-    return scrub_hub_result(str(node), str(action), tool_input.get("params"), result)
+    result = scrub_hub_result(str(node), str(action), tool_input.get("params"), result)
+    from clue_experience import observe as observe_clue
+    observe_clue(node, action, result)
+    return result
 
 
 # === 후처리 시스템 (Postprocessing) ===

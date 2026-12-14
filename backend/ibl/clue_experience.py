@@ -1,0 +1,97 @@
+"""도구 결과에서 재사용할 수 있는 구조적 사실만 골라 한 본체의 단서에 보탠다."""
+import logging
+import time
+
+import execution_turn
+import member_runtime
+import principal
+import runtime_utils
+import thread_context
+from clue_store import ClueStore, Origin
+from ibl_envelope import classify_currency
+
+log = logging.getLogger(__name__)
+
+
+def current_origin():
+    binding = execution_turn.current()
+    if not binding or thread_context.get_isolated_origin() or thread_context.in_rehearsal():
+        return None
+    p = principal.current()
+    agent, task = thread_context.execution_key()
+    if (binding.principal != p or binding.chart_closed or task != binding.task
+            or agent not in binding.aliases or thread_context.get_delegation_chain()
+            or (binding.cancel_check and binding.cancel_check())):
+        return None
+    try:
+        if execution_turn.resolve_session(agent, task) is not binding:
+            return None
+    except ValueError:
+        return None
+    if p.is_owner:
+        if not binding.owner_turn or member_runtime.current():
+            return None
+    elif p.kind == principal.KIND_MEMBER:
+        import limb_keys
+        import member_home
+        state = member_runtime.current()
+        if (not state or state["task_id"] != task or state["device_id"] != p.device_id
+                or time.monotonic() >= state["deadline"] or state["cancel"].is_set()):
+            return None
+        record = limb_keys.get_by_device(p.device_id) or {}
+        verified = limb_keys.validate(record.get("key")) if record.get("key") else None
+        if not (verified and verified.get("approved") and verified.get("web")
+                and verified.get("device_id") == p.device_id and str(verified.get("member_id")) == p.id
+                and member_home.serves(verified)):
+            return None
+    else:
+        return None
+    return Origin(p.key(), binding.agent)
+
+
+def store():
+    return ClueStore(runtime_utils.get_base_path() / "data" / "task_memory" / "단서" / "graph.sqlite3")
+
+
+def findings(result):
+    """결과의 필드명·값·질문·경로를 복사하지 않는다. 호출 성공과 업무 완료를 구분한다."""
+    shape, obj, items, derived = classify_currency(result)
+    if shape != "items" or not isinstance(obj, dict):
+        return
+    if not items:
+        yield ("empty", "빈 목록", "정상 응답에도 결과가 0건일 수 있다. 조회 조건과 범위를 확인한다.",
+               ["검색 결과 없음", "빈 목록", "0건"])
+    if derived:
+        yield ("derived", "표와 목록의 연결", "응답에 items가 없어도 표를 행 목록으로 읽을 수 있는 경우가 있다.",
+               ["표 데이터", "행 목록", "다음 단계 입력"])
+    total = obj.get("total")
+    if obj.get("truncated") is True or (type(total) is int and total > len(items)):
+        yield ("partial", "부분 결과", "반환된 행이 전체를 담지 않았다. 총계와 다음 구간을 확인한 뒤 집계한다.",
+               ["전체 목록", "잘림", "누락", "페이지", "분모 확인"])
+
+
+def observe(node, action, result):
+    """실행 중 발견한 차이만 기록한다. 부가 기억의 장애는 본업의 결과를 바꾸지 않는다."""
+    try:
+        if (not execution_turn.current() or runtime_utils.in_test_process()
+                or thread_context.is_health_check_mode()):
+            return
+        facts = list(findings(result))
+        if not facts:
+            return
+        origin = current_origin()
+        if not origin:
+            return
+        # 동작 이름은 서버의 어휘에서만 얻는다. 다른 사람에게 보이는 본문에는 넣지 않는다.
+        from ibl_registry import load_nodes_installed
+        actions = load_nodes_installed()["nodes"].get(node, {}).get("actions", {})
+        if action not in actions:
+            return
+        from clue_events import digest
+        ref = digest(f"{node}:{action}".encode())
+        for code, title, text, cues in facts:
+            source = "currency_" + code + "_" + ref
+            store().learn("currency/" + code, dict(title=title, text=text, cues=cues,
+                          source=source, scope="IBL 행 목록의 반환 형태"), origin=origin, verified={source})
+    except Exception:
+        log.warning("단서 관측을 저장하지 못했습니다", exc_info=False)

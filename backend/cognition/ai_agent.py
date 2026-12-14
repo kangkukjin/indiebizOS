@@ -294,6 +294,9 @@ class AIAgent:
         from supervision_bus import wrap
         tool_executor = wrap(self._custom_execute_tool or execute_tool)
 
+        from clue_memory import bind as bind_clues
+        tool_executor = bind_clues(self, tool_executor)
+
         # 프로바이더가 스트리밍을 지원하는지 확인
         if hasattr(self._provider, 'process_message_stream'):
             try:

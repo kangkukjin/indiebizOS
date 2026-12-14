@@ -9,8 +9,9 @@ owner_code: >
   forage_doc.py, forage_evidence_doc.py, forage_evidence.py, source_observation.py,
   final_evaluator.py, distill_queue.py, execution_identity.py, pursuit_history.py, execution_trace.py,
   tree_recall.py, associative_recall.py, cognitive_recall.py,
-  unified_distill.py, recurring_failure_audit.py, guide_registry.py
-last_updated: 2026-12-05
+  unified_distill.py, recurring_failure_audit.py, guide_registry.py,
+  clue_memory.py, clue_store.py, clue_index.py, clue_events.py, clue_experience.py
+last_updated: 2026-12-14
 see_also: [architecture.md, ibl.md]
 ---
 
@@ -19,6 +20,14 @@ see_also: [architecture.md, ibl.md]
 > indiebizOS의 메모리는 단일 시스템이 아니라 **일곱 개의 독립 하위 시스템**으로 구성된다.
 > 일곱 기억은 인간 기억 분류에 대응한다. 방법·도구의 선택은 의식의 문제 규정·작업 구조 힌트와 실행자가 맡는다. 세계의 지도는 2026-10-22 은퇴했고 [수집 자료](../../docs/world_map/retired_2026_10_22/README.md)는 기록으로 보존한다.
 > (연상 흐름과 심층메모리의 상세는 아래 **부록: 연상기억** 참조.)
+
+## 업무 사이에 이어지는 단서기억
+
+IndieBiz OS는 직접 대화와 회원대화에서 얻은 재사용 가능한 지식을 같은 원장에 쌓는다. 한 근거를 두 사람이 발견하면 근거 한 건과 두 개의 생성 경위를 남긴다. 누가 이 경험을 했는지와 누구에게 적용되는지는 별개다. 개인의 신상·선호와 대화 원문은 기존 저장처가 맡는다.
+
+- `data/task_memory/단서/graph.sqlite3`에는 대상별 사건, 생성자와 실행자, 확인된 발화자와 대상, 필수 전제와 연결, 검색어, 영수증이 있다. 생성 경위는 내부에서 사건별로 대조한다. 도구의 본문이나 검색어에 이 식별자를 싣지 않는다.
+- 도구 결과에서 빈 목록·잘린 목록·행으로 읽히는 표를 만날 때 본체가 결과 구조에 관한 단서를 남긴다. 시험·훈련과 자동 점검은 제외한다. 입력값이나 결과 행을 복사하지 않는다.
+- 실행자는 `clue_memory`로 업무 표현을 검색하고 근거·반례와 이웃을 읽는다. 원장은 출처 기재, 자료 관측, 직접 시험, 종합 판단과 가설도 구별해 저장한다. [구현 범위와 예시](../../docs/CLUE_MEMORY_GRAPH_DESIGN_2026_12_14.md)를 참조한다.
 
 ## 철학
 

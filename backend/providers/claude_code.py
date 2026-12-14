@@ -392,6 +392,7 @@ class ClaudeCodeProvider(CliSubprocessProvider):
         # 통로가 없었다(read_guide 호출이 'No such tool' 로 실패→file_find 우회 헛걸음). 이 한 줄이 메운다.
         # ★Claude Code 한정 — IBL 어휘로 승격하지 않으므로 다른 프로바이더 표면엔 영향 없음.
         "mcp__indiebizos__read_guide",
+        "mcp__indiebizos__clue_memory",
         # MCP — 턴 안 재규정 브리지(reframe.py). read_guide 와 같은 이유로 MCP 로만 닿는다.
         "mcp__indiebizos__reframe",
         "mcp__indiebizos__supervision",

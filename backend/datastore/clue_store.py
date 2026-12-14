@@ -1,0 +1,241 @@
+"""IndieBiz OS의 단일 지식 원장. 생성 경위는 본문·검색 색인과 분리한다."""
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
+import json
+from pathlib import Path
+import sqlite3
+
+import clue_index
+from clue_events import (CLAIMS, Refused, dependencies, digest, effective, encode, now,
+                         project, request, require, result, sources, uid, validate)
+
+
+@dataclass(frozen=True)
+class Origin:
+    """서비스가 묶은 경험의 주체와 기록 실행자. 발언자·개인 대상은 확인한 경우만 지정."""
+    creator: str
+    executor: str
+    speaker: str = ""
+    subject: str = ""
+
+    def __post_init__(self):
+        require(self.creator and self.executor and all(isinstance(v, str) and len(v) <= 256
+                for v in (self.creator, self.executor, self.speaker, self.subject)), "unavailable")
+
+
+class ClueStore:
+    """학습 입력은 생산자가 재사용 가능한 것으로 확인한 사건과 근거 참조에 한정한다."""
+
+    def __init__(self, path, semantic=None):
+        self.path = Path(path)
+        self.semantic = semantic
+
+    @contextmanager
+    def transaction(self, write=False):
+        require(not self.path.is_symlink(), "unavailable")
+        if not self.path.exists():
+            require(write, "uninitialized")
+            self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with closing(sqlite3.connect(self.path, timeout=2)) as db:
+            db.row_factory = sqlite3.Row
+            if not db.execute("PRAGMA user_version").fetchone()[0]:
+                require(write, "uninitialized")
+                db.executescript("BEGIN IMMEDIATE;\n" + clue_index.SCHEMA + "\nPRAGMA user_version=1;COMMIT;")
+            require(db.execute("PRAGMA user_version").fetchone()[0] == 1, "incompatible")
+            with db:
+                db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+                yield db
+
+    def call(self, raw, *, origin=None, verified=None):
+        """조회가 기본이다. verified는 모델 인자 밖에서 공급한 이번 관측의 불투명 참조 집합."""
+        try:
+            q = request(raw)
+            op = q["op"]
+            writing = op in ("capture", "append")
+            if writing:
+                require(isinstance(origin, Origin) and verified is not None, "unavailable")
+                e = validate(q["entry"], op == "capture")
+                require(set(sources(e)) <= set(verified), "unverified")
+            with self.transaction(writing) as db:
+                if op == "search":
+                    return clue_index.search(db, q["query"], hybrid=q.get("mode") == "hybrid",
+                                              semantic=self.semantic)
+                if op == "receipt":
+                    return self.receipt(db, q["operation"], q.get("id", ""), q["key"])
+                if writing:
+                    answer = self._write(db, q, e, origin)
+                else:
+                    row = self.node(db, q["id"])
+                    k = q.get("event_key")
+                    if k:
+                        self.event(db, row["id"], k, active=False)
+                    if op == "read":
+                        return clue_index.read(db, row, k, q.get("cursor"))
+                    return clue_index.expand(db, row["id"], k, q.get("query", ""))
+            if op == "capture":
+                try:
+                    with self.transaction() as db:
+                        related = clue_index.search(db, " ".join([e["title"], e["text"], *e.get("cues", [])]),
+                                                    exclude=answer["id"], limit=3, semantic=self.semantic,
+                                                    hybrid=q.get("mode") == "hybrid")
+                        answer.update(related)
+                except (Refused, OSError, sqlite3.Error):
+                    answer.update(complete=False, warnings=["related_unavailable"])
+            return answer
+        except Refused as exc:
+            return result(exc.status, saved=False, **exc.detail)
+        except (TypeError, ValueError, RecursionError, OverflowError):
+            return result("invalid", saved=False)
+        except (OSError, sqlite3.Error):
+            return result("unknown")
+
+    @staticmethod
+    def node(db, node):
+        row = db.execute("SELECT * FROM node WHERE id=?", (node,)).fetchone()
+        require(row, "unavailable")
+        return row
+
+    @staticmethod
+    def event(db, node, k, active=True):
+        row = db.execute("SELECT * FROM event WHERE node=? AND key=?", (node, k)).fetchone()
+        require(row, "unavailable")
+        if active:
+            require(row["state"] in ("active", "duplicate", "conflict"), "needs_review")
+        return effective(json.loads(row["payload"]))
+
+    def receipt(self, db, op, target, key, fingerprint=None):
+        record = db.execute("SELECT * FROM receipt WHERE operation=? AND target=? AND key=?",
+                            (op, target, key)).fetchone()
+        if not record:
+            return result("absent", saved=False, complete=True)
+        require(fingerprint is None or record["input_hash"] == fingerprint, "key_conflict")
+        n = self.node(db, record["node"])
+        return result("found" if fingerprint is None else "ok", saved=True, indexed=True,
+                      complete=True, event_key=key, id=n["id"], revision=n["revision"],
+                      summary_stale=bool(n["summary_stale"]))
+
+    def check(self, db, node, entry):
+        kind = entry["kind"]
+        e = entry.get("replacement", entry)
+        if kind == "revise":
+            target = self.event(db, node, entry["target_key"], active=False)
+            require(target["kind"] not in ("retire", "revise"))
+            require(not db.execute("SELECT 1 FROM event WHERE node=? AND key=? AND state='revised'",
+                                   (node, entry["target_key"])).fetchone())
+        for ref in e.get("premises", []):
+            if "id" in ref:
+                parent = self.node(db, ref["id"])
+                require(parent["revision"] == ref["revision"], "stale_premise")
+                require(parent["state"] != "retired", "needs_review")
+                require((ref["id"], ref["event_key"]) != (node, entry.get("target_key")))
+        for parent, basis in dependencies(node, entry):
+            require(self.event(db, parent, basis)["kind"] in CLAIMS, "invalid_basis")
+        for name in ("to", "successor"):
+            if name in entry:
+                require(entry[name] != node)
+                require(self.node(db, entry[name])["state"] in ("active", "conflict"), "needs_review")
+        if kind == "link":
+            require(not db.execute("""SELECT 1 FROM edge WHERE src=? AND dst=? AND rel=?
+                AND basis_key=? AND to_key=?""", (node, e["to"], e["rel"], e["basis_key"],
+                                                 e.get("to_key", ""))).fetchone(), "duplicate")
+        if "via" in e:
+            require(db.execute("SELECT 1 FROM edge WHERE src||'/'||key=? AND (src=? OR dst=?)",
+                               (e["via"], node, node)).fetchone(), "unavailable")
+
+    @staticmethod
+    def _attribute(db, node, key, origin):
+        db.execute("INSERT OR IGNORE INTO origin VALUES(?,?,?,?,?,?)",
+                   (node, key, origin.creator, origin.executor, origin.speaker, origin.subject))
+
+    def origins(self, node, event_key):
+        """내부 출처 대조용. 도구에는 제공하지 않는다."""
+        with self.transaction() as db:
+            return [Origin(*r) for r in db.execute(
+                "SELECT creator,executor,speaker,subject FROM origin WHERE node=? AND key=?",
+                (node, event_key))]
+
+    def _write(self, db, q, entry, origin, identity=None):
+        op, key, target = q["op"], q["key"], q.get("id", "")
+        fingerprint = digest(encode([entry, origin.subject]).encode())
+        old = self.receipt(db, op, target, key, fingerprint)
+        if old["saved"]:
+            self._attribute(db, old["id"], key, origin)
+            return old
+        node = target or uid()
+        if target:
+            row = self.node(db, node)
+            require(not db.execute("SELECT 1 FROM event WHERE node=? AND key=?", (node, key)).fetchone(),
+                    "key_conflict")
+            require(q["expected_revision"] == row["revision"], "revision_conflict", revision=row["revision"])
+            require(row["state"] != "retired", "retired")
+        else:
+            db.execute("INSERT INTO node(id,title,identity) VALUES(?,?,?)", (node, entry["title"], identity))
+        self.check(db, node, entry)
+        if entry["kind"] == "revise" and "replacement" in entry:
+            # 정정하는 사람이 원래 주장의 적용 대상을 무심코 바꾸지 않게 한다.
+            original = db.execute("SELECT subject FROM origin WHERE node=? AND key=? LIMIT 1",
+                                  (node, entry["target_key"])).fetchone()
+            require(original and original[0] == origin.subject, "subject_mismatch")
+        self._attribute(db, node, key, origin)
+        event = dict(entry, key=key, at=now())
+        db.execute("INSERT INTO event(node,key,payload,state) VALUES(?,?,?,'active')", (node, key, encode(event)))
+        db.executemany("INSERT INTO dependency VALUES(?,?,?,?)",
+                       ((node, key, p, k) for p, k in dependencies(node, event)))
+        db.execute("INSERT INTO receipt VALUES(?,?,?,?,?)", (op, target, key, node, fingerprint))
+        blocked = []
+        if entry["kind"] == "revise":
+            blocked.append((node, entry["target_key"]))
+        if entry["kind"] == "retire":
+            blocked.extend((node, r[0]) for r in db.execute("SELECT key FROM event WHERE node=?", (node,)))
+        changed = {node}
+        seen = set()
+        while blocked:
+            p, b = blocked.pop()
+            if (p, b) in seen:
+                continue
+            seen.add((p, b))
+            for dep in db.execute("SELECT node,key FROM dependency WHERE parent=? AND basis_key=?", (p, b)):
+                changed.add(dep["node"])
+                db.execute("UPDATE event SET state='needs_review' WHERE node=? AND key=? AND state!='revised'",
+                           tuple(dep))
+                blocked.append(tuple(dep))
+        for n in changed:
+            self.refresh(db, n)
+        return self.receipt(db, op, target, key, fingerprint)
+
+    def refresh(self, db, node):
+        rows = db.execute("SELECT * FROM event WHERE node=? ORDER BY seq", (node,)).fetchall()
+        events = [json.loads(r["payload"]) for r in rows]
+        subjects = dict(db.execute("SELECT key,subject FROM origin WHERE node=? AND subject!=''", (node,)))
+        view = project(events, {r["key"] for r in rows if r["state"] == "needs_review"}, subjects)
+        revision = digest(encode([events, view["statuses"]]).encode())
+        db.execute("UPDATE node SET revision=?,state=?,summary=?,last_verified=?,summary_stale=? WHERE id=?",
+                   (revision, view["state"], view["summary"], view["last_verified"], view["summary_stale"], node))
+        db.executemany("UPDATE event SET state=? WHERE node=? AND key=?",
+                       ((view["statuses"].get(r["key"], "active"), node, r["key"]) for r in rows))
+        clue_index.index(db, node, events[0]["title"], view)
+
+    def rebuild(self):
+        with self.transaction(write=True) as db:
+            for node, in db.execute("SELECT id FROM node").fetchall():
+                self.refresh(db, node)
+            return db.execute("PRAGMA integrity_check").fetchone()[0]
+
+    def learn(self, identity, observation, *, origin, verified):
+        """한 대상의 새 관측을 합친다. 안정된 대상 식별자는 생산자가 정하며 제목으로 추측하지 않는다."""
+        require(isinstance(identity, str) and 0 < len(identity) <= 200)
+        require(isinstance(origin, Origin), "unavailable")
+        entry = validate(observation, capture=True)
+        require(set(sources(entry)) <= set(verified), "unverified")
+        key = digest(encode([identity, entry, origin.subject]).encode())
+        with self.transaction(write=True) as db:
+            row = db.execute("SELECT * FROM node WHERE identity=?", (identity,)).fetchone()
+            if not row:
+                return self._write(db, {"op": "capture", "key": key}, entry, origin, identity)
+            if db.execute("SELECT 1 FROM receipt WHERE operation='capture' AND key=?", (key,)).fetchone():
+                self._attribute(db, row["id"], key, origin)
+                return self.receipt(db, "capture", "", key)
+            entry.pop("title")
+            entry["kind"] = "claim"
+            return self._write(db, {"op": "append", "key": key, "id": row["id"],
+                                   "expected_revision": row["revision"]}, entry, origin)

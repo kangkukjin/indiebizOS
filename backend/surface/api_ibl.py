@@ -108,6 +108,23 @@ class GuideRequest(BaseModel):
     task_id: Optional[str] = None
 
 
+class ClueRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    agent_id: str
+    task_id: str
+    request: dict
+
+
+@router.post("/clue_memory")
+def clue_memory_bridge(req: ClueRequest):
+    """기존에 열린 직접 대화의 읽기만 재진입한다."""
+    from execution_turn import adopt_session
+    from thread_context import actor_context
+    from clue_memory import lookup
+    with actor_context(agent_id=req.agent_id, task_id=req.task_id), adopt_session(req.agent_id, req.task_id):
+        return lookup(req.request)
+
+
 class ReframeRequest(BaseModel):
     """턴 안 재규정 — claude_code(아웃오브프로세스 MCP) 브리지. GuideRequest 와 같은 이유·같은 모양."""
     broken_assumption: str = ""   # 심층실행의 되돌아보기(kind=checkpoint)에는 없다

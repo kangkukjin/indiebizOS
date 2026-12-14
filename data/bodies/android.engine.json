@@ -134,6 +134,7 @@
     "cognition/chart_reply",
     "cognition/checked_program_sources",
     "cognition/client_workflows",
+    "cognition/clue_memory",
     "cognition/cognitive_consciousness",
     "cognition/cognitive_distill",
     "cognition/cognitive_eval",
@@ -217,6 +218,9 @@
     "datastore/calendar_manager",
     "datastore/calendar_rules",
     "datastore/capability_history",
+    "datastore/clue_events",
+    "datastore/clue_index",
+    "datastore/clue_store",
     "datastore/coding_store",
     "datastore/conversation_db",
     "datastore/conversation_handoff",
@@ -311,6 +315,7 @@
     "ibl/capability_changes",
     "ibl/capability_consumers",
     "ibl/channel_engine",
+    "ibl/clue_experience",
     "ibl/event_engine",
     "ibl/function_consumers",
     "ibl/function_install",
@@ -647,8 +652,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 636,
-    "engine": 610,
+    "total": 641,
+    "engine": 615,
     "blocklist": 26
   }
 }

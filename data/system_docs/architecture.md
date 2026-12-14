@@ -2,7 +2,7 @@
 title: 시스템 아키텍처
 scope: 설계 의도, 신체 구조 비유, 인지 파이프라인 큰 그림, 핵심 컴포넌트 개요
 owner_code: 전체 backend/ (개념 수준)
-last_updated: 2026-12-05
+last_updated: 2026-12-14
 see_also: [system_structure.md, memory.md, ibl.md, packages.md, technical.md]
 ---
 
@@ -34,6 +34,8 @@ IndieBiz OS는 AI에게 지능적인 몸을 만들어주는 하네스(harness)�
 - 프롬프트에 적은 것의 값은 모델을 부를 때마다 치른다. 기억에 둔 것은 그 낱장을 열 때만 치른다.
 - 프롬프트는 일하는 동안 고쳐 쓰는 자리가 아니다. 일하다 알게 된 사실과 굳힌 방법이 다음 턴까지 남으려면 프롬프트 밖에 적을 자리가 있어야 한다. 두 기억은 일하면서 자란다.
 - 글로만 쌓인 정보는 서로 모순돼도 드러나지 않는다. 낱말과 낱장은 이름이 주소라서 한 방법, 한 사실이 한 곳에 있다. 낡으면 그 하나를 골라 고친다. 사용자의 말로는 어휘의 누적이 정보의 누적이고, 어휘라는 틀이 없으면 진화와 조합이 일어날 기본 단위가 없다.
+
+**업무 사이의 학습.** [단서기억](memory.md#업무-사이에-이어지는-단서기억)은 한 본체가 여러 사람을 도우며 얻은 경험을 대상과 조건별로 연결한다. 생성 경위는 근거별로 남긴다. 같은 조건의 상반된 시험은 재확인 대상으로 표시하고 원천 오류는 그 근거를 사용한 판단에만 전파한다.
 
 **두 기억은 맞물린다.** 낱말은 절차만 갖고 값은 기억에서 읽는다. 값을 읽는 등록 스크립트는 기억 트리의 자리를 인자로 받고, 계산에 드는 수치는 낱장의 값 블록에서 읽는다. 그래서 절차에 세계의 명사가 들어가지 않는다. 헌법 부속 조항 ‘명사의 자리’(몸의 명사는 코드, 세계의 명사는 반증 가능한 데이터 — ibl.md)와 같은 선이다.
 
@@ -606,7 +608,7 @@ Cloudflare Tunnel을 통해 외부에서 IndieBiz OS를 제어합니다:
 
 <!-- IBL_STATS:START -->
 - 도구 패키지: **46개** (+ 백엔드 extensions **5개**), IBL: **6노드 154 액션** (sense 38·self 58·limbs 11·others 20·engines 5·table 22)
-- backend **.py 696개**(test 제외, git 추적 기준) — 층 디렉토리 `base 120 · datastore 92 · ibl 105 · cognition 93 · services 118 · surface 101`(+ common 33·providers 16·channels 4·drivers 3). 가이드 **110개**(guide_db 등록 **104**)
+- backend **.py 701개**(test 제외, git 추적 기준) — 층 디렉토리 `base 120 · datastore 95 · ibl 106 · cognition 94 · services 118 · surface 101`(+ common 33·providers 16·channels 4·drivers 3). 가이드 **110개**(guide_db 등록 **104**)
 - op 분기 액션 **82개** — 핸들러 구현은 전부 `_OP_DISPATCHERS` 표준(**33개 패키지**, 나머지는 패키지 밖 backend-native), `--check` 가 src↔tool.json↔handler 를 AST 정확 비교. 부작용 여부는 통화(`returns`)에서 분리된 `side_effect:` 선언(true 57·false 19·미선언 78)
 <!-- IBL_STATS:END -->
 - 활성 프로젝트: 24개 (시스템 프로젝트 수동모드·앱모드 포함), 에이전트 33개 (2026-10-04 실측)

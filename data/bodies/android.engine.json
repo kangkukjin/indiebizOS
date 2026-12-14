@@ -594,7 +594,6 @@
     "surface/launcher_web_app",
     "surface/launcher_web_render",
     "surface/launcher_web_shell",
-    "surface/member_entry",
     "surface/member_talk_page",
     "surface/part_removal_check",
     "surface/portal_admin",
@@ -646,8 +645,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 635,
-    "engine": 609,
+    "total": 634,
+    "engine": 608,
     "blocklist": 26
   }
 }

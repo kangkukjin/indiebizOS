@@ -53,7 +53,7 @@ def lookup(payload):
     origin = current_origin()
     if not origin:
         return unavailable
-    answer = store().call(payload)
+    answer = store().call(payload, reader=origin.creator)
     return answer if current_origin() == origin else unavailable
 
 

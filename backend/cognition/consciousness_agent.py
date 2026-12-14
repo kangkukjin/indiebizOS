@@ -963,7 +963,7 @@ def call_oneshot_provider(provider, prompt, *, system_prompt=None, images=None, 
     import time
     from model_deadline import DecisionDeadline, DecisionCancelled
     deadline = None
-    if role == 'classify' and not images:
+    if (role == 'classify' or step_role == 'clue_learning') and not images:
         deadline = time.monotonic() + float(getattr(provider, 'classification_timeout_s', 15))
         from providers.base import _turn_token_ledger
         turn_deadline = (_turn_token_ledger.get() or {}).get('deadline')

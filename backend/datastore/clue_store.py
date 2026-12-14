@@ -46,7 +46,19 @@ class ClueStore:
                 db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
                 yield db
 
-    def call(self, raw, *, origin=None, verified=None):
+    @staticmethod
+    def _audience(db, reader):
+        """해당 연결에서 검색 순위·이웃·직접 조회 모두 같은 자료 범위를 본다."""
+        db.execute("CREATE TEMP TABLE audience(prefix TEXT)")
+        if reader:
+            db.execute("INSERT INTO audience VALUES(?)", ("private/" + digest(reader.encode()) + "/",))
+        db.execute("""CREATE TEMP VIEW node AS SELECT * FROM main.node
+                      WHERE identity IS NULL OR identity NOT GLOB 'private/*'
+                      OR EXISTS(SELECT 1 FROM audience WHERE instr(identity, prefix)=1)""")
+        db.execute("""CREATE TEMP VIEW posting AS SELECT p.* FROM main.posting p
+                      JOIN temp.node n ON n.id=p.node""")
+
+    def call(self, raw, *, origin=None, verified=None, reader=""):
         """조회가 기본이다. verified는 모델 인자 밖에서 공급한 이번 관측의 불투명 참조 집합."""
         try:
             q = request(raw)
@@ -57,6 +69,8 @@ class ClueStore:
                 e = validate(q["entry"], op == "capture")
                 require(set(sources(e)) <= set(verified), "unverified")
             with self.transaction(writing) as db:
+                if not writing:
+                    self._audience(db, reader)
                 if op == "search":
                     return clue_index.search(db, q["query"], hybrid=q.get("mode") == "hybrid",
                                               semantic=self.semantic)
@@ -75,6 +89,7 @@ class ClueStore:
             if op == "capture":
                 try:
                     with self.transaction() as db:
+                        self._audience(db, origin.creator)
                         related = clue_index.search(db, " ".join([e["title"], e["text"], *e.get("cues", [])]),
                                                     exclude=answer["id"], limit=3, semantic=self.semantic,
                                                     hybrid=q.get("mode") == "hybrid")
@@ -223,19 +238,39 @@ class ClueStore:
 
     def learn(self, identity, observation, *, origin, verified):
         """한 대상의 새 관측을 합친다. 안정된 대상 식별자는 생산자가 정하며 제목으로 추측하지 않는다."""
+        with self.transaction(write=True) as db:
+            return self._learn(db, identity, observation, origin, verified)
+
+    def learn_reading(self, facts, judgments, *, origin, verified, private):
+        """전제의 실제 사건 키를 같은 거래에서 붙인다. 실패한 묶음은 일부만 남지 않는다."""
+        prefix = "private/" + digest(origin.creator.encode()) + "/" if private else ""
+        saved = []
+        with self.transaction(write=True) as db:
+            for fact in facts:
+                identity = prefix + "reading/" + digest(encode([fact["source"], fact["text"], fact["scope"]]).encode())
+                saved.append(self._learn(db, identity, fact, origin, verified))
+            references = [{k: item[k] for k in ("id", "event_key", "revision")} for item in saved]
+            for judgment, indexes in judgments:
+                premises = [references[i] for i in indexes]
+                entry = dict(judgment, premises=premises)
+                identity = prefix + "inference/" + digest(encode(
+                    [judgment["basis"], judgment["scope"], sorted(r["id"] for r in premises)]).encode())
+                saved.append(self._learn(db, identity, entry, origin, verified))
+        return saved
+
+    def _learn(self, db, identity, observation, origin, verified):
         require(isinstance(identity, str) and 0 < len(identity) <= 200)
         require(isinstance(origin, Origin), "unavailable")
         entry = validate(observation, capture=True)
         require(set(sources(entry)) <= set(verified), "unverified")
         key = digest(encode([identity, entry, origin.subject]).encode())
-        with self.transaction(write=True) as db:
-            row = db.execute("SELECT * FROM node WHERE identity=?", (identity,)).fetchone()
-            if not row:
-                return self._write(db, {"op": "capture", "key": key}, entry, origin, identity)
-            if db.execute("SELECT 1 FROM receipt WHERE operation='capture' AND key=?", (key,)).fetchone():
-                self._attribute(db, row["id"], key, origin)
-                return self.receipt(db, "capture", "", key)
-            entry.pop("title")
-            entry["kind"] = "claim"
-            return self._write(db, {"op": "append", "key": key, "id": row["id"],
-                                   "expected_revision": row["revision"]}, entry, origin)
+        row = db.execute("SELECT * FROM node WHERE identity=?", (identity,)).fetchone()
+        if not row:
+            return self._write(db, {"op": "capture", "key": key}, entry, origin, identity)
+        if db.execute("SELECT 1 FROM receipt WHERE operation='capture' AND key=?", (key,)).fetchone():
+            self._attribute(db, row["id"], key, origin)
+            return self.receipt(db, "capture", "", key)
+        entry.pop("title")
+        entry["kind"] = "claim"
+        return self._write(db, {"op": "append", "key": key, "id": row["id"],
+                               "expected_revision": row["revision"]}, entry, origin)

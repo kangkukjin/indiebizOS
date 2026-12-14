@@ -70,22 +70,27 @@ def findings(result):
                ["전체 목록", "잘림", "누락", "페이지", "분모 확인"])
 
 
-def observe(node, action, result):
+def observe(node, action, result, params=None):
     """실행 중 발견한 차이만 기록한다. 부가 기억의 장애는 본업의 결과를 바꾸지 않는다."""
     try:
         if (not execution_turn.current() or runtime_utils.in_test_process()
                 or thread_context.is_health_check_mode()):
             return
         facts = list(findings(result))
-        if not facts:
+        from ibl_registry import load_nodes_installed
+        from clue_reading import reading_kind, collect
+        config = load_nodes_installed()["nodes"].get(node, {}).get("actions", {}).get(action)
+        if config is None:
+            return
+        kind = reading_kind(config, params or {})
+        if not (facts or kind):
             return
         origin = current_origin()
         if not origin:
             return
-        # 동작 이름은 서버의 어휘에서만 얻는다. 다른 사람에게 보이는 본문에는 넣지 않는다.
-        from ibl_registry import load_nodes_installed
-        actions = load_nodes_installed()["nodes"].get(node, {}).get("actions", {})
-        if action not in actions:
+        if kind:
+            collect(kind, params or {}, result)
+        if not facts:
             return
         from clue_events import digest
         ref = digest(f"{node}:{action}".encode())

@@ -1016,7 +1016,7 @@ def execute_ibl(tool_input: dict, project_path: str, agent_id: str = None) -> An
     from member_profile import scrub_hub_result
     result = scrub_hub_result(str(node), str(action), tool_input.get("params"), result)
     from clue_experience import observe as observe_clue
-    observe_clue(node, action, result)
+    observe_clue(node, action, result, tool_input.get("params"))
     return result
 
 

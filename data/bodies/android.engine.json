@@ -134,6 +134,7 @@
     "cognition/chart_reply",
     "cognition/checked_program_sources",
     "cognition/client_workflows",
+    "cognition/clue_learning",
     "cognition/clue_memory",
     "cognition/cognitive_consciousness",
     "cognition/cognitive_distill",
@@ -316,6 +317,7 @@
     "ibl/capability_consumers",
     "ibl/channel_engine",
     "ibl/clue_experience",
+    "ibl/clue_reading",
     "ibl/event_engine",
     "ibl/function_consumers",
     "ibl/function_install",
@@ -652,8 +654,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 641,
-    "engine": 615,
+    "total": 643,
+    "engine": 617,
     "blocklist": 26
   }
 }

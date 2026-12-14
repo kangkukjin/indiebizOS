@@ -61,6 +61,7 @@
       ]
     },
     "instruments": [
+      "agent_directory",
       "coding",
       "document",
       "living_tv",
@@ -72,6 +73,7 @@
     ],
     "scripts": [
       "Cloudflare사용량.py",
+      "agent_directory.py",
       "ai_era_news.py",
       "ai_tips_delivery.py",
       "ai_tips_report.py",
@@ -109,6 +111,7 @@
       "safari_control.py",
       "spreadsheet_followup.py",
       "targeted_code_read.py",
+      "test_agent_directory.py",
       "test_ai_tips_report.py",
       "test_folder_watch.py",
       "tips_nest.py",

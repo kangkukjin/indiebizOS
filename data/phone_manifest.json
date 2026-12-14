@@ -35,8 +35,8 @@
     "youtube"
   ],
   "app_scripts": {
-    "폰파일공유": "phone_file_share.py",
-    "폰클립보드전달": "phone_clipboard_delivery.py"
+    "폰클립보드전달": "phone_clipboard_delivery.py",
+    "폰파일공유": "phone_file_share.py"
   },
   "runnable_actions": [
     "engines:image_gemini",

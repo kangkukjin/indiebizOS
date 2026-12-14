@@ -2,6 +2,29 @@
   "description": "가이드 파일 DB - data/guides/ 폴더에서 파일 관리",
   "guides": [
     {
+      "id": "external_ai_agents",
+      "name": "외부 AI 에이전트 목록",
+      "description": "업무에 맞는 외부 AI를 찾거나 직접 처리와 의뢰를 비교하고, 명함과 이전 경험을 확인할 때 쓴다.",
+      "keywords": [
+        "외부 AI",
+        "AI 에이전트 목록",
+        "에이전트 주소록",
+        "외부 의뢰",
+        "전문 에이전트",
+        "A2A",
+        "agent directory",
+        "agent card",
+        "에이전트 찾아줘",
+        "과거 의뢰"
+      ],
+      "file": "external_ai_agents.md",
+      "topic": "외부 AI 찾기·의뢰",
+      "control_callables": [
+        "script:AI에이전트목록"
+      ],
+      "control_brief_section": "AI에이전트목록 호출"
+    },
+    {
       "id": "ibl_v2_adapter",
       "name": "IBL 사전 어댑터 작성",
       "description": "도구를 IBL 사전에 연결할 때 callable_contract의 입력·반환 봉투와 검증 절차를 확인한다.",

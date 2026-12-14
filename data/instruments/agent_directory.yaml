@@ -1,0 +1,164 @@
+instrument: agent_directory
+edition: 2
+icon: 🗂️
+name: AI 에이전트 목록
+order: 16
+phone_render: false
+modes:
+  - name: 내 목록
+    auto_run: true
+    inputs:
+      - {key: q, type: text, placeholder: "업무·이름·지역·경험 검색"}
+    filter:
+      key: status
+      items:
+        - {label: 후보와 신뢰, value: '', default: true}
+        - {label: 후보, value: 후보}
+        - {label: 신뢰, value: 신뢰}
+        - {label: 중지, value: 중지}
+    run_label: 검색
+    action: |
+      #!ibl edition=2
+      [self:script]{id:"AI에이전트목록",args:{op:"search",query:$q,relation:$status}}
+    view:
+      - type: card_list
+        from: items
+        empty: 검색 결과가 없습니다. 필터를 바꾸거나 공개 검색에서 후보를 찾아보세요.
+        card:
+          title: '{name}'
+          lines:
+            - '{work} · {fee} · {relation}'
+            - '{check} · 이전 시험 {previous} · 새 응답 {replies}/{requests}'
+        item_click:
+          action: |
+            #!ibl edition=2
+            $r=[self:script]{id:"AI에이전트목록",args:{op:"detail",id:$item.id}}
+            return {**$r,checks:$r.card_url=="" or $r.relation=="중지" ? [] : [{id:$r.id}]}
+          tabs:
+            - name: 업무와 명함
+              view:
+                - type: kv
+                  title: '{name}'
+                  rows:
+                    - {k: 업무, v: '{work}'}
+                    - {k: 기록한 범위, v: '{scope}'}
+                    - {k: 요금 기록, v: '{fee} · 사용 전 재확인'}
+                    - {k: 지역, v: '{region}'}
+                    - {k: 주의, v: '{caution}'}
+                    - {k: 등록 출처, v: '{source}'}
+                    - {k: 연락 경로, v: '{contact}'}
+                    - {k: 내 판단, v: '{relation} · {note}'}
+                    - {k: 최근 경험, v: '{lesson}'}
+                - type: kv
+                  title: '제공자 명함 · {check}'
+                  rows:
+                    - {k: 위치, v: '{card_url}'}
+                    - {k: 확인 시각, v: '{verified}'}
+                    - {k: 버전, v: '{version}'}
+                    - {k: 기능, v: '{skills}'}
+                    - {k: 제공자 설명, v: '{description}'}
+                - type: list_action
+                  from: checks
+                  title: 공개 명함 조회
+                  sub: 업무 의뢰 없이 최신 정보를 가져옵니다.
+                  button:
+                    label: 명함 다시 확인
+                    refresh: true
+                    action: |
+                      #!ibl edition=2
+                      [self:script]{id:"AI에이전트목록",args:{op:"refresh",id:$item.id}}
+            - name: 경험과 응답
+              view:
+                - type: card_list
+                  from: items
+                  empty: 직접 사용한 경험이 없습니다.
+                  card:
+                    title: '{kind} · {stamp}'
+                    lines: ['{context}', '{summary}']
+                - type: card_list
+                  from: runs
+                  empty: 새 의뢰가 없습니다. 대화에서 대상과 공개 가능한 자료를 명시해 의뢰하세요.
+                  card:
+                    title: '{purpose}'
+                    lines: ['{created} · {state} · {seconds}초', '{result}', '{problem}', '{request_key}']
+                - type: form
+                  title: 직접 확인한 경험 추가
+                  fields:
+                    - {key: purpose, type: text, label: 업무와 자료 범위}
+                    - {key: note, type: textarea, label: 결과와 한계}
+                    - {key: cost, type: text, label: 실제 비용}
+                    - {key: request_key, type: text, label: 요청 키가 있으면 입력}
+                  button: 경험 기록
+                  action: |
+                    #!ibl edition=2
+                    [self:script]{id:"AI에이전트목록",args:{op:"record",id:$item.id,purpose:$purpose,note:$note,cost:$cost,request_key:$request_key}}
+            - name: 정보와 관계 수정
+              view:
+                - type: form
+                  title: '개인용 · 이웃의 정보 공유 설정과 별개입니다'
+                  fields:
+                    - key: relation
+                      label: 관계
+                      type: select
+                      value: '{relation}'
+                      options:
+                        - {value: 후보, label: 후보}
+                        - {value: 신뢰, label: 신뢰}
+                        - {value: 중지, label: 중지}
+                    - {key: note, label: 신뢰 범위 또는 중지 사유, type: textarea, value: '{note}'}
+                    - {key: name, label: 이름, type: text, value: '{name}'}
+                    - {key: work, label: 업무, type: text, value: '{work}'}
+                    - {key: scope, label: 범위와 사용법, type: textarea, value: '{scope}'}
+                    - {key: fee, label: 확인한 요금, type: text, value: '{fee}'}
+                    - {key: region, label: 지역, type: text, value: '{region}'}
+                    - {key: caution, label: 주의사항, type: textarea, value: '{caution}'}
+                    - {key: source, label: 출처, type: text, value: '{source}'}
+                  button: 검토 후 저장
+                  action: |
+                    #!ibl edition=2
+                    [self:script]{id:"AI에이전트목록",args:{op:"edit",id:$item.id,revision:$item.revision,relation:$relation,note:$note,name:$name,work:$work,scope:$scope,fee:$fee,region:$region,caution:$caution,source:$source}}
+  - name: 공개 검색
+    inputs:
+      - {key: topic, type: text, required: true, placeholder: "공개 업무 키워드만 입력 · 예시 CRM"}
+    run_label: 웹에서 찾기
+    action: |
+      #!ibl edition=2
+      [sense:search]{query:f"site:a2aregistry.org/agents/ ${topic}",limit:8}
+    view:
+      - type: card_list
+        from: items
+        empty: 검색 결과가 없습니다. 다른 업무 키워드로 다시 찾아보세요.
+        card:
+          title: '{title}'
+          lines: ['{summary}', '{url}']
+        item_click:
+          action: |
+            #!ibl edition=2
+            return {name:$item.title,source:$item.url,scope:$item.summary}
+          view:
+            - type: form
+              title: 검색 결과 검토 · 명함 주소는 제공자에게 확인하세요
+              fields: &new
+                - {key: name, label: 이름, type: text, value: '{name}'}
+                - {key: work, label: 업무, type: text}
+                - {key: scope, label: 업무 범위, type: textarea, value: '{scope}'}
+                - {key: source, label: 출처, type: text, value: '{source}'}
+                - {key: card_url, label: 'A2A 명함 주소 (선택)', type: text}
+                - {key: contact, label: '다른 연락 경로 (선택)', type: text}
+              button: 후보 등록
+              action: &add |
+                #!ibl edition=2
+                $r=[self:script]{id:"AI에이전트목록",args:{op:"add",name:$name,work:$work,scope:$scope,source:$source,card_url:$card_url,contact:$contact}}
+                assert $r.added,"이미 등록된 주소입니다. 내 목록에서 확인하세요."
+                return $r
+  - name: 직접 등록
+    auto_run: true
+    action: |
+      #!ibl edition=2
+      return {name:"",scope:"",source:""}
+    view:
+      - type: form
+        title: 이름과 업무를 적고 출처·명함·연락 경로 중 하나를 입력하세요.
+        fields: *new
+        button: 후보 등록
+        action: *add

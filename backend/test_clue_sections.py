@@ -111,3 +111,24 @@ def test_cancel_between_sections_drops_pending_learning(tmp_path, monkeypatch):
         clue_reading.collect("full", {"url": "https://example.org"}, "우리의 원본 자료에 나타난 두 가지 관측은 서로 달랐다.")
         assert not clue_learning.learn_from_reading(dict(content="이전 연구와 비교합니다. " * 800), "", [])
         assert len(calls) == 1 and not clue_experience.store().path.exists()
+
+
+def test_research_prioritizes_relevant_reads_without_losing_source_diversity():
+    from clue_sections import research_rows
+    late = dict(source_id="A", quote="마지막으로 읽은 연락처")
+    first = dict(source_id="A", quote="제조업체 일본 거래처")
+    second = dict(source_id="B", quote="해외 조사 가격")
+    rows = research_rows([late, first, second], "제조업체 일본 거래처 조사", 2)
+    assert rows == [first, second, late]
+
+
+def test_redacted_table_and_research_document_diversity():
+    passages = [clue_reading.passage_for(str(i), "조사 가격 산정 목록에 대한 설명을 포함하는 긴 안내서입니다.",
+                                        "full", False, source_group="same") for i in range(20)]
+    passages.append(clue_reading.passage_for("last", "별도 문서는 필수 구비서류를 신청서와 함께 제출하라고 명시합니다.",
+                                               "full", False, source_group="other"))
+    [(windows, _)] = reading_batches(passages, "조사 가격 산정 목록에 대한 설명을 찾아봅니다.")
+    assert windows[1].source == "last"
+    answer = clue_reading.redact("| [필수 구비서류](https://example.org) | 근거 |")
+    [(windows, _)] = reading_batches(passages, answer)
+    assert any(w.source == "last" for w in windows)

@@ -141,3 +141,12 @@ def test_idempotence_registration_and_cursors(graph):
     graph.semantic = lambda q, corpus: list(corpus)
     match = graph.call(dict(query, query="격자"))
     assert match["complete"] and match["items"][0]["semantic_rank"] == 1
+
+
+def test_long_query_skips_unindexed_terms_and_prefers_topic(graph):
+    save(graph, "other", dict(title="주변 내용", source="report", text="위키 검색 사례"))
+    best = save(graph, "wiki", dict(title="위키 검색", source="copy", text="호출 누락", cues=["사례 분석"]))
+    query = " ".join([f"unknown{i}" for i in range(14)] + ["위키", "검색", "사례"])
+    answer = graph.call(dict(op="search", query=query))
+    assert answer["items"][0]["id"] == best["id"]
+    assert not answer["omitted_terms"] and answer["complete"]

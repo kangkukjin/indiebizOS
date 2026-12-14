@@ -155,3 +155,32 @@ def test_research_evidence_requires_a_real_read_in_the_current_run(tmp_path, mon
         assert quote.encode() not in clue_experience.store().path.read_bytes()
         with pytest.raises(ValueError):
             clue_memory.research_source(library, dict(ref, locator="p9"))
+
+
+def test_recall_policy_does_not_inject_candidates_and_logs_counts_only(tmp_path, monkeypatch):
+    import episode_logger
+    from ai_agent import AIAgent
+    monkeypatch.setattr(runtime_utils, "get_base_path", lambda: tmp_path)
+    monkeypatch.setattr(runtime_utils, "in_test_process", lambda: False)
+    events, prompts = [], []
+    monkeypatch.setattr(episode_logger, "record_trajectory_event",
+                        lambda kind, data: events.append((kind, data)))
+
+    def respond(message, **kwargs):
+        prompts.append(message)
+        return "완료"
+
+    with turn(tmp_path, principal.OWNER, "first") as ai:
+        ai._custom_execute_tool = lambda *args: None
+        ai._provider.is_ready = True
+        ai._provider.process_message = respond
+        ai.role = "execution"
+        list(AIAgent.process_message_stream(ai, "간단한 질문"))
+        assert prompts[-1] == "간단한 질문"
+        clue_experience.store().learn("docs", dict(title="위키", text="private-canary", source="trial"),
+                                     origin=clue_experience.current_origin(), verified={"trial"})
+        list(AIAgent.process_message_stream(ai, "사내 위키를 평가해줘"))
+        assert clue_memory.RECALL_GUIDE in prompts[-1] and "private-canary" not in prompts[-1]
+        clue_memory.lookup(dict(op="search", query="위키"))
+        assert ("clue.lookup", {"op": "search", "status": "ok", "hits": 1}) in events
+        assert "위키" not in str(events)

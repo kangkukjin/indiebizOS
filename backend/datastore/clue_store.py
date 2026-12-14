@@ -242,14 +242,17 @@ class ClueStore:
             return self._learn(db, identity, observation, origin, verified)
 
     def learn_reading(self, facts, judgments, *, origin, verified, private,
-                      episode_id=None, answer_hash=""):
+                      episode_id=None, answer_hash="", public_facts=()):
         """전제의 실제 사건 키를 같은 거래에서 붙인다. 실패한 묶음은 일부만 남지 않는다."""
         prefix = "private/" + digest(origin.creator.encode()) + "/" if private else ""
         saved = []
         with self.transaction(write=True) as db:
-            for fact in facts:
-                identity = prefix + "reading/" + digest(encode([fact["source"], fact["text"], fact["scope"]]).encode())
+            def save_report(fact, namespace):
+                identity = namespace + "reading/" + digest(encode([fact["source"], fact["text"], fact["scope"]]).encode())
                 saved.append(self._learn(db, identity, fact, origin, verified))
+
+            for fact in facts:
+                save_report(fact, prefix)
             references = [{k: item[k] for k in ("id", "event_key", "revision")} for item in saved]
             for judgment, indexes in judgments:
                 premises = [references[i] for i in indexes]
@@ -257,6 +260,10 @@ class ClueStore:
                 identity = prefix + "inference/" + digest(encode(
                     [judgment["basis"], judgment["scope"], sorted(r["id"] for r in premises)]).encode())
                 saved.append(self._learn(db, identity, entry, origin, verified))
+            # 독립 선별한 공개 요약은 혼합 판단의 전제 번호 공간에 들어가지 않는다.
+            for fact in public_facts:
+                require(private and fact["basis"] == "reported")
+                save_report(fact, "")
             if episode_id is not None:
                 require(type(episode_id) is int and episode_id > 0 and len(answer_hash) == 64)
                 # 같은 근거가 여러 업무에서 재발견될 수 있다. 검색·도구에는 원장 신원을 싣지 않는다.

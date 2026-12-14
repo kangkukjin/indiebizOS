@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 import re
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import execution_turn
 import research_context
@@ -28,10 +28,31 @@ class Passage:
     coverage: str
     private: bool
     extra: tuple = ()
+    source_group: str = ""
+
+    @property
+    def document(self):
+        return self.source_group or self.source
 
 
 def safe(text):
     return not UNSAFE.search(text) and mask_secrets(text) == text
+
+
+GAP = "[…중략…]"
+# 목적지 전체를 먼저 가린다. URL의 긴 게시물 번호 일부가 전화번호와 일치할 수 있다.
+_LINK = re.compile(r"\]\((?:https?://|file:|/|[A-Z]:\\)[^\n)]*\)", re.I)
+_URL = re.compile(r"(?:https?://|file:///)[^\s<>]+", re.I)
+
+
+def redact(text):
+    """인용이 삭제 구간을 넘어 두 문장을 이어 붙이지 않도록 경계를 남긴다."""
+    text = _LINK.sub("]" + GAP, text)
+    text = _URL.sub(GAP, text)
+    if safe(text):
+        return text
+    # 주소 외 민감 정보는 그 줄 전체를 버린다. 주변의 값이나 인젝션 조각도 보내지 않는다.
+    return "\n".join(line if safe(line) else GAP for line in text.split("\n"))
 
 
 def public_url(url):
@@ -39,10 +60,11 @@ def public_url(url):
     try:
         p = urlsplit(url)
         host = p.hostname or ""
-        return bool(p.scheme in ("http", "https") and not (p.username or p.password or p.query or p.fragment)
+        return bool(p.scheme in ("http", "https") and not (p.username or p.password or p.fragment)
+                    and p.query in ("", "from=cases", "from=list", "from=home", "from=search")
                     and p.port in (None, 80, 443) and re.fullmatch(r"[\w.-]+\.[a-z]{2,}", host)
                     and not host.endswith((".local", ".localhost", ".internal", ".lan", ".home"))
-                    and safe(url))
+                    and safe(url) and safe(unquote(url)))
     except (ValueError, TypeError):
         return False
 
@@ -61,18 +83,18 @@ def reading_kind(config, params):
     return ""
 
 
-def passage_for(source, body, coverage, private, limit=MAX_BODY):
+def passage_for(source, body, coverage, private, limit=MAX_BODY, *, source_group=""):
     """큰 자료는 전체에 걸쳐 연속 구간을 잡는다. 구간 사이에 없던 문장을 만들지 않는다."""
     text = body.strip()
     if len(text) < 24:
         return None
     if len(text) <= limit:
-        return Passage(source, text, coverage, private)
+        return Passage(source, text, coverage, private, source_group=source_group)
     width = 1500
     count = limit // width
     step = (len(text) - width) / (count - 1)
     parts = tuple(text[round(i * step):round(i * step) + width] for i in range(count))
-    return Passage(source, parts[0], coverage, private, parts[1:])
+    return Passage(source, parts[0], coverage, private, parts[1:], source_group)
 
 
 def _body(row):
@@ -108,7 +130,8 @@ def collect(kind, params, result):
         fields = row if isinstance(row, dict) else {}
         url = fields.get("url") or fields.get("link") or envelope.get("url") or params.get("url") or ""
         private = kind == "document" or not public_url(url)
-        if kind == "full" and not public_url(params.get("url") or url):
+        if kind == "full" and not all(public_url(u) for u in (
+                params.get("url") or url, fields.get("resolved_url") or envelope.get("resolved_url") or url)):
             private = True
         coverage = "partial" if kind == "full" and (envelope.get("truncated") or envelope.get("partial")) else kind
         source = digest(encode([params.get("path") if kind == "document" else url,

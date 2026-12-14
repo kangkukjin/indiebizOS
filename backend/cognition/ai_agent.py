@@ -294,8 +294,12 @@ class AIAgent:
         from supervision_bus import wrap
         tool_executor = wrap(self._custom_execute_tool or execute_tool)
 
-        from clue_memory import bind as bind_clues
-        tool_executor = bind_clues(self, tool_executor)
+        from clue_memory import RECALL_GUIDE, bind as bind_clues
+        bound = bind_clues(self, tool_executor)
+        if bound is not tool_executor:
+            # 재개한 CLI 턴도 같은 원칙을 본다. 후보나 검색어는 주입하지 않는다.
+            message_content = f"<clue_policy>{RECALL_GUIDE}</clue_policy>\n{message_content}"
+            tool_executor = bound
 
         # 프로바이더가 스트리밍을 지원하는지 확인
         if hasattr(self._provider, 'process_message_stream'):

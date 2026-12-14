@@ -9,6 +9,7 @@ import boot_paths  # noqa: F401
 import clue_experience
 import clue_learning
 import clue_memory
+import clue_reading
 import consciousness_agent
 import dialogue_continuation
 import execution_turn
@@ -298,3 +299,104 @@ def test_oversized_inference_cannot_abort_transaction(tmp_path, env):
         env.return_value = json.dumps(data)
         rows = finish()
         assert len(rows) == 7 and _read(rows[-1])["basis"] == "hypothesis"
+
+def test_redact_only_destinations_and_sensitive_lines(tmp_path, env):
+    link = "[안내서](/Users/private-canary/근거 자료.md)"
+    post = "[게시물](https://x.com/user/status/2010123456789123456)"
+    contact = "개인 연락처 contact@example.org 010-1234-5678"
+    answer = f"{link} {ANSWER} {post}\n{contact}"
+    with turn(tmp_path, principal.OWNER, "redact"):
+        for i, text in enumerate([A, B]):
+            url = URL + str(i)
+            clue_experience.observe("sense", "crawl", dict(text=f"{text}\n{contact}", url=url), {"url": url})
+        rows = clue_learning.learn_from_reading(dict(content=answer), "", [])
+        assert len(rows) == 4
+        for call in env.call_args_list:
+            for forbidden in ("private-canary", "2010123456789123456", "contact@", "010-", "https://"):
+                assert forbidden not in call.args[1]
+        payload = json.loads(env.call_args_list[0].args[1])
+        assert ANSWER in payload["answer"] and "[안내서]" in payload["answer"]
+        assert clue_reading.GAP in payload["answer"]
+        assert all(clue_reading.safe(p["text"]) for p in payload["passages"])
+
+
+def test_gap_cannot_be_an_anchor(tmp_path, env):
+    with turn(tmp_path, principal.OWNER, "gap"):
+        observe()
+        bad = proposal()
+        answer = "단일 근거를 [참고](/Users/me/name.md) 후에 비교한 결과입니다."
+        bad["judgments"][0]["answer_quote"] = clue_reading.redact(answer)
+        env.return_value = json.dumps(bad)
+        rows = clue_learning.learn_from_reading(dict(content=answer), "", [])
+        assert len(rows) == 2 and env.call_count == 1
+
+
+def test_shared_material_is_reselected_in_isolation(tmp_path, env):
+    public = dict(proposal()["facts"][0], title="낮 관측의 교훈")
+    env.side_effect = [json.dumps(proposal()), '{"accepted":[1,2]}',
+                       json.dumps(dict(facts=[public], judgments=[]))]
+    with turn(tmp_path, principal.OWNER, "mixed"):
+        url = URL + "?from=cases"
+        clue_experience.observe("sense", "crawl", dict(text=A, url=url), {"url": url})
+        clue_experience.observe("sense", "read", {"value": {"text": B}}, {"path": "local.pdf"})
+        rows = finish()
+        assert len(rows) == 5
+        payload = json.loads(env.call_args_list[2].args[1])
+        assert set(payload) == {"passages"} and [p["text"] for p in payload["passages"]] == [A]
+        assert len(clue_memory.lookup(dict(op="expand", id=rows[2]["id"]))["items"]) == 2
+    with turn(tmp_path, principal.member("a", 4, "d"), "next"):
+        for r in rows[:4]:
+            assert clue_memory.lookup(dict(op="read", id=r["id"]))["status"] == "unavailable"
+        assert _read(rows[4])["text"] == public["text"]
+        assert not clue_memory.lookup(dict(op="expand", id=rows[4]["id"]))["items"]
+
+
+@pytest.mark.parametrize("suffix", ["?from=cases&token=abc", "?from=private", "#access", "?key=value",
+                                    "/%2FUsers%2Fperson", "?from=search&from=home"])
+def test_unknown_and_auth_urls_stay_private(suffix):
+    assert not clue_reading.public_url(URL + suffix)
+
+
+def test_redirect_to_private_url_keeps_observation_private(tmp_path, env):
+    with turn(tmp_path, principal.OWNER, "redirect"):
+        clue_experience.observe("sense", "crawl", dict(text=A, url=URL, resolved_url=URL+"?access=foo"),
+                                {"url": URL})
+        assert clue_reading.take(execution_turn.current())[0].private
+
+
+def test_chart_is_private_and_requires_an_opened_trace(tmp_path, env, monkeypatch):
+    monkeypatch.setattr(ibl_registry, "load_nodes_installed",
+                        lambda: {"nodes": {"self": {"actions": {"body": {}}}}})
+    result = dict(status="ok", success=True, episode_id=71, path={"text": A}, items=[dict(text="not-used")])
+    with turn(tmp_path, principal.OWNER, "chart"):
+        for view, n in [("search", 71), ("trace", 72)]:
+            clue_experience.observe("self", "body", result, dict(op="trajectory", view=view, episode_id=n))
+        assert not clue_reading.take(execution_turn.current())
+        clue_experience.observe("self", "body", result, dict(op="trajectory", view="trace", episode_id=71))
+        rows = finish()
+        assert len(rows) == 1 and "not-used" not in env.call_args.args[1]
+    with turn(tmp_path, principal.member("a", 4, "d"), "other"):
+        assert clue_memory.lookup(dict(op="read", id=rows[0]["id"]))["status"] == "unavailable"
+
+
+def test_long_proposal_never_rebinds_dropped_parent(tmp_path, env):
+    with turn(tmp_path, principal.OWNER, "overflow"):
+        observe()
+        data = proposal()
+        data["facts"] += [None] * 4 + [data["facts"][0]]
+        data["judgments"][0]["premises"] = [1, 7]
+        env.return_value = json.dumps(data)
+        rows = finish()
+        assert len(rows) == 3 and _read(rows[-1])["basis"] == "hypothesis"
+
+
+def test_evidence_does_not_authorize_unstated_recommendation(tmp_path, env):
+    answer = "거래처 선별 보고서에는 직접 조절할 수 있는 손익 계산기가 있습니다."
+    data = proposal()
+    data["judgments"] = [dict(data["judgments"][0], answer_quote=answer[:20],
+                              text="손익 계산기는 별도 추가 비용을 반영해야 한다.")]
+    with turn(tmp_path, principal.OWNER, "new-claim"):
+        observe()
+        env.return_value = json.dumps(data)
+        rows = clue_learning.learn_from_reading(dict(content=answer), "", [])
+        assert len(rows) == 2 and env.call_count == 1

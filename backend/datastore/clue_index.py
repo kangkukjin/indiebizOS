@@ -67,7 +67,8 @@ def search(db, query, *, exclude="", limit=4, hybrid=False, semantic=None):
     words, pairs = terms(query)
     count = {t: db.execute("SELECT count(DISTINCT node) FROM posting WHERE term=?", (t,)).fetchone()[0]
              for t in words | pairs}
-    order = sorted(count, key=lambda t: (t not in words, count[t], t))
+    # 게시물이 없는 낱말은 후보 조회 예산을 쓰지 않는다. count는 현재 독자에게 보이는 범위다.
+    order = sorted((t for t, n in count.items() if n), key=lambda t: (t not in words, count[t], t))
     omitted = order[12:]
     matches = defaultdict(set)
     hits = defaultdict(set)
@@ -90,7 +91,10 @@ def search(db, query, *, exclude="", limit=4, hybrid=False, semantic=None):
         entries = [e.get("replacement", e) | {"key": e["key"]} for e in entries if e["key"] in hits[node]]
         exact = values_equal(query, row["title"]) or any(
             values_equal(query, cue) for e in entries for cue in e.get("cues", []))
-        scores[node] = (not exact, -len(found & words), -len(found & pairs), min(count[t] for t in found), node)
+        labels = " ".join([row["title"], *(cue for e in entries for cue in e.get("cues", []))])
+        topical = found & set.union(*terms(labels))
+        scores[node] = (not exact, -len(found & words), -len(found & pairs), -len(topical),
+                        min(count[t] for t in found), node)
         cards[node] = dict(card(row), matched=sorted(found),
                            claims=[{k: e[k] for k in ("key", "basis", "observed_at", "scope", "outcome") if k in e}
                                    for e in entries[:3]])

@@ -83,13 +83,24 @@ def observe(node, action, result, params=None):
         if config is None:
             return
         kind = reading_kind(config, params or {})
-        if not (facts or kind):
+        # 과거 업무에서 직접 연 문제공간차트만 독서로 친다. 검색 목록·대화 로그는 제외한다.
+        params = params or {}
+        chart = (node == "self" and action == "body" and params.get("op") == "trajectory"
+                 and params.get("view") == "trace" and type(params.get("episode_id")) is int)
+        if not (facts or kind or chart):
             return
         origin = current_origin()
         if not origin:
             return
-        if kind:
-            collect(kind, params or {}, result)
+        if chart and principal.current().is_owner:
+            shape, obj, _, _ = classify_currency(result)
+            if (shape != "error" and isinstance(obj, dict) and obj.get("status") == "ok"
+                    and obj.get("episode_id") == params["episode_id"] and isinstance(obj.get("path"), dict)):
+                text = obj["path"].get("text")
+                if isinstance(text, str) and text.strip():
+                    collect("document", {"path": f"episode/{params['episode_id']}/chart"}, {"text": text})
+        elif kind:
+            collect(kind, params, result)
         if not facts:
             return
         from clue_events import digest

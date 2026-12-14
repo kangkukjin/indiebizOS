@@ -268,11 +268,38 @@ function playRadioStream(url,vol,label){
   var sk=document.getElementById('npSeek'); if(sk) sk.value=0;
   _npWireSeek(a);
 }
-function stopRadioStream(){
+// 음성 연결의 오디오와 섞지 않는다. 재생 대상이 모호하면 기존 대화로 넘긴다.
+async function voicePlayerControl({action,volume}) {
+  const radio = document.getElementById('radioAudio');
+  const players = [...document.querySelectorAll('audio')].filter(a => a.currentSrc && !a.ended &&
+    (a === radio || new URL(a.currentSrc,location.href).pathname === '/music/stream') &&
+    (action === 'resume' ? a.paused && (a === radio || a.currentTime > 0) : !a.paused));
+  if (players.length !== 1) return;
+  const a = players[0], src = a.currentSrc;
+  try {
+    if (action === 'stop') {
+      if (a === radio) stopRadioStream(true);
+      else { a.pause(); a.currentTime = 0; }
+      if (a.paused) return '음악을 멈췄어요.';
+    } else if (action === 'pause') {
+      a.pause();
+      if (a.paused) return '음악을 일시정지했어요.';
+    } else if (action === 'resume') {
+      await a.play();
+      if (a.currentSrc === src && !a.paused) return '이어서 재생했어요.';
+    } else if (action === 'volume' && Number.isInteger(volume) && volume >= 0 && volume <= 100) {
+      a.volume = volume / 100;
+      if (Math.abs(a.volume - volume / 100) < 0.01) return '음량을 조절했어요.';
+    }
+  } catch { return '이 기기에서 재생을 제어하지 못했어요.'; }
+  return '기기에서 재생 상태를 확인하지 못했어요.';
+}
+function stopRadioStream(onlyPlayer = false){
   if(_radioHls){ try{_radioHls.destroy();}catch(e){} _radioHls=null; }
   const a=document.getElementById('radioAudio'); if(a){ a.pause(); a.removeAttribute('src'); a.load(); }
   var row=document.getElementById('npSeekRow'); if(row) row.style.display='none';
   _npHide();
+  if (onlyPlayer) return;
   /* 라디오 말고도 표면이 내는 소리는 다 멈춘다 — media_player 로 그려진 곡들(음악앱은 한 폴더가
      수백 곡이라 재생 중인 <audio> 를 찾아 누를 수가 없다). stop_in_client 규약의 뜻 그대로. */
   document.querySelectorAll('audio').forEach(function(el){ if(!el.paused) el.pause(); });

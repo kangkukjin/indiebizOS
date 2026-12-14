@@ -220,6 +220,10 @@ async def negotiate(sdp, recent, instructions="", model="", voice="noeul"):
 
 
 async def classify(utterance, context, turn_id, *, allow_replace=False):
+    from voice_message import playback_control
+    control = playback_control(utterance)
+    if control and not turn_id:
+        return {"kind": "new", "message": utterance, "media": control}
     from consciousness_agent import oneshot_ai_call
     system = (
         "음성모델이 이미 위임한 발화를 같은 대화의 메시지 또는 작업 제어로 전달한다. "

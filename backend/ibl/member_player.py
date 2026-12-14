@@ -113,7 +113,7 @@ def report(device_id: str, job_id: str, result: dict) -> bool:
         job = _jobs.get(device_id)
         if not job or job["id"] != job_id or job["result"] is not None:
             return False
-        ok = result.get("success") is True
+        ok = result.get("success") is True and isinstance(result.get("playing"), bool)
         job["result"] = {"success": ok, **({"playing": bool(result.get("playing"))} if ok else
                                            {"error": str(result.get("error") or "재생하지 못했습니다")[:300]})}
         _cond.notify_all()

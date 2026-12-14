@@ -492,6 +492,8 @@ def play_radio(station_id=None, stream_url=None, volume=70, name=None, mode=None
         try:
             # 백그라운드 분리 실행 — 유닉스 setsid / 윈도우 DETACHED_PROCESS 를 흡수
             _player_process = spawn_detached(cmd)
+            from local_playback import track
+            track(_player_process, _player_lock, lambda: _player_process, _clear_stopped_player)
             _current_station = {
                 "station_id": station_id,
                 "name": station_name,
@@ -525,6 +527,11 @@ def play_radio(station_id=None, stream_url=None, volume=70, name=None, mode=None
         "station": station_name,
         "volume": volume,
     }, ensure_ascii=False)
+
+
+def _clear_stopped_player():
+    global _player_process, _current_station, _play_start_time
+    _player_process = _current_station = _play_start_time = None
 
 
 def stop_radio():

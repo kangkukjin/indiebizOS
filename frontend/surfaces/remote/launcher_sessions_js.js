@@ -255,7 +255,7 @@ async function apToggleVoice() {
     button.setAttribute('aria-pressed', String(phase !== 'off'));
     document.getElementById('apVoiceNotice').textContent = message;
     if (phase === 'off') apVoiceCall = null;
-  }, {inspect:text=>inspectTask(request,text,chatTasks.get(id)),
+  }, {media:control=>voicePlayerControl(control), inspect:text=>inspectTask(request,text,chatTasks.get(id)),
       notice:text=>{if(apSessionLive(s,id))document.getElementById('apVoiceNotice').textContent=text;}});
   apVoiceCall = call;
   void call.start();

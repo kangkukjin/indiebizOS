@@ -71,6 +71,7 @@ window.phoneConversation = (() => {
       ).catch(e => { if (apSessionLive(s,id)) label('음성 기록 저장 실패 · '+e.message); });
     }
     const observer = {
+      media:control=>voicePlayerControl(control),
       inspect:text=>inspectTask(request,text,chatTasks.get(id)),
       notice:text=>{if(active===call) label(text);},
       busy(value) {

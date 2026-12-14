@@ -7913,8 +7913,8 @@ nodes:
           volume: $volume
         member_transform: radio_member:control
         path_audited:
-          at: '2026-10-20'
-          impl: b7cecf17aede266c
+          at: '2026-12-14'
+          impl: 25d472e5b6bc97a5
         returns: effect
         description: 라디오 조작 — 방송국 검색·목록, 재생·정지·상태·음량, 즐겨찾기를 한 대상의 op로 제공.
         target_description: 'search: 전세계 방송국 검색(query/name, tag, country, language, limit). stations: 한국 방송사 채널 목록(country 생략 또는 KR만 지원, broadcaster 옵션). play: station_id 또는 stream_url, name·volume·mode(client/host) 옵션; 출력지는 요청 표면이 정한다. stop/status/volume: 현재 라디오 제어(volume 0~100). favorite_list/favorite_add/favorite_remove: 주인 즐겨찾기 조회/등록/삭제. 추가는 station_id/stream_url 생략 시 현재 채널, 삭제는 name 또는 stream_url.'
@@ -8144,8 +8144,8 @@ nodes:
           action: $op
         member_transform: youtube_member:control
         path_audited:
-          at: '2026-12-10'
-          impl: 91ab1f0faa063bc7
+          at: '2026-12-14'
+          impl: 4eb2c98acd8ec6d6
         aliases:
           language:
           - languages

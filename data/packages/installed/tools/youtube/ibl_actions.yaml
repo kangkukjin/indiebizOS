@@ -56,8 +56,8 @@ nodes:
           action: $op
         member_transform: youtube_member:control
         path_audited:
-          at: '2026-12-10'
-          impl: 91ab1f0faa063bc7
+          at: '2026-12-14'
+          impl: 4eb2c98acd8ec6d6
         aliases:
           language:
           - languages

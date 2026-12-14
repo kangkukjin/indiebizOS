@@ -47,6 +47,7 @@
     "base/imap_reader",
     "base/korean_utils",
     "base/limb_keys",
+    "base/local_playback",
     "base/logging_utils",
     "base/lsp_positions",
     "base/lsp_transport",
@@ -166,6 +167,7 @@
     "cognition/member_cli",
     "cognition/member_codex",
     "cognition/member_local_tools",
+    "cognition/member_media",
     "cognition/member_runner",
     "cognition/member_session",
     "cognition/memory_consolidation",
@@ -644,8 +646,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 633,
-    "engine": 607,
+    "total": 635,
+    "engine": 609,
     "blocklist": 26
   }
 }

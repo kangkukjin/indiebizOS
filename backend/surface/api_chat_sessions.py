@@ -31,6 +31,7 @@ class Change(Target):
 
 
 class Message(Target):
+    desktop_voice: bool = False
     after_turn_id: str = Field(default="", max_length=128)
     revision: int | None = None
     memory: Literal["read", "write"] | None = None
@@ -87,13 +88,14 @@ def _start(sid, req, *, claim=False):
     from websocket_manager import manager
     store, config = get_store(req.target, req.project_id, req.agent_id)
     try:
-        body = req.model_dump(exclude={"after_turn_id", "revision"})
+        omit = set() if req.desktop_voice else {"desktop_voice"}
+        body = req.model_dump(exclude={"after_turn_id", "revision"} | omit)
         digest = None
         if req.request_id:
             import hashlib
             import json
             digest = hashlib.sha256(json.dumps(req.model_dump(exclude={"request_id", "revision", "after_turn_id"} |
-                                                (set() if req.memory else {"memory"})), ensure_ascii=False,
+                                                (set() if req.memory else {"memory"}) | omit), ensure_ascii=False,
                                                sort_keys=True, default=str).encode()).hexdigest()
         if req.after_turn_id and req.panel_action:
             raise ValueError("확인 응답은 대기시킬 수 없습니다.")

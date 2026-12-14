@@ -1141,6 +1141,12 @@ def _run_local_harness(message: str, images: list, cancel_check=None, *, voice=F
         # 직전 대화 로드 → AI 가 turn 사이를 기억(맥 GUI 와 동형). 그리고 이번 사용자 메시지 저장.
         history = get_history_for_ai(limit=7)
         save_conversation("user", message, source="phone", images=images_data)
+        if voice and not images:
+            from local_playback import phone_control
+            reply = phone_control(message, cancel_check or (lambda: False))
+            if reply:
+                save_conversation("assistant", reply, source="phone-self")
+                return {"response": reply, "provider": "phone-self", "ts": "local"}
         response_text, _tool_images = process_system_ai_message(
             message=message, history=history, images=images_data, cancel_check=cancel_check,
             extra_role=("폰 대화모드입니다. 최종 답변의 첫 문단에는 사용자가 들어야 할 핵심 결과와 "

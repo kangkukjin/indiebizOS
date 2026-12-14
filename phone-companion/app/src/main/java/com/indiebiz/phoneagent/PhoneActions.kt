@@ -708,6 +708,7 @@ object PhoneActions {
     @Volatile private var playerUrl: String? = null
     @Volatile private var playerStartedAt: Long = 0L
     @Volatile private var playerVolume: Int? = null
+    private var playerPaused = false
     @Volatile private var playerId: String? = null
     @Volatile private var playerError: String? = null
     @Volatile private var wifiLock: WifiManager.WifiLock? = null
@@ -746,6 +747,7 @@ object PhoneActions {
                             // from replacement, but release finite-track resources.
                             try { wifiLock?.let { if (it.isHeld) it.release() } } catch (_: Throwable) {}
                             wifiLock = null
+                            playerPaused = false
                             player = null
                             try { finished.release() } catch (_: Throwable) {}
                         }
@@ -786,6 +788,7 @@ object PhoneActions {
         val mp = player ?: return false
         try { if (mp.isPlaying) mp.stop() } catch (_: Throwable) {}
         try { mp.release() } catch (_: Throwable) {}
+        playerPaused = false
         player = null; playerUrl = null; playerStartedAt = 0L; playerId = null; playerError = null
         try { wifiLock?.let { if (it.isHeld) it.release() } } catch (_: Throwable) {}
         wifiLock = null
@@ -846,7 +849,7 @@ object PhoneActions {
     fun streamStatus(): String = synchronized(playerLock) {
         val mp = player
         val playing = try { mp?.isPlaying == true } catch (_: Throwable) { false }
-        val o = JSONObject().put("playing", playing).put("playback_id", playerId)
+        val o = JSONObject().put("playing", playing).put("playback_id", playerId).put("paused", playerPaused)
         playerError?.let { o.put("error", it) }
         if (playing) {
             o.put("url", playerUrl).put("volume", DeviceAudio.state(appContext!!).getInt("volume"))
@@ -874,6 +877,18 @@ object PhoneActions {
     @JvmStatic
     fun stopStreamIf(id: String): String = synchronized(playerLock) {
         JSONObject().put("stopped", id == playerId && stopStreamLocked()).toString()
+    }
+
+    @JvmStatic
+    fun pauseStreamIf(id: String, pause: Boolean): String = synchronized(playerLock) {
+        val mp = player ?: return errJson("재생 중인 스트림이 없습니다")
+        if (id != playerId) return errJson("재생 대상이 바뀌었습니다")
+        try {
+            if (pause && mp.isPlaying) mp.pause()
+            if (!pause && playerPaused) mp.start()
+            playerPaused = pause && !mp.isPlaying
+            streamStatus()
+        } catch (t: Throwable) { errJson("재생 제어 실패: ${t.message}") }
     }
 
     @JvmStatic

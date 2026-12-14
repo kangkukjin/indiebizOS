@@ -606,6 +606,9 @@ class AnthropicProvider(BaseProvider):
             if tool_images:
                 tool_result_event["images"] = tool_images
             yield tool_result_event
+            if outcome.final_reply:
+                yield {'type': 'final', 'content': outcome.final_reply}
+                return
 
             # API에 보낼 tool_result 구성 (Anthropic 형식) — AI에게는 content만
             # [images] 이미지가 있으면 멀티 콘텐츠 블록으로 구성

@@ -281,6 +281,9 @@ class MemberSessionManager:
                 mr.current()["javascript_available"] = bool(local_task_id and recalled.get("javascript_available"))
                 short_result = None
                 short_tokens = 0
+                if online and code is None and not images and not client_context and not voice_memory:
+                    from member_media import direct_control
+                    short_result = direct_control(message, state, request)
                 if voice_memory and online and code is None and not images and not client_context:
                     import voice_memory as memory_tool
                     from providers.base import turn_token_scope, read_turn_tokens, turn_limit_reason

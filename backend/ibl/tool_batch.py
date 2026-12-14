@@ -22,6 +22,7 @@ class Outcome:
     raw: object = None
     error: Exception | None = None
     started: bool = True
+    final_reply: str | None = None
 
     def unwrap(self):
         if self.error:

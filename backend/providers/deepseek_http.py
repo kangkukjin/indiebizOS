@@ -236,6 +236,8 @@ class DeepSeekHTTPProvider(BaseProvider):
                 self.metrics.record_tool_call()
                 messages.append({"role": "tool", "tool_call_id": tc.get("id", ""),
                                  "content": out})
+                if outcome.final_reply:
+                    return outcome.final_reply
             iteration += 1
 
         if iteration >= self.MAX_TOOL_ITERATIONS:

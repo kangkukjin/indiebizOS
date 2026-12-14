@@ -73,8 +73,13 @@ def create_router(project_manager, system_runner, agent_runner, hub_post=None):
                     agent = db.get_or_create_agent(config["name"], "ai_agent")
                     history = db.get_history_for_ai(agent, user, limit=7)
                     db.save_message(user, agent, req.message, images=req.images)
-                    result = agent_runner(req.project_id, req.agent_id, req.message,
-                                          history=history, images=req.images, cancel_check=cancel.is_set)
+                    reply = None
+                    if req.voice and not req.images:
+                        from local_playback import phone_control
+                        reply = phone_control(req.message, cancel.is_set)
+                    result = {"response": reply} if reply else agent_runner(
+                        req.project_id, req.agent_id, req.message, history=history,
+                        images=req.images, cancel_check=cancel.is_set)
                     if result.get("response"):
                         db.save_message(agent, user, result["response"])
                 if cancel.is_set():

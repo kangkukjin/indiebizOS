@@ -509,10 +509,20 @@ async function playCommand(media) {
   let result;
   try {
     if (media.action === 'play') await playUrl(media.url, media.name, media.volume, media.turn_id);
-    else if (media.action === 'stop') stopAudio();
-    else if (media.action === 'volume') {
-      if (!a.currentSrc) throw Error('재생 중인 소리가 없습니다');
-      a.volume = Math.max(0, Math.min(100, Number(media.volume))) / 100;
+    else if (media.action === 'stop') {
+      if (!playingTurn || a.ended) throw Error('이 대화창에서 재생 중인 음악이 없습니다');
+      stopAudio();
+    } else if (['pause','resume','volume'].includes(media.action)) {
+      if (!playingTurn || !a.currentSrc || a.ended) throw Error('재생 중인 소리가 없습니다');
+      if (media.action === 'pause') a.pause();
+      else if (media.action === 'resume') await a.play();
+      else {
+        if (a.paused) throw Error('재생 중인 소리가 없습니다');
+        const volume = Math.max(0, Math.min(100, Number(media.volume))) / 100;
+        a.volume = volume;
+        if (Math.abs(a.volume - volume) > 0.01) throw Error('이 기기에서는 음량 버튼을 사용해 주세요');
+      }
+      if (ticket !== playback) throw Error('재생 대상이 바뀌었습니다');
     } else if (media.action !== 'status') throw Error('지원하지 않는 재생 동작');
     result = {success:true, playing:!a.paused && !!a.currentSrc};
   } catch (error) {
@@ -521,7 +531,7 @@ async function playCommand(media) {
     } else if (error.name === 'NotAllowedError') {
       result = {success:false, error:'브라우저가 자동 재생을 막았습니다 — 대화창 아래 재생기의 ▶ 를 누르면 나옵니다'};
     } else {
-      stopAudio();
+      if (media.action === 'play') stopAudio();
       result = {success:false, error:'재생 실패: ' + error.message};
     }
   }

@@ -174,6 +174,14 @@ function createChatVoice(request, changed, observer = {}) {
     const decision = await request('/voice-intent','POST',{utterance, context, turn_id:turn,
       ...(correction ? {voice_correction:true} : {})});
     if (closed) return;
+    if (decision.media && !newest.some(f => f.text.trim())) {
+      say(id,'재생 명령을 다시 말씀해 주세요.'); return;
+    }
+    if (decision.media && !turn && !queued.length && observer.media) {
+      const reply = await observer.media(decision.media);
+      if (closed) return;
+      if (reply) { say(id, reply); return; }
+    }
     if (correction && decision.kind === 'replace') {
       await submit(id,decision.message,undefined,{replace_turn_id:turn});
       return;

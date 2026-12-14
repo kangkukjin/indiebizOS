@@ -461,6 +461,9 @@ class GeminiProvider(BaseProvider):
                 from ibl_result_transport import provider_tool_result, with_model_result
                 truncated_output = provider_tool_result(tool_output)
                 yield with_model_result(event, truncated_output)
+                if outcome.final_reply:
+                    yield {'type': 'final', 'content': outcome.final_reply}
+                    return
 
                 function_response_parts.append(self._function_response_part(fc, truncated_output))
 

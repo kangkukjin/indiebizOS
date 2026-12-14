@@ -31,43 +31,6 @@ class MemberCodexProvider(MemberCliScope, CodexProvider):
         'default_mode_request_user_input', 'js_repl', 'sleep_tool',
     )
 
-    @staticmethod
-    def _media_reply(payload, raw, reports):
-        """모델이 한 동작으로 끝내도록 지정하고 실제 브라우저도 확인한 경우만."""
-        from common.expression_parser import parse, Fault
-        if len(reports) != 1 or payload.get('check'):
-            return
-        if str(payload.get('code') or '').lstrip().startswith('$checked:'):
-            from system_tools_ibl import _resolve_checked_code
-            payload, error = _resolve_checked_code(payload)
-            if error:
-                return
-        if set(payload) - {'code', 'edition', 'inputs', 'check'}:
-            return
-        try:
-            result = json.loads(raw) if isinstance(raw, str) else raw
-            if (not isinstance(result, dict) or result.get('success') is not True
-                    or result.get('executed') is not True or result.get('source_complete') is not True
-                    or result.get('run_status') != 'completed'):
-                return
-            statements = parse(payload.get('code') or '').data['statements']
-        except (ValueError, KeyError, TypeError, Fault):
-            return
-        if len(statements) != 1 or statements[0].kind != 'call':
-            return
-        call = statements[0].data
-        params = call['params']
-        if (call.get('body') or not params or params.kind != 'record' or set(params.data) != {'fields'}
-                or any(v.kind not in ('literal', 'ref') for v in params.data.get('fields', {}).values())):
-            return
-        action, playing, title = reports[0]
-        if action == 'stop' and playing is False:
-            return '음악을 멈췄어요.'
-        if action == 'play' and playing is True:
-            return f'재생을 시작했어요. {title}'.strip()
-        if action == 'volume' and playing is True:
-            return '음량을 조절했어요.'
-
     def _confirmed_reply(self, event, deferred, start):
         import time
         bridge = self._member_bridge

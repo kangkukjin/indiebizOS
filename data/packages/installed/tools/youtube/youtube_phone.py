@@ -91,7 +91,7 @@ class Playback:
             self.returncode = -1
         elif state.get("error"):
             self.returncode = 1
-        elif not state.get("playing"):
+        elif not state.get("playing") and not state.get("paused"):
             self.returncode = 0
         return self.returncode
 

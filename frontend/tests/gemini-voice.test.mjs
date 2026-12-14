@@ -7,7 +7,7 @@ const code = fs.readFileSync(new URL('../surfaces/shared/chat-voice.js', import.
   .split('/* --- ESM export')[0] + '\nthis.createChatVoice = createChatVoice;';
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-function setup({config, mic, intent = utterance => ({kind:'new', message:utterance})} = {}) {
+function setup({config, mic, media, intent = utterance => ({kind:'new', message:utterance})} = {}) {
   let time = 0, serial = 0, socket, completed = false, rejectModule = true;
   let traceFails = false;
   const timers = new Map(), requests = [], sent = [], phases = [], played = [], tracks = [];
@@ -48,7 +48,7 @@ function setup({config, mic, intent = utterance => ({kind:'new', message:utteran
     if (path === '/voice-state') return body.turn_id ? {state:completed ? 'completed' : 'running', detail:'오후 세 시'} : {state:'idle'};
     return {};
   };
-  const call = context.createChatVoice(request, (phase, message) => phases.push([phase, message]));
+  const call = context.createChatVoice(request, (phase, message) => phases.push([phase, message]), {media});
   async function advance(ms) {
     const end = time + ms;
     while (true) {
@@ -187,4 +187,39 @@ test('a permission grant after cancellation releases the late track without requ
   await start;
   assert.equal(env.tracks[0].stopped, true);
   assert.deepEqual(env.requests.map(r => r.path), ['/voice-config']);
+});
+
+test('a verified player answers the current transcript once without starting an agent turn', async () => {
+  const actions = [];
+  const env = setup({intent:message => ({kind:'new', message, media:{action:'stop'}}),
+    media:control => { actions.push(control.action); return '음악을 멈췄어요.'; }});
+  await connected(env);
+  env.server({serverContent:{inputTranscription:{text:'음악을 멈춰줘'}}});
+  env.server({toolCall:{functionCalls:[{id:'music', name:'delegate', args:{request:'음악 정지'}}]}});
+  await env.advance(0); await env.advance(1000);
+  assert.deepEqual(actions,['stop']);
+  assert.equal(env.requests.some(r => r.path === '/messages'),false);
+  assert.match(env.sent.find(m => m.toolResponse).toolResponse.functionResponses[0].response.result,/멈췄/);
+});
+
+test('remote music control leaves the voice channel and ambiguous players alone', async () => {
+  const source = fs.readFileSync(new URL('../surfaces/remote/launcher_appmode_rest_js.js',import.meta.url),'utf8');
+  const radio = {currentSrc:'blob:https://example.com/1',paused:false,pause(){this.paused=true;},
+                 play(){this.paused=false;},removeAttribute(){this.currentSrc='';},load(){}};
+  const voice = {currentSrc:'',paused:false,pause(){this.paused=true;}};
+  const players = [voice, radio];
+  const context = vm.createContext({URL,location:{href:'https://example.com/'},document:{
+    getElementById:id=>id==='radioAudio'?radio:null,querySelectorAll:()=>players}});
+  vm.runInContext(source.slice(source.indexOf('async function voicePlayerControl'),source.indexOf('/* CCTV 영상')) +
+    'let _radioHls=null; function _npHide(){}',context);
+  const invoke = action => context.voicePlayerControl({action,volume:34});
+  await invoke('volume'); assert.equal(radio.volume,0.34);
+  await invoke('pause'); assert.equal(radio.paused,true);
+  await invoke('resume'); assert.equal(radio.paused,false);
+  players.push({currentSrc:'https://example.com/music/stream',paused:false});
+  assert.equal(await invoke('stop'),undefined);
+  assert.equal(radio.paused,false);
+  players.pop();
+  assert.match(await invoke('stop'),/멈췄/);
+  assert.equal(voice.paused,false);
 });

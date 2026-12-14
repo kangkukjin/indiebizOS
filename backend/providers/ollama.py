@@ -644,6 +644,9 @@ class OllamaProvider(BaseProvider):
                 "result": ui_result[:3000] + "..." if len(str(ui_result)) > 3000 else ui_result,
                 "is_error": is_error
             }, truncated_output)
+            if outcome.final_reply:
+                yield {'type': 'final', 'content': outcome.final_reply}
+                return
 
             # 3. role="tool" 메시지 추가 (AI에게는 content만)
             messages.append({

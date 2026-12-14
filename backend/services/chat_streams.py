@@ -615,6 +615,14 @@ async def handle_chat_message_stream(client_id: str, data: dict):
                 # ★runner.cancel_event 재사용 금지: 그건 상주 폴링 루프 전체를 끝내는
                 # 신호(에이전트 정지)라 턴 취소로 쓰면 다음 턴 즉사+폴링 사망.
                 short_result = None
+                if (data.get("desktop_voice") and utterance_author == "owner" and not data.get("memory")
+                        and not (images or data.get("documents") or action_hint or data.get("panel_action"))):
+                    import local_playback
+                    import voice_project
+                    if project_id == voice_project.PROJECT:
+                        reply = local_playback.control(message, lambda: is_cancelled(client_id))
+                        if reply:
+                            short_result = {"final": reply}
                 if (data.get("memory") in ("read", "write") and utterance_author == "owner"
                         and not (images or data.get("documents") or action_hint or data.get("panel_action"))):
                     import voice_memory

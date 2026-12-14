@@ -14,6 +14,7 @@ import member_player
 import member_runtime
 import principal
 from ibl_edition import authoring_request
+from member_media import media_reply
 from member_cli import MemberToolBridge
 from member_codex import MemberCodexProvider
 from providers.codex import CodexProvider
@@ -142,9 +143,9 @@ def test_media_final_needs_real_report_whole_task_and_usage(tmp_path):
     result = {'executed': True, 'success': True, 'source_complete': True, 'run_status':'completed'}
     reports = [('stop', False, '')]
     for invalid in ([], reports * 2, [('stop', True, '')]):
-        assert not provider._media_reply({'code': args['code']}, result, invalid)
-    assert not provider._media_reply({'code': args['code'] + '; return 2'}, result, reports)
-    assert not provider._media_reply({'code': args['code']}, dict(result, success=False), reports)
+        assert not media_reply({'code': args['code']}, result, invalid)
+    assert not media_reply({'code': args['code'] + '; return 2'}, result, reports)
+    assert not media_reply({'code': args['code']}, dict(result, success=False), reports)
 
     def execute(name, payload, *rest):
         assert payload == {'code': args['code']}
@@ -197,3 +198,31 @@ def test_codex_handoff_preserves_session_and_rejects_intermediate_events(tmp_pat
     assert not provider._confirmed_reply({'type': 'turn.failed'}, finals, 0)
     provider._started_items.add('unfinished')
     assert not provider._confirmed_reply({'type': 'turn.completed', 'usage': {}}, finals, 0)
+
+
+def test_signed_music_stop_through_member_session_without_model(turns, tmp_path, monkeypatch):
+    import member_session
+    post, _, _, manager = turns
+    real = member_session.MemberSessionManager(tmp_path)
+    monkeypatch.setattr(manager, 'turn', real.turn)
+    def unexpected_model(*_):
+        raise AssertionError('모델 호출')
+
+    monkeypatch.setattr(member_session.MemberSession, '_ensure_runner', unexpected_model)
+    assert post('/m/talk/hello')[0] == 200
+    started = time.monotonic()
+    intent = post('/m/talk/voice-intent', utterance='음악을 멈춰줘', context='', turn_id='')[1]
+    assert intent['media'] == {'action': 'stop'}
+    req = dict(conversation='chat', request_id='voice-stop', message=intent['message'])
+    turn = post('/m/talk/messages', **req)[1]['turn_id']
+    for _ in range(4):
+        status = post('/m/talk/state', conversation='chat', turn_id=turn, wait=True)[1]
+        if status.get('media') or status.get('state') != 'running':
+            break
+    assert status.get('media', {}).get('action') == 'stop', status
+    elapsed = time.monotonic() - started
+    assert post('/m/talk/media-result', id=status['media']['id'], success=True, playing=False)[1]['accepted']
+    final = post('/m/talk/state', conversation='chat', turn_id=turn, wait=True)[1]
+    assert final['state'] == 'completed' and '멈췄' in final['response'], final
+    print(f'local stop delivered={elapsed:.3f}s confirmed={time.monotonic() - started:.3f}s')
+    assert post('/m/talk/messages', **req)[1]['turn_id'] == turn

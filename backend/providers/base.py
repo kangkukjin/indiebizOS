@@ -439,16 +439,43 @@ class BaseProvider(ABC):
     def _tool_batch(self, calls, execute_tool, cancel_check=None):
         from tool_batch import execute
 
+        calls = list(calls)
+        final = None
+
         def invoke(call):
+            nonlocal final
             if call.get('parse_error'):
                 raise ValueError('도구 입력 JSON 파싱 오류')
             if execute_tool is None:
                 raise ValueError('도구 실행 함수가 없습니다')
-            return self._execute_tool_to_completion(execute_tool, call['name'], call['input'],
-                                                    cancel_check=cancel_check)
+            raw, reply = self._execute_with_reply(execute_tool, call['name'], call['input'],
+                                                  cancel_check=cancel_check, single=len(calls) == 1)
+            if reply:
+                final = reply
+            return raw
 
-        return execute(calls, self.tools, invoke, project_path=self.project_path,
-                       agent_id=self.agent_id, cancel_check=cancel_check)
+        for call, outcome in execute(calls, self.tools, invoke, project_path=self.project_path,
+                                     agent_id=self.agent_id, cancel_check=cancel_check):
+            if final and not outcome.stops() and not (cancel_check and cancel_check()):
+                outcome.final_reply = final
+            yield call, outcome
+
+    def _execute_with_reply(self, execute_tool, name, args, *, cancel_check=None, single=True):
+        """CLI와 API 모두 같은 도구 호출 안에서 확인된 기기 회신만 최종 답으로 쓴다."""
+        state = None
+        payload = args
+        if name == 'execute_ibl' and isinstance(args, dict) and 'finish_media' in args:
+            import member_runtime
+            state = member_runtime.current()
+            if state is not None:
+                payload = {k: v for k, v in args.items() if k != 'finish_media'}
+                before = len(state.get('media_reports', ()))
+        raw = self._execute_tool_to_completion(execute_tool, name, payload, cancel_check=cancel_check)
+        if (single and state is not None and args['finish_media'] is True
+                and not state['cancel'].is_set() and not (cancel_check and cancel_check())):
+            from member_media import media_reply
+            return raw, media_reply(payload, raw, state.get('media_reports', ())[before:])
+        return raw, None
 
     def _execute_tool_to_completion(self, execute_tool, name, arguments, *, cancel_check=None):
         """All API adapters cross the same terminal-result boundary."""

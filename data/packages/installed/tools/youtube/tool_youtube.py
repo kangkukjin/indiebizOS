@@ -120,6 +120,8 @@ def _start_ffplay(audio_url, seek=0):
             '-reconnect_delay_max', '5',
             audio_url]
     _player_process = spawn_detached(cmd)
+    from local_playback import track
+    track(_player_process, _player_lock, lambda: _player_process, _clear_stopped_player)
     _player_audio_url = audio_url
     _player_seek_offset = float(seek or 0)
     _player_started_at = time.time()
@@ -200,15 +202,21 @@ def _close_player(preserve_queue=False):
         # (이게 없으면 _player_process=None 인 고아가 살아있어 "stop 이 거짓 성공"을 반환한다.)
         if not _phone.is_phone():
             kill_processes_by_marker(YOUTUBE_MARKER)
-        _player_process = None
-        _player_video_id = None
-        _player_title = None
-        if not preserve_queue:
-            _player_queue = []
-        _player_audio_url = None
-        _player_duration = 0
-        _player_started_at = None
-        _player_seek_offset = 0.0
+        _clear_stopped_player(preserve_queue)
+
+
+def _clear_stopped_player(preserve_queue=False):
+    global _player_process, _player_video_id, _player_title, _player_queue
+    global _player_audio_url, _player_duration, _player_started_at, _player_seek_offset
+    _player_process = None
+    _player_video_id = None
+    _player_title = None
+    if not preserve_queue:
+        _player_queue = []
+    _player_audio_url = None
+    _player_duration = 0
+    _player_started_at = None
+    _player_seek_offset = 0.0
 
 
 def _format_duration(seconds):

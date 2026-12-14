@@ -31,13 +31,8 @@ class MemberToolBridge:
             self.tools['read_attached_image'] = {'description': '첨부 이미지 하나를 번호로 읽는다. 서버 파일을 읽지 않는다.',
                 'input_schema': {'type': 'object', 'properties': {'index': {'type': 'integer'}}, 'required': ['index']}}
         self.media_final = None
-        if 'execute_ibl' in self.tools and hasattr(provider, '_media_reply'):
-            from copy import deepcopy
-            tool = self.tools['execute_ibl'] = deepcopy(self.tools['execute_ibl'])
-            tool['input_schema'].setdefault('properties', {})['finish_media'] = {
-                'type': 'boolean',
-                'description': '현재 요청 전체가 한 번의 재생·정지·음량 조절이면 반드시 true. '
-                               '기기가 성공을 확인하면 그 결과로 답변을 마친다. 다른 요구나 후속 단계가 있으면 생략.'}
+        self.assistant_usage = {}
+        self.pending_media = None
         bridge = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -104,18 +99,10 @@ class MemberToolBridge:
                         notify({"type": "image_read", "index": index})
                     return {'jsonrpc': '2.0', 'id': message['id'], 'result': {'content': [
                         {'type': 'image', 'data': img['base64'], 'mimeType': img.get('media_type', 'image/png')}]}}
-                import member_runtime
-                state = member_runtime.current() or {}
-                before = len(state.get('media_reports', ()))
-                finish = (name == 'execute_ibl' and args.get('finish_media') is True
-                          and hasattr(self.provider, '_media_reply'))
-                payload = {k: v for k, v in args.items() if k != 'finish_media'} if finish else args
-                raw = self.provider._execute_tool_to_completion(self.execute_tool, name, payload,
-                                                                cancel_check=self.cancel_check)
-                if finish:
-                    reply = self.provider._media_reply(payload, raw, state.get('media_reports', ())[before:])
-                    if reply:
-                        self.media_final = (args, reply)
+                raw, reply = self.provider._execute_with_reply(self.execute_tool, name, args,
+                                                               cancel_check=self.cancel_check)
+                if reply:
+                    self.media_final = (args, reply)
                 if isinstance(raw, dict) and 'images' in raw:
                     blocks = [{'type': 'text', 'text': str(raw.get('content', ''))}]
                     blocks += [{'type': 'image', 'data': i['base64'], 'mimeType': i.get('media_type', 'image/png')}
@@ -190,6 +177,46 @@ class MemberCliScope:
 class MemberClaudeProvider(MemberCliScope, ClaudeCodeProvider):
     """같은 모델·usage 번역기를 쓰되 도구/설정/세션은 회원 전용으로 제한한다."""
     TOOL_POLICY = ''
+    # 회원은 세션을 지속하지 않으므로 주인용 JSONL 관찰도 열지 않는다.
+    _start_native_observation = None
+
+    def _confirmed_reply(self, event, deferred, start):
+        """Claude의 중간 result 자체는 종결 신호가 아니다. 한 도구의 송수신을 대조한다."""
+        import time
+        bridge = self._member_bridge
+        message = event.get('message') or {}
+        blocks = message.get('content') or []
+        if event.get('parent_tool_use_id') or deferred or event.get('type') == 'result':
+            bridge.pending_media = None
+            return
+        if event.get('type') == 'assistant':
+            key = message.get('id')
+            usage = message.get('usage') or {}
+            bridge.assistant_usage[key] = usage
+            calls = [b for b in blocks if b.get('type') == 'tool_use']
+            call = calls[0] if len(calls) == 1 and not bridge.pending_media else {}
+            bridge.pending_media = (call if call.get('name') == 'mcp__member__execute_ibl'
+                                    and call.get('id') and key else None)
+            return
+        if event.get('type') != 'user':
+            return
+        call, bridge.pending_media = bridge.pending_media, None
+        if (not call or len(blocks) != 1 or not isinstance(blocks[0], dict)
+                or blocks[0].get('type') != 'tool_result' or blocks[0].get('is_error')
+                or blocks[0].get('tool_use_id') != call['id']):
+            return
+        with bridge.lock:
+            match, bridge.media_final = bridge.media_final, None
+            usages = bridge.assistant_usage
+            if (not match or match[0] != call.get('input') or not usages
+                    or any(not key or not u.get('input_tokens') for key, u in usages.items())):
+                return
+            totals = {k: sum(int(u.get(k) or 0) for u in usages.values())
+                      for k in ('input_tokens', 'output_tokens', 'cache_read_input_tokens',
+                                'cache_creation_input_tokens')}
+            self.metrics.record_usage((time.time() - start) * 1000, totals)
+            bridge.closed = True
+            return {'type': 'final', 'content': match[1], 'media_confirmed': True}
 
     def _build_command(self, mcp_config_path=None, stream=False, system_prompt_file=None, **kwargs):
         command = [self._binary_path, '--print', '--output-format', 'stream-json' if stream else 'json',

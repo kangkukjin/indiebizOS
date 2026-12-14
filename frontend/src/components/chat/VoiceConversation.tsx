@@ -27,7 +27,8 @@ export function VoiceConversation({sid, target, onStart}: {sid: string; target: 
   }, [sid, target]);
   const request = chatTasks.bind(sid,(dest:string,path:string,method:string,body:Record<string,string>) =>
     sessionCall('/' + encodeURIComponent(dest) + path,
-      method === 'GET' ? {...target,...body} : target, method, body));
+      method === 'GET' ? {...target,...body} : target, method,
+      path === '/messages' && body.request_id?.startsWith('voice-') ? {...body, desktop_voice:true} : body));
   function begin() {
     const call = createChatVoice(request,
       (next: string, message: string) => {

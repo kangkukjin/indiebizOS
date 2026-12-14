@@ -271,6 +271,8 @@ class GeminiHTTPProvider(BaseProvider):
                 out = provider_tool_result(out)
                 self.metrics.record_tool_call()
                 resp_parts.append({"functionResponse": {"name": name, "response": {"result": out}}})
+                if outcome.final_reply:
+                    return outcome.final_reply
             # functionResponse 턴 (role 은 google REST 규약상 'user')
             contents.append({"role": "user", "parts": resp_parts})
             iteration += 1

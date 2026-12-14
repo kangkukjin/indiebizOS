@@ -721,6 +721,9 @@ class OpenAIProvider(BaseProvider):
             if tool_images:
                 tool_result_event["images"] = tool_images
             yield tool_result_event
+            if outcome.final_reply:
+                yield {'type': 'final', 'content': outcome.final_reply}
+                return
 
             # 3. role="tool" 메시지 추가 (OpenAI 공식 형식) — AI에게는 content만
             messages.append({

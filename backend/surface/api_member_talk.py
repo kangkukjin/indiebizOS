@@ -347,7 +347,7 @@ def location_result(req: LocationResult):
 class MediaResult(Keyed):
     id: str = Field(min_length=1, max_length=80)
     success: bool
-    playing: bool = False
+    playing: bool | None = None
     error: str = Field(default="", max_length=300)
 
 

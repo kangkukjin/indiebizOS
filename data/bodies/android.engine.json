@@ -136,6 +136,7 @@
     "cognition/client_workflows",
     "cognition/clue_learning",
     "cognition/clue_memory",
+    "cognition/clue_sections",
     "cognition/cognitive_consciousness",
     "cognition/cognitive_distill",
     "cognition/cognitive_eval",
@@ -654,8 +655,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 643,
-    "engine": 617,
+    "total": 644,
+    "engine": 618,
     "blocklist": 26
   }
 }

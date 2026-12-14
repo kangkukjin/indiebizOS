@@ -241,7 +241,8 @@ class ClueStore:
         with self.transaction(write=True) as db:
             return self._learn(db, identity, observation, origin, verified)
 
-    def learn_reading(self, facts, judgments, *, origin, verified, private):
+    def learn_reading(self, facts, judgments, *, origin, verified, private,
+                      episode_id=None, answer_hash=""):
         """전제의 실제 사건 키를 같은 거래에서 붙인다. 실패한 묶음은 일부만 남지 않는다."""
         prefix = "private/" + digest(origin.creator.encode()) + "/" if private else ""
         saved = []
@@ -256,6 +257,15 @@ class ClueStore:
                 identity = prefix + "inference/" + digest(encode(
                     [judgment["basis"], judgment["scope"], sorted(r["id"] for r in premises)]).encode())
                 saved.append(self._learn(db, identity, entry, origin, verified))
+            if episode_id is not None:
+                require(type(episode_id) is int and episode_id > 0 and len(answer_hash) == 64)
+                # 같은 근거가 여러 업무에서 재발견될 수 있다. 검색·도구에는 원장 신원을 싣지 않는다.
+                db.execute("""CREATE TABLE IF NOT EXISTS reading_episode(
+                    node TEXT, key TEXT, creator TEXT, executor TEXT, episode_id INTEGER, answer_hash TEXT,
+                    PRIMARY KEY(node,key,creator,executor,episode_id,answer_hash))""")
+                db.executemany("INSERT OR IGNORE INTO reading_episode VALUES(?,?,?,?,?,?)", (
+                    (r["id"], r["event_key"], origin.creator, origin.executor, episode_id, answer_hash)
+                    for r in saved))
         return saved
 
     def _learn(self, db, identity, observation, origin, verified):

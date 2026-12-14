@@ -1,0 +1,151 @@
+"""긴 답변의 논점과 읽은 구간을 맞춘다. 모델에는 실제로 이어진 원문만 제공한다."""
+from collections import Counter
+from dataclasses import replace
+import math
+import re
+
+from clue_events import encode
+from clue_index import terms
+from clue_reading import safe
+
+MAX_CALLS = 5
+MAX_SOURCES = 10
+MAX_SECTION = 8000
+
+
+def spread(values, count):
+    if len(values) <= count:
+        return values
+    return [values[round(i * (len(values) - 1) / (count - 1))] for i in range(count)]
+
+
+def sections(text):
+    """단락과 제목을 우선한다. 중간 문장을 자를 때는 인용 길이만큼 겹친다."""
+    if len(text) <= 4200:
+        return [text]
+    if len(text) > MAX_CALLS * MAX_SECTION:
+        # 아주 긴 보고서도 앞·뒤에 치우치지 않게, 빈 구간을 연결하지 않고 표본을 낸다.
+        step = (len(text) - MAX_SECTION) / (MAX_CALLS - 1)
+        return [text[round(i * step):round(i * step) + MAX_SECTION] for i in range(MAX_CALLS)]
+    result = []
+    start = 0
+    while start < len(text):
+        slots = MAX_CALLS - len(result)
+        remain = len(text) - start
+        size = min(MAX_SECTION, max(3000, math.ceil(remain / slots) + 480))
+        if size < remain <= size + 480:
+            size = min(MAX_SECTION, remain)
+        if remain <= size:
+            result.append(text[start:])
+            break
+        floor = max(start + size // 2, len(text) - MAX_SECTION * (slots - 1))
+        end = start + size
+        for sep in ("\n# ", "\n## ", "\n\n", "\n", ". "):
+            boundary = text.rfind(sep, floor, end)
+            if boundary >= floor:
+                end = boundary + 1
+                break
+        result.append(text[start:end])
+        start = max(floor, end - 120) if end == start + size else end
+    return result
+
+
+def _tokens(text):
+    words, pairs = terms(text)
+    return {t for t in words | pairs if len(t) > 1} | set(re.findall(r"\d{2,}", text))
+
+
+def _windows(passages):
+    for passage in passages:
+        for body in (passage.text, *passage.extra):
+            yield from _blocks(passage, body)
+
+
+def _blocks(passage, body):
+    for offset in range(0, len(body), 1320):
+        text = body[offset:offset + 1500]
+        if len(text.strip()) >= 24 and safe(text):
+            yield replace(passage, text=text, extra=())
+        if offset + 1500 >= len(body):
+            break
+
+
+def reading_batches(passages, answer):
+    """한 자료의 반복보다 다른 소주제와 출처를 우선한다. 순서가 근거의 번호다."""
+    windows = list(_windows(passages))
+    if not windows:
+        return
+    if len(windows) <= MAX_SOURCES:
+        for section in sections(answer):
+            yield windows, section
+        return
+    vocabulary = _tokens(answer)
+    words = [_tokens(w.text) & vocabulary for w in windows]
+    freq = Counter(word for group in words for word in group)
+    weights = {w: round(100 * math.log1p(len(words) / n)) * (3 if w.isdecimal() else 1) for w, n in freq.items()}
+    for section in sections(answer):
+        # 한 주제가 긴 답변을 독점하지 않도록 소제목·문단별로 후보를 먼저 하나씩 확보한다.
+        parts = [p for p in re.split(r"(?m)(?=^#{1,6} )", section) if p.strip()]
+        if len(parts) < 2:
+            parts = [section[i:i+650] for i in range(0, len(section), 650)]
+        selected = []
+        sources = set()
+
+        def best(part):
+            query = _tokens(part)
+            return [sum(weights[t] for t in group & query) for group in words]
+
+        runners = []
+        for part in spread(parts, MAX_SOURCES):
+            scores = best(part)
+            candidates = sorted(range(len(scores)), key=scores.__getitem__, reverse=True)
+            top = candidates[0]
+            other = next((i for i in candidates if windows[i].source != windows[top].source), None)
+            if other is not None and scores[other]:
+                runners.append((scores[other], other))
+            if scores[top] and top not in selected:
+                selected.append(top)
+                sources.add(windows[top].source)
+        scores = best(section)
+        # 표의 행마다 서로 다른 도구·사례가 있으면 긴 본문에 묻히지 않게 이름으로도 찾는다.
+        labels = re.findall(r"(?m)^\|\s*\[([^]\n]{4,50})\]\(", section)
+        for label in spread(labels, MAX_SOURCES):
+            hit = next((i for i, w in enumerate(windows) if label in w.text), None)
+            if hit is not None and hit not in selected and len(selected) < MAX_SOURCES - 2:
+                selected.append(hit)
+                sources.add(windows[hit].source)
+        for score, i in sorted(runners, reverse=True):
+            if len(selected) >= MAX_SOURCES:
+                break
+            if i not in selected:
+                selected.append(i)
+                sources.add(windows[i].source)
+        ranked = sorted(range(len(scores)), key=scores.__getitem__, reverse=True)
+        for distinct in (True, False):
+            for i in ranked:
+                if len(selected) == MAX_SOURCES:
+                    break
+                if i not in selected and (not distinct or windows[i].source not in sources):
+                    selected.append(i)
+                    sources.add(windows[i].source)
+        yield [windows[i] for i in selected], section
+
+
+def merge_batches(batches):
+    """각 구간의 지역 전제 번호를 다시 매긴다. 같은 근거를 두 번 센 판단은 만들지 않는다."""
+    facts, judgments, numbers, seen = [], [], {}, set()
+    for local, conclusions in batches:
+        mapping = []
+        for fact in local:
+            key = (fact["source"], fact["text"], fact["scope"])
+            if key not in numbers:
+                numbers[key] = len(facts)
+                facts.append(fact)
+            mapping.append(numbers[key])
+        for entry, indexes in conclusions:
+            parents = list(dict.fromkeys(mapping[i] for i in indexes))
+            key = encode([entry, sorted(parents)])
+            if key not in seen:
+                judgments.append((entry, parents))
+                seen.add(key)
+    return facts, judgments

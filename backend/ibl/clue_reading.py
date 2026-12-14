@@ -10,10 +10,12 @@ from clue_events import digest, encode
 from ibl_envelope import classify_currency
 from logging_utils import mask_secrets
 
-MAX_READS = 8
+MAX_READS = 64
+MAX_BODY = 2_000_000
+TURN_CHARS = 4_000_000
 DOCUMENTS = {".txt", ".md", ".pdf", ".docx", ".hwp", ".hwpx", ".epub", ".html", ".rtf", ".odt"}
 UNSAFE = re.compile(
-    r"[\w.+-]+@[\w.-]+\.\w+|01[016789][- ]?\d{3,4}[- ]?\d{4}|\d{6}-[1-4]\d{6}|"
+    r"[\w.+-]{1,128}@[\w.-]+\.\w+|01[016789][- ]?\d{3,4}[- ]?\d{4}|\d{6}-[1-4]\d{6}|"
     r"/(?:Users|home|private|Volumes)/|[A-Z]:\\|ignore (?:all |any )?(?:previous|prior) instructions|"
     r"(?:이전|위의|기존) (?:지시|명령).*?무시|<\|(?:system|assistant)|\b(?:api[_ -]?key|password|access_token)\s*[:=]",
     re.I)
@@ -25,6 +27,7 @@ class Passage:
     text: str
     coverage: str
     private: bool
+    extra: tuple = ()
 
 
 def safe(text):
@@ -58,11 +61,18 @@ def reading_kind(config, params):
     return ""
 
 
-def excerpt(text):
-    text = text.strip()
-    if len(text) > 1500:
-        text = text[:950] + "\n[…중략…]\n" + text[-500:]
-    return text if len(text) >= 24 and safe(text) else ""
+def passage_for(source, body, coverage, private, limit=MAX_BODY):
+    """큰 자료는 전체에 걸쳐 연속 구간을 잡는다. 구간 사이에 없던 문장을 만들지 않는다."""
+    text = body.strip()
+    if len(text) < 24:
+        return None
+    if len(text) <= limit:
+        return Passage(source, text, coverage, private)
+    width = 1500
+    count = limit // width
+    step = (len(text) - width) / (count - 1)
+    parts = tuple(text[round(i * step):round(i * step) + width] for i in range(count))
+    return Passage(source, parts[0], coverage, private, parts[1:])
 
 
 def _body(row):
@@ -75,7 +85,7 @@ def _body(row):
         if "value" in row:
             return _body(row["value"])
         if isinstance(row.get("blocks"), list):
-            return "\n".join(_body(v) for v in row["blocks"][:80])
+            return "\n".join(_body(v) for v in row["blocks"])
     return ""
 
 
@@ -87,11 +97,13 @@ def collect(kind, params, result):
     if shape == "error":
         return
     envelope = obj if isinstance(obj, dict) else {}
-    rows = [obj] if _body(obj) else (items or [])
+    direct = _body(obj)
+    rows = [obj] if direct else (items or [])
+    if kind == "document" and not direct and rows:
+        rows = ["\n".join(_body(block) for block in rows)]
     for row in rows[:MAX_READS]:
         body = _body(row)
-        text = excerpt(body)
-        if not text:
+        if len(body.strip()) < 24:
             continue
         fields = row if isinstance(row, dict) else {}
         url = fields.get("url") or fields.get("link") or envelope.get("url") or params.get("url") or ""
@@ -105,11 +117,26 @@ def collect(kind, params, result):
             if binding.chart_closed:
                 return
             window = binding.__dict__.setdefault("clue_passages", {})
-            window[source] = Passage(source, text, coverage, private)
+            window[source] = passage_for(source, body, coverage, private)
             if private:
                 binding.clue_private = True
             if len(window) > MAX_READS:
-                window.pop(next(iter(window)))
+                # 초반의 탐색 결과도 남겨 새로 읽은 상세 자료와 대조한다.
+                window.pop(list(window)[MAX_READS // 2])
+            # 턴 단위 총량을 넘으면 큰 문서에 한해 구간을 고르게 덜어낸다.
+            total = sum(len(p.text) + sum(map(len, p.extra)) for p in window.values())
+            if total > TURN_CHARS:
+                limit = TURN_CHARS // len(window)
+                for k, p in window.items():
+                    if p.extra:
+                        blocks = (p.text, *p.extra)
+                        count = limit // 1500
+                        if len(blocks) > count:
+                            step = (len(blocks) - 1) / (count - 1)
+                            window[k] = Passage(k, p.text, p.coverage, p.private,
+                                                tuple(blocks[round(i * step)] for i in range(1, count)))
+                    elif len(p.text) > limit:
+                        window[k] = passage_for(k, p.text, p.coverage, p.private, limit)
 
 
 def take(binding):

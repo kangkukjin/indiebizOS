@@ -50,9 +50,14 @@ def sections(text, *, long_answer=False):
     return result
 
 
+def _labels(text):
+    # 번역해도 남는 모델명·규격·판본을 찾는다. 한글 조사에 붙은 영문도 분리한다.
+    return set(re.findall(r"[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*|\d+(?:\.\d+)+", text.casefold()))
+
+
 def _tokens(text):
     words, pairs = terms(text)
-    return {t for t in words | pairs if len(t) > 1} | set(re.findall(r"\d{2,}", text))
+    return {t for t in words | pairs | _labels(text) if len(t) > 1} | set(re.findall(r"\d{2,}", text))
 
 
 def research_rows(rows, answer, limit):
@@ -104,7 +109,8 @@ def reading_batches(passages, answer, *, long_answer=False):
         # 한 주제가 긴 답변을 독점하지 않도록 소제목·문단별로 후보를 먼저 하나씩 확보한다.
         parts = [p for p in re.split(r"(?m)(?=^#{1,6} )", section) if p.strip()]
         if len(parts) < 2:
-            parts = [section[i:i+650] for i in range(0, len(section), 650)]
+            paragraphs = [p for p in section.splitlines() if len(p.strip()) >= 60]
+            parts = paragraphs if len(paragraphs) >= 3 else [section[i:i+650] for i in range(0, len(section), 650)]
         selected = []
         sources = set()
 
@@ -112,8 +118,26 @@ def reading_batches(passages, answer, *, long_answer=False):
             query = _tokens(part)
             return [sum(weights[t] for t in group & query) for group in words]
 
+        # 한국어 보고서와 외국어 원문은 음절이 거의 겹치지 않는다. 같은 문단의 영문 이름·판본이
+        # 여럿 일치하는 본문을 먼저 확보하되, 나머지 논점에도 절반 이상의 자리를 남긴다.
+        matches = {}
+        for part in parts:
+            if not re.search("[가-힣]", part):
+                continue
+            labels = {t for t in _labels(re.sub(r"^\[[A-Z]+\]", "", part)) if len(t) >= 3}
+            if len(labels) < 2:
+                continue
+            scores = [(len(group & labels), sum(weights[t] for t in group & labels), -i)
+                      for i, group in enumerate(words) if windows[i].coverage in ("full", "partial")]
+            count, score, index = max(scores, default=(0, 0, 0))
+            if count >= 2:
+                matches[-index] = max(matches.get(-index, 0), score)
+        for i in sorted(matches, key=matches.get, reverse=True)[:MAX_SOURCES // 2]:
+            selected.append(i)
+            sources.add(windows[i].document)
+
         runners = []
-        for part in spread(parts, MAX_SOURCES):
+        for part in spread(parts, MAX_SOURCES - len(selected)):
             scores = best(part)
             candidates = sorted(range(len(scores)), key=scores.__getitem__, reverse=True)
             top = candidates[0]

@@ -329,6 +329,8 @@ def set_task_origin_for_author(utterance_author: str):
     (몸의 프로그램 변경)을 얻을 수 있었다 — 헌법("스케줄러 = 미세팅 = fail-closed") 위반. 채팅창을
     탔다는 사실이 아니라 **누가 말했는가**가 자격이다. 풀 스레드에 남은 옛 값도 지운다."""
     _thread_local.task_origin = "user" if utterance_author == "owner" else None
+    # 예약 주입은 직접 명령 권한과 별개로 현재 작업에만 출처를 남긴다.
+    _thread_local.scheduled_task_id = get_current_task_id() if utterance_author == "schedule" else None
 
 
 def get_task_origin() -> str:
@@ -339,6 +341,7 @@ def get_task_origin() -> str:
 def clear_task_origin():
     """태스크 출처 해제 — 파이프라인이 소비 후 호출(풀 스레드 누수 방지)."""
     _thread_local.task_origin = None
+    _thread_local.scheduled_task_id = None
 
 
 # ── 리허설 출처 — **리허설은 삶이 아니다** (2026-08-23) ──────────────────────
@@ -690,7 +693,7 @@ def clear_all_context():
     _thread_local.agent_name = None
     _thread_local.project_id = None
     _thread_local.surface = None
-    _thread_local.task_origin = None
+    clear_task_origin()
     _thread_local.recall_exclude = ()
     _thread_local.task_id = None
     _thread_local.called_agent = False

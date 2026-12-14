@@ -132,3 +132,12 @@ def test_redacted_table_and_research_document_diversity():
     answer = clue_reading.redact("| [필수 구비서류](https://example.org) | 근거 |")
     [(windows, _)] = reading_batches(passages, answer)
     assert any(w.source == "last" for w in windows)
+
+
+def test_foreign_release_notes_survive_similar_local_articles():
+    answer = "위젯을 사용하는 조건과 갱신 시점을 확인했다. Orbis 26.4를 쓰는 Plus·Ultra에서 앱을 갱신하면 된다."
+    docs = [clue_reading.Passage(str(i), "위젯을 사용하는 조건과 갱신 시점을 확인했다. 비슷한 기사다.",
+                                "full", False) for i in range(20)]
+    docs.append(clue_reading.Passage("release", "Widgets require Orbis 26.4 on Plus or Ultra.", "full", False))
+    windows, _ = next(reading_batches(docs, answer))
+    assert len(windows) == MAX_SOURCES and docs[-1] in windows

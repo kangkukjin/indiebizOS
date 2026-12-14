@@ -13,14 +13,32 @@ from ibl_envelope import classify_currency
 log = logging.getLogger(__name__)
 
 
-def current_origin():
+def learning_origin():
+    """서버가 수집한 관측만 자동 업무에 허용한다. 검색과 임의 기록은 직접 대화 경로에 둔다."""
+    return current_origin(learning=True)
+
+
+def current_origin(*, learning=False):
     binding = execution_turn.current()
     if not binding or thread_context.get_isolated_origin() or thread_context.in_rehearsal():
+        return None
+    # MCP 재진입과 대화 종료 때 호출 스레드의 출처가 비어도 처음 묶은 실행 신원은 유지된다.
+    context = binding.context
+    source = context.get("task_origin")
+    if source in thread_context.ISOLATED_ORIGINS or context.get("health_check_mode"):
+        return None
+    chain = tuple(context.get("delegation_chain") or ())
+    current_chain = tuple(thread_context.get_delegation_chain())
+    if current_chain and current_chain != chain:
+        return None
+    scheduled = source == "scheduler" or context.get("scheduled_task_id") == binding.task
+    work = "scheduler" if scheduled else "delegation" if chain else ""
+    if work and not learning:
         return None
     p = principal.current()
     agent, task = thread_context.execution_key()
     if (binding.principal != p or binding.chart_closed or task != binding.task
-            or agent not in binding.aliases or thread_context.get_delegation_chain()
+            or agent not in binding.aliases
             or (binding.cancel_check and binding.cancel_check())):
         return None
     try:
@@ -29,7 +47,7 @@ def current_origin():
     except ValueError:
         return None
     if p.is_owner:
-        if not binding.owner_turn or member_runtime.current():
+        if (not binding.owner_turn and not work) or member_runtime.current():
             return None
     elif p.kind == principal.KIND_MEMBER:
         import limb_keys
@@ -46,6 +64,8 @@ def current_origin():
             return None
     else:
         return None
+    if work:
+        return Origin(p.key(), binding.agent, work_kind=work, work_task=binding.task, delegators=chain)
     return Origin(p.key(), binding.agent)
 
 
@@ -89,7 +109,7 @@ def observe(node, action, result, params=None):
                  and params.get("view") == "trace" and type(params.get("episode_id")) is int)
         if not (facts or kind or chart):
             return
-        origin = current_origin()
+        origin = learning_origin()
         if not origin:
             return
         if chart and principal.current().is_owner:

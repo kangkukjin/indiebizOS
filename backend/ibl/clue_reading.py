@@ -29,6 +29,7 @@ class Passage:
     private: bool
     extra: tuple = ()
     source_group: str = ""
+    address_hash: str = ""
 
     @property
     def document(self):
@@ -178,12 +179,18 @@ def collect(kind, params, result):
             if binding.chart_closed:
                 return
             window = binding.__dict__.setdefault("clue_passages", {})
-            window[source] = passage_for(source, body, coverage, private, source_group=group)
+            passage = passage_for(source, body, coverage, private, source_group=group)
+            if (coverage == "full" and url and url == params.get("url")
+                    and (fields.get("resolved_url") or envelope.get("resolved_url") or url) == url):
+                passage = replace(passage, address_hash=digest(url.encode()))
+            window[source] = passage
             if private:
                 binding.clue_private = True
             if len(window) > MAX_READS:
-                # 초반의 탐색 결과도 남겨 새로 읽은 상세 자료와 대조한다.
-                window.pop(list(window)[MAX_READS // 2])
+                # 대량 조사에서는 검색 목록이 이미 연 본문을 밀어내지 않게 한다.
+                snippets = [k for k, p in window.items() if p.coverage == "snippet"]
+                candidates = snippets or list(window)
+                window.pop(candidates[len(candidates) // 2])
             # 턴 단위 총량을 넘으면 큰 문서에 한해 구간을 고르게 덜어낸다.
             total = sum(len(p.text) + sum(map(len, p.extra)) for p in window.values())
             if total > TURN_CHARS:
@@ -196,8 +203,29 @@ def collect(kind, params, result):
                             step = (len(blocks) - 1) / (count - 1)
                             window[k] = replace(p, extra=tuple(blocks[round(i * step)] for i in range(1, count)))
                     elif len(p.text) > limit:
-                        window[k] = passage_for(k, p.text, p.coverage, p.private, limit,
-                                                source_group=p.source_group)
+                        smaller = passage_for(k, p.text, p.coverage, p.private, limit, source_group=p.source_group)
+                        window[k] = replace(smaller, address_hash=p.address_hash)
+
+
+def split_delivery(passages, answer):
+    """직접 발행하고 다시 열어 확인한 창고 파일은 답변 쪽에서만 검토한다. 경로를 따라 읽지 않는다."""
+    links = _LINK.findall(answer)
+    if not links or not any(p.address_hash for p in passages):
+        return passages, None
+    from face_config import get_public_base
+    base = get_public_base()
+    if not base or not base.startswith("https://"):
+        return passages, None
+    targets = {digest(link[2:-1].encode()) for link in links if link[2:-1].startswith(base + "/f?path=")}
+    copies = [p for p in passages if p.address_hash in targets]
+    if not copies:
+        return passages, None
+    # 여러 판본이 있거나 발행 확인이 없으면 판단 근거로도 쓰지 않는다.
+    remaining = [p for p in passages if p.address_hash not in targets]
+    if (len(copies) != 1 or copies[0].extra or len(copies[0].text) > 40000
+            or not re.search(r"(?:발행|게시|공개|작성|등록|저장)(?:을|를)?\s*(?:했|하였|완료)", redact(answer))):
+        return remaining, None
+    return remaining, copies[0]
 
 
 def take(binding):

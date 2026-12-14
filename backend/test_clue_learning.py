@@ -1,5 +1,6 @@
 """합성 자료와 모델을 써서 실제 대화 종료부터 다음 업무의 회상까지 검사한다."""
 from collections import Counter
+from contextlib import contextmanager
 import json
 from unittest.mock import Mock
 
@@ -11,7 +12,10 @@ import clue_learning
 import clue_memory
 import clue_reading
 import consciousness_agent
+import delegation_tasks
 import dialogue_continuation
+import episode_logger
+import face_config
 import execution_turn
 import ibl_registry
 import limb_keys
@@ -20,6 +24,7 @@ import principal
 import research_context
 import runtime_utils
 import steer_inbox
+import thread_context
 from test_clue_memory import turn
 
 A = "한낮에 관측한 도심 공원의 기온은 인근 도로보다 낮았다. 첫 연구의 원문이다."
@@ -486,3 +491,129 @@ def test_correction_is_all_or_nothing(tmp_path, env):
         env.side_effect = [json.dumps(correction()), '{"accepted":[]}']
         assert not learn()
         assert not clue_experience.store().path.exists()
+
+
+@contextmanager
+def work_turn(origin, chain, *, calendar=False):
+    with principal.narrow(principal.OWNER), delegation_tasks.received(dict(origin=origin, chain=chain)):
+        with thread_context.actor_context("worker", "study-run"):
+            if calendar:
+                thread_context.set_task_origin_for_author("schedule")
+            token = execution_turn.enter(Mock(), owner_turn=False)
+            try:
+                yield execution_turn.current()
+            finally:
+                execution_turn.leave(token)
+                thread_context.clear_task_origin()
+
+
+@pytest.mark.parametrize("source,chain,calendar,kind", [
+    ("scheduler", ["scheduler"], False, "scheduler"),
+    ("scheduler", [], False, "scheduler"),
+    (None, [], True, "scheduler"),
+    ("user", ["system_ai", "project:agent"], False, "delegation"),
+    (None, ["project:agent"], False, "delegation"),
+])
+def test_work_learning_and_provenance(tmp_path, env, monkeypatch, source, chain, calendar, kind):
+    monkeypatch.setattr(episode_logger, "current_trajectory_identity", lambda: {"episode_id": 71})
+    monkeypatch.setattr(episode_logger, "record_trajectory_event", lambda *args: None)
+    query = dict(op="search", query="냉각 비교")
+    with work_turn(source, chain, calendar=calendar) as binding:
+        assert not binding.owner_turn and not clue_experience.current_origin()
+        assert clue_experience.learning_origin().work_kind == kind
+        # HTTP 재진입에서는 호출자의 위임 사슬을 다시 받지 않아도 서버의 턴을 사용한다.
+        with delegation_tasks.received({}), execution_turn.adopt_session("worker", "study-run"):
+            assert not clue_experience.current_origin()
+            assert clue_experience.learning_origin().delegators == tuple(chain)
+            observe()
+        thread_context.clear_task_origin()
+        rows = finish()
+        assert len(rows) == 4
+        assert clue_memory.lookup(query)["status"] == "unavailable"
+        assert not clue_memory.remember({"op": "capture"}, evidence={})["saved"]
+        # 위임문은 사용자 정정이 아니다.
+        assert not clue_learning.learn_from_reading(dict(content=FIXED), QUESTION, [])
+        assert env.call_count == 2
+    graph = clue_experience.store()
+    with graph.transaction() as db:
+        attrs = db.execute('''SELECT w.creator,w.executor,w.task,w.kind,w.delegators,o.speaker,r.episode_id
+            FROM work_origin w JOIN origin o USING(node,key,creator,executor)
+            JOIN reading_episode r USING(node,key,creator,executor)''').fetchall()
+        assert len(attrs) == 4
+        assert {tuple(row) for row in attrs} == {
+            ("owner", "worker", "study-run", kind, json.dumps(chain, separators=(",", ":")), "", 71)}
+    with turn(tmp_path, principal.OWNER, "later"):
+        result = clue_memory.lookup(query)
+        assert result["items"][0]["id"] == rows[2]["id"]
+        assert "study-run" not in json.dumps(result)
+
+
+@pytest.mark.parametrize("source,chain", [("test", ["agent"]), ("training", ["scheduler"]),
+                                          ("user", []), (None, [])])
+def test_no_work_by_default_or_from_rehearsal(tmp_path, env, source, chain):
+    with work_turn(source, chain):
+        thread_context.clear_task_origin()
+        assert not clue_experience.learning_origin()
+        observe()
+        assert not finish() and not env.called
+        assert not clue_experience.store().path.exists()
+
+
+def test_work_cancel_mismatched_actor_and_do_not_save(tmp_path, env):
+    with work_turn("scheduler", ["scheduler"]) as binding:
+        with thread_context.actor_context("different", "study-run"):
+            assert not clue_experience.learning_origin()
+        with delegation_tasks.received(dict(chain=["another"])):
+            assert not clue_experience.learning_origin()
+        observe()
+        assert not clue_learning.learn_from_reading(dict(content=ANSWER), "기억하지 마", [])
+        binding.cancel_check = lambda: True
+        assert not finish() and not env.called
+
+
+def test_work_delivery_is_answer_only(tmp_path, env, monkeypatch):
+    base = "https://reports.example.org"
+    monkeypatch.setattr(face_config, "get_public_base", lambda: base)
+    url = base + "/f?path=report.html"
+    final = dict(content=f"보고서를 발행했습니다. [결과]({url})")
+    with work_turn("scheduler", ["scheduler"]):
+        observe()
+        clue_experience.observe("sense", "crawl", {"url": url, "text": ANSWER}, {"url": url})
+        env.side_effect = [json.dumps(proposal()), '{"accepted":[1,2]}', '{"facts":[]}']
+        rows = clue_learning.learn_from_reading(final, "조사 보고", [])
+        assert len(rows) == 4
+        first, _, last = [json.loads(call.args[1]) for call in env.call_args_list]
+        assert ANSWER in first["answer"] and url not in first["answer"]
+        for data in (first, last):
+            assert [p["text"] for p in data["passages"]] == [A, B]
+        assert "answer" not in last
+    with turn(tmp_path, principal.OWNER, "verify"):
+        assert _read(rows[2])["basis"] == "synthesis"
+    with turn(tmp_path, principal.member("a", 4, "d"), "outsider"):
+        assert not clue_memory.lookup(dict(op="search", query="냉각 비교"))["items"]
+
+
+def test_work_does_not_follow_links_or_promote_external_reports(tmp_path, env, monkeypatch):
+    base = "https://reports.example.org"
+    monkeypatch.setattr(face_config, "get_public_base", lambda: base)
+    url = base + "/f?path=test.html"
+    final = f"보고서를 발행했습니다. [결과]({url})"
+    with work_turn("scheduler", []):
+        for path in (url, "https://other.example.org/f?path=test.html"):
+            clue_reading.collect("full", {"url": path}, dict(text=A, url=path))
+        passages = clue_reading.take(execution_turn.current())
+        assert clue_reading.split_delivery(passages, final.replace("발행했습니다", "읽었습니다"))[1] is None
+        assert clue_reading.split_delivery(passages, final.replace("test.html", "missing.html"))[1] is None
+        assert clue_reading.split_delivery(passages, final.replace("reports.", "other."))[1] is None
+        assert clue_reading.split_delivery(passages, final)[1].text == A
+        assert not env.called
+
+
+def test_long_work_protects_full_reads_from_snippet_flood(tmp_path, env):
+    with work_turn("scheduler", []):
+        observe()
+        for i in range(clue_reading.MAX_READS * 2):
+            clue_reading.collect("snippet", {"url": URL + str(i)}, {"text": "검색 발췌입니다. " * 5})
+        passages = clue_reading.take(execution_turn.current())
+        assert len(passages) == clue_reading.MAX_READS
+        assert [p.text for p in passages if p.coverage == "full"] == [A, B]

@@ -17,8 +17,15 @@ class Origin:
     executor: str
     speaker: str = ""
     subject: str = ""
+    # 자동 업무의 출처는 사람의 신원, 단서 본문, 공유 범위와 분리한다.
+    work_kind: str = ""
+    work_task: str = ""
+    delegators: tuple = ()
 
     def __post_init__(self):
+        if self.work_kind:
+            require(self.work_kind in ("scheduler", "delegation") and self.work_task and not self.speaker)
+            require(all(isinstance(v, str) and v for v in self.delegators))
         require(self.creator and self.executor and all(isinstance(v, str) and len(v) <= 256
                 for v in (self.creator, self.executor, self.speaker, self.subject)), "unavailable")
 
@@ -161,6 +168,13 @@ class ClueStore:
     def _attribute(db, node, key, origin):
         db.execute("INSERT OR IGNORE INTO origin VALUES(?,?,?,?,?,?)",
                    (node, key, origin.creator, origin.executor, origin.speaker, origin.subject))
+        if origin.work_kind:
+            db.execute("""CREATE TABLE IF NOT EXISTS work_origin(
+                node TEXT, key TEXT, creator TEXT, executor TEXT, task TEXT, kind TEXT, delegators TEXT,
+                PRIMARY KEY(node,key,creator,executor,task,kind,delegators))""")
+            db.execute("INSERT OR IGNORE INTO work_origin VALUES(?,?,?,?,?,?,?)",
+                       (node, key, origin.creator, origin.executor, origin.work_task,
+                        origin.work_kind, encode(list(origin.delegators))))
 
     def origins(self, node, event_key):
         """내부 출처 대조용. 도구에는 제공하지 않는다."""

@@ -10,10 +10,10 @@ import research_context
 import runtime_utils
 import thread_context
 from clue_events import Refused, digest, encode, fields, require, string, validate
-from clue_experience import current_origin, store
+from clue_experience import learning_origin, store
 from clue_memory import research_source
 from clue_reading import (DOCUMENTS, GAP, MAX_READS, Passage, collect, passage_for,
-                          public_url, redact, safe, take)
+                          public_url, redact, safe, split_delivery, take)
 from clue_sections import MAX_SOURCES, merge_batches, reading_batches, research_rows
 
 log = logging.getLogger(__name__)
@@ -30,6 +30,8 @@ facts는 자료가 말하는 바를 조건·시점과 함께 자신의 말로 �
 영상 자막(transcript)은 설명자가 직접 제시한 핵심 방법, 배제한 대안과 이유를 우선 남긴다.
 자막에 한글로 나온 수량은 한글 그대로 유지한다. 제작 소요 시간이나 모델명보다 재현에 필요한 입력과 원리를 우선한다.
 영상이 직접 말한 방법과 답변자가 추가한 도구·보조 문서의 방법을 구분한다. 둘이 다르면 차이를 보존한다.
+동향 보고서에서는 이번 호의 실제 변화와 적용 조건을 남긴다. 전날 보고서나 과거 실행에서만 언급한 사건을 섞지 마라.
+각 판단과 직접 연결되는 전제만 골라라. 같은 분야의 다른 제품이나 다른 시기의 변경 사항은 전제로 넣지 마라.
 검색 발췌(snippet)와 부분 인용은 그 구간 밖으로 일반화하지 마라. 서로 반대되는 근거를 지우지 마라.
 judgments는 답변에서 실제로 내린 종합 판단(synthesis, reason에 연결 논리) 또는 가설(hypothesis,
 reason 대신 check에 구체적인 반증 방법)이다. 근거가 약하면 가설로 낮추거나 생략한다. 전제는 facts 번호.
@@ -68,6 +70,8 @@ category가 correction이면 사용자 발언은 지적의 근거이고, 답변�
 답변자가 직접 설명한 수정 방법까지 사용자가 먼저 제시할 필요는 없다. 개인 취향, 단순 지시, 지어낸 동기는 거절한다.
 같은 주제를 언급하거나 보고서를 소개하기만 했을 때 자료에서 추가로 유추한 권고는 거절한다.
 그 뒤 연결된 전제들이 뒷받침하며 스스로 모순되지 않는 번호만 승인한다.
+같은 분야여도 판단의 핵심 조건이 evidence에 없거나 다른 사건을 전제로 섞었으면 거절한다.
+과거 보고서나 업무 절차는 이번 사건이 실제로 일어났다는 증거가 아니다.
 시점, 대상, 수치와 경계값 포함 여부, 긍정·부정이 바뀌거나 명시된 조건을 다시 불명확하다고 하면 거절한다.
 관찰에 근거한 조건부 제안은 허용한다. 단순 관찰을 인과로 단정하지 마라. 가설은 반증 방법과 근거가 있어야 한다. 항목끼리 근거를 빌리지 마라.
 출력은 승인한 정수 번호만 담은 JSON 한 개다. 예시 {"accepted":[1,3]} 또는 {"accepted":[]}."""
@@ -368,13 +372,16 @@ def _review(binding, batches, rejected, correction=None):
     return (*merge_batches(compact), pair)
 
 
-def _public_reports(binding, sections, rejected):
+def _public_reports(binding, sections, rejected, anchors=None):
     """혼합 턴에서 공개할 내용은 공개 구간만으로 독립 생성한다. 답변과 혼합 요약은 주지 않는다."""
     selected = {}
     for windows, _ in sections:
         for p in windows:
-            if not p.private:
-                selected.setdefault(p.document, p)
+            if p.private:
+                continue
+            if anchors is not None and not any(q in p.text for q in anchors.get(p.source, ())):
+                continue
+            selected.setdefault(p.document, p)
     public = list(selected.values())[:MAX_SOURCES]
     if not public:
         return []
@@ -414,9 +421,11 @@ def learn_from_reading(final, query, observations):
         if not corrected and not context and not getattr(binding, "clue_passages", None) and not observations:
             return
         from providers.base import turn_limit_reason
-        origin = current_origin()
+        origin = learning_origin()
         if not origin or turn_limit_reason():
             return
+        # 정기 지시와 위임문은 사람이 직접 한 정정으로 기록할 수 없다.
+        corrected = corrected and not origin.work_kind
         review = (context or {}).get("final_review") or final.get("evaluation") or {}
         if (review.get("review_status") not in (None, "APPROVED", "NOT_RUN")
                 or review.get("goal_status") == "NOT_ACHIEVED" or review.get("unresolved_citations")
@@ -425,11 +434,19 @@ def learn_from_reading(final, query, observations):
                 or (context or {}).get("capture_failed")):
             return
         clean = redact(answer)
+        redacted = clean != answer
+        delivery = None
         if context:
             passages = _research(context, clean)
         else:
             _native(observations)
             passages = take(binding)
+            if origin.work_kind:
+                passages, delivery = split_delivery(passages, answer)
+                if delivery:
+                    report = redact(delivery.text)
+                    redacted = redacted or report != delivery.text
+                    clean += "\n" + GAP + "\n" + report
         if not passages and not corrected:
             return
         if len(answer.strip()) < 10:
@@ -443,7 +460,7 @@ def learn_from_reading(final, query, observations):
         sections = [(evidence, part) for evidence, part in windows
                     if len(part.replace(GAP, "").strip()) >= 10 and safe(part)]
         for evidence, section in sections:
-            if current_origin() != origin or turn_limit_reason():
+            if learning_origin() != origin or turn_limit_reason():
                 return
             try:
                 raw = _select(binding, evidence, section)
@@ -452,7 +469,7 @@ def learn_from_reading(final, query, observations):
                 # 한 구간의 거절은 독립적인 다른 구간의 검증 결과를 무효화하지 않는다.
                 failed += 1
                 log.warning("독서 단서 구간 생략 (%s)", type(exc).__name__)
-        if current_origin() != origin or turn_limit_reason() or (context and research_context.current() is not context):
+        if learning_origin() != origin or turn_limit_reason() or (context and research_context.current() is not context):
             return
         if context:
             chosen = {f["source"] for group, _, _ in batches for f in group}
@@ -469,19 +486,28 @@ def learn_from_reading(final, query, observations):
             except Exception as exc:
                 rejected["correction"] += 1
                 log.warning("정정 교훈 생략 (%s)", type(exc).__name__)
-        if current_origin() != origin or turn_limit_reason():
+        if learning_origin() != origin or turn_limit_reason():
             return
         facts, judgments, correction = _review(binding, batches, rejected, correction)
         private = corrected or getattr(binding, "clue_private", False) or any(p.private for p in passages)
         public = []
-        if private and current_origin() == origin and not turn_limit_reason():
+        if private and learning_origin() == origin and not turn_limit_reason():
             if context and research_context.current() is not context:
                 return
-            public = _public_reports(binding, sections, rejected)
+            # 자동 조사에서 모델이 근거로 고르지도 않은 변경 내역·광고 등을 따로 학습하지 않는다.
+            anchors = None
+            if origin.work_kind:
+                anchors = {}
+                for _, _, group in batches:
+                    for source, quote, _ in group:
+                        if quote:
+                            anchors.setdefault(source, set()).add(quote)
+            public = _public_reports(binding, sections, rejected, anchors)
         extra = int(correction is not None)
         record_trajectory_event("clue.reading.selected", {
+            "work_kind": origin.work_kind, "delivery_source": delivery.source if delivery else "",
             "sections": len(sections), "failed": failed, "rejected": dict(rejected), "sources": len(passages),
-            "redacted": clean != answer, "sampled_answer": sum(len(part) for _, part in sections) < len(clean),
+            "redacted": redacted, "sampled_answer": sum(len(part) for _, part in sections) < len(clean),
             "facts": len(facts) + len(public) + extra, "judgments": len(judgments) + extra,
             "correction": bool(correction),
             "isolated_public": len(public), "private_context": bool(private)})
@@ -490,7 +516,7 @@ def learn_from_reading(final, query, observations):
         verified = {p.source for p in (_research(context, clean) if context else passages)}
         if correction:
             verified.add(correction[0]["source"])
-        if current_origin() == origin and not turn_limit_reason():
+        if learning_origin() == origin and not turn_limit_reason():
             saved = store().learn_reading(facts, judgments, origin=origin, verified=verified,
                                          private=private, public_facts=public, correction=correction,
                                          episode_id=identity.get("episode_id"), answer_hash=digest(answer.encode()))

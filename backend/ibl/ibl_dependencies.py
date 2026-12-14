@@ -64,6 +64,10 @@ def _script_registry(path):
 
 
 def script_snapshot(args, root=None, *, binding=False, invocation=False):
+    from member_runtime import is_member
+    if is_member():
+        # 회원에게 주인 등록부·인터프리터의 경로나 지문을 묶지 않는다.
+        return {"scope": "member-body", "binding": "invocation"}
     if 'path' in args and args.get('op', 'run') == 'run':
         # A preceding write may create this file. Pin bytes in the receipt at invocation.
         return {'scope': 'invocation-file', 'protocol': 'file-script/1'}

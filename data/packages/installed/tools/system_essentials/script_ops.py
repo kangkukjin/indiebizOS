@@ -246,7 +246,14 @@ def _stdin_args(tool_input, *, expand_paths=True):
 
 
 def member_script(params, command, exchange, workspace):
-    """회원 기기에는 인계한 args만 전송한다. 허브 경로 확장·스크립트 실행 없음."""
+    """기기 위임과 서명 등록 대화창의 격리 실행. 주인의 경로·실행기는 사용하지 않는다."""
+    import member_bridge
+    import principal
+    if member_bridge.home_served(principal.current().device_id):
+        from member_script import execute
+        return execute(params, _runtime)
+    if "path" in params and params.get("op", "run") == "run" and params.get("_ibl_edition") == 2:
+        return {"success": False, "error_type": "permission", "error": "회원 기기는 등록 id로 실행하세요."}
     if params.get("_ibl_edition") == 2:
         return _runtime.member_value_script(params, command, exchange)
     if "input_as" in params:

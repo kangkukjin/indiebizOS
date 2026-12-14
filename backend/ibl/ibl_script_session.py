@@ -11,6 +11,9 @@ PROTOCOL = 'ibl-script-session/1'
 
 
 def registration(args):
+    from member_runtime import is_member
+    if is_member():
+        return None
     from runtime_utils import get_base_path
     if args.get('op', 'run' if args.get('id') else 'list') != 'run':
         return None

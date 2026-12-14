@@ -54,6 +54,7 @@
     "base/member_jobs",
     "base/member_model_settings",
     "base/member_runtime",
+    "base/member_sandbox",
     "base/memory_provenance",
     "base/mime_compat",
     "base/model_call_context",
@@ -388,6 +389,7 @@
     "ibl/member_home",
     "ibl/member_player",
     "ibl/member_profile",
+    "ibl/member_script",
     "ibl/package_manager",
     "ibl/part_libraries",
     "ibl/part_lifecycle",
@@ -645,8 +647,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 634,
-    "engine": 608,
+    "total": 636,
+    "engine": 610,
     "blocklist": 26
   }
 }

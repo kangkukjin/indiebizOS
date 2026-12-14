@@ -157,6 +157,7 @@ data/**/*.db*
 data/**/*.json
 !data/guides/examples/used_market.json
 !data/packages/installed/tools/*/runtime_components.json
+!data/packages/installed/tools/system_essentials/member_scripts.json
 !data/idioms/webapp_seeds.json
 !data/idioms/code_read_seeds.json
 !data/idioms/housing_seeds.json

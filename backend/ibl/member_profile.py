@@ -131,7 +131,13 @@ def _body_supported(e: dict) -> bool:
     rec = limb_keys.get_by_device(principal.current().device_id) or {}
     import member_home
     if member_home.serves(rec):
-        # 대화창 회원의 자리는 허브의 회원 폴더다 — 파일 낱말과 대화창 자체가 실행하는 재생·위치 조회를 소개한다.
+        if (e.get("limb_op") or {}).get("op") == "script":
+            # 일반 파일 봉투로 프로그램을 실행할 수 없다. 서명 등록한 대화창의 감사된 변환만.
+            import member_runtime
+            policy = (member_runtime.current() or {}).get("policy") or {}
+            return bool(policy.get("talk_scripts", True) is True and rec.get("web")
+                        and rec.get("member_id") == principal.current().id
+                        and e.get("member_transform") == "script_ops:member_script")
         return (e.get("limb_op") or {}).get("op") in member_home.LIMB_OPS | {"media", "location"}
     if e.get("member_transform") or (rec.get("env") or {}).get("client") != "web":
         return True
@@ -180,6 +186,11 @@ def gate(node: str, action: str, cfg: dict, root: Path = None, *, params: dict =
     import principal
     if e.get("lands_on") != "body" or not e.get("limb_op"):
         return {"success": False, "error_type": "permission", "error": "회원 실행 선언 불완전"}
+    if e.get("member_transform") == "script_ops:member_script":
+        import member_runtime
+        state = member_runtime.current()
+        if not state or not principal.current().device_id or state["device_id"] != principal.current().device_id:
+            return {"success": False, "error_type": "permission", "error": "스크립트 실행에는 인증된 회원 턴이 필요합니다"}
     from member_bridge import has_body
     if not principal.current().device_id or not has_body(principal.current().device_id):
         return {"success": False, "error_type": "no_body", "error": "회원 기기가 연결되어 있지 않습니다"}

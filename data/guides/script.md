@@ -6,6 +6,40 @@
 > 검증까지 끝낸 스크립트를 "몸의 일부"로 승격시키는 관문. 이게 없던 시절엔 완성 스크립트가
 > /tmp 고아가 되거나, 트리거가 자연어 위임([others:delegate])으로 매번 본격 모델을 깨워야 했다.
 
+## 회원대화앱
+
+서명 등록된 `/m/talk`에서 파일은 회원 폴더의 상대 경로다. 회원 기기 설치가 필요 없다.
+검토한 공개본과 이 회원의 등록본만 검색한다. Python 3.13 표준 라이브러리로 매번 새로 실행하며 외부 통신은 없다.
+아래의 주인용 `~turn`, 실행 이력, 인터프리터·백그라운드·등록부 관리 기능은 대화창에 제공하지 않는다.
+
+```ibl
+[self:script]{op:"list",query:"압축"}
+```
+
+`inputs`의 `src`에 아래 Python을, `input`에 업로드 응답의 상대 경로를 넣는다.
+
+```python
+import csv, json, sys
+from pathlib import Path
+args = json.load(sys.stdin)
+with open(args["path"], encoding="utf-8-sig", newline="") as f:
+    count = sum(1 for row in csv.DictReader(f))
+Path("out/count.txt").write_text(str(count))
+print(json.dumps({"count": count}))
+```
+
+```ibl
+[self:write]{path:"count.py",content:$src}
+[self:script]{path:"count.py",args:{_files:[$input],path:$input}}
+```
+
+`args._files`의 파일만 복사하고 나머지 인자를 JSON stdin으로 준다. JSON 반환은 print 또는 `INDIEBIZ_SCRIPT_RESULT` 파일로 한다.
+오류가 나면 진단을 확인해 회원 파일을 고치고 다시 실행한다. 산출물은 `out/` 바로 아래에 일반 파일로 저장한다.
+`saved_files`는 시스템이 붙인 저장 영수증이다. 값이 객체가 아니면 `result`에 담긴다. 다운로드와 후속 입력에는
+`saved_files[0].path`를 사용한다. 재사용은 `[self:script]{op:"register",path:"count.py",id:"건수"}`로
+회원 폴더의 `scripts/건수.py`에 신규 복사한 뒤 `path` 대신 `id:"건수"`로 호출한다.
+[운영 한도와 격리 정책](../../docs/MEMBER_TALK_SCRIPT.md)
+
 ## 설계선 — 파일 실행과 IBL 연결 (2026-10-01 개정)
 
 등록 스크립트의 수명은 `[self:script]{id:"구성요소수명",args:{kind:"script"}}`로 조회한다.

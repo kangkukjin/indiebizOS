@@ -33,8 +33,7 @@ def has_body(device_id):
     return connected(device_id) or home_served(device_id)
 
 
-def _home_request(p, state, command):
-    import member_home
+def claim_home_job(p, state):
     if state["cancel"].is_set() or time.monotonic() >= state["deadline"]:
         return {"success": False, "error_type": "cancelled", "error": "종료된 회원 턴"}
     with state["lock"]:
@@ -43,6 +42,22 @@ def _home_request(p, state, command):
             return {"success": False, "error_type": "limit", "error": "이 턴의 기기 작업 한도에 닿았습니다"}
         state["step"] += 1
         key = f'{p.key()}:{state["task_id"]}:{state["step"]}'
+    return key
+
+
+def record_delivery(state, key, result):
+    state.setdefault("delivered_files", []).append({"path": result["path"], "on": "hub_home", "saved": True,
+                                                   "sha256": result["sha256"], "request_key": key})
+    emit = state.get("on_event")
+    if emit:
+        emit({"type": "delivered", "request_key": key, "path": result["path"], "on": "hub_home"})
+
+
+def _home_request(p, state, command):
+    import member_home
+    key = claim_home_job(p, state)
+    if isinstance(key, dict):
+        return key
     if command.get("op") == "location":
         # 위치는 이 턴을 시작한 회원 대화창에서만 받는다.
         emit = state.get("on_event")
@@ -58,11 +73,7 @@ def _home_request(p, state, command):
     result = member_home.execute(p.id, {**command, "task_id": state.get("local_task_id", "")}, state.get("audit_base"),
                                  quota=state["policy"].get("home_quota_bytes"))
     if command.get("op") == "write" and result.get("success") is True:
-        state.setdefault("delivered_files", []).append({"path": result.get("path"), "on": "hub_home", "saved": True,
-                                                       "sha256": result.get("sha256"), "request_key": key})
-        emit = state.get("on_event")
-        if emit:
-            emit({"type": "delivered", "request_key": key, "path": result.get("path"), "on": "hub_home"})
+        record_delivery(state, key, result)
     return result
 
 

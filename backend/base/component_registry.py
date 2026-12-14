@@ -53,4 +53,10 @@ def handler_fingerprint(pkg_dir):
         h.update(rel.encode()); h.update(b'\0'); h.update(path.read_bytes()); h.update(b'\0')
     if manifest.exists():
         h.update(b'runtime_components.json\0'); h.update(manifest.read_bytes()); h.update(b'\0')
+    # 회원 공개 목록도 실행할 코드를 선택하는 권한 계약이다. 실제 로드한 패키지와 함께 묶는다.
+    published = pkg / 'member_scripts.json'
+    if published.is_file():
+        h.update(b'member_scripts.json\0')
+        h.update(published.read_bytes())
+        h.update(b'\0')
     return h.hexdigest()[:16]

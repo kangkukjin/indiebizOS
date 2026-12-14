@@ -7,7 +7,8 @@ from ibl_v2_ir import Fault, UNIT
 
 
 def is_file_call(args):
-    return 'path' in args and args.get('op', 'run') == 'run'
+    from member_runtime import is_member
+    return not is_member() and 'path' in args and args.get('op', 'run') == 'run'
 
 
 def invocation_identity(args):

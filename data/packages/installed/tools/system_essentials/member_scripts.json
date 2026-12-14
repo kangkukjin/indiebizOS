@@ -1,0 +1,20 @@
+{
+  "압축": {
+    "file": "압축.py",
+    "description": "ZIP 묶기·목록, ZIP/TAR 목록. 파일은 args._files에 복사할 회원 경로를 넣고 pack은 paths와 output: out/묶음.zip, list는 path를 지정하세요.",
+    "sha256": "6299f885c2977708360f95d9ef2c09950c13d50a91b88970c641e9133ec82f1c",
+    "contract": "019565ad15f10fbdb8cb6a38f1b2d551478f5c7bc91c7b7124c54f490cb36736"
+  },
+  "이베이리서치행": {
+    "file": "이베이리서치행.py",
+    "description": "eBay 제품 리서치 화면의 한국어 text에서 판매 요약과 상품 행을 추출합니다.",
+    "sha256": "c024aa0f0ad7c2453efa505e85622d61b03097b567809952ffcd04e3c5b0cf58",
+    "contract": "277d6f0228249af247c7e31599af3420b286372bc86613d28d16ec5dde36ad8d"
+  },
+  "팁중첩변환": {
+    "file": "tips_nest.py",
+    "description": "평탄한 팁 행을 출처가 중첩된 JSON으로 변환합니다. args에 _files, src, out(out/tips.json), topic, date, report, 선택 try_match를 지정하세요.",
+    "sha256": "73443635f56fe973b975605602ab0d8250931c3bda6b009cbc4d095a0ea10314",
+    "contract": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+  }
+}

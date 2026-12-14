@@ -606,7 +606,7 @@ Cloudflare Tunnel을 통해 외부에서 IndieBiz OS를 제어합니다:
 
 <!-- IBL_STATS:START -->
 - 도구 패키지: **46개** (+ 백엔드 extensions **5개**), IBL: **6노드 154 액션** (sense 38·self 58·limbs 11·others 20·engines 5·table 22)
-- backend **.py 694개**(test 제외, git 추적 기준) — 층 디렉토리 `base 119 · datastore 92 · ibl 104 · cognition 93 · services 118 · surface 101`(+ common 33·providers 16·channels 4·drivers 3). 가이드 **110개**(guide_db 등록 **104**)
+- backend **.py 696개**(test 제외, git 추적 기준) — 층 디렉토리 `base 120 · datastore 92 · ibl 105 · cognition 93 · services 118 · surface 101`(+ common 33·providers 16·channels 4·drivers 3). 가이드 **110개**(guide_db 등록 **104**)
 - op 분기 액션 **82개** — 핸들러 구현은 전부 `_OP_DISPATCHERS` 표준(**33개 패키지**, 나머지는 패키지 밖 backend-native), `--check` 가 src↔tool.json↔handler 를 AST 정확 비교. 부작용 여부는 통화(`returns`)에서 분리된 `side_effect:` 선언(true 57·false 19·미선언 78)
 <!-- IBL_STATS:END -->
 - 활성 프로젝트: 24개 (시스템 프로젝트 수동모드·앱모드 포함), 에이전트 33개 (2026-10-04 실측)

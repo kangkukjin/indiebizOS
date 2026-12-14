@@ -1276,6 +1276,15 @@ def describe_actions(names, allowed_nodes, edition=None, program=None):
             # Inspection consumes the same schema-resolved contract as the
             # compiler. Never independently reconstruct legacy parameters.
             spec = current_action_definition(spec, adapter.contract)
+            if adapter.contract["adapter"]["protocol"] == "ibl-script/2":
+                import member_runtime
+                if member_runtime.is_member():
+                    from member_bridge import home_served
+                    import principal
+                    if home_served(principal.current().device_id):
+                        from member_script import definition
+                        answer.append({"action": name, "definition": definition(spec)})
+                        continue
             observed = observed_returns(name)
             if observed:
                 spec = {**spec, "observed_returns": observed,

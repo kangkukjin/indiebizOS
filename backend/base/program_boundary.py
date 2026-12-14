@@ -54,6 +54,9 @@ CORE_MODULES = {
     'coding_process': 'execution isolation',
     'script_process': 'execution isolation',
     'script_workspace': 'execution isolation',
+    'member_sandbox': 'member execution isolation',
+    'member_script': 'member script authority',
+    'member_profile': 'member authority',
     'shell_shadow_gate': 'execution isolation',
     # 세대 교체
     'boot_paths': 'bootstrap',
@@ -145,7 +148,7 @@ def canonical(relative):
 ACCEPTANCE_SCRIPTS = frozenset({'select_tests', 'write_safety_selftest', 'consciousness_schema_check'})
 
 PROTECTED_FILENAMES = frozenset({'AGENTS.md', 'CLAUDE.md', 'conftest.py', 'pytest.ini',
-                                'runtime_components.json', '.env', 'registry.yaml'})
+                                'runtime_components.json', 'member_scripts.json', '.env', 'registry.yaml'})
 
 
 def protected_reason(relative):

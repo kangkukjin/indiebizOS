@@ -446,3 +446,51 @@ def execute(member_id: str, command: dict, base: Path = None, quota: int = None)
     except OSError as exc:
         return _fail("storage", type(exc).__name__)
     return _fail("no_body", f"이 회원의 자리는 허브의 회원 폴더입니다 — '{op}' 은(는) 회원 기기가 있어야 하는 작업입니다")
+
+
+def reserved_device_name(name):
+    """Windows 장치 이름은 확장자를 붙여도 일반 파일이 아니다."""
+    return bool(re.fullmatch(r"(aux|con|prn|nul|com[0-9¹²³]|lpt[0-9¹²³])", name.partition(".")[0].strip(), re.I))
+
+
+def script_input(files, name, limit):
+    """명시한 단일 입력 사본. 링크·기기 파일·회원 폴더 밖은 받지 않는다."""
+    import stat
+    with _lock:
+        path = _resolve(files, name)
+        if path != files / name or not path.exists():
+            raise ValueError("회원 폴더에서 입력 파일을 찾을 수 없습니다")
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("링크가 아닌 일반 파일만 사용할 수 있습니다")
+        if info.st_size > limit:
+            raise ValueError("스크립트 입력 크기 한도를 넘었습니다")
+        with path.open("rb") as stream:
+            data = stream.read(limit + 1)
+        if len(data) > limit:
+            raise ValueError("스크립트 입력 크기 한도를 넘었습니다")
+        return data
+
+
+def publish_script_files(files, outputs, quota, check):
+    """검증한 전체 결과를 회원 파일 트리 밖에서 준비하고 새 디렉터리 한 번으로 게시한다."""
+    import tempfile
+    import uuid
+    if not outputs:
+        return []
+    with _lock, tempfile.TemporaryDirectory(dir=files.parent) as staging:
+        if _usage(files) + sum(map(len, outputs.values())) > int(quota or DEFAULT_QUOTA):
+            return _fail("quota", "회원 폴더의 용량 한도에 닿았습니다")
+        folder = "results-" + uuid.uuid4().hex[:16]
+        receipts = []
+        for name, data in outputs.items():
+            if (not re.fullmatch(r"[\w()-][\w .()-]{0,119}", name) or name.endswith((".", " "))
+                    or reserved_device_name(name)):
+                raise ValueError("out/ 파일 이름은 문자·숫자·공백·점·괄호·밑줄·하이픈만 지원합니다")
+            with (Path(staging) / name).open("xb") as stream:
+                stream.write(data)
+            receipts.append({"path": f"{folder}/{name}", "sha256": _digest(data), "bytes": len(data),
+                             "saved": True, "on": "hub_home"})
+        check()
+        os.rename(staging, files / folder)
+    return receipts

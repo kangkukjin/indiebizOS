@@ -2,6 +2,7 @@
 import boot_paths  # noqa: F401
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -154,6 +155,10 @@ def test_installed_codex_exposes_only_member_tools_and_round_trips(owner_home, t
         assert not (tmp_path / 'central-write').exists()
         assert provider.metrics.total_input_tokens == 100 * len(requests)
         assert provider.metrics.total_output_tokens == 5 * len(requests)
+        # 최종 응답 뒤 CLI 종료·개인 폴더 회수는 cli_lifecycle.reap_after_reply가 맡는다.
+        deadline = time.monotonic() + provider.CLEANUP_TIMEOUT_SEC + 2
+        while provider._member_root.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
         assert not provider._member_root.exists()
     finally:
         server.shutdown()

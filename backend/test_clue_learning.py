@@ -283,7 +283,8 @@ def test_repeated_anchor_preserves_linked_version_and_remaps(env):
     rejected = Counter()
     env.side_effect = ['{"accepted":[1,2]}']
     binding = Mock(principal=principal.OWNER)
-    facts, judgments = clue_learning._review(binding, batches, rejected)
+    facts, judgments, pair = clue_learning._review(binding, batches, rejected)
+    assert pair is None
     assert env.call_count == 1 and rejected == {"repeated_anchor": 1}
     assert facts == [other, linked, distinct]
     assert judgments == [(dict(title="판단1"), [0]), (dict(title="판단2"), [1])]
@@ -331,10 +332,11 @@ def test_gap_cannot_be_an_anchor(tmp_path, env):
         assert len(rows) == 2 and env.call_count == 1
 
 
-def test_shared_material_is_reselected_in_isolation(tmp_path, env):
+@pytest.mark.parametrize("optional", [{}, {"judgments": []}])
+def test_shared_material_is_reselected_in_isolation(tmp_path, env, optional):
     public = dict(proposal()["facts"][0], title="낮 관측의 교훈")
     env.side_effect = [json.dumps(proposal()), '{"accepted":[1,2]}',
-                       json.dumps(dict(facts=[public], judgments=[]))]
+                       json.dumps(dict(facts=[public], **optional))]
     with turn(tmp_path, principal.OWNER, "mixed"):
         url = URL + "?from=cases"
         clue_experience.observe("sense", "crawl", dict(text=A, url=url), {"url": url})
@@ -400,3 +402,87 @@ def test_evidence_does_not_authorize_unstated_recommendation(tmp_path, env):
         env.return_value = json.dumps(data)
         rows = clue_learning.learn_from_reading(dict(content=answer), "", [])
         assert len(rows) == 2 and env.call_count == 1
+
+
+def test_transcript_identity_and_private_recall(tmp_path, env, monkeypatch):
+    video = "X-1abcDEF23"
+    config = {"read_resources": {"youtube": []}}
+    monkeypatch.setattr(ibl_registry, "load_nodes_installed",
+                        lambda: {"nodes": {"limbs": {"actions": {"video": config}}}})
+    result = dict(success=True, video_id=video, transcript=A, items=[{"text": A}, {"text": B}])
+    params = dict(op="transcript", url=f"https://youtu.be/{video}?si=private-canary")
+    with turn(tmp_path, principal.OWNER, "watch"):
+        for bad, args in [(result, dict(params, op="info")), (result, dict(params, video_id="wrong")),
+                          (result, dict(params, url="https://youtu.be/WrongID1234")),
+                          (dict(result, success=False), params), (dict(result, transcript=None), params),
+                          (dict(result, truncated=True), params)]:
+            clue_experience.observe("limbs", "video", bad, args)
+        assert not clue_reading.take(execution_turn.current())
+        for args in (params, dict(op="transcript", video_id=video)):
+            clue_experience.observe("limbs", "video", result, args)
+        obj = proposal()
+        obj["facts"] = obj["facts"][:1]
+        obj["judgments"] = [dict(obj["judgments"][0], premises=[1])]
+        env.return_value = json.dumps(obj)
+        rows = finish()
+        assert len(rows) == 2
+        assert json.loads(env.call_args_list[0].args[1])["passages"] == [
+            dict(source=1, coverage="transcript", text=A)]
+        assert all("private-canary" not in call.args[1] for call in env.call_args_list)
+        assert _read(rows[0])["scope"].startswith("영상 자막")
+        assert video in _read(rows[1])["cues"]
+    with turn(tmp_path, principal.OWNER, "again"):
+        hits = clue_memory.lookup(dict(op="search", query=f"{video} 자체 코딩 영상 원리"))["items"]
+        assert [item["id"] for item in hits] == [rows[1]["id"], rows[0]["id"]]
+    with turn(tmp_path, principal.member("a", 4, "d"), "other"):
+        assert not clue_memory.lookup(dict(op="search", query=video))["items"]
+
+
+QUESTION = "원래 방법은 완성된 도구가 아니라 직접 코딩하는 것이었는데?"
+FIXED = "제가 도구를 추가하면서 핵심을 놓쳤습니다. 화면에 그리는 부분까지 직접 코딩하는 방식으로 수정했습니다."
+
+
+def correction():
+    return dict(report=dict(quote=QUESTION[:23], title="원래 방법 정정", scope="영상 설명",
+                            text="사용자는 원래 방법이 직접 코딩이라고 지적했다.", cues=["원래 방법"]),
+                lesson=dict(answer_quote=FIXED[:22], title="원리와 추가 도구 구분", scope="모델링 예제",
+                            text="도구를 추가해 원리를 놓쳤고 화면 표시까지 직접 코딩으로 고쳤다.",
+                            reason="편의 도구가 원래 학습할 구현 단계를 가렸다.", cues=["직접 코딩", "화면 표시"]))
+
+
+def test_correction_without_read_and_verified_speaker(tmp_path, env):
+    member = principal.member("a", 4, "d")
+    with turn(tmp_path, member, "correction"):
+        execution_turn.current().runner._role_provider = lambda role: "member-model"
+        env.return_value = json.dumps(correction())
+        report, lesson = clue_learning.learn_from_reading(
+            dict(content=FIXED), QUESTION + " https://example.org/private-canary", [])
+        assert env.call_count == 2
+        assert all("private-canary" not in call.args[1] for call in env.call_args_list)
+        graph = clue_experience.store()
+        for row, speaker in [(report, member.key()), (lesson, "")]:
+            origins = graph.origins(row["id"], row["event_key"])
+            assert {(o.creator, o.speaker) for o in origins} == {(member.key(), speaker)}
+        assert _read(lesson)["premises"][0]["event_key"] == report["event_key"]
+        assert _read(report)["scope"].startswith("사용자 정정")
+        assert clue_memory.lookup(dict(op="expand", id=lesson["id"]))["items"][0]["id"] == report["id"]
+    with turn(tmp_path, principal.OWNER, "separate"):
+        assert not clue_memory.lookup(dict(op="search", query="직접 코딩"))["items"]
+
+
+def test_correction_is_all_or_nothing(tmp_path, env):
+    def learn(question=QUESTION, answer=FIXED):
+        return clue_learning.learn_from_reading(dict(content=answer), question, [])
+
+    with turn(tmp_path, principal.OWNER, "bad"):
+        assert not learn(answer="좋은 제안입니다. 다음에 참고하겠습니다.")
+        assert not learn(question=QUESTION + " 학습하지 마")
+        assert not env.called
+        for part, key in (("report", "quote"), ("lesson", "answer_quote"), ("report", "speaker")):
+            obj = correction()
+            obj[part][key] = "검증할 수 없는 사용자 발언"
+            env.return_value = json.dumps(obj)
+            assert not learn()
+        env.side_effect = [json.dumps(correction()), '{"accepted":[]}']
+        assert not learn()
+        assert not clue_experience.store().path.exists()

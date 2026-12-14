@@ -150,3 +150,14 @@ def test_long_query_skips_unindexed_terms_and_prefers_topic(graph):
     answer = graph.call(dict(op="search", query=query))
     assert answer["items"][0]["id"] == best["id"]
     assert not answer["omitted_terms"] and answer["complete"]
+
+
+def test_context_demands_more_than_a_single_common_word(graph):
+    save(graph, "voice", dict(title="음성 예매", source="report", text="자체 방식으로 표를 예매했다."))
+    save(graph, "guide", dict(title="업무 가이드", source="copy", text="사용 가이드를 공개했다."))
+    for query in ("선베드 자체 렌더러 코딩 영상", "유튜브 모델링 이미지 가이드 자막"):
+        assert not graph.call(dict(op="search", query=query))["items"]
+    assert graph.call(dict(op="search", query="자체"))["items"]
+    hit = save(graph, "draw", dict(title="공간 표시", source="test", text="3D 영상을 만든다.", cues=["3D", "영상"]))
+    query = "image_to_3d 선베드 자체 렌더러 코딩 영상"
+    assert [item["id"] for item in graph.call(dict(op="search", query=query))["items"]] == [hit["id"]]

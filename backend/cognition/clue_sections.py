@@ -131,6 +131,13 @@ def reading_batches(passages, answer, *, long_answer=False):
             if hit is not None and hit not in selected and len(selected) < MAX_SOURCES - 2:
                 selected.append(hit)
                 sources.add(windows[hit].document)
+        # 긴 보조 문서 사이에서도 각 영상의 관련 자막 한 구간을 먼저 확보한다.
+        for i in sorted(range(len(scores)), key=scores.__getitem__, reverse=True):
+            if len(selected) >= MAX_SOURCES:
+                break
+            if windows[i].coverage == "transcript" and windows[i].document not in sources:
+                selected.append(i)
+                sources.add(windows[i].document)
         for score, i in sorted(runners, reverse=True):
             if len(selected) >= MAX_SOURCES:
                 break

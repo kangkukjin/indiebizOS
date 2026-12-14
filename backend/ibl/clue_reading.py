@@ -1,8 +1,8 @@
 """이번 턴에 읽은 자료를 짧게 붙든다. 발췌와 파일 이름은 단서 원장으로 보내지 않는다."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 import re
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import execution_turn
 import research_context
@@ -70,6 +70,8 @@ def public_url(url):
 
 
 def reading_kind(config, params):
+    if params.get("op") == "transcript" and "youtube" in (config.get("read_resources") or {}):
+        return "transcript"
     coverage = config.get("research_coverage")
     if coverage == "full" and params.get("op", "content") != "content":
         return ""
@@ -111,6 +113,34 @@ def _body(row):
     return ""
 
 
+def _transcript(params, envelope):
+    # items는 같은 자막의 시간별 조각이다. 요약·제목·조각을 서로 다른 증거로 세지 않는다.
+    video = envelope.get("video_id")
+    body = envelope.get("transcript")
+    if (envelope.get("success") is not True or envelope.get("error")
+            or not isinstance(body, str) or not isinstance(video, str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]{11}", video) or not safe(video)
+            or envelope.get("partial") or envelope.get("truncated")):
+        return
+    if params.get("video_id") and params["video_id"] != video:
+        return
+    url = params.get("url")
+    if url and url != video:
+        parsed = urlsplit(url)
+        host = parsed.hostname or ""
+        if host == "youtu.be":
+            ids = [parsed.path.strip("/")]
+        elif host == "youtube.com" or host.endswith(".youtube.com"):
+            ids = (parse_qs(parsed.query).get("v") if parsed.path == "/watch"
+                   else [parsed.path.rstrip("/").split("/")[-1]])
+        else:
+            return
+        if ids != [video]:
+            return
+    if url or params.get("video_id"):
+        return video, body
+
+
 def collect(kind, params, result):
     binding = execution_turn.current()
     if not binding or research_context.current():
@@ -121,6 +151,13 @@ def collect(kind, params, result):
     envelope = obj if isinstance(obj, dict) else {}
     direct = _body(obj)
     rows = [obj] if direct else (items or [])
+    group = ""
+    if kind == "transcript":
+        transcript = _transcript(params, envelope)
+        if not transcript:
+            return
+        group, body = transcript
+        rows = [body]
     if kind == "document" and not direct and rows:
         rows = ["\n".join(_body(block) for block in rows)]
     for row in rows[:MAX_READS]:
@@ -129,18 +166,19 @@ def collect(kind, params, result):
             continue
         fields = row if isinstance(row, dict) else {}
         url = fields.get("url") or fields.get("link") or envelope.get("url") or params.get("url") or ""
-        private = kind == "document" or not public_url(url)
+        # 자막 조회 성공만으로 영상의 공개 범위는 알 수 없다. 공유 링크·추적 인자는 버린다.
+        private = kind in ("document", "transcript") or not public_url(url)
         if kind == "full" and not all(public_url(u) for u in (
                 params.get("url") or url, fields.get("resolved_url") or envelope.get("resolved_url") or url)):
             private = True
         coverage = "partial" if kind == "full" and (envelope.get("truncated") or envelope.get("partial")) else kind
-        source = digest(encode([params.get("path") if kind == "document" else url,
+        source = digest(encode([params.get("path") if kind == "document" else group or url,
                                 digest(body.encode()), coverage]).encode())
         with binding.chart_lock:
             if binding.chart_closed:
                 return
             window = binding.__dict__.setdefault("clue_passages", {})
-            window[source] = passage_for(source, body, coverage, private)
+            window[source] = passage_for(source, body, coverage, private, source_group=group)
             if private:
                 binding.clue_private = True
             if len(window) > MAX_READS:
@@ -156,10 +194,10 @@ def collect(kind, params, result):
                         count = limit // 1500
                         if len(blocks) > count:
                             step = (len(blocks) - 1) / (count - 1)
-                            window[k] = Passage(k, p.text, p.coverage, p.private,
-                                                tuple(blocks[round(i * step)] for i in range(1, count)))
+                            window[k] = replace(p, extra=tuple(blocks[round(i * step)] for i in range(1, count)))
                     elif len(p.text) > limit:
-                        window[k] = passage_for(k, p.text, p.coverage, p.private, limit)
+                        window[k] = passage_for(k, p.text, p.coverage, p.private, limit,
+                                                source_group=p.source_group)
 
 
 def take(binding):

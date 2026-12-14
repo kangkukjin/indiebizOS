@@ -65,6 +65,14 @@ def card(row):
 
 def search(db, query, *, exclude="", limit=4, hybrid=False, semantic=None):
     words, pairs = terms(query)
+    # 긴 질의에서 한 낱말의 여러 음절쌍을 서로 다른 문맥 단서로 세지 않는다.
+    groups = {word: set.union(*terms(word)) for word in words if len(word) >= 2}
+    identifiers = set(re.findall(r"(?<![\w-])[A-Za-z0-9_-]{11}(?![\w-])", query))
+    # 파일명에 포함된 버전·기술 표기도 찾되 같은 낱말을 두 번 가산하지 않는다.
+    for word in groups:
+        parts = {part for part in word.split("_") if re.fullmatch(r"(?=.*[a-z])(?=.*[0-9])[a-z0-9]+", part)}
+        groups[word].update(parts)
+        words.update(parts)
     count = {t: db.execute("SELECT count(DISTINCT node) FROM posting WHERE term=?", (t,)).fetchone()[0]
              for t in words | pairs}
     # 게시물이 없는 낱말은 후보 조회 예산을 쓰지 않는다. count는 현재 독자에게 보이는 범위다.
@@ -93,7 +101,17 @@ def search(db, query, *, exclude="", limit=4, hybrid=False, semantic=None):
             values_equal(query, cue) for e in entries for cue in e.get("cues", []))
         labels = " ".join([row["title"], *(cue for e in entries for cue in e.get("cues", []))])
         topical = found & set.union(*terms(labels))
-        scores[node] = (not exact, -len(found & words), -len(found & pairs), -len(topical),
+        cues = {cue for e in entries for cue in e.get("cues", [])}
+        identified = bool(identifiers & cues)
+        # 조사 하나나 흔한 단어 하나만 맞을 때는 빈 결과를 허용한다.
+        support = {w for w, pieces in groups.items()
+                   if pieces & found & words or len(pieces & found) >= 2}
+        named = any(len(w) >= 4 and w in topical and w in support for w in words)
+        if len(groups) >= 4 and len(support) < 2 and not (exact or identified or named):
+            continue
+        synthesis = any(e.get("basis") == "synthesis" for e in entries)
+        scores[node] = (not exact, not identified, not (identified and synthesis),
+                        -len(support), -len(found & words), -len(topical), -len(found & pairs),
                         min(count[t] for t in found), node)
         cards[node] = dict(card(row), matched=sorted(found),
                            claims=[{k: e[k] for k in ("key", "basis", "observed_at", "scope", "outcome") if k in e}

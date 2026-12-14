@@ -1,6 +1,6 @@
 """IndieBiz OS의 단일 지식 원장. 생성 경위는 본문·검색 색인과 분리한다."""
 from contextlib import closing, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 from pathlib import Path
 import sqlite3
@@ -242,17 +242,23 @@ class ClueStore:
             return self._learn(db, identity, observation, origin, verified)
 
     def learn_reading(self, facts, judgments, *, origin, verified, private,
-                      episode_id=None, answer_hash="", public_facts=()):
+                      episode_id=None, answer_hash="", public_facts=(), correction=None):
         """전제의 실제 사건 키를 같은 거래에서 붙인다. 실패한 묶음은 일부만 남지 않는다."""
         prefix = "private/" + digest(origin.creator.encode()) + "/" if private else ""
         saved = []
         with self.transaction(write=True) as db:
-            def save_report(fact, namespace):
+            def save_report(fact, namespace, author=origin):
                 identity = namespace + "reading/" + digest(encode([fact["source"], fact["text"], fact["scope"]]).encode())
-                saved.append(self._learn(db, identity, fact, origin, verified))
+                saved.append(self._learn(db, identity, fact, author, verified))
 
             for fact in facts:
                 save_report(fact, prefix)
+            if correction:
+                require(private)
+                report, lesson = correction
+                require(report["basis"] == "reported" and lesson["basis"] == "synthesis")
+                save_report(report, prefix, replace(origin, speaker=origin.creator))
+                judgments = [*judgments, (lesson, [len(facts)])]
             references = [{k: item[k] for k in ("id", "event_key", "revision")} for item in saved]
             for judgment, indexes in judgments:
                 premises = [references[i] for i in indexes]

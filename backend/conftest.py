@@ -13,6 +13,25 @@ import pytest
 from pathlib import Path
 
 
+@pytest.fixture
+def launcher_auth(tmp_path, monkeypatch):
+    """런처 로그인 시험은 인증 설정과 세션 DB 모두 임시 데이터에 둔다."""
+    import api_launcher_web as auth
+    import launcher_sessions
+
+    monkeypatch.setattr(auth, "CONFIG_PATH", tmp_path / "data" / "launcher_web_config.json")
+    monkeypatch.setattr(launcher_sessions, "get_data_path", lambda: tmp_path / "data")
+    auth.save_config({"enabled": True, "password_hash": auth.hash_password("test-password")})
+    return auth
+
+
+@pytest.fixture
+def launcher_token(launcher_auth):
+    from fastapi import Response
+
+    return launcher_auth.login(launcher_auth.LoginModel(password="test-password"), Response())["session_id"]
+
+
 @pytest.fixture(autouse=True)
 def isolated_episode_store(tmp_path, monkeypatch):
     """모든 회귀의 기본 주행·코퍼스 저장소를 격리한다. 개별 DB 대역은 계속 허용한다."""

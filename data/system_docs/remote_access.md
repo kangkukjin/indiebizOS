@@ -279,7 +279,7 @@ Cloudflare 발급(`cdn_provision`)은 터널뿐 아니라 R2 캐시 Worker 까�
 
 | 엔드포인트 | 메서드 | 인증 | 설명 |
 |-----------|--------|------|------|
-| `/launcher/config` | GET/POST | - | 설정 조회/저장 |
+| `/launcher/config` | GET/POST | 외부 POST만 필요 | 설정 조회/저장 |
 | `/launcher/auth/login` | POST | - | 로그인 → 세션 발급 |
 | `/launcher/auth/logout` | POST | ✓ | 로그아웃 |
 | `/launcher/app` | GET | - | 웹 앱 HTML (`launcher_surface_remote.py` 조립, no-store) |
@@ -290,17 +290,12 @@ Cloudflare 발급(`cdn_provision`)은 터널뿐 아니라 R2 캐시 Worker 까�
 | `/warehouse-feed/*` | GET/POST | ✓ | 공유창고 이웃 탭(피드·검색·리트윗) |
 | `/launcher/instruments` | GET | ✓(외부만) | 앱 계기 매니페스트 — ibl_nodes.yaml의 `app:` 블록에서 자동 파생. 데스크탑(localhost)은 무인증, 터널 경유는 launcher 세션 필요 |
 
+원격 런처 로그인은 발급 시점부터 7일간 유효하다. 백엔드가 재시작되어도 유지되며 사용 중에 만료 시각이 연장되지는 않는다. 브라우저의 Secure·HttpOnly 쿠키와 폰의 `X-Launcher-Session` 헤더에 같은 기준을 적용한다. 서버는 `data/tokens/launcher_sessions.db`에 세션 지문과 만료 시각만 저장한다. 로그아웃은 해당 세션을 폐기하고 비밀번호 변경 또는 런처 비활성화는 기존 세션을 모두 무효화한다.
+
 WebSocket `/ws/chat/{client_id}`·`/ws/launcher`도 같은 원격 판정과 런처 세션을 사용한다. 접속 수락 전과 각 후속 메시지에서 검사하며, 세션 부재·로그아웃·검증 오류는 1008로 연결을 닫고 새 명령을 실행하지 않는다. HTTP 미들웨어만으로 WebSocket을 보호한다고 가정하지 않는다. 이미 승인된 배경 작업의 완주·기록은 기존 수명을 따른다.
 
 ### 설정 파일
-경로: `data/launcher_web_config.json`
-
-```json
-{
-  "enabled": true,
-  "password": "your_password"
-}
-```
+런처 설정에서 원격 사용 여부와 비밀번호를 변경한다. `data/launcher_web_config.json`에는 활성 상태와 비밀번호 해시를 저장하며, 세션을 일괄 무효화할 때 `session_epoch`를 갱신한다.
 
 ### 웹 앱 기능 (표면 탭 4 + 앱 타일)
 - **자율주행**: 시스템 AI/프로젝트 에이전트 채팅, 스위치 실행. **사진 첨부**는 시스템 AI 와 프로젝트 에이전트 공통이다(2026-10-04): `POST /projects/{p}/agents/{a}/command` 가 `images`(base64·media_type)를 받아 사용자 메시지에 저장하고 인지 스트림에 넘기며, 대화 조회가 그 경로를 돌려주고 `GET /conversations/{p}/image` 가 런처 인증 뒤 현재 프로젝트의 `images`와 `outputs`에 있는 그림을 내준다(폴더 이탈·비이미지는 403, 없으면 404). 대화 대상을 바꾸면 대기 중인 사진은 비운다.

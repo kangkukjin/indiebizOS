@@ -252,6 +252,7 @@
     "datastore/ibl_signature_slot",
     "datastore/install_approvals",
     "datastore/late_results",
+    "datastore/launcher_sessions",
     "datastore/media_store",
     "datastore/member_activity",
     "datastore/multi_chat_db",
@@ -655,8 +656,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 644,
-    "engine": 618,
+    "total": 645,
+    "engine": 619,
     "blocklist": 26
   }
 }

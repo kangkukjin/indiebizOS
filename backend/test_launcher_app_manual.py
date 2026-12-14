@@ -111,7 +111,7 @@ def test_information_panels_mobile_and_desktop(cockpit, tmp_path):
     assert not errors
 
 
-def test_member_requests_use_owner_session_and_real_enrollment(cockpit, tmp_path, monkeypatch):
+def test_member_requests_use_owner_session_and_real_enrollment(cockpit, tmp_path, monkeypatch, launcher_token):
     import base64
     import uuid
 
@@ -119,7 +119,6 @@ def test_member_requests_use_owner_session_and_real_enrollment(cockpit, tmp_path
     from fastapi.testclient import TestClient
     from playwright.sync_api import expect
 
-    import api_launcher_web
     import api_member_pcs
     import limb_keys
     import member_web_enrollment as enrollment
@@ -128,8 +127,6 @@ def test_member_requests_use_owner_session_and_real_enrollment(cockpit, tmp_path
     monkeypatch.setenv('INDIEBIZ_BASE_PATH', str(tmp_path))
     monkeypatch.delenv('INDIEBIZ_USERDATA', raising=False)
     monkeypatch.setattr(limb_keys, '_cache', None)
-    token = uuid.uuid4().hex
-    monkeypatch.setitem(api_launcher_web.sessions, token, {})
     app = FastAPI()
     app.include_router(api_member_pcs.router)
     base = '/member-pcs/requests/'
@@ -140,7 +137,7 @@ def test_member_requests_use_owner_session_and_real_enrollment(cockpit, tmp_path
     other = enrollment.request(str(uuid.uuid4()), base64.b64encode(b'b' * 65).decode(), '다른 회원', 'PC')
     with TestClient(app, base_url='https://cockpit.test') as client:
         assert client.post(base + 'pending').status_code == 403
-        client.cookies.set('launcher_session', token)
+        client.cookies.set('launcher_session', launcher_token)
         listed = client.post(base + 'pending')
         assert listed.headers['cache-control'] == 'no-store'
         assert listed.json() == {'requests': enrollment.pending()} and key not in listed.text

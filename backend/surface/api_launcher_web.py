@@ -13,6 +13,9 @@ import os
 import re
 import json
 import uuid
+import sqlite3
+import launcher_sessions
+from restart_protocol import atomic_json
 import hashlib
 from datetime import datetime
 
@@ -22,7 +25,7 @@ from launcher_surface_remote import launcher_html as _launcher_surface_html
 router = APIRouter(prefix="/launcher")
 
 # 설정 파일 경로
-CONFIG_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "..", "data", "launcher_web_config.json")
+CONFIG_PATH = get_base_path() / "data" / "launcher_web_config.json"
 
 # ── 계기 file 입력 공용 업로드 (2026-08-14 ingest 층 분해 ①운반) ──
 # 원격=런처 세션 게이트 뒤(is_public_remote_path 미등록), 로컬=신뢰. raw body(멀티파트 아님 —
@@ -450,8 +453,6 @@ def _derive_instruments(include_standalone=True, include_sleeping_apps=False, *,
                     _drop_unrunnable_buttons(m)
     return {"version": 2, "source": "ibl_nodes", "instruments": instruments}
 
-# 세션 저장소 (메모리)
-sessions = {}
 
 def load_config():
     """설정 로드"""
@@ -465,20 +466,26 @@ def load_config():
 
 def save_config(config):
     """설정 저장"""
-    os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
-    with open(CONFIG_PATH, 'w', encoding='utf-8') as f:
-        json.dump(config, f, indent=2, ensure_ascii=False)
+    atomic_json(CONFIG_PATH, config)
 
 def hash_password(password: str) -> str:
     """비밀번호 SHA256 해시 (Finder와 동일 방식)"""
     return hashlib.sha256(password.encode()).hexdigest()
 
+def _session_id(request):
+    return request.cookies.get("launcher_session") or request.headers.get("X-Launcher-Session")
+
+
 def verify_session(request: Request) -> bool:
-    """세션 검증"""
-    session_id = request.cookies.get("launcher_session")
-    if not session_id:
-        session_id = request.headers.get("X-Launcher-Session")
-    return session_id in sessions
+    """쿠키와 폰 헤더에 동일한 만료·폐기 기준을 적용한다."""
+    token = _session_id(request)
+    if not token:
+        return False
+    try:
+        return launcher_sessions.valid(token, load_config())
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        print(f"[AuthGate] 런처 세션 확인 실패: {type(exc).__name__}")
+        return False
 
 
 # === 원격(터널) 요청 판별 ===
@@ -863,7 +870,7 @@ async def get_config():
     }
 
 @router.post("/config")
-async def set_config(update: ConfigModel):
+def set_config(update: ConfigModel):
     """설정 저장 (비밀번호는 해시로만 저장)"""
     config = load_config()
     config["enabled"] = update.enabled
@@ -871,7 +878,12 @@ async def set_config(update: ConfigModel):
     if update.password is not None and update.password != "":
         if len(update.password) < 4:
             raise HTTPException(status_code=400, detail="비밀번호는 4자 이상이어야 합니다")
-        config["password_hash"] = hash_password(update.password)
+        new_hash = hash_password(update.password)
+        if new_hash != config.get("password_hash"):
+            config["session_epoch"] = uuid.uuid4().hex
+        config["password_hash"] = new_hash
+    if not update.enabled:
+        config["session_epoch"] = uuid.uuid4().hex
 
     # 레거시 평문 비밀번호 필드가 남아있으면 제거
     config.pop("password", None)
@@ -945,7 +957,7 @@ async def reset_app_layout(app_id: str):
 
 
 @router.post("/auth/login")
-async def login(data: LoginModel, response: Response):
+def login(data: LoginModel, response: Response):
     """로그인"""
     config = load_config()
 
@@ -965,10 +977,7 @@ async def login(data: LoginModel, response: Response):
     if hash_password(data.password) != password_hash:
         raise HTTPException(status_code=401, detail="비밀번호가 틀렸습니다")
 
-    session_id = str(uuid.uuid4())
-    sessions[session_id] = {
-        "created": datetime.now().isoformat()
-    }
+    session_id = launcher_sessions.issue(config)
 
     response.set_cookie(
         key="launcher_session",
@@ -976,17 +985,17 @@ async def login(data: LoginModel, response: Response):
         httponly=True,
         secure=True,        # 터널은 HTTPS 전용
         samesite="strict",
-        max_age=60 * 60 * 24 * 7,  # 7일
+        max_age=launcher_sessions.LIFETIME,
     )
 
     return {"success": True, "session_id": session_id}
 
 @router.post("/auth/logout")
-async def logout(request: Request, response: Response):
-    """로그아웃"""
-    session_id = request.cookies.get("launcher_session")
-    if session_id and session_id in sessions:
-        del sessions[session_id]
+def logout(request: Request, response: Response):
+    """이 요청에서 인증에 쓰인 세션만 폐기한다."""
+    session_id = _session_id(request)
+    if session_id:
+        launcher_sessions.revoke(session_id, load_config())
     response.delete_cookie("launcher_session")
     return {"success": True}
 
@@ -1013,7 +1022,7 @@ def get_webapp(request: Request, display: str = ""):
 
 
 @router.get("/auth/session")
-async def remote_session(request: Request):
+def remote_session(request: Request):
     external = is_external_request(request)
     return JSONResponse({"external": external, "authenticated": not external or verify_session(request)},
                         headers={"Cache-Control": "no-store"})

@@ -544,7 +544,8 @@ async def remote_access_guard(request: Request, call_next):
             path = request.url.path
             # ② 세션 검증 — 예외는 '미인증'으로 친다(fail-closed)
             try:
-                session_ok = bool(verify_session(request))
+                from asyncio import to_thread
+                session_ok = bool(await to_thread(verify_session, request))
                 allowed = session_ok or is_public_remote_path(request.method, path)
             except Exception as e:
                 print(f"[AuthGate] 세션 검증 실패 → 미인증 처리 ({request.method} {path}): {e}")

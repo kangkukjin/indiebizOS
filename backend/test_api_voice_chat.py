@@ -175,8 +175,7 @@ def test_prepared_catalogue_is_scoped_and_recoverable(voice_client, monkeypatch,
         assert calls[1:] == [("list", "Bearer second", "gpt-live-2"), ("session", "Bearer second", "gpt-live-2")]
 
 
-def test_phone_borrows_only_negotiation_through_authenticated_launcher(voice_client, monkeypatch):
-    import api_launcher_web as launcher
+def test_phone_borrows_only_negotiation_through_authenticated_launcher(voice_client, monkeypatch, launcher_token):
     _, client = voice_client
     observed = []
     async def negotiate(sdp, recent, instructions, model, voice):
@@ -184,12 +183,11 @@ def test_phone_borrows_only_negotiation_through_authenticated_launcher(voice_cli
         observed.append((sdp, recent, instructions))
         return {"sdp":"answer"}
     monkeypatch.setattr(live, "negotiate", negotiate)
-    monkeypatch.setattr(launcher, "sessions", {"phone-session":{}})
     offer = {"sdp":"phone fixture offer", "recent":[{"role":"user","text":"안녕"}]}
     url = "/chat-sessions/phone-voice"
     assert client.post(url, json=offer).status_code == 401
     assert observed == []
-    assert client.post(url, json=offer, headers={"X-Launcher-Session":"phone-session"}).json() == {"sdp":"answer"}
+    assert client.post(url, json=offer, headers={"X-Launcher-Session":launcher_token}).json() == {"sdp":"answer"}
     assert observed == [(offer["sdp"],offer["recent"],live.PHONE_INSTRUCTIONS)]
 
 
@@ -305,15 +303,13 @@ def test_gemini_model_listing_keeps_dialogue_models_newest_first(monkeypatch):
     assert asyncio.run(listed()) == ['gemini-4-live', 'gemini-3.8-live', 'gemini-2.5-flash-native-audio-latest']
 
 
-def test_phone_gets_gemini_token_only_without_sdp_and_through_a_session(voice_client, monkeypatch):
-    import api_launcher_web as launcher
+def test_phone_gets_gemini_token_only_without_sdp_and_through_a_session(voice_client, monkeypatch, launcher_token):
     _, client = voice_client
     seen = []
     monkeypatch.setenv('GEMINI_API_KEY', 'fixture')
     monkeypatch.setattr(live.httpx, 'AsyncClient', partial(httpx.AsyncClient, transport=httpx.MockTransport(gemini_upstream(seen))))
-    monkeypatch.setattr(launcher, 'sessions', {'phone-session': {}})
     voice_settings.save('gemini')
-    auth = {'X-Launcher-Session': 'phone-session'}
+    auth = {'X-Launcher-Session': launcher_token}
     recent = [{'role': 'user', 'text': '안녕'}]
     assert client.post('/chat-sessions/phone-voice', json={'recent': recent}).status_code == 401
     old_phone = client.post('/chat-sessions/phone-voice', json={'sdp': 'v=0 old phone', 'recent': recent}, headers=auth)
@@ -323,16 +319,14 @@ def test_phone_gets_gemini_token_only_without_sdp_and_through_a_session(voice_cl
     assert '폰' in seen[0]['bidiGenerateContentSetup']['systemInstruction']['parts'][0]['text']
 
 
-def test_phone_without_its_own_key_borrows_the_hub_key_for_its_own_choice(voice_client, monkeypatch):
+def test_phone_without_its_own_key_borrows_the_hub_key_for_its_own_choice(voice_client, monkeypatch, launcher_token):
     """폰이 고른 공급자·모델·목소리로 허브가 연결을 연다 — 허브 설정이 달라도 폰의 선택이 이긴다."""
-    import api_launcher_web as launcher
     _, client = voice_client
     seen = []
     monkeypatch.setenv('GEMINI_API_KEY', 'fixture')
     monkeypatch.setattr(live.httpx, 'AsyncClient', partial(httpx.AsyncClient, transport=httpx.MockTransport(gemini_upstream(seen))))
-    monkeypatch.setattr(launcher, 'sessions', {'phone-session': {}})
     voice_settings.save('openai', 'gpt-live-1', 'marin')  # 허브 자신은 OpenAI
-    auth = {'X-Launcher-Session': 'phone-session'}
+    auth = {'X-Launcher-Session': launcher_token}
     assert client.post('/chat-sessions/phone-voice-config', json={'provider':'gemini'}).status_code == 401
     assert client.post('/chat-sessions/phone-voice-config', json={'provider':'gemini'}, headers=auth).json() == {'provider':'gemini'}
     assert seen == []  # preparing the catalogue must not mint a token

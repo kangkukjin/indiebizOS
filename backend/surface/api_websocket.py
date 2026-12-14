@@ -16,7 +16,7 @@ async def _authorize_websocket(websocket: WebSocket) -> bool:
     """HTTP와 같은 로컬/원격·세션 판정. HTTP 미들웨어는 WS에 적용되지 않는다."""
     try:
         from api_launcher_web import is_external_request, verify_session
-        if not is_external_request(websocket) or verify_session(websocket):
+        if not is_external_request(websocket) or await asyncio.to_thread(verify_session, websocket):
             return True
     except Exception as exc:
         print(f"[WS] 인증 판정 실패: {type(exc).__name__}")

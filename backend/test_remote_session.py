@@ -7,17 +7,17 @@ from starlette.websockets import WebSocketDisconnect
 
 
 @pytest.fixture
-def client(monkeypatch):
+def client(monkeypatch, launcher_auth):
     import api_launcher_web as auth
     import api_websocket as ws
     from websocket_manager import WebSocketManager
-    monkeypatch.setattr(auth, "sessions", {"valid-session": {"created": "test"}})
     manager = WebSocketManager()
     monkeypatch.setattr(ws, "manager", manager)
     monkeypatch.setattr(ws.streams, "manager", manager)
     monkeypatch.setattr(ws.runs, "registry", ws.runs.ChatRuns())
     app = FastAPI()
     app.include_router(ws.router)
+    app.include_router(auth.router)
     with TestClient(app) as test_client:
         yield test_client
 
@@ -30,12 +30,11 @@ def test_remote_websocket_rejects_missing_session(client, path):
     assert exc.value.code == 1008
 
 
-@pytest.mark.parametrize("headers", [
-    {"cookie": "launcher_session=valid-session"},
-    {"X-Launcher-Session": "valid-session"},
-])
-def test_remote_session_allows_ping_and_revocation_blocks_next_request(client, monkeypatch, headers):
-    import api_launcher_web as auth
+@pytest.mark.parametrize("via_cookie", [True, False])
+def test_remote_session_allows_ping_and_revocation_blocks_next_request(
+        client, monkeypatch, launcher_token, via_cookie):
+    headers = ({"cookie": "launcher_session=" + launcher_token} if via_cookie
+               else {"X-Launcher-Session": launcher_token})
     import api_websocket as ws
     called = []
 
@@ -46,7 +45,7 @@ def test_remote_session_allows_ping_and_revocation_blocks_next_request(client, m
     with client.websocket_connect("wss://remote.invalid/ws/chat/probe", headers=headers) as sock:
         sock.send_json({"type": "ping"})
         assert sock.receive_json() == {"type": "pong"}
-        auth.sessions.clear()
+        assert client.post("/launcher/auth/logout", headers=headers).status_code == 200
         sock.send_json({"type": "chat", "message": "must not execute"})
         with pytest.raises(WebSocketDisconnect) as exc:
             sock.receive_json()
@@ -83,7 +82,7 @@ def test_auth_failure_is_closed(client, monkeypatch, failing):
 
 
 @pytest.fixture
-def web_client(monkeypatch, tmp_path):
+def web_client(monkeypatch, tmp_path, launcher_auth):
     import api_launcher_web as auth
     import launcher_react
     from fastapi.responses import JSONResponse
@@ -95,8 +94,6 @@ def web_client(monkeypatch, tmp_path):
     (root / "index.html").write_text('<html lang="ko"><head><meta name="indiebiz-remote-shell" content="1" />'
                                     '<script type="module" src="./assets/app.js"></script></head><body><div id="root"></div></body></html>')
     monkeypatch.setattr(launcher_react, "bundle_root", lambda: root)
-    monkeypatch.setattr(auth, "sessions", {})
-    monkeypatch.setattr(auth, "load_config", lambda: {"enabled": True, "password_hash": auth.hash_password("test-password")})
     app = FastAPI()
 
     @app.middleware("http")
@@ -219,3 +216,83 @@ def test_http_launcher_upgrades_before_login_but_local_and_https_stay(web_client
     # TLS 종단은 터널이 담당: 오리진 HTTP를 다시 리다이렉트하면 무한 루프다.
     assert client.get('http://remote.invalid' + path,
                       headers={'x-forwarded-proto': 'https'}, follow_redirects=False).status_code == 200
+
+
+def test_same_cookie_survives_new_process_but_logout_does_not(web_client, tmp_path):
+    """새 프로세스에서 임시 사용자 데이터만으로 같은 쿠키를 확인한다."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    client, _ = web_client
+    login = client.post("/launcher/auth/login", json={"password": "test-password"})
+    token = login.json()["session_id"]
+    assert "Max-Age=604800" in login.headers["set-cookie"]
+    assert token.encode() not in (tmp_path / "data" / "tokens" / "launcher_sessions.db").read_bytes()
+    script = """
+import sys
+import boot_paths
+from fastapi import Request
+import api_launcher_web as auth
+cookie = b'launcher_session=' + sys.stdin.buffer.read()
+req = Request({'type': 'http', 'headers': [(b'cookie', cookie)]})
+print(auth.verify_session(req))
+"""
+
+    def fresh_process():
+        run = subprocess.run([sys.executable, "-c", script], cwd=Path(__file__).parent,
+                             env={**os.environ, "INDIEBIZ_BASE_PATH": str(tmp_path)},
+                             input=token, text=True, capture_output=True, timeout=20, check=True)
+        return run.stdout.strip().splitlines()[-1]
+
+    assert fresh_process() == "True"
+    assert client.post("/launcher/auth/logout").status_code == 200
+    assert fresh_process() == "False"
+
+
+def test_seven_days_is_absolute_for_cookie_and_header(web_client, monkeypatch):
+    import launcher_sessions
+    client, _ = web_client
+    now = 2_000_000_000
+    monkeypatch.setattr(launcher_sessions, "time", lambda: now)
+    token = client.post("/launcher/auth/login", json={"password": "test-password"}).json()["session_id"]
+    now += 604799
+    assert client.get("/projects").status_code == 200
+    now += 1
+    assert client.get("/projects").status_code == 401
+    assert not client.get("/launcher/auth/session").json()["authenticated"]
+    client.cookies.clear()
+    assert client.get("/projects", headers={"X-Launcher-Session": token}).status_code == 401
+
+
+@pytest.mark.parametrize("change", [{"enabled": False}, {"enabled": True, "password": "new-password"}])
+def test_settings_revoke_existing_sessions_even_if_restored(web_client, change):
+    client, _ = web_client
+    client.post("/launcher/auth/login", json={"password": "test-password"}).raise_for_status()
+    assert client.post("/launcher/config", json={"enabled": True}).is_success
+    assert client.get("/projects").status_code == 200
+    assert client.post("/launcher/config", json=change).is_success
+    assert client.get("/projects").status_code == 401
+    assert client.post("http://localhost/launcher/config",
+                       json={"enabled": True, "password": "test-password"}).is_success
+    assert client.get("/projects").status_code == 401
+    client.post("/launcher/auth/login", json={"password": "test-password"}).raise_for_status()
+    assert client.get("/projects").status_code == 200
+
+
+def test_header_logout_only_revokes_its_device(web_client, launcher_token):
+    client, _ = web_client
+    other = client.post("/launcher/auth/login", json={"password": "test-password"}).json()["session_id"]
+    client.cookies.clear()
+    headers = {"X-Launcher-Session": launcher_token}
+    assert client.get("/projects", headers=headers).is_success
+    assert client.post("/launcher/auth/logout", headers=headers).is_success
+    assert client.get("/projects", headers=headers).status_code == 401
+    assert client.get("/projects", headers={"X-Launcher-Session": other}).is_success
+
+
+def test_broken_session_store_denies_access(web_client, launcher_token, tmp_path):
+    client, _ = web_client
+    (tmp_path / "data" / "tokens" / "launcher_sessions.db").write_bytes(b"broken")
+    assert client.get("/projects", headers={"X-Launcher-Session": launcher_token}).status_code == 401

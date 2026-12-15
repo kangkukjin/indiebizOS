@@ -70,7 +70,8 @@ def current_origin(*, learning=False):
 
 
 def store():
-    return ClueStore(runtime_utils.get_base_path() / "data" / "task_memory" / "단서" / "graph.sqlite3")
+    from clue_vectors import shared
+    return ClueStore(runtime_utils.get_base_path() / "data" / "task_memory" / "단서" / "graph.sqlite3", shared)
 
 
 def findings(result):

@@ -138,7 +138,8 @@ def test_idempotence_registration_and_cursors(graph):
     query = dict(op="search", query=unicodedata.normalize("NFD", "서식 보존"), mode="hybrid")
     found = graph.call(query)
     assert found["items"][0]["id"] == latest["id"] and not found["complete"]
-    graph.semantic = lambda q, corpus: list(corpus)
+    from types import SimpleNamespace
+    graph.semantic = SimpleNamespace(lookup=lambda *args: ([(latest["id"], "a", latest["revision"])], "ok"))
     match = graph.call(dict(query, query="격자"))
     assert match["complete"] and match["items"][0]["semantic_rank"] == 1
 
@@ -161,3 +162,58 @@ def test_context_demands_more_than_a_single_common_word(graph):
     hit = save(graph, "draw", dict(title="공간 표시", source="test", text="3D 영상을 만든다.", cues=["3D", "영상"]))
     query = "image_to_3d 선베드 자체 렌더러 코딩 영상"
     assert [item["id"] for item in graph.call(dict(op="search", query=query))["items"]] == [hit["id"]]
+
+
+def test_match_uses_one_revision_and_paging_accepts_own_cursor(graph):
+    old = graph.learn("doc", dict(title="변환기", text="구판 오류", scope="구판", source="report"),
+                      verified=EVIDENCE, origin=A)
+    last = old
+    for i in range(5):
+        last = save(graph, f"m{i}", dict(kind="claim", text="신판 성공" + "가" * 740, source="report"), last)
+    found = graph.call(dict(op="search", query="구판"))["items"][0]
+    assert found["match"]["text"] == "구판 오류" and found["match"]["event_key"] == old["event_key"]
+    query = dict(op="read", id=old["id"], event_key=old["event_key"])
+    cursor = graph.call(query)["next"]
+    assert len(cursor) > 160
+    assert graph.call(dict(query, cursor=cursor))["status"] == "ok"
+    assert graph.call(dict(query, cursor=cursor.rsplit(".", 1)[0] + "." + "9"*19))["status"] == "stale_cursor"
+    assert graph.call(dict(query, cursor=cursor, event_key="m2"))["status"] == "stale_cursor"
+
+
+def test_search_groups_direct_premises_without_mixing_edges(graph):
+    sources = [save(graph, f"paper{i}", note(f"근거{i}")) for i in range(7)]
+    summary = save(graph, "judgment", dict(title="비교 결론", basis="synthesis", text="대조",
+                                          scope="여러 사례", premises=list(map(ref, sources)), reason="공통점"))
+    result = graph.call(dict(op="search", query="비교 결론"))
+    first = result["items"][0]
+    assert first["id"] == summary["id"] and len(first["evidence"]) == 2
+    assert not result["complete"] and result["truncated"]
+    assert {e["event_key"] for e in first["evidence"]} == {
+        r["match"]["event_key"] for r in result["items"][1:]}
+    direct = graph.call(dict(op="expand", id=summary["id"], event_key="judgment"))
+    assert len({tuple(r["edges"][0]["path"]) for r in direct["items"]}) == 6
+    assert direct["truncated"]
+    back = graph.call(dict(op="expand", id=sources[0]["id"], event_key="paper0"))
+    assert back["items"][0]["edges"][0]["direction"] == "in"
+
+
+def test_large_response_preserves_status_and_conflict(graph):
+    for i in range(5):
+        row = save(graph, f"root{i}", dict(title="공통", text="복" * 760, source="report"))
+        row = save(graph, f"fail{i}", dict(observation(), text="너비" * 380), row)
+        save(graph, f"pass{i}", dict(observation(outcome="pass"), text="높이" * 380), row)
+    answer = graph.call(dict(op="search", query="공통"))
+    assert answer["truncated"] and not answer["complete"]
+    assert answer["items"] and all(r["state"] == "conflict" for r in answer["items"])
+    assert len(json.dumps(answer, ensure_ascii=False)) <= 6000
+
+
+def test_two_premises_from_one_node_keep_both_keys_without_duplicate_cards(graph):
+    first = save(graph, "report1", note())
+    second = save(graph, "report2", observation(), first)
+    premises = [dict(ref(second), event_key=first["event_key"]), ref(second)]
+    saved = save(graph, "verdict", dict(title="시험 결론", basis="synthesis", text="조건부",
+                                       scope="검수", premises=premises, reason="전언과 재현 결과 비교"))
+    items = graph.call(dict(op="search", query="시험 결론"))["items"]
+    assert [r["id"] for r in items] == [saved["id"], first["id"]]
+    assert {e["event_key"] for e in items[0]["evidence"]} == {"report1", "report2"}

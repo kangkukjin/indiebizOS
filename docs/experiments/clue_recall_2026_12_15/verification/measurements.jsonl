@@ -1,0 +1,21 @@
+{"mode": "base", "split": "dev", "counts": {"exact": [8, 8], "phrase": [1, 8], "pair": [0, 8], "version": [4, 8], "empty": [7, 8]}, "median_ms": 0.242, "p95_ms": 0.492, "median_chars": 436.0}
+{"mode": "lex", "split": "dev", "counts": {"exact": [8, 8], "phrase": [0, 8], "pair": [0, 8], "version": [8, 8], "empty": [8, 8]}, "median_ms": 0.633, "p95_ms": 0.956, "median_chars": 564.5}
+{"mode": "relations", "split": "dev", "counts": {"exact": [8, 8], "phrase": [0, 8], "pair": [4, 8], "version": [8, 8], "empty": [8, 8]}, "median_ms": 0.646, "p95_ms": 1.037, "median_chars": 567.0}
+{"mode": "semantic", "split": "dev", "counts": {"exact": [8, 8], "phrase": [8, 8], "pair": [1, 8], "version": [8, 8], "empty": [8, 8]}, "median_ms": 16.245, "p95_ms": 17.51, "median_chars": 974.0}
+{"mode": "all", "split": "dev", "counts": {"exact": [8, 8], "phrase": [8, 8], "pair": [7, 8], "version": [8, 8], "empty": [8, 8]}, "median_ms": 16.024, "p95_ms": 17.565, "median_chars": 1029.5}
+{"mode": "auto", "split": "dev", "counts": {"exact": [8, 8], "phrase": [8, 8], "pair": [7, 8], "version": [8, 8], "empty": [8, 8]}, "partial": [], "median_ms": 16.587, "p95_ms": 18.508, "median_chars": 985.0}
+{"mode": "base", "split": "hold", "counts": {"exact": [8, 8], "phrase": [0, 8], "pair": [0, 8], "version": [4, 8], "empty": [8, 8]}, "median_ms": 0.234, "p95_ms": 0.474, "median_chars": 429.0}
+{"mode": "lex", "split": "hold", "counts": {"exact": [8, 8], "phrase": [0, 8], "pair": [0, 8], "version": [8, 8], "empty": [8, 8]}, "median_ms": 0.637, "p95_ms": 1.005, "median_chars": 558.5}
+{"mode": "relations", "split": "hold", "counts": {"exact": [8, 8], "phrase": [0, 8], "pair": [4, 8], "version": [8, 8], "empty": [8, 8]}, "median_ms": 0.642, "p95_ms": 0.995, "median_chars": 562.0}
+{"mode": "semantic", "split": "hold", "counts": {"exact": [8, 8], "phrase": [7, 8], "pair": [0, 8], "version": [8, 8], "empty": [8, 8]}, "median_ms": 15.486, "p95_ms": 18.277, "median_chars": 974.5}
+{"mode": "all", "split": "hold", "counts": {"exact": [8, 8], "phrase": [7, 8], "pair": [5, 8], "version": [8, 8], "empty": [8, 8]}, "median_ms": 15.481, "p95_ms": 16.47, "median_chars": 1013.0}
+{"mode": "auto", "split": "hold", "counts": {"exact": [8, 8], "phrase": [7, 8], "pair": [5, 8], "version": [8, 8], "empty": [8, 8]}, "partial": [], "median_ms": 16.126, "p95_ms": 17.22, "median_chars": 988.5}
+{"mode": "all", "split": "hold", "text": "body", "counts": {"exact": [8, 8], "phrase": [8, 8], "pair": [6, 8], "version": [8, 8], "empty": [8, 8]}, "partial": [], "median_ms": 30.747, "p95_ms": 103.568, "median_chars": 1009.5}
+{"mode": "all", "split": "hold", "text": "scope", "counts": {"exact": [8, 8], "phrase": [7, 8], "pair": [5, 8], "version": [8, 8], "empty": [8, 8]}, "partial": [], "median_ms": 32.089, "p95_ms": 42.163, "median_chars": 1006.5}
+{"mode": "all", "split": "hold", "text": "cues", "counts": {"exact": [8, 8], "phrase": [7, 8], "pair": [5, 8], "version": [8, 8], "empty": [8, 8]}, "partial": [], "median_ms": 31.532, "p95_ms": 154.368, "median_chars": 1006.5}
+{"mode": "base", "split": "prior", "counts": {"exact": [8, 8], "indirect": [0, 8], "phrase": [1, 8], "pair": [0, 8], "empty": [6, 8]}, "median_ms": 0.27, "p95_ms": 0.414, "median_chars": 275.5}
+{"mode": "lex", "split": "prior", "counts": {"exact": [8, 8], "indirect": [0, 8], "phrase": [1, 8], "pair": [0, 8], "empty": [7, 8]}, "median_ms": 0.607, "p95_ms": 0.853, "median_chars": 130.0}
+{"mode": "relations", "split": "prior", "counts": {"exact": [8, 8], "indirect": [0, 8], "phrase": [1, 8], "pair": [7, 8], "empty": [7, 8]}, "median_ms": 0.644, "p95_ms": 0.919, "median_chars": 130.0}
+{"mode": "semantic", "split": "prior", "counts": {"exact": [8, 8], "indirect": [2, 8], "phrase": [7, 8], "pair": [1, 8], "empty": [7, 8]}, "median_ms": 15.805, "p95_ms": 17.273, "median_chars": 975.0}
+{"mode": "all", "split": "prior", "counts": {"exact": [8, 8], "indirect": [4, 8], "phrase": [7, 8], "pair": [8, 8], "empty": [7, 8]}, "median_ms": 15.047, "p95_ms": 16.75, "median_chars": 1008.0}
+{"mode": "auto", "split": "prior", "counts": {"exact": [8, 8], "indirect": [4, 8], "phrase": [7, 8], "pair": [8, 8], "empty": [7, 8]}, "partial": [], "median_ms": 15.784, "p95_ms": 17.157, "median_chars": 985.0}

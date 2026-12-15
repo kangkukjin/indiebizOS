@@ -223,6 +223,7 @@
     "datastore/clue_events",
     "datastore/clue_index",
     "datastore/clue_store",
+    "datastore/clue_vectors",
     "datastore/coding_store",
     "datastore/conversation_db",
     "datastore/conversation_handoff",
@@ -656,8 +657,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 645,
-    "engine": 619,
+    "total": 646,
+    "engine": 620,
     "blocklist": 26
   }
 }

@@ -184,3 +184,41 @@ def test_recall_policy_does_not_inject_candidates_and_logs_counts_only(tmp_path,
         clue_memory.lookup(dict(op="search", query="위키"))
         assert ("clue.lookup", {"op": "search", "status": "ok", "hits": 1}) in events
         assert "위키" not in str(events)
+
+
+def test_auto_search_mcp_api_parity_and_cancel(tmp_path, monkeypatch):
+    import asyncio
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    import mcp_server
+    from api_ibl import router
+    from clue_vectors import VectorSearch
+    from test_clue_vectors import Encoder
+
+    monkeypatch.setattr(runtime_utils, "get_base_path", lambda: tmp_path)
+    graph = clue_experience.store()
+    encoder = Encoder()
+    graph.semantic = VectorSearch(lambda: encoder)
+    monkeypatch.setattr(clue_memory, "store", lambda: graph)
+    app = FastAPI()
+    app.include_router(router)
+    with TestClient(app) as client, turn(tmp_path, principal.OWNER, "direct"):
+        graph.learn("배송", dict(title="사례", source="src", text="소포가 안 옴"),
+                    origin=clue_experience.current_origin(), verified={"src"})
+        monkeypatch.setattr(mcp_server, "_http_identity", lambda _: ("owner", "", "direct", ""))
+        monkeypatch.setattr(mcp_server, "_post_backend", lambda path, payload, timeout:
+                            client.post(path, json=payload).text)
+        query = dict(op="search", query="배송 지연")
+        api = clue_memory.lookup(query)
+        assert api["items"][0]["match"]["channels"] == ["semantic"]
+        assert api == json.loads(asyncio.run(mcp_server.clue_memory(**query)))
+        assert clue_memory.lookup(dict(query, mode="lexical"))["status"] == "invalid"
+        binding = execution_turn.current()
+        original = encoder.encode
+
+        def cancel(*args, **kwargs):
+            binding.cancel_check = lambda: True
+            return original(*args, **kwargs)
+
+        encoder.encode = cancel
+        assert clue_memory.lookup(query)["status"] == "unavailable"

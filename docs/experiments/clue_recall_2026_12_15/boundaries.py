@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from clue_store import ClueStore, Origin
+from probe import FixtureRanks
 
 
 def save(graph, key, entry, prior=None):
@@ -24,9 +25,10 @@ def cases(graph):
                                basis="synthesis", premises=[a, b], reason="구조 대조"))
     result = graph.call(dict(op="expand", id=c["id"], event_key="c"))
     print("parent,edge_id", [(r["id"], r["edges"][0]["edge_id"]) for r in result["items"]])
+    print("paths", [r["edges"][0]["path"] for r in result["items"]])
     a = save(graph, "new", dict(kind="claim", text="신판은 정상", scope="신판", source="source"), a)
     hit = graph.call(dict(op="search", query="구판"))["items"][0]
-    print("구판 검색", hit["summary"], [v["key"] for v in hit["claims"]])
+    print("구판 검색 일치 사건", hit["match"]["text"], "낱장 요약", hit["summary"], [v["key"] for v in hit["claims"]])
     save(graph, "withdraw", dict(kind="revise", target_key="a", evidence="source",
                                 reason="기록 오류", withdraw=True), a)
     print("withdraw", graph.call(dict(op="read", id="c"))["state"],
@@ -85,5 +87,5 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         cases(ClueStore(Path(tmp) / "cases.db"))
         paging(ClueStore(Path(tmp) / "page.db"))
-        limits(ClueStore(Path(tmp) / "limits.db", semantic=lambda q, corpus: ["u101"]))
+        limits(ClueStore(Path(tmp) / "limits.db", semantic=FixtureRanks(["u101"])))
     scan()

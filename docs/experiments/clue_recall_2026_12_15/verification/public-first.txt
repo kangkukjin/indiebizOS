@@ -1,0 +1,16 @@
+visible 54
+1 4 off 8.24
+2 None indexing 158.34
+3 None budget 5.68
+4 1 ok 22.17
+5 1 ok 24.95
+6 1 ok 20.3
+7 1 ok 19.84
+8 None ok 18.32
+9 1 ok 20.94
+10 1 ok 24.77
+11 2 ok 26.89
+12 2 ok 26.44
+13 1 ok 24.36
+14 1 ok 24.27
+auto 11 14

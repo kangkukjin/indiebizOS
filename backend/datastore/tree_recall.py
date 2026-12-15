@@ -146,6 +146,11 @@ def ensure_model(block: bool = False) -> bool:
     return _model_state == "ready"
 
 
+def ready_model():
+    """이미 준비된 인코더만 공유한다. 적재·다운로드를 시작하지 않는다."""
+    return _model if _model_state == "ready" else None
+
+
 def model(block: bool = False):
     """인코더 객체(없으면 None). 심층기억의 중복 판정 벡터(memory_db)도 같은 모델을 쓴다 — 기억은 재학습되는 모델에 걸지 않는다."""
     return _model if ensure_model(block=block) else None

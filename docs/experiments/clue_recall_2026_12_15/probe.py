@@ -140,7 +140,21 @@ def first_with_dependencies(graph, ranked, query):
     return list(dict.fromkeys(ranked[:1] + parents[:2] + ranked[1:]))[:4]
 
 
+class FixtureRanks:
+    """이 합성 자료는 낱장 ID와 첫 사건 키가 같다. 실제 공개 범위와 판본으로 주입한다."""
+
+    def __init__(self, ranked):
+        self.ranked = ranked
+
+    def lookup(self, graph, reader, query, exclude):
+        with graph.transaction() as db:
+            graph._audience(db, reader)
+            revisions = dict(db.execute("SELECT id,revision FROM node"))
+        return [(n, n, revisions[n]) for n in self.ranked if n in revisions and n != exclude], "ok"
+
+
 def probe(graph):
+    graph.relations = False  # 이 실험에서는 직접 전제 효과를 바깥에서 분리 비교한다.
     ids, plain, context, queries = fixture(graph)
     import numpy as np
 
@@ -159,14 +173,14 @@ def probe(graph):
 
         lex = graph.call(dict(op="search", query=q))
         card, ctx = dense(0), dense(size)
-        graph.semantic = lambda query, corpus: ctx
+        graph.semantic = FixtureRanks(ctx)
         fusion = graph.call(dict(op="search", query=q, mode="hybrid"))
         lexical = [r["id"] for r in lex["items"]]
         rrf = [r["id"] for r in fusion["items"]]
         # 비교용. RRF 1위의 직접 전제를 2개까지 먼저 배치하고 총 4장을 유지한다.
         # 진단용 문턱. 운영 기준이 아니며 첫 실험을 본 뒤 고른 값이다.
         kept = [n for n in ctx if scores[i, size + ids.index(n)] >= 0.4]
-        graph.semantic = lambda query, corpus: kept
+        graph.semantic = FixtureRanks(kept)
         filtered = graph.call(dict(op="search", query=q, mode="hybrid"))
         filtered = [r["id"] for r in filtered["items"]]
         ranks = dict(lex=lexical, lex_graph=first_with_dependencies(graph, lexical, q),

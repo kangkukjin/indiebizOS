@@ -3,6 +3,7 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass, replace
 import json
 from pathlib import Path
+import time
 import sqlite3
 
 import clue_index
@@ -30,28 +31,42 @@ class Origin:
                 for v in (self.creator, self.executor, self.speaker, self.subject)), "unavailable")
 
 
+class _Connection(sqlite3.Connection):
+    """커밋한 판본만 캐시에서 폐기하기 위해 갱신된 낱장을 연결별로 모은다."""
+    changed = None
+
+
 class ClueStore:
     """학습 입력은 생산자가 재사용 가능한 것으로 확인한 사건과 근거 참조에 한정한다."""
 
-    def __init__(self, path, semantic=None):
+    def __init__(self, path, semantic=None, *, relations=True):
         self.path = Path(path)
         self.semantic = semantic
+        self.relations = relations
 
     @contextmanager
-    def transaction(self, write=False):
+    def transaction(self, write=False, *, deadline=None):
         require(not self.path.is_symlink(), "unavailable")
         if not self.path.exists():
             require(write, "uninitialized")
             self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with closing(sqlite3.connect(self.path, timeout=2)) as db:
+        timeout = 2 if deadline is None else max(0, deadline - time.monotonic())
+        with closing(sqlite3.connect(self.path, timeout=timeout, factory=_Connection)) as db:
+            if deadline is not None:
+                db.set_progress_handler(lambda: int(time.monotonic() >= deadline), 2000)
             db.row_factory = sqlite3.Row
             if not db.execute("PRAGMA user_version").fetchone()[0]:
                 require(write, "uninitialized")
                 db.executescript("BEGIN IMMEDIATE;\n" + clue_index.SCHEMA + "\nPRAGMA user_version=1;COMMIT;")
             require(db.execute("PRAGMA user_version").fetchone()[0] == 1, "incompatible")
+            if write:
+                db.changed = set()
             with db:
                 db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
                 yield db
+            if db.changed:
+                from clue_vectors import invalidate
+                invalidate(self.path, db.changed)
 
     @staticmethod
     def _audience(db, reader):
@@ -59,13 +74,56 @@ class ClueStore:
         db.execute("CREATE TEMP TABLE audience(prefix TEXT)")
         if reader:
             db.execute("INSERT INTO audience VALUES(?)", ("private/" + digest(reader.encode()) + "/",))
-        db.execute("""CREATE TEMP VIEW node AS SELECT * FROM main.node
+        db.execute("""CREATE TEMP VIEW visible AS SELECT * FROM main.node
                       WHERE identity IS NULL OR identity NOT GLOB 'private/*'
                       OR EXISTS(SELECT 1 FROM audience WHERE instr(identity, prefix)=1)""")
+        # 과거 저장분에도 보이지 않는 필수 전제의 참조가 섞이면 그 파생 낱장을 감춘다.
+        db.execute("""CREATE TEMP VIEW node AS
+            WITH RECURSIVE hidden(id) AS (
+                SELECT d.node FROM dependency d JOIN visible v ON v.id=d.node
+                LEFT JOIN visible parent ON parent.id=d.parent WHERE parent.id IS NULL
+                UNION SELECT d.node FROM dependency d JOIN hidden h ON h.id=d.parent
+            ) SELECT * FROM visible WHERE id NOT IN (SELECT id FROM hidden)""")
         db.execute("""CREATE TEMP VIEW posting AS SELECT p.* FROM main.posting p
                       JOIN temp.node n ON n.id=p.node""")
 
-    def call(self, raw, *, origin=None, verified=None, reader=""):
+    def _search(self, q, reader, *, exclude="", limit=4, automatic=False):
+        deadline = time.monotonic() + 0.5
+        rows, status = (), "off"
+        if automatic:
+            # 정확 일치와 이미 확인된 직접 전제는 의미 계산 없이 바로 돌려준다.
+            try:
+                with self.transaction(deadline=deadline) as db:
+                    self._audience(db, reader)
+                    first, resolved = clue_index.search(db, q["query"], relations=self.relations, fast_path=True)
+            except sqlite3.OperationalError:
+                if time.monotonic() < deadline:
+                    raise
+                return result(complete=False, semantic_status="budget", warnings=["search_budget"])
+            if resolved:
+                return first
+            if time.monotonic() + .15 >= deadline:
+                first.update(semantic_status="budget", complete=False, warnings=["semantic_budget"])
+                return first
+        if automatic or q.get("mode") == "hybrid":
+            status = "unsupported"
+            if self.semantic is not None:
+                try:
+                    rows, status = self.semantic.lookup(self, reader, q["query"], exclude)
+                except Exception:
+                    rows, status = (), "failed"
+        # 추론이 끝난 뒤 같은 읽기 거래에서 판본과 전제, 현재 독자를 다시 확인한다.
+        try:
+            with self.transaction(deadline=deadline) as db:
+                self._audience(db, reader)
+                return clue_index.search(db, q["query"], exclude=exclude, limit=limit,
+                                         semantic_rows=rows, status=status, relations=self.relations and not exclude)
+        except sqlite3.OperationalError:
+            if time.monotonic() < deadline:
+                raise
+            return result(complete=False, semantic_status="budget", warnings=["search_budget"])
+
+    def call(self, raw, *, origin=None, verified=None, reader="", automatic=False):
         """조회가 기본이다. verified는 모델 인자 밖에서 공급한 이번 관측의 불투명 참조 집합."""
         try:
             q = request(raw)
@@ -75,12 +133,11 @@ class ClueStore:
                 require(isinstance(origin, Origin) and verified is not None, "unavailable")
                 e = validate(q["entry"], op == "capture")
                 require(set(sources(e)) <= set(verified), "unverified")
+            if op == "search":
+                return self._search(q, reader, automatic=automatic)
             with self.transaction(writing) as db:
                 if not writing:
                     self._audience(db, reader)
-                if op == "search":
-                    return clue_index.search(db, q["query"], hybrid=q.get("mode") == "hybrid",
-                                              semantic=self.semantic)
                 if op == "receipt":
                     return self.receipt(db, q["operation"], q.get("id", ""), q["key"])
                 if writing:
@@ -95,12 +152,9 @@ class ClueStore:
                     return clue_index.expand(db, row["id"], k, q.get("query", ""))
             if op == "capture":
                 try:
-                    with self.transaction() as db:
-                        self._audience(db, origin.creator)
-                        related = clue_index.search(db, " ".join([e["title"], e["text"], *e.get("cues", [])]),
-                                                    exclude=answer["id"], limit=3, semantic=self.semantic,
-                                                    hybrid=q.get("mode") == "hybrid")
-                        answer.update(related)
+                    related = dict(query=" ".join([e["title"], e["text"], *e.get("cues", [])]),
+                                   mode=q.get("mode", "lexical"))
+                    answer.update(self._search(related, origin.creator, exclude=answer["id"], limit=3))
                 except (Refused, OSError, sqlite3.Error):
                     answer.update(complete=False, warnings=["related_unavailable"])
             return answer
@@ -136,6 +190,14 @@ class ClueStore:
                       complete=True, event_key=key, id=n["id"], revision=n["revision"],
                       summary_stale=bool(n["summary_stale"]))
 
+    @staticmethod
+    def _check_scope(db, node, target):
+        def scope(n):
+            identity = ClueStore.node(db, n)["identity"] or ""
+            return identity.split("/", 2)[1] if identity.startswith("private/") else ""
+        parent = scope(target)
+        require(not parent or parent == scope(node), "unavailable")
+
     def check(self, db, node, entry):
         kind = entry["kind"]
         e = entry.get("replacement", entry)
@@ -151,9 +213,11 @@ class ClueStore:
                 require(parent["state"] != "retired", "needs_review")
                 require((ref["id"], ref["event_key"]) != (node, entry.get("target_key")))
         for parent, basis in dependencies(node, entry):
+            self._check_scope(db, node, parent)
             require(self.event(db, parent, basis)["kind"] in CLAIMS, "invalid_basis")
         for name in ("to", "successor"):
             if name in entry:
+                self._check_scope(db, node, entry[name])
                 require(entry[name] != node)
                 require(self.node(db, entry[name])["state"] in ("active", "conflict"), "needs_review")
         if kind == "link":
@@ -243,6 +307,8 @@ class ClueStore:
         db.executemany("UPDATE event SET state=? WHERE node=? AND key=?",
                        ((view["statuses"].get(r["key"], "active"), node, r["key"]) for r in rows))
         clue_index.index(db, node, events[0]["title"], view)
+        if getattr(db, "changed", None) is not None:
+            db.changed.add(node)
 
     def rebuild(self):
         with self.transaction(write=True) as db:

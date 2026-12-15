@@ -1,0 +1,13 @@
+parent,edge_id [('a', 'c/c'), ('b', 'c/c')]
+paths [['c', 'c', 'c', 'a', 'a', 'dependency'], ['c', 'c', 'c', 'b', 'b', 'dependency']]
+구판 검색 일치 사건 구판만 너비가 깨짐 낱장 요약 신판은 정상 ['a']
+withdraw needs_review 0
+cursor 164 ok
+101 exact in top4 True omitted ['공통어', '공통', '통어']
+499 ok []
+500 ok []
+501 ok []
+500 bytes 1536000 ms p50 p95 [0.01  0.014]
+501 bytes 1539072 ms p50 p95 [0.01  0.012]
+10000 bytes 30720000 ms p50 p95 [0.275 0.313]
+100000 bytes 307200000 ms p50 p95 [2.203 2.575]

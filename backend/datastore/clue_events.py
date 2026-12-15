@@ -78,7 +78,7 @@ def request(value):
     if "query" in obj:
         string(obj["query"], 300)
     if "cursor" in obj:
-        string(obj["cursor"], 160)
+        string(obj["cursor"], 96 + 64 + 96 + 3 + 19)  # ID·판본·사건 키·구분자·SQLite offset
     if op == "receipt":
         require(obj["operation"] in ("capture", "append"))
         needed = set() if obj["operation"] == "capture" else {"id"}

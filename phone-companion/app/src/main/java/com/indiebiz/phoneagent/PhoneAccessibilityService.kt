@@ -28,8 +28,53 @@ class PhoneAccessibilityService : AccessibilityService() {
     // ---- 화면 독해 ----
     private val observationSession = java.util.UUID.randomUUID().toString()
 
+    fun mayShare(): Boolean {
+        if (ControlReview.reviewing) return false
+        val root = rootInActiveWindow ?: return false
+        return try {
+            val pkg = root.packageName?.toString() ?: return false
+            pkg == packageName || !ControlReview.blocked(this, pkg)
+        } finally { root.recycle() }
+    }
+
+    private fun checkWindow(pkg: String, windowId: Int, write: Boolean) {
+        ControlReview.checkControl(this)
+        check(!getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) { "DEVICE_LOCKED" }
+        check(!ControlReview.blocked(this, pkg)) { "PROTECTED_APP" }
+        if (ControlReview.strictMode()) {
+            check(ControlReview.allowed(this, pkg, write)) { "APP_NOT_ALLOWED" }
+            val visible = windows
+            val active = visible.singleOrNull { it.id == windowId && it.isActive } ?: error("WINDOW_CHANGED")
+            check(active.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) { "PROTECTED_UI" }
+            for (window in visible) {
+                if (window.id == active.id) continue
+                if (window.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) {
+                    val foreign = window.root ?: error("UNKNOWN_WINDOW")
+                    try {
+                        check(!ControlReview.blocked(this, foreign.packageName?.toString().orEmpty())) { "PROTECTED_APP" }
+                    } finally { foreign.recycle() }
+                }
+                if (window.layer > active.layer) {
+                    val bounds = Rect().also { window.getBoundsInScreen(it) }
+                    val area = Rect().also { active.getBoundsInScreen(it) }
+                    // A system bar on edge-to-edge layouts is not a cover for the whole tree.
+                    val edgeBar = window.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM &&
+                        (bounds.top <= area.top || bounds.bottom >= area.bottom) &&
+                        bounds.height() <= (resources.displayMetrics.density * 52).toInt()
+                    check(edgeBar || !Rect.intersects(bounds, area)) { "OBSCURED" }
+                }
+            }
+        }
+    }
+
     private fun doSnapshot(): String {
         val root = rootInActiveWindow ?: return err("활성 창 없음(잠금화면/전환 중일 수 있음)")
+        try {
+            checkWindow(root.packageName?.toString().orEmpty(), root.windowId, false)
+        } catch (e: Exception) {
+            root.recycle()
+            return err(e.message ?: "PROTECTED_UI")
+        }
         val arr = JSONArray()
         var visited = 0
         var truncated = false
@@ -39,7 +84,8 @@ class PhoneAccessibilityService : AccessibilityService() {
                 if (++visited > 1000 || arr.length() >= 200 || depth > 40) { truncated = true; return }
                 val text = if (node.isPassword) "" else node.text?.toString() ?: ""
                 val desc = if (node.isPassword) "" else node.contentDescription?.toString() ?: ""
-                if (text.isNotEmpty() || desc.isNotEmpty() || node.isClickable || node.isEditable) {
+                if (text.isNotEmpty() || desc.isNotEmpty() || node.isClickable || node.isEditable ||
+                    node.isScrollable || (node.childCount > 0 && !node.viewIdResourceName.isNullOrBlank())) {
                     val r = Rect(); node.getBoundsInScreen(r)
                     if (r.width() > 0 && r.height() > 0 && node.isVisibleToUser) {
                         arr.put(JSONObject().put("ref", arr.length()).put("path", path)
@@ -49,7 +95,8 @@ class PhoneAccessibilityService : AccessibilityService() {
                             .put("bounds", JSONArray(listOf(r.left, r.top, r.right, r.bottom)))
                             .put("clickable", node.isClickable).put("editable", node.isEditable)
                             .put("focused", node.isFocused).put("enabled", node.isEnabled)
-                            .put("password", node.isPassword)
+                            .put("password", node.isPassword).put("scrollable", node.isScrollable)
+                            .put("can_forward", node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD })
                             .put("cls", node.className?.toString()?.substringAfterLast('.') ?: ""))
                     }
                 }
@@ -78,16 +125,30 @@ class PhoneAccessibilityService : AccessibilityService() {
         var inputNode: AccessibilityNodeInfo? = null
         try {
             val op = a.getString("op")
-            require(op in setOf("app_launch", "home", "back", "tap", "type_text")) { "unsupported_ui_action" }
+            ControlReview.checkControl(this)
+            require(op in setOf("app_launch", "home", "back", "tap", "type_text", "approved_tap", "scroll_forward")) { "unsupported_ui_action" }
+            if (op == "app_launch") {
+                val pkg = a.getString("package")
+                check(!ControlReview.blocked(this, pkg)) { "PROTECTED_APP" }
+                if (ControlReview.strictMode()) {
+                    check(ControlReview.allowed(this, pkg, true)) { "APP_NOT_ALLOWED" }
+                    check(!getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) { "DEVICE_LOCKED" }
+                    val intent = packageManager.getLaunchIntentForPackage(pkg) ?: error("APP_NOT_LAUNCHABLE")
+                    phase = "dispatch"
+                    startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    return JSONObject().put("success", true).put("dispatched", true).toString()
+                }
+            }
             val before = JSONObject(doSnapshot())
             require(before.optBoolean("success")) { before.optString("error") }
-            val guarded = op in setOf("back", "tap", "type_text")
+            val nodeAction = op == "approved_tap" || op == "scroll_forward"
+            val guarded = nodeAction || op in setOf("back", "tap", "type_text")
             require(!guarded || a.getString("snapshot_id") == before.getString("snapshot_id")) {
                 "STALE_SCREEN: 화면을 다시 읽고 새 요청을 만드세요"
             }
             val result = JSONObject().put("before", before)
             var target: JSONObject? = null
-            if (op == "tap" || op == "type_text") {
+            if (nodeAction || op == "tap" || op == "type_text") {
                 if (a.has("ref")) {
                     val nodes = before.getJSONArray("elements")
                     target = (0 until nodes.length()).map { nodes.getJSONObject(it) }
@@ -121,12 +182,33 @@ class PhoneAccessibilityService : AccessibilityService() {
             val y = if (op == "tap") target?.getInt("cy") ?: a.getInt("y") else 0
             if (op == "tap") require(x in 0 until before.getInt("width") && y in 0 until before.getInt("height")) { "INVALID_COORDINATES" }
             // Resolve the observed node itself, not whichever field gained focus later.
+            if (nodeAction) {
+                check(ControlReview.strictMode() && !before.getBoolean("truncated")) { "PLAN_REQUIRED" }
+                if (op == "approved_tap") check(ControlReview.approved()) { "ROUTE_REVIEW_REQUIRED" }
+                checkWindow(before.getString("package"), before.getInt("window_id"), true)
+                inputNode = resolveInput(before, target!!, true)
+                check(if (op == "approved_tap") inputNode.isClickable else
+                    inputNode.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD }) { "INVALID_TARGET" }
+            }
+            if (nodeAction) {
+                val nodeBounds = Rect().also { inputNode!!.getBoundsInScreen(it) }
+                for (window in windows) {
+                    if (window.id == before.getInt("window_id")) continue
+                    val bounds = Rect().also { window.getBoundsInScreen(it) }
+                    if (window.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) {
+                        check(!bounds.contains(nodeBounds.centerX(), nodeBounds.centerY())) { "OBSCURED" }
+                    }
+                }
+            }
             if (op == "type_text") inputNode = resolveInput(before, target!!)
+            ControlReview.checkControl(this)
             phase = "dispatch"
             val dispatch = when (op) {
                 "app_launch" -> { startActivity(launch!!.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); JSONObject().put("success", true) }
                 "home", "back" -> JSONObject(doPressKey(op))
                 "tap" -> JSONObject(doTap(x, y))
+                "approved_tap", "scroll_forward" -> JSONObject().put("success", inputNode!!.performAction(
+                    if (op == "approved_tap") AccessibilityNodeInfo.ACTION_CLICK else AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))
                 else -> JSONObject(setNodeText(inputNode!!, a.getString("text")))
             }
             return result.put("success", dispatch.optBoolean("success"))
@@ -138,13 +220,19 @@ class PhoneAccessibilityService : AccessibilityService() {
         } finally { inputNode?.recycle() }
     }
 
-    private fun resolveInput(before: JSONObject, target: JSONObject): AccessibilityNodeInfo {
+    private fun resolveInput(before: JSONObject, target: JSONObject, nodeAction: Boolean = false): AccessibilityNodeInfo {
         var node = rootInActiveWindow ?: error("STALE_SCREEN: 활성 창 없음")
         try {
             require(node.windowId == before.getInt("window_id") && node.packageName?.toString() == before.getString("package")) { "STALE_SCREEN: 전면 창 변경" }
             for (index in target.getString("path").split('/').drop(1)) {
                 val child = node.getChild(index.toInt()) ?: error("STALE_SCREEN: 입력칸 없음")
                 node.recycle(); node = child
+            }
+            if (nodeAction) {
+                val label = node.text?.toString().orEmpty().ifEmpty { node.contentDescription?.toString().orEmpty() }
+                check(node.isVisibleToUser && node.isEnabled && !node.isPassword && label == target.getString("label")
+                    && node.viewIdResourceName.orEmpty() == target.getString("resource_id")) { "STALE_SCREEN" }
+                return node
             }
             require(node.isFocused && node.isEditable && node.isEnabled && !node.isPassword
                 && (node.viewIdResourceName ?: "") == target.getString("resource_id")) { "STALE_SCREEN: 입력칸 변경" }
@@ -243,10 +331,17 @@ class PhoneAccessibilityService : AccessibilityService() {
 
         @JvmStatic fun control(args: String): String = instance?.doControl(JSONObject(args)) ?: notReady()
         @JvmStatic fun snapshot(): String = instance?.doSnapshot() ?: notReady()
-        @JvmStatic fun tap(x: Int, y: Int): String = instance?.doTap(x, y) ?: notReady()
-        @JvmStatic fun tapByText(q: String, idx: Int): String = instance?.doTapByText(q, idx) ?: notReady()
-        @JvmStatic fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, dur: Int): String = instance?.doSwipe(x1, y1, x2, y2, dur.toLong()) ?: notReady()
-        @JvmStatic fun typeText(t: String): String = instance?.doTypeText(t) ?: notReady()
-        @JvmStatic fun pressKey(k: String): String = instance?.doPressKey(k) ?: notReady()
+        private fun direct(): PhoneAccessibilityService? {
+            val service = instance ?: return null
+            ControlReview.checkControl(service)
+            check(ControlReview.current == null && service.mayShare()) { "PROTECTED_UI" }
+            return service
+        }
+
+        @JvmStatic fun tap(x: Int, y: Int): String = direct()?.doTap(x, y) ?: notReady()
+        @JvmStatic fun tapByText(q: String, idx: Int): String = direct()?.doTapByText(q, idx) ?: notReady()
+        @JvmStatic fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, dur: Int): String = direct()?.doSwipe(x1, y1, x2, y2, dur.toLong()) ?: notReady()
+        @JvmStatic fun typeText(t: String): String = direct()?.doTypeText(t) ?: notReady()
+        @JvmStatic fun pressKey(k: String): String = direct()?.doPressKey(k) ?: notReady()
     }
 }

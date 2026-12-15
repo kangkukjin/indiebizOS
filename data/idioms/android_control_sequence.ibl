@@ -1,0 +1,4 @@
+#!ibl edition=2
+[def:Android연속제어]($대상,$요청들,$대기=null) {
+  return [fn:Android제어]{대상:$대상,요청:{action:"sequence",steps:$요청들},대기:$대기}
+}

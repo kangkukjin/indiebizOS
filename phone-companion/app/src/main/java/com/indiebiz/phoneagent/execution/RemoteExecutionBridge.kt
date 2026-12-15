@@ -3,6 +3,7 @@ package com.indiebiz.phoneagent.execution
 import android.content.*
 import android.os.*
 import com.indiebiz.phoneagent.BaseBundle
+import com.indiebiz.phoneagent.ControlReview
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -32,7 +33,7 @@ object RemoteExecutionBridge {
         val runtime = JSONObject().put("identity", "app").put("ready", true).put("timeout_default", 120).put("timeout_max", 3600)
             .put("cwd", File(context.filesDir, "userdata/remote_work").absolutePath)
         return JSONObject().put("execution_contract", 1).put("hardware_control", 1).put("shell", true)
-            .put("native_control", 1)
+            .put("native_control", 1).put("plan_control", 1)
             .put("runtimes", JSONObject()
                 .put("shell", JSONObject(runtime.toString()).put("executable", "/system/bin/sh"))
                 .put("python", JSONObject(runtime.toString()).put("implementation", "chaquopy").put("bridge_version", 1)))
@@ -79,7 +80,15 @@ object RemoteExecutionBridge {
 
     @JvmStatic fun controlActive(id: String): Boolean = active[id]?.cancelled == false
 
+    @JvmStatic fun beginPlan(id: String, request: String, digest: String): String {
+        check(serial.isHeldByCurrentThread && controlActive(id))
+        return ControlReview.begin(context, id, JSONObject(request), digest)
+    }
+
+    @JvmStatic fun planActive(id: String): Boolean = ControlReview.active(id)
+
     @JvmStatic fun endControl(id: String): Boolean {
+        ControlReview.finish(context, id)
         check(serial.isHeldByCurrentThread) { "control_lock_not_owned" }
         val job = active.remove(id) ?: error("control_job_missing")
         serial.unlock()

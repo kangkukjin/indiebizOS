@@ -43,9 +43,10 @@ def flow(tmp_path, monkeypatch):
         state['calls'].append((key, copy.deepcopy(params)))
         if key == 'self:limb':
             target['registration']['capabilities']['android_control'] = state.get('native_control', {})
+            target['registration']['generation'] = 'gen'
             return {'success': True, 'limbs': [{**target, 'connected': state['connected']}]}
         if key == 'self:read':
-            return {'success': True, 'text': 'def run(args): return {}', 'blocks': [], 'data': None}
+            return {'success': True, 'text': state.get('source', 'def run(args): return {}'), 'blocks': [], 'data': None}
         if key == 'self:script':
             assert params['id'] == 'Android제어부품'
             value = pc.run(params['args'], params.get('_ibl_context', {}))
@@ -53,7 +54,7 @@ def flow(tmp_path, monkeypatch):
                 state['plans'].append(value)
             return {'success': True, 'value': value}
         if key == 'limbs:guestpc':
-            assert params['background'] and params['timeout'] == 20
+            assert params['background'] and params['timeout'] == state.get('timeout', 20)
             if params['op'] == 'control':
                 from phone_native_control import validate
                 validate({k: params[k] for k in ('op', 'inputs', 'timeout', 'mode') if k in params})
@@ -62,13 +63,15 @@ def flow(tmp_path, monkeypatch):
                 validate({k: params[k] for k in ('op', 'code', 'timeout', 'mode') if k in params})
             state['job'] = {'kind': 'guestpc', 'task_id': 'job-1'}
             return {'success': True, 'limb': 'pc-1', 'request_id': params['request_id'],
-                    'task_ref': state['job']}
+                    'task_ref': state['job'], 'generation': 'gen'}
         if key == 'self:task':
             assert params['ref'] == state['job']
             plan = state['plans'][-1]
             native = dict(protocol=pc.PROTOCOL, request_id=plan['request_id'],
                           platform='android', action='status', success=True, verified=True, driver_status='completed',
                           source_sha256=plan['source_sha256'], hardware_control=1, screen_on=True, locked=False, battery=80, capabilities={})
+            if state.get('runner'):
+                native = state['runner'](plan)
             native.update(state.get("native_override", {}))
             import task_receipts
             return {'success': True, 'limb': 'pc-1', **task_receipts.view(state['job'],

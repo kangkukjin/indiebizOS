@@ -36,6 +36,9 @@ import java.util.concurrent.TimeUnit
 class NotificationCaptureService : NotificationListenerService() {
 
     companion object {
+        @Volatile internal var live: NotificationCaptureService? = null
+            private set
+
         /** 화이트리스트 기본값. 카드사 패키지명은 '세계의 명사'라 아래 config 파일로 덮을 수 있다. */
         private val DEFAULT_PKGS = setOf(
             "com.hanaskcard.paycla",   // 하나카드
@@ -83,6 +86,7 @@ class NotificationCaptureService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        live = this
         io.execute {
             loadSeenFromTail()
             // 재바인딩·재부팅 직후 따라잡기 — 서비스가 죽어 있는 동안 온 알림도 아직
@@ -93,6 +97,12 @@ class NotificationCaptureService : NotificationListenerService() {
                 android.util.Log.w("NotiCapture", "따라잡기 실패: $e")
             }
         }
+    }
+
+    override fun onListenerDisconnected() {
+        live = null
+        ReplyReview.clear()
+        super.onListenerDisconnected()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {

@@ -376,6 +376,24 @@ def submit(target, command, request_id=None, *, allow_update=False, allow_termin
             require_screen(command)
             command['screen_context'] = control_conditions.screen_context()
             inner_id = command['inputs']['request_id']
+            inputs = command['inputs']
+            if 'plan_sha256' in inputs:
+                from phone_native_control import _installed
+                driver, _, _ = _installed()
+                declared_caps = capabilities['android_control']
+                if (inputs['device'] != rec['device_id'] or inputs['generation'] != rec['registration']['generation']
+                        or inputs['helper_sha256'] != declared_caps.get('helper_sha256')
+                        or any(declared_caps.get('sources', {}).get(k) != v for k, v in inputs['sources'].items())
+                        or any(declared_caps.get(k) != 1 for k in driver.features(inputs['request']))):
+                    raise ValueError('CONTROL_VERSION_MISMATCH')
+            from phone_native_control import needs_screen
+            command["screen_context"]["uses_screen"] = needs_screen(command)
+            import thread_context
+            task = thread_context.get_current_task_id() if command["screen_context"]["uses_screen"] else None
+            if task:
+                identity = [rec['registration']['generation'], thread_context.get_current_project_id(),
+                            thread_context.get_current_agent_id(), task]
+                command['screen_context']['owner_key'] = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
             if request_id is not None and request_id != inner_id:
                 raise ValueError('control_request_id_mismatch')
             request_id = inner_id
@@ -435,6 +453,11 @@ def submit(target, command, request_id=None, *, allow_update=False, allow_termin
             require_update_binding(rec, update_expected, latest)
             command = {**command, "update_binding": update_expected}
         request_id = request_id or uuid.uuid4().hex
+        if op == "control" and command["screen_context"]["uses_screen"]:
+            pending = resident_store.pending(rec["device_id"], "control", generation=rec["registration"]["generation"],
+                                             screen_only=True)
+            if pending and not resident_store.find_request(rec, request_id):
+                raise ValueError("SCREEN_BUSY: 다른 화면 작업을 먼저 확인하세요.")
         accepted = resident_store.accept(rec, command, request_id, attribution=attribution())
     jid = accepted["id"]
     import task_receipts

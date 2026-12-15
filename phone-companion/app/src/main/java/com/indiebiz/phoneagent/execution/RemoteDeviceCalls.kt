@@ -10,6 +10,7 @@ object RemoteDeviceCalls {
     fun call(method: String, args: String): String = try {
         val a = JSONArray(args)
         val value: Any = when (method) {
+            "notificationReview" -> com.indiebiz.phoneagent.ReplyReview.call(JSONObject(a.getString(0)))
             "hardware" -> com.indiebiz.phoneagent.HardwareControl.run(JSONObject(a.getString(0)))
             // Preserve inner failure/phase evidence: the generic Python bridge unwraps value only.
             "uiControl" -> JSONObject().put("success", true).put("control", JSONObject(PhoneAccessibilityService.control(a.getString(0))))

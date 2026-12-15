@@ -71,6 +71,10 @@ class LauncherActivity : Activity() {
             web.loadUrl(launcherUrl)
             true
         }
+        menu.add("AI 제어 관리").setOnMenuItemClickListener {
+            startActivity(Intent(this, ControlReviewActivity::class.java))
+            true
+        }
         menu.add("폴더 읽기 허용").setOnMenuItemClickListener {
             startActivity(Intent(this, FolderReadActivity::class.java))
             true

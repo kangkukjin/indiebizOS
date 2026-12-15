@@ -368,7 +368,11 @@ class LimbClient:
             if rec.get("state") == "running":
                 result = {"unknown": True, "error": "limb_restarted_during_execution"}
                 try:
-                    if json.loads(rec["job"].get("code") or "{}").get("op") == "phone_update":
+                    envelope = json.loads(rec["job"].get("code") or "{}")
+                    if envelope.get("op") == "control" and "plan_sha256" in envelope.get("inputs", {}):
+                        from phone_native_control import interrupted
+                        result = interrupted(rec["job"]["id"], envelope["inputs"], result["error"])
+                    if envelope.get("op") == "phone_update":
                         from phone_updates import recovered
                         result = recovered(rec["job"])
                 except (ValueError, TypeError):
@@ -415,6 +419,17 @@ class LimbClient:
         jid = str(job.get("id") or "")
         if not jid or self._record_path(jid).exists():
             return  # 미확인 재제안(undelivered) — 이미 기록됐으면 무시
+        try:
+            env = json.loads(job.get("code") or "{}")
+            if isinstance(env, dict) and env.get("op") == "control" and env.get("screen_context", {}).get("uses_screen"):
+                from phone_native_control import busy
+                if busy(env):
+                    result = {"success": False, "error": "SCREEN_BUSY", "side_effects_possible": False}
+                    self._record(jid, job=job, state="done", result=result, queued_at_s=time.time())
+                    self._event(jid, "result", result)
+                    return
+        except (ValueError, KeyError, TypeError, AttributeError):
+            pass  # dispatch validates the envelope independently
         self._record(jid, job=job, state="queued", queued_at=time.time_ns(), queued_at_s=time.time())
         with self._lock:
             self._queue.append(job)
@@ -422,7 +437,9 @@ class LimbClient:
     def _cancel(self, jid: str) -> None:
         with self._lock:
             if jid in self._active_cancel:
-                self._active_cancel[jid].set()
+                from phone_native_control import permission_lock
+                with permission_lock:
+                    self._active_cancel[jid].set()
                 from phone_remote_execution import cancel
                 cancel(jid)
                 return
@@ -482,6 +499,11 @@ class LimbClient:
                     self._apk_transferring = False
         if op == 'control':
             from phone_native_control import execute
+            inputs = env.get("inputs") or {}
+            if "plan_sha256" in inputs and (
+                    inputs.get("generation") != self.generation or inputs.get("device") != self.cfg.get("device_id")
+                    or not -5 <= time.time() - job.get("ts", 0) <= 30):
+                return {"success": False, "error": "CONTROL_EXPIRED_OR_REBOUND", "side_effects_possible": False}
             with self._lock:
                 event = self._active_cancel.setdefault(str(job['id']), threading.Event())
             return execute(str(job['id']), env, event)

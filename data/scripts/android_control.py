@@ -34,11 +34,211 @@ REQUEST_ONLY = {"vibrate", "settings_permission"}
 SENSORS = {"light", "proximity", "accelerometer", "gyroscope", "magnetic_field", "pressure"}
 
 
+QUERY = {"ui_find", "ui_wait", "ui_read_list"}
+REPLIES = {"reply_targets", "reply_prepare", "reply_status"}
+SETTINGS = {"volume_status", "status", "volume", "brightness", "brightness_auto", "rotation", "timeout"}
+UI.update(QUERY)
+READS.update({"ui_find", "ui_wait", "reply_targets", "reply_status"})
+REQUIRED.update(ui_find=["package", "selector"], ui_wait=["until"],
+                ui_read_list=["package", "within"], sequence=["steps"],
+                reply_targets=["package"], reply_prepare=["reply_ref", "text"],
+                reply_status=["ticket"])
+OPTIONAL.update(ui_snapshot=["view", "package"], ui_wait=["timeout_ms"],
+                ui_read_list=["max_items", "max_scrolls", "coverage", "stop_on", "group"])
+
+
+def extended(req):
+    return req["action"] in QUERY | REPLIES | {"sequence"} or (
+        req["action"] == "ui_snapshot" and ("view" in req or "package" in req))
+
+
+def fingerprint(value):
+    raw = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def steps(req):
+    return req["steps"] if req["action"] == "sequence" else [req]
+
+
+def plan_sources(req):
+    names = {"phone_plan.py"}
+    for step in steps(req):
+        if step["action"] in SETTINGS:
+            names.add("phone_control.py" if step["action"] in AUDIO else "phone_device.py")
+    return sorted(names)
+
+
+def features(req):
+    flags = {"sequence"} if req["action"] == "sequence" else set()
+    for step in steps(req):
+        action = step["action"]
+        if action in UI:
+            flags.add("ui_query")
+        if action == "ui_read_list":
+            flags.add("ui_list")
+        if action in REPLIES:
+            flags.add("notification_reply")
+    return flags
+
+
+def _require(ok, message="잘못된 Android 계획 또는 선택 조건입니다."):
+    if not ok:
+        raise ValueError("INVALID_ARGUMENT: " + message)
+
+
+def _package(pkg):
+    _require(isinstance(pkg, str) and len(pkg) <= 255 and
+             re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", pkg),
+             "확인한 앱 패키지명을 지정하세요.")
+
+
+def _selector(sel, nested=False):
+    _require(isinstance(sel, dict) and set(sel) - {"within"})
+    for k, v in sel.items():
+        if k == "within" and not nested:
+            _selector(v, True)
+        elif k == "editable":
+            _require(type(v) is bool)
+        else:
+            _require(k in {"label", "resource_id", "cls"} and isinstance(v, str) and 0 < len(v) <= 512)
+
+
+def _predicate(pred, target=False):
+    _require(isinstance(pred, dict) and set(pred) in (
+        [{"package", "selector"}] if target else [{"package", "selector"}, {"package", "gone"}, {"package"}]))
+    _package(pred["package"])
+    for k in ("selector", "gone"):
+        if k in pred:
+            _selector(pred[k])
+
+
+def _validate_plan(req):
+    a = req["action"]
+    if a == "sequence":
+        parts = req["steps"]
+        _require(isinstance(parts, list) and 1 <= len(parts) <= 8, "연속 제어는 1~8단계입니다.")
+        checked, packages, families = [], set(), set()
+        for i, part in enumerate(parts):
+            _require(isinstance(part, dict) and isinstance(part.get("action"), str))
+            op = part["action"]
+            _require(op in SETTINGS | QUERY | {"ui_snapshot", "app_launch", "tap"})
+            families.add("settings" if op in SETTINGS else "ui")
+            if op == "tap":
+                _require(set(part) == {"action", "target", "expect"})
+                _predicate(part["target"], True)
+                _predicate(part["expect"])
+                _require(len(part["expect"]) == 2, "탭 후 확인할 요소를 지정하세요.")
+                packages.update([part["target"]["package"], part["expect"]["package"]])
+                checked.append(part)
+                continue
+            _require(op != "app_launch" or i == 0)
+            if op == "ui_snapshot":
+                part = {"view": "compact", **part}
+            checked.append(validate(part))
+            if op in UI:
+                pkg = part.get("until", part).get("package")
+                _package(pkg)
+                packages.add(pkg)
+        _require(len(families) == 1 and len(packages) <= 1, "한 앱 또는 설정만 묶으세요.")
+        req["steps"] = checked
+    elif a == "ui_snapshot":
+        _require(req.get("view", "compact") == "compact")
+        req["view"] = "compact"
+    elif a == "ui_find":
+        _selector(req["selector"])
+    elif a == "ui_wait":
+        _predicate(req["until"])
+        t = req.setdefault("timeout_ms", 3000)
+        _require(type(t) is int and 100 <= t <= 10000)
+    elif a == "ui_read_list":
+        _selector(req["within"])
+        if "group" in req:
+            _selector(req["group"], True)
+        for key, low, high in (("max_items", 1, 100), ("max_scrolls", 0, 5)):
+            n = req.setdefault(key, high)
+            _require(type(n) is int and low <= n <= high)
+        _require(req.setdefault("coverage", "bounded") in ("bounded", "to_end"))
+        if "stop_on" in req:
+            _require(req["coverage"] == "bounded" and isinstance(req["stop_on"], str)
+                     and 0 < len(req["stop_on"]) <= 512)
+    elif a == "reply_targets":
+        _package(req["package"])
+    elif a in REPLIES:
+        token = req.get("ticket", req.get("reply_ref"))
+        _require(isinstance(token, str) and re.fullmatch("[0-9a-f]{32}", token))
+        if a == "reply_prepare":
+            _require(isinstance(req["text"], str) and req["text"].strip() and len(req["text"]) <= 2000)
+    return req
+
+
+def plan_readback(request, value):
+    """Check ordered, request-bound observations. A successful transport alone is insufficient."""
+    parts = steps(request)
+    evidence = value.get("steps")
+    if (not isinstance(evidence, list) or len(evidence) != len(parts)
+            or value.get("plan_sha256") != fingerprint(request)):
+        return False
+    for number, (part, row) in enumerate(zip(parts, evidence), 1):
+        if (not isinstance(row, dict) or row.get("step") != number or row.get("action") != part["action"]
+                or row.get("request_sha256") != fingerprint(part) or row.get("status") != "completed"):
+            return False
+        result = row.get("observation")
+        if not isinstance(result, dict) or row.get("observation_sha256") != fingerprint(result):
+            return False
+        a = part["action"]
+        if a in SETTINGS:
+            if not readback(part, result):
+                return False
+        elif a in UI:
+            pkg = part.get("target", part.get("until", part)).get("package")
+            if (pkg and pkg != result.get("package")) or not re.fullmatch("[a-f0-9]{64}", str(result.get("snapshot_id"))):
+                return False
+            if a == "ui_read_list":
+                if not list_complete(part, result):
+                    return False
+            elif a in ("ui_wait", "tap", "app_launch") and result.get("matched") is not True:
+                return False
+            elif a == "ui_find" and not isinstance(result.get("matches"), list):
+                return False
+        elif a == "reply_prepare":
+            if result.get("state") != "awaiting_owner" or not result.get("ticket"):
+                return False
+        elif a == "reply_status" and result.get("ticket") != part["ticket"]:
+            return False
+        elif a == "reply_targets" and not isinstance(result.get("items"), list):
+            return False
+    return True
+
+
+def list_complete(part, result):
+    items = result.get("items")
+    if not isinstance(items, list) or len(items) > part["max_items"]:
+        return False
+    reason = result.get("stopped_by")
+    if "stop_on" in part:
+        return reason == "target_found" and bool(items) and items[-1]["text"] == part["stop_on"]
+    if result.get("reached_end") is True and reason == "end":
+        return True
+    return part["coverage"] == "bounded" and (
+        (reason == "max_items" and len(items) == part["max_items"]) or
+        (reason == "max_scrolls" and result.get("scrolls") == part["max_scrolls"]))
+
+
 def request_only(request):
     return request["action"] in REQUEST_ONLY or (request["action"] in {"tap", "back"} and not request.get("expect"))
 
 
 def condition(action, request=None):
+    if action == "sequence" or action in REPLIES or action == "ui_read_list":
+        parts = steps(request) if request else []
+        front = any(s["action"] in UI | REPLIES for s in parts) if parts else True
+        changes = any(s["action"] not in READS and not (
+            s["action"] == "ui_read_list" and s.get("max_scrolls") == 0) for s in parts)
+        return {"needs_front": front, "shared_state": changes if parts else True,
+                "isolated_resources": [], "verification_scope": {
+                    "sequence": "ordered_steps", "reply_prepare": "owner_review_pending",
+                    "ui_read_list": "observed_rows"}.get(action, "notification_observation")}
     if action in UI:
         scope = ("accessibility_snapshot" if action == "ui_snapshot" else
                  "ui_dispatch_observed" if request and request_only(request) else
@@ -108,7 +308,7 @@ def validate(request):
             if (not isinstance(expect, dict) or not expect or set(expect) - {"package", "text"}
                     or any(not isinstance(v, str) or not v or len(v) > 10000 for v in expect.values())):
                 raise ValueError("expect는 package 또는 text의 비어 있지 않은 정확한 관측값입니다.")
-    return out
+    return _validate_plan(out) if extended(out) else out
 
 
 def screen_context():
@@ -165,6 +365,13 @@ def select_target(args):
     wait = 60 if wait is None else wait
     if type(wait) not in (int, float) or not math.isfinite(wait) or not 0 <= wait <= 240:
         raise ValueError("대기는 0~240초입니다.")
+    if extended(request):
+        native = caps.get("android_control") or {}
+        if not all(native.get(k) == 1 for k in features(request)) or native.get("contract") != 1:
+            raise ValueError("CONTROL_UPDATE_REQUIRED: 연속 제어·화면 조회 지원 APK가 필요합니다.")
+        return {"target": target, "platform": "android", "request": request, "wait": wait,
+                "timeout": 30, "source_path": "~workspace/data/instruments/phone_plan.py",
+                "native_control": {**native, "generation": reg.get("generation"), "device": target}}
     filename = ("phone_ui.py" if request["action"] in UI else
                 "phone_control.py" if request["action"] in AUDIO else "phone_device.py")
     return {"target": target, "platform": "android", "request": request,
@@ -185,6 +392,17 @@ def prepare(args):
     digest = hashlib.sha256(source.encode()).hexdigest()
     helper_digest = helper_hash()
     native = args.get("native_control") or {}
+    if extended(request):
+        sources = {name: (native.get("sources") or {}).get(name) for name in plan_sources(request)}
+        if (native.get("contract") != 1 or native.get("helper_sha256") != helper_digest
+                or sources["phone_plan.py"] != digest or not all(sources.values())
+                or not native.get("generation") or not native.get("device")
+                or not all(native.get(k) == 1 for k in features(request))):
+            raise ValueError("CONTROL_VERSION_MISMATCH: 등록 세대·제어 부품·APK를 확인하세요.")
+        inputs = {"request": request, "request_id": request_id, "helper_sha256": helper_digest,
+                  "source_sha256": digest, "sources": sources, "device": native["device"],
+                  "generation": native["generation"], "plan_sha256": fingerprint(request)}
+        return {**inputs, "platform": "android", "transport": "control", "code": "", "inputs": inputs}
     filename = "phone_ui.py" if request["action"] in UI else "phone_control.py" if request["action"] in AUDIO else "phone_device.py"
     direct = (native.get("contract") == 1 and native.get("helper_sha256") == helper_digest
               and (native.get("sources") or {}).get(filename) == digest)
@@ -248,6 +466,8 @@ def ui_readback(request, value):
 
 
 def readback(request, value):
+    if extended(request):
+        return value.get("success") is True and plan_readback(request, value)
     """Check observed values, not just a provider's success/verified bit."""
     action = request["action"]
     if value.get("success") is not True:
@@ -403,10 +623,25 @@ def verify_task(args, context):
         if plan.get('transport') == 'control' and result.get('execution_mode') != 'native_control':
             return fail('원래 제어 실행 경로와 다릅니다.', result)
         value = result.get("value")
+        if value is None and extended(plan["request"]) and isinstance(result.get("value_ref"), dict):
+            ref = result["value_ref"]
+            raw = task.get("recovered_text")
+            if ledger is None or not isinstance(raw, str):
+                return fail("CONTROL_VALUE_REF: 원 결과 파일을 회수하고 작업의 recovered_text로 전달하세요.", result)
+            content = raw.encode("utf-8")
+            if len(content) != ref.get("size") or hashlib.sha256(content).hexdigest() != ref.get("sha256"):
+                return fail("CONTROL_VALUE_MISMATCH: 원 결과 파일의 크기나 지문이 다릅니다.", result)
+            value = json.loads(raw)
         if not isinstance(value, dict) or any(value.get(k) != v for k, v in {
                 "protocol": PROTOCOL, "platform": "android", "action": plan["request"]["action"],
                 "request_id": plan["request_id"], "source_sha256": plan["source_sha256"]}.items()):
             return fail("요청과 다른 Android 결과입니다.", result)
+        if extended(plan["request"]) and (
+                plan.get("device") != job["limb"] or plan.get("generation") != transport.get("generation")
+                or value.get("generation") != plan.get("generation")
+                or value.get("plan_sha256") != fingerprint(plan["request"])
+                or value.get("sources") != plan.get("sources")):
+            return fail("CONTROL_PLAN_MISMATCH: 대상·세대·단계 지문을 확인하지 못했습니다.")
         if value.get("driver_status") in {"unknown", "failed"}:
             return fail(value.get("error") or "폰 제어 실패", value, value["driver_status"])
         if state != "succeeded":
@@ -415,13 +650,24 @@ def verify_task(args, context):
         verified = readback(plan["request"], value)
         if not completion_allowed(plan["request"], value, verified):
             return fail("POSTCONDITION_FAILED: 결과 재검증에 실패했습니다.", value, "failed")
+        if extended(plan["request"]):
+            # Only expose work values from the ordered evidence just verified.
+            final = value["steps"][-1]["observation"]
+            summaries = [{k: v for k, v in row.items() if k != "observation"} for row in value["steps"]]
+            for row, summary in zip(value["steps"][:-1], summaries):
+                if row["action"] in SETTINGS:
+                    summary["observation"] = row["observation"]
+            value = {**value, "steps": summaries, **{k: v for k, v in final.items()
+                     if k not in value and k not in {"success", "verified"}}}
         value = {**value, "verified": verified, "condition": condition(action, plan["request"]),
                  "verification_scope": condition(action, plan["request"])["verification_scope"]}
         value = verified_result(value, driver="android_control", implementation=__file__,
-            requested=plan['request'], request_id=plan['request_id'], target=job['limb'],
+            requested=({"action": action, "plan_sha256": plan["plan_sha256"]}
+                       if extended(plan["request"]) else plan["request"]),
+            request_id=plan['request_id'], target=job['limb'],
             scope=value['verification_scope'], transport=transport)
         return {**out, "status": "completed", "verified": verified, "result": value}
-    except (KeyError, TypeError, AttributeError, ValueError):
+    except (KeyError, TypeError, AttributeError, ValueError, RecursionError):
         return fail("준비·접수·관측 근거의 형식이 불완전합니다.")
 
 
@@ -437,6 +683,11 @@ def run(args, context=None):
                        "type_text": "replace focused editable text; empty clears; passwords rejected",
                        "expect": "tap/back: exact package and/or visible text label, all must match",
                        "verification": "tap/back without expect complete with verified:false"},
+                "sequence": {"max_steps": 8, "timeout_seconds": 30, "settings": sorted(SETTINGS),
+                             "ui": ["app_launch", "ui_snapshot", "ui_find", "ui_wait", "tap", "ui_read_list"],
+                             "selectors": ["label", "resource_id", "cls", "editable", "within"],
+                             "tap": "target:{package,selector}, expect:{package,selector|gone}; approved route only",
+                             "reply_prepare": "Phone owner must review and send locally. Query reply_status."},
                 "recovery": "Query the original task; never replay a mutation automatically."}
     if op == "select":
         return select_target(args)

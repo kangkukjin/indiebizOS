@@ -5,6 +5,7 @@
   "PC조회묶음": "pc_read_batch.ibl",
   "Android제어확인": "android_control_check.ibl",
   "Android제어": "android_control.ibl",
+  "Android연속제어": "android_control_sequence.ibl",
   "프로젝트재조사": "프로젝트재조사.yaml",
   "프로젝트재조사확인": "프로젝트재조사확인.yaml",
   "화면검수": "retirement_13.ibl",

@@ -22,5 +22,17 @@
     "returns": "Record",
     "topic": "Android OS 제어",
     "tags": "manual,Android,폰,control,복구"
+  },
+  {
+    "alias": "Android연속제어",
+    "source_file": "android_control_sequence.ibl",
+    "intent": "한 폰에서 검증 가능한 설정 또는 한 앱의 화면 검색·대기·승인된 탭·목록 수집을 1~8단계로 실행하고 실패 시 중단한다.",
+    "nodes": "self,limbs",
+    "category": "phrase",
+    "source": "manual_seed",
+    "difficulty": 2,
+    "returns": "Record",
+    "topic": "Android OS 제어",
+    "tags": "manual,Android,앱,목록,연속제어"
   }
 ]

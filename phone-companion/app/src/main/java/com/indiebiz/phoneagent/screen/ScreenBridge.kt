@@ -162,7 +162,9 @@ class ScreenSession(val id: String, private val ctx: Context) : WebSocketListene
         } catch (_: Exception) { end("input_failed") }
     }
     @Synchronized fun frame(jpeg: ByteArray, width: Int, height: Int) {
-        if (!transmitting) return
+        if (!transmitting || com.indiebiz.phoneagent.ControlReview.reviewing) return
+        val service = com.indiebiz.phoneagent.PhoneAccessibilityService.instance
+        if (service != null && !service.mayShare()) return
         input.width = width; input.height = height
         val ws = socket ?: return
         val queued = ws.queueSize()

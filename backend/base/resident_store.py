@@ -267,7 +267,7 @@ def undelivered(device, exclude=()):
     return out
 
 
-def pending(device, op, settle=0, *, generation=None):
+def pending(device, op, settle=0, *, generation=None, screen_only=False):
     """Id of an unfinished task of this operation on the device, or None.
 
     With settle, a task whose result says the helper is restarting still counts for
@@ -277,7 +277,10 @@ def pending(device, op, settle=0, *, generation=None):
         schema(db)
         for row in db.execute("SELECT id,summary FROM resident_tasks WHERE device=? AND (? IS NULL OR generation=?) AND result IS NULL "
                               "AND state IN ('queued','running') ORDER BY created DESC", (device, generation, generation)):
-            if json.loads(row["summary"]).get("op") == op:
+            summary = json.loads(row["summary"])
+            if screen_only and not (summary.get("screen_context") or {}).get("uses_screen"):
+                continue
+            if summary.get("op") == op:
                 return row["id"]
         if settle:
             row = db.execute("SELECT e.job,e.payload,t.summary FROM resident_events e JOIN resident_tasks t ON t.id=e.job "

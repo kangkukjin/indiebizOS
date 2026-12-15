@@ -39,6 +39,11 @@ internal class ScreenInput {
     private val pointer = PointerStroke()
     fun handle(m: JSONObject) {
         val service = PhoneAccessibilityService.instance ?: error("accessibility")
+        check(service.mayShare() && !com.indiebiz.phoneagent.ControlReview.reviewing) { "protected_ui" }
+        if (m.getString("type") != "reset") {
+            com.indiebiz.phoneagent.ControlReview.takeover()
+            check(com.indiebiz.phoneagent.ControlReview.current == null) { "control_stopping" }
+        }
         when (m.getString("type")) {
             "reset" -> pointer.reset()
             "pointer" -> pointer.pointer(m.getDouble("x"), m.getDouble("y"), m.getInt("buttons"), SystemClock.elapsedRealtime())?.let { stroke ->

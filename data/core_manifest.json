@@ -73,6 +73,7 @@
     ],
     "scripts": [
       "Cloudflare사용량.py",
+      "adot_chat.py",
       "agent_directory.py",
       "ai_era_news.py",
       "ai_tips_delivery.py",
@@ -111,6 +112,7 @@
       "safari_control.py",
       "spreadsheet_followup.py",
       "targeted_code_read.py",
+      "test_adot_chat.py",
       "test_agent_directory.py",
       "test_ai_tips_report.py",
       "test_folder_watch.py",
@@ -147,6 +149,7 @@
     "idioms": [
       "android_control.ibl",
       "android_control_check.ibl",
+      "android_control_sequence.ibl",
       "capability_change.ibl",
       "installed.json",
       "pc_control.ibl",

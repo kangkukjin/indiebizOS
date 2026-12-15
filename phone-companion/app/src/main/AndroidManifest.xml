@@ -70,6 +70,7 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".ControlReviewActivity" android:exported="false" />
         <activity android:name=".FolderReadActivity" android:exported="false" />
 
         <!-- 런처(앱/수동/자율주행) WebView 표면 -->

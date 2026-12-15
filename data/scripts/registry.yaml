@@ -38,7 +38,10 @@ AI에이전트목록:
       - receipt
       - poll
     params:
+      advantage_only: Bool
       authorization: Text
+      cue: Text
+      comparison: Text
       card_url: Text
       caution: Text
       confirmation: Text
@@ -138,14 +141,14 @@ AI에이전트목록:
         op: poll
     version: 1
   created_at: '2026-12-14T07:04:58.033822+00:00'
-  description: 외부 AI 에이전트 업무·전문성·관계·경험 검색과 A2A 0.3 의뢰. search(query,region,fee,relation)
-    → items, detail(id) → card/history/runs. add·edit·refresh·record. preview로 공개/합성
+  description: 외부 AI 연락처 업무·관계·경험 검색과 웹 대화 또는 A2A 0.3 의뢰. search(query,region,fee,relation,advantage_only)
+    → items, detail(id) → card/history/runs. add·edit·refresh·record(선택 cue로 개인 업무 단서 연결). preview로 공개/합성
     무료 요청만 검토하고 명시 승인 후 send. receipt로 재조회. external_ai_agents.md 참조.
   file: agent_directory.py
   interpreter: python
   registered_at: '2026-12-14T07:04:58.033816+00:00'
-  registration_updated_at: '2026-12-14T07:04:58.033823+00:00'
-  timeout: 75
+  registration_updated_at: '2026-12-15T05:11:00+00:00'
+  timeout: 135
 AI팁보고서:
   description: AI팁보고서쓰기의 준비·저장·공유·재개 부품. op:start의 config는 생략 가능한 설정 객체(topic,date,root,share_root,mode:draft|commit,run_id,reader_context).
     기본값은 오늘·최근 다음 주제·운영 폴더·commit. 나머지는 run,data이며 단계는 queries/search/metadata/videos/transcripts/extracted_part/compose/finish.
@@ -2275,6 +2278,40 @@ web_component:
   registered_at: '2026-11-30T00:52:58.778998+00:00'
   registration_updated_at: '2026-12-05T05:30:32.493950+00:00'
   timeout: 60
+이음큐브:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    defaults:
+      op: ask
+    enums:
+      op: [ask, trends]
+    effects: [read_external, write_external]
+    params:
+      op: Text
+      prompt: Text
+      followups: List<Text>
+    required: []
+    result:
+      success: Bool
+      verified: Bool
+      surface: Text
+      items: List<Record>
+    variants:
+    - when: {op: ask}
+      required: [prompt]
+      result: {answer: Text}
+    - when: {op: trends}
+      forbidden: [prompt, followups]
+      effects: [read_external]
+      result: {as_of: Text, observed_at: Text}
+    version: 1
+  created_at: '2026-12-15T05:11:00+00:00'
+  description: '이음큐브의 실시간 트렌드 순위표는 op:trends로 질문 없이 직접 읽는다. 기본 ask는 prompt를 보낸다. 선택 followups는 같은 대화의 후속 질문 목록. 호출마다 새 비로그인 대화. answer는 마지막 답변, items는 턴별 답변. 가이드 eeum_chat.md.'
+  file: eeum_chat.py
+  interpreter: python
+  registered_at: '2026-12-15T05:11:00+00:00'
+  timeout: 135
 인사말붙이기:
   description: '본문 wav의 음량을 정적 게인으로 정렬하고 첫·끝 장에 실음성 인사말을 접합 — args: lecture_id(필수),
     raw_dir(본문 wav 폴더, 기본 강의폴더/narration_raw), out_dir(결과 폴더, 기본 강의폴더/narration),

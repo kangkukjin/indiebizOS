@@ -4,10 +4,12 @@
     {
       "id": "external_ai_agents",
       "name": "외부 AI 에이전트 목록",
-      "description": "업무에 맞는 외부 AI를 찾거나 직접 처리와 의뢰를 비교하고, 명함과 이전 경험을 확인할 때 쓴다.",
+      "description": "업무 단서로 외부 AI 연락처를 찾고 웹 드라이버와 A2A 의뢰 경로, 이전 경험과 중지 여부를 확인할 때 쓴다.",
       "keywords": [
         "외부 AI",
         "AI 에이전트 목록",
+        "AI 연락처",
+        "AI 모델 선택",
         "에이전트 주소록",
         "외부 의뢰",
         "전문 에이전트",
@@ -331,6 +333,31 @@
       "control_brief_section": "빠른 호출",
       "control_callables": [
         "script:에이닷올"
+      ]
+    },
+    {
+      "id": "eeum_chat",
+      "name": "이음큐브 웹 대화 드라이버",
+      "description": "KT 모두의 AI 이음큐브에서 실시간 트렌드 순위표를 직접 읽거나 이어서 질문하고 텍스트 답변을 받는다.",
+      "keywords": [
+        "이음큐브",
+        "이음튜브",
+        "실시간 트렌드",
+        "모두의 AI",
+        "모두의AI",
+        "KT",
+        "다음 AI",
+        "eeumcube",
+        "ai.daum.net"
+      ],
+      "file": "eeum_chat.md",
+      "topic": "브라우저·데스크톱 제어",
+      "control_surfaces": [
+        "site:ai.daum.net"
+      ],
+      "control_brief_section": "빠른 호출",
+      "control_callables": [
+        "script:이음큐브"
       ]
     },
     {

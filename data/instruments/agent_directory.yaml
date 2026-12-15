@@ -28,6 +28,7 @@ modes:
           title: '{name}'
           lines:
             - '{work} · {fee} · {relation}'
+            - '{fit}'
             - '{check} · 이전 시험 {previous} · 새 응답 {replies}/{requests}'
         item_click:
           action: |
@@ -47,6 +48,7 @@ modes:
                     - {k: 주의, v: '{caution}'}
                     - {k: 등록 출처, v: '{source}'}
                     - {k: 연락 경로, v: '{contact}'}
+                    - {k: 웹 드라이버, v: '{driver}'}
                     - {k: 내 판단, v: '{relation} · {note}'}
                     - {k: 최근 경험, v: '{lesson}'}
                 - type: kv
@@ -87,11 +89,21 @@ modes:
                     - {key: purpose, type: text, label: 업무와 자료 범위}
                     - {key: note, type: textarea, label: 결과와 한계}
                     - {key: cost, type: text, label: 실제 비용}
+                    - {key: cue, type: text, label: '개인 단서에 남길 업무명 (선택 · 개인정보 제외)'}
+                    - {key: comparison, type: textarea, label: '같은 일을 직접 처리했을 때와의 차이 · 시간, 비용, 출처, 품질'}
+                    - key: verdict
+                      type: select
+                      label: '이 업무에서 외부 AI를 쓸 이유'
+                      value: 판단 보류
+                      options:
+                        - {value: 판단 보류, label: 판단 보류}
+                        - {value: 이점 없음, label: 이점 없음}
+                        - {value: 이점 확인, label: '이점 확인 (수신한 요청 키 필요)'}
                     - {key: request_key, type: text, label: 요청 키가 있으면 입력}
                   button: 경험 기록
                   action: |
                     #!ibl edition=2
-                    [self:script]{id:"AI에이전트목록",args:{op:"record",id:$item.id,purpose:$purpose,note:$note,cost:$cost,request_key:$request_key}}
+                    [self:script]{id:"AI에이전트목록",args:{op:"record",id:$item.id,purpose:$purpose,note:$note,cost:$cost,request_key:$request_key,cue:$cue,comparison:$comparison,verdict:$verdict}}
             - name: 정보와 관계 수정
               view:
                 - type: form
@@ -143,12 +155,13 @@ modes:
                 - {key: work, label: 업무, type: text}
                 - {key: scope, label: 업무 범위, type: textarea, value: '{scope}'}
                 - {key: source, label: 출처, type: text, value: '{source}'}
+                - {key: fee, label: 확인한 요금, type: text}
                 - {key: card_url, label: 'A2A 명함 주소 (선택)', type: text}
-                - {key: contact, label: '다른 연락 경로 (선택)', type: text}
+                - {key: contact, label: '연락 경로 (예시 script:이음큐브)', type: text}
               button: 후보 등록
               action: &add |
                 #!ibl edition=2
-                $r=[self:script]{id:"AI에이전트목록",args:{op:"add",name:$name,work:$work,scope:$scope,source:$source,card_url:$card_url,contact:$contact}}
+                $r=[self:script]{id:"AI에이전트목록",args:{op:"add",name:$name,work:$work,scope:$scope,fee:$fee,source:$source,card_url:$card_url,contact:$contact}}
                 assert $r.added,"이미 등록된 주소입니다. 내 목록에서 확인하세요."
                 return $r
   - name: 직접 등록

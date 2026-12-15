@@ -1,6 +1,6 @@
 # 에이닷올 웹 대화
 
-SKT 에이닷올에 일반 텍스트 질문을 보내고 답변을 읽을 때 사용한다. 브라우저의 다른 조작은 [browser_action.md](browser_action.md)를 따른다.
+SKT 에이닷올에 일반 텍스트 질문을 보내고 답변을 읽을 때 사용한다. 기존 도구로 충분하면 직접 처리하고 외부 의뢰의 효용은 [AI 연락처](external_ai_agents.md)의 같은 업무 경험에서 확인한다. 브라우저의 다른 조작은 [browser_action.md](browser_action.md)를 따른다.
 
 ## 빠른 호출
 

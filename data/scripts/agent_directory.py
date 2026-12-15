@@ -15,6 +15,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import web_ai_chat
+from adot_chat import SITE as ADOT
+from eeum_chat import SITE as EEUM
+
+# 연락처나 명함에 적힌 경로를 실행하지 않는다. 검토한 웹 채팅 어댑터만 결속한다.
+WEB_SITES = {site.contact: site for site in (ADOT, EEUM)}
 HOME = Path.home() / ".indiebiz" / "agent-directory"
 STATES = ("후보", "신뢰", "중지")
 PROFILE = ("name", "work", "scope", "fee", "region", "source", "caution")
@@ -23,11 +29,11 @@ REQUEST = ("id", "request_key", "text", "purpose", "disclosure")
 PARAMS = {
     "import": ("rows",),
     "add": (*PROFILE, "card_url", "contact"),
-    "search": ("query", "fee", "region", "relation"),
+    "search": ("query", "fee", "region", "relation", "advantage_only"),
     "detail": ("id",),
     "edit": ("id", "revision", *EDITABLE),
     "refresh": ("id",),
-    "record": ("id", "note", "request_key", "verdict", "cost", "purpose"),
+    "record": ("id", "note", "request_key", "verdict", "cost", "purpose", "cue", "comparison"),
     "preview": REQUEST,
     "send": (*REQUEST, "confirmation", "authorization"),
     "poll": ("request_key",),
@@ -160,6 +166,7 @@ def add(db, args):
     contact = field(args, "contact")
     if url:
         url = address(url)
+    require(not (url and contact in WEB_SITES), "웹 드라이버와 A2A 명함은 별도 연락처로 등록하세요.")
     identity = url or contact or profile["source"]
     require(identity, "명함·연락 경로·출처 중 하나가 필요합니다.")
     cur = db.execute("""INSERT INTO agents(identity,card_url,contact,profile,created)
@@ -200,21 +207,34 @@ def describe(db, aid, detail=False):
     a = get_agent(db, aid)
     kind_filter = "" if detail else "AND kind IN ('이전 시험','경험')"
     history = [dict(x) for x in db.execute(
-        f"SELECT stamp,kind,info FROM history WHERE agent=? {kind_filter} ORDER BY seq DESC", (aid,))]
-    fields = "*" if detail else "state,updated"
+        f"SELECT seq,stamp,kind,info FROM history WHERE agent=? {kind_filter} ORDER BY seq DESC", (aid,))]
+    fields = "*" if detail else "state,updated,request_key,version"
     runs = [dict(x) for x in db.execute(
         f"SELECT {fields} FROM requests WHERE agent=? ORDER BY rowid DESC", (aid,))]
     past = [h for h in history if h["kind"] == "이전 시험"]
     reviews = [h for h in history if h["kind"] == "경험"]
+    site = web_site(a)
+    current_version = digest(vars(site) if site else a["card"])
+    received = {r["request_key"] for r in runs
+                if r["state"] == "received" and r["version"] == current_version}
+    comparisons = []
+    for h in reviews:
+        review = json.loads(h["info"])
+        if review.get("cue"):
+            comparisons.append({"seq": h["seq"], "cue": review["cue"], "verdict": review["verdict"],
+                                "comparison": review["comparison"], "stamp": h["stamp"],
+                                "current_receipt": review["request_key"] in received})
+    a["comparisons"] = comparisons
     card = a.pop("card")
-    a.update(previous=len(past), requests=len(runs), reviews=len(reviews),
+    a.update(transport="browser" if site else "a2a" if a["card_url"] else "manual",
+             driver=site.name if site else "", previous=len(past), requests=len(runs), reviews=len(reviews),
              replies=sum(r["state"] == "received" for r in runs),
              last_reply=max((r["updated"] for r in runs if r["state"] == "received"), default=""),
              last_state=runs[0]["state"] if runs else "",
              lesson=json.loads(reviews[0]["info"])["note"] if reviews else "",
              provider=card.get("name", ""), description=card.get("description", ""),
              version=card.get("version", ""), skills=", ".join(s["name"] for s in card.get("skills", [])),
-             check=a["problem"] or ("변경 · 재검토 필요" if a["changed"] else
+             check=f"웹 대화 · {site.name}" if site else a["problem"] or ("변경 · 재검토 필요" if a["changed"] else
                                    ("명함 확인" if card else "명함 미확인")))
     if detail:
         for h in history:
@@ -222,6 +242,9 @@ def describe(db, aid, detail=False):
                 data = json.loads(h["info"])
                 h["summary"] = data.get("note") or data.get("결과", "")
                 h["context"] = data.get("입력") or data.get("purpose", "")
+                if h["kind"] == "경험" and data.get("cue"):
+                    h["context"] = f'{data["cue"]} · {data["verdict"]} · {h["context"]}'
+                    h["summary"] += " / " + data["comparison"]
         a.update(card=card, history=history, runs=runs,
                  items=[h for h in history if h["kind"] in ("이전 시험", "경험")])
     return a
@@ -229,6 +252,9 @@ def describe(db, aid, detail=False):
 
 def search(db, args):
     terms = field(args, "query").casefold().split()
+    advantage_only = args.get("advantage_only", False)
+    require(type(advantage_only) is bool and (not advantage_only or terms),
+            "이점을 확인한 후보를 찾을 때는 비교한 업무명을 query에 적으세요.")
     fee, region, relation = [field(args, k) for k in ("fee", "region", "relation")]
     rows = []
     for row in db.execute("SELECT id FROM agents ORDER BY id"):
@@ -237,12 +263,26 @@ def search(db, args):
             continue
         if (a["relation"] != relation if relation else a["relation"] == "중지"):
             continue
-        text = " ".join(str(a[k]) for k in (*EDITABLE, "skills", "description", "lesson"))
+        text = " ".join(str(a[k]) for k in (*EDITABLE, "contact", "skills", "description", "lesson"))
         if terms:
             old = db.execute("SELECT info FROM history WHERE agent=? AND kind IN ('경험','이전 시험')",
                              (a["id"],))
             text += " " + " ".join(h[0] for h in old)
         if all(t in text.casefold() for t in terms):
+            # 같은 상대의 다른 업무에서 얻은 장점을 옮기지 않는다.
+            if terms:
+                a["comparisons"] = [c for c in a["comparisons"]
+                                    if all(t in (c["cue"] + " " + a["name"]).casefold() for t in terms)]
+            if advantage_only:
+                exact = [c for c in a["comparisons"] if c["cue"].casefold().split() == terms]
+                if (not exact or exact[0]["verdict"] != "이점 확인" or not exact[0]["current_receipt"]
+                        or a["relation"] == "중지" or a["fee"] != "무료" or a["problem"] or a["changed"]):
+                    continue
+                a["comparisons"] = exact
+            latest = {}
+            for c in a["comparisons"]:
+                latest.setdefault(" ".join(c["cue"].casefold().split()), c)
+            a["fit"] = " · ".join(f'{c["cue"]} ({c["verdict"]})' for c in list(latest.values())[:3])
             rows.append(a)
     return {"items": rows, "count": len(rows)}
 
@@ -299,18 +339,52 @@ def receipt(db, key):
     return dict(r)
 
 
-def preview(a, args):
+def web_site(a):
+    return WEB_SITES.get(a["contact"]) if not a["card_url"] else None
+
+
+def check_terms(a):
     require(a["fee"] == "무료" and a["relation"] != "중지" and not a["changed"]
-            and not a["problem"] and a["card"], "명함·무료 조건·관계 상태를 확인하세요.")
+            and not a["problem"], "무료 조건·관계 상태를 확인하세요.")
+
+
+def direct_chat(site, *, readers=None):
+    """단독 호출도 내 연락처에 저장한 중지·요금 변경을 존중한다."""
+    args = json.load(sys.stdin)
+    try:
+        if (HOME / "directory.sqlite3").exists():
+            with closing(open_db(HOME)) as db:
+                row = db.execute("SELECT id FROM agents WHERE identity=?", (site.contact,)).fetchone()
+                if row:
+                    check_terms(get_agent(db, row[0]))
+    except (OSError, sqlite3.Error, ValueError) as exc:
+        print(dump(web_ai_chat.failure(site, "DIRECTORY_CHECK", str(exc), [], False)))
+        return
+    op = args.pop("op", "ask") if readers and isinstance(args, dict) else "ask"
+    if op != "ask" and (not isinstance(op, str) or op not in readers):
+        print(dump(web_ai_chat.failure(site, "INVALID_INPUT", "지원하지 않는 op입니다.", [], False)))
+        return
+    print(dump(web_ai_chat.run(site, args, reader=(readers or {}).get(op))))
+
+
+def preview(a, args):
+    check_terms(a)
     require(args.get("disclosure") in ("합성", "공개"), "공개 또는 합성 자료만 지원합니다.")
-    url = endpoint(a["card_url"], a["card"])
+    site = web_site(a)
+    if site:
+        url = site.home
+        version = digest(vars(site))
+    else:
+        require(a["card"], "확인한 명함 또는 지원하는 웹 드라이버가 필요합니다.")
+        url = endpoint(a["card_url"], a["card"])
+        version = digest(a["card"])
     text = field(args, "text", True)
     require(text == args["text"], "전송문 앞뒤 공백을 제거한 뒤 다시 확인하세요.")
     key = field(args, "request_key", True)
     purpose = field(args, "purpose", True)
     info = dict(id=a["id"], name=a["name"], endpoint=url, request_key=key, text=text,
                 purpose=purpose, disclosure=args["disclosure"], revision=a["revision"],
-                version=digest(a["card"]))
+                version=version)
     return {**info, "confirmation": digest(info)}
 
 
@@ -341,19 +415,27 @@ def parse_reply(reply, rpc_id, task):
     return state, task, text
 
 
-def transmit(db, r, text=None):
-    rpc_id = uuid.uuid4().hex
+def transmit(db, r, text=None, *, site=None):
     task = r["task"]
-    payload = {"jsonrpc": "2.0", "id": rpc_id, "method": "tasks/get", "params": {"id": task}}
-    if not task:
-        payload.update(method="message/send", params={"message": {
-            "kind": "message", "role": "user", "messageId": rpc_id,
-            "parts": [{"kind": "text", "text": text}]}})
     start = time.monotonic()
     problem = ""
     try:
-        reply = exchange(r["endpoint"], payload)
-        state, task, result = parse_reply(reply, rpc_id, task)
+        if site:
+            reply = web_ai_chat.run(site, {"prompt": text})
+            if reply["success"] and reply["verified"]:
+                state, result = "received", reply["answer"]
+            else:
+                state = "unknown" if reply["submission_unknown"] else "failed"
+                result, problem = "", reply["error"]
+        else:
+            rpc_id = uuid.uuid4().hex
+            payload = {"jsonrpc": "2.0", "id": rpc_id, "method": "tasks/get", "params": {"id": task}}
+            if not task:
+                payload.update(method="message/send", params={"message": {
+                    "kind": "message", "role": "user", "messageId": rpc_id,
+                    "parts": [{"kind": "text", "text": text}]}})
+            reply = exchange(r["endpoint"], payload)
+            state, task, result = parse_reply(reply, rpc_id, task)
     except Exception as exc:
         state, result, problem = "unknown", r["result"], str(exc)[:300]
     elapsed = round(time.monotonic() - start, 3)
@@ -363,7 +445,40 @@ def transmit(db, r, text=None):
     return receipt(db, r["request_key"])
 
 
-def dispatch(db, args):
+def record(db, a, args, folder):
+    review = {k: field(args, k, k == "note") for k in PARAMS["record"] if k != "id"}
+    key, cue = review["request_key"], review.pop("cue")
+    comparison = review.pop("comparison")
+    if key:
+        run = receipt(db, key)
+        require(run["agent"] == a["id"], "다른 상대의 요청 키입니다.")
+    if review["verdict"] == "이점 확인":
+        require(cue and comparison, "비교한 업무와 차이가 필요합니다.")
+    if cue or comparison:
+        require(cue and len(cue) <= 80 and cue.isprintable() and comparison,
+                "업무 단서(한 줄 80자 이내)와 자체 처리 대비 차이를 함께 적으세요.")
+        require(review["verdict"] in ("이점 확인", "이점 없음", "판단 보류"), "비교 판정을 선택하세요.")
+        if review["verdict"] == "이점 확인":
+            require(key and run["state"] == "received", "이점 확인에는 수신한 의뢰의 요청 키가 필요합니다.")
+        review.update(cue=cue, comparison=comparison)
+    ref = "review:" + digest([a["id"], review]) if key or cue else None
+    log(db, a["id"], "경험", review, ref)
+    if not cue:
+        return {}
+    # 원장이 정본이다. 색인 장애 시 같은 기록을 다시 제출하면 해당 경험만 재연결한다.
+    row = db.execute("SELECT seq,stamp,info FROM history WHERE origin=? AND agent=?",
+                     (ref, a["id"])).fetchone()
+    db.commit()
+    try:
+        from agent_review_clue import link_review
+        site = web_site(a)
+        return {"clue_saved": link_review(a["id"], row, site.name if site else "외부 AI",
+                                          local_dir=None if folder == HOME else folder)}
+    except Exception:
+        return {"clue_saved": False, "warning": "경험은 저장됐습니다. 같은 record로 단서 연결만 재시도하세요."}
+
+
+def dispatch(db, args, folder):
     op = args["op"]
     require(op in PARAMS, "지원하지 않는 op입니다.")
     extra = set(args) - {"op", *PARAMS[op]}
@@ -395,13 +510,12 @@ def dispatch(db, args):
     if op == "edit":
         edit(db, a, args)
     elif op == "record":
-        if key:
-            require(receipt(db, key)["agent"] == a["id"], "다른 상대의 요청 키입니다.")
-        review = {k: field(args, k, k == "note") for k in PARAMS[op] if k != "id"}
-        log(db, a["id"], "경험", review, "review:" + digest([a["id"], review]) if key else None)
+        linked = record(db, a, args, folder)
+        return {"items": [describe(db, a["id"])], "message": "경험을 저장했습니다.", **linked}
     elif op in ("refresh", "preview", "send"):
         require(a["relation"] != "중지", "사용 중지된 상대입니다.")
         if op == "refresh":
+            require(a["card_url"], "A2A 명함 주소가 없습니다.")
             refresh(db, a)
         else:
             if op == "send" and db.execute("SELECT 1 FROM requests WHERE request_key=?", (key,)).fetchone():
@@ -416,7 +530,9 @@ def dispatch(db, args):
                 return {"items": [info]}
             auth = field(args, "authorization", True)
             require(args.get("confirmation") == info["confirmation"], "전송 전 검토한 내용과 다릅니다.")
-            refresh(db, a)
+            site = web_site(a)
+            if not site:
+                refresh(db, a)
             if get_agent(db, a["id"])["card"] != a["card"]:
                 db.commit()
                 raise ValueError("명함 변경 감지. 새 명함을 재검토하세요.")
@@ -427,15 +543,15 @@ def dispatch(db, args):
                        (key, a["id"], info["confirmation"], stamp, stamp, info["endpoint"],
                         info["purpose"], info["disclosure"], auth, info["version"], digest(info["text"])))
             db.commit()  # No resend after a crash or timeout.
-            return {"items": [transmit(db, receipt(db, key), info["text"])], "replayed": False}
-    if op in ("record", "edit", "refresh"):
+            return {"items": [transmit(db, receipt(db, key), info["text"], site=site)], "replayed": False}
+    if op in ("edit", "refresh"):
         return {"items": [describe(db, a["id"])], "message": "저장했습니다."}
     return describe(db, a["id"], detail=True)
 
 
 def run(args, folder=HOME):
     with closing(open_db(folder)) as db, db:
-        return dispatch(db, args)
+        return dispatch(db, args, folder)
 
 
 if __name__ == "__main__":

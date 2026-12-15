@@ -129,3 +129,89 @@ def test_mismatched_and_failed():
         directory.parse_reply(dict(jsonrpc="2.0", id="bad"), "ok", "")
     assert directory.parse_reply(dict(jsonrpc="2.0", id="ok", error={"code": 42}),
                                  "ok", "")[0] == "rpc_error"
+
+
+def browser_request(call, site=directory.EEUM):
+    a = call("add", name="연결 시험", work="공개 자료", contact=site.contact, fee="무료")["items"][0]
+    assert a["transport"] == "browser" and a["driver"] == site.name
+    args = dict(REQ, id=a["id"])
+    preview = call("preview", **args)["items"][0]
+    assert preview["endpoint"] == site.home
+    return dict(args, confirmation=preview["confirmation"], authorization="합성 시험")
+
+
+@pytest.mark.parametrize("site", [directory.ADOT, directory.EEUM])
+def test_browser_approved_and_stopped(call, site):
+    args = browser_request(call, site)
+    with patch.object(directory.web_ai_chat, "run", return_value={
+            "success": True, "verified": True, "answer": "private reply"}) as run:
+        with pytest.raises(ValueError):
+            call("send", **dict(args, text="바뀐 질문"))
+        assert call("send", **args)["items"][0]["result"] == "private reply"
+        assert call("send", **args)["replayed"]
+        run.assert_called_once_with(site, {"prompt": REQ["text"]})
+        call("edit", id=args["id"], revision=1, relation="중지", note="시험 종료")
+        with pytest.raises(ValueError):
+            call("preview", **dict(REQ, id=args["id"]))
+        assert not call("search", query="연결 시험")["items"]
+
+
+def test_browser_unknown_no_replay_or_untrusted_dispatch(call):
+    args = browser_request(call)
+    error = dict(success=False, submission_unknown=True, error="미확인")
+    with patch.object(directory.web_ai_chat, "run", return_value=error) as run:
+        assert call("send", **args)["items"][0]["state"] == "unknown"
+        assert call("send", **args)["replayed"] and run.call_count == 1
+        row = call("add", name="임의", work="다른 일", contact="script:시험", fee="무료")["items"][0]
+        with pytest.raises(ValueError):
+            call("preview", **dict(REQ, id=row["id"]))
+        with pytest.raises(ValueError):
+            call("record", id=args["id"], request_key=REQ["request_key"], cue="실험",
+                 note="수신 못함", verdict="이점 확인", comparison="실패")
+
+
+def test_comparison_links_private_clue_without_payload(call, tmp_path):
+    import agent_review_clue  # noqa: F401  (boot_paths)
+    from clue_store import ClueStore
+    from principal import OWNER
+    store = ClueStore(tmp_path / "private" / "graph.sqlite3")
+    args = browser_request(call)
+    with patch.object(directory.web_ai_chat, "run", return_value={
+            "success": True, "verified": True, "answer": "hidden response"}):
+        call("send", **args)
+    review = dict(id=args["id"], request_key=REQ["request_key"], note="hidden evaluation",
+                  comparison="hidden baseline", verdict="이점 확인", cue="전문 용어 비교")
+    for _ in range(2):
+        r = call("record", **review)
+        assert r["clue_saved"] and r["items"][0]["reviews"] == 1
+    assert "이점 확인" in call("search", query="전문 용어")["items"][0]["fit"]
+    assert not call("search", query="공개 자료")["items"][0]["comparisons"]
+    assert call("search", query=review["cue"], advantage_only=True)["count"] == 1
+    assert not call("search", query="전문", advantage_only=True)["items"]
+    assert not call("search", query="공개 자료", advantage_only=True)["items"]
+    query = dict(op="search", query=review["cue"])
+    assert not store.call(query, reader="member:elsewhere")["items"]
+    hits = store.call(query, reader=OWNER.key())["items"]
+    assert len(hits) == 1 and "이점 확인" in str(hits)
+    detail = store.call({"op": "read", "id": hits[0]["id"]}, reader=OWNER.key())
+    assert "hidden" not in str(detail) and "synthetic" not in str(detail)
+    assert f'detail id={args["id"]}' in str(detail)
+    with pytest.raises(ValueError):
+        call("record", **dict(review, comparison=""))
+    call("record", **dict(review, verdict="판단 보류", note="반례 발견"))
+    assert call("search", query=review["cue"])["items"][0]["fit"] == "전문 용어 비교 (판단 보류)"
+    assert not call("search", query=review["cue"], advantage_only=True)["items"]
+
+
+def test_direct_chat_respects_stopped_directory(tmp_path, monkeypatch, capsys):
+    import io
+    import sys
+    home = tmp_path / "directory"
+    monkeypatch.setattr(directory, "HOME", home)
+    directory.run(dict(op="add", name="시험", contact=directory.EEUM.contact, work="시험", fee="무료"), home)
+    directory.run(dict(op="edit", id=1, revision=1, relation="중지", note="중지"), home)
+    monkeypatch.setattr(sys, "stdin", io.StringIO('{"prompt":"text"}'))
+    with patch.object(directory.web_ai_chat, "run") as run:
+        directory.direct_chat(directory.EEUM)
+        assert json.loads(capsys.readouterr().out)["error_code"] == "DIRECTORY_CHECK"
+        run.assert_not_called()

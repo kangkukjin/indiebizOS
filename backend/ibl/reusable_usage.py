@@ -10,7 +10,7 @@ def _record(kind, **data):
 
 
 @optional_observation
-def lookup(mode, result, started):
+def lookup(mode, result, started, *, purpose_status=None):
     from execution_turn import current
     from thread_context import get_invocation
     import principal
@@ -24,6 +24,8 @@ def lookup(mode, result, started):
                 for r in rows[:10]]
     event = _record('lookup', mode=mode, ibl_run=run, call_id=invoke.get('call_id'),
                     candidates=selected, count=len(rows), omitted=len(rows) - len(selected),
+                    **({'purpose_status': purpose_status, 'matched_by': [r.get('matched_by') for r in rows[:10]]}
+                       if combined else {}),
                     complete=result.get('complete', True), more_available=result.get('more_available'),
                     success=result.get('success', True),
                     elapsed_ms=round((time.monotonic() - started) * 1000))

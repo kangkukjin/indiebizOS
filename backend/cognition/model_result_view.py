@@ -1261,7 +1261,8 @@ def describe_actions(names, allowed_nodes, edition=None, program=None):
                 continue
             definition = describe(action, allowed)
             if definition.get("error"):
-                answer.append({"action": name, **definition})
+                from reusable_search import inspection_hint
+                answer.append({"action": name, **inspection_hint(node, allowed), **definition})
                 continue
             from reusable_usage import described
             described(name, definition, bool(program))
@@ -1273,7 +1274,9 @@ def describe_actions(names, allowed_nodes, edition=None, program=None):
             continue
         spec = nodes.get(node, {}).get("actions", {}).get(action)
         if not isinstance(spec, dict) or (allowed is not None and node not in allowed) or not self_can_run(node, action, spec):
-            answer.append({"action": name, "error": "사용 가능한 액션이 아닙니다"})
+            from reusable_search import inspection_hint
+            hint = inspection_hint(node, allowed) if node == "script" else {}
+            answer.append({"action": name, "error": "사용 가능한 액션이 아닙니다", **hint})
         else:
             from ibl_v2_adapters import load_registry
             if runtime_registry is None:

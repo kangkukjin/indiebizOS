@@ -2,7 +2,7 @@
 import json
 from time import monotonic
 
-from reusable_catalog import explicit_matches
+from reusable_purpose import Purpose
 
 
 def _reader():
@@ -25,6 +25,18 @@ def _reader():
     return id(turn), allowed
 
 
+def inspection_hint(kind, allowed):
+    """실패한 describe에만 제안한다. 사용자 입력을 코드로 만들거나 등록 여부를 노출하지 않는다."""
+    if (allowed is not None and 'self' not in allowed) or _reader() is None:
+        return {}
+    hint = ('이름이 불확실하면 [self:workflow]{op:"search",query:"목적과 필요한 결과"}로 '
+            '후보를 찾고 inspect로 계약을 확인하세요.')
+    if kind == 'script':
+        hint = ('등록 스크립트는 [self:script]의 op:"list"와 id로 확인하세요. '
+                'id에는 script: 뒤의 이름만 씁니다. ' + hint)
+    return {'hint': hint}
+
+
 def _summary(contract):
     """검증할 수 있는 최상위 조건만 전달한다. 전체 계약이나 본문을 검색 카드에 복제하지 않는다."""
     if not isinstance(contract, dict):
@@ -45,7 +57,7 @@ def _summary(contract):
     return short
 
 
-def _scripts(query, limit):
+def _scripts(purpose, limit):
     from common.pkg_utils import load_singleton
     from ibl_registry import load_nodes_installed
     from tool_loader import load_tool_handler
@@ -59,7 +71,10 @@ def _scripts(query, limit):
     rows = [{'id': 'script:' + name, 'name': name, 'description': entry.get('description') or ''}
             for name, entry in entries.items() if not entry.get('phone_app')]
     visible = []
-    for row, _ in explicit_matches(query, rows):
+    if purpose.model is not None:
+        rows = [r for r in rows if ops._script_path(entries[r['name']]).is_file()
+                and ops._entry_item(r['name'], entries[r['name']], {})['runnable']]
+    for row, _ in purpose.matches(rows):
         name = row['name']
         entry = entries[name]
         if not ops._script_path(entry).is_file():
@@ -73,7 +88,7 @@ def _scripts(query, limit):
     return visible
 
 
-def _functions(query, allowed, limit):
+def _functions(purpose, allowed, limit):
     import function_store
     from ibl_registry import code_is_own
     from ibl_v2_store import describe_in_view
@@ -86,19 +101,26 @@ def _functions(query, allowed, limit):
     rows = [{'id': 'fn:' + name, 'name': name, 'revision': row['revision'],
              'description': row.get('description') or ''} for name, row in definitions.items()]
     visible = []
-    # 계약 확인 비용은 질의에 맞는 후보에만 든다. 허용 검사 전에는 한도를 적용하지 않는다.
-    matches = explicit_matches(query, rows)
+
+    def eligible(row):
+        source = sources[row['name']]
+        deps = words(source, sources)
+        return ((allowed is None or all(key.partition(':')[0] in allowed for key in deps))
+                and code_is_own(source) and not unavailable(deps))
+
+    # 의미 비교 전에 의존 어휘까지 거른다. 컴파일 검사는 후보에 한정하고 통과한 뒤에만 센다.
+    if purpose.model is not None:
+        from vocabulary_state import inventory_scope
+        with inventory_scope(pinned=True):
+            rows = [row for row in rows if eligible(row)]
+    matches = purpose.matches(rows)
     if not matches:
         return []
     with function_store.using(view):
         inspect = describe_in_view(allowed)
         for row, _ in matches:
             name = row['name']
-            source = sources[name]
-            deps = words(source, sources)
-            if allowed is not None and any(key.partition(':')[0] not in allowed for key in deps):
-                continue
-            if not code_is_own(source) or unavailable(deps):
+            if not eligible(row):
                 continue
             definition = inspect(name)
             if not definition.get('error'):
@@ -163,13 +185,16 @@ def search(params):
             or set(params) - {'op', 'query', 'limit', '_depth', '_wf_stack'}):
         return {'success': False, 'error': 'search에는 비어 있지 않은 query와 선택적 정수 limit(1~10)만 씁니다.'}
     started = monotonic()
+    purpose = Purpose(query)
     rows, errors = [], 0
     try:
-        rows.extend(_scripts(query, limit))
+        rows.extend(_scripts(purpose, limit))
     except Exception:
         errors += 1
+    if reader != _reader():
+        return denied
     try:
-        rows.extend(_functions(query, reader[1], limit))
+        rows.extend(_functions(purpose, reader[1], limit))
     except Exception:
         errors += 1
     if reader != _reader():
@@ -177,7 +202,7 @@ def search(params):
     if errors == 2:
         out = {'success': False, 'complete': False, 'error': '부품 원장을 조회하지 못했습니다.'}
     else:
-        out = _bounded(explicit_matches(query, rows), limit, not errors)
+        out = _bounded(purpose.matches(rows, merge=True), limit, not errors)
     from reusable_usage import lookup
-    lookup('combined', out, started)
+    lookup('combined', out, started, purpose_status=purpose.status)
     return out

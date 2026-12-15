@@ -16,6 +16,10 @@ return $r.items >> [table:select]{columns:["kind","name","description","inspect"
 ```
 
 `query`는 필수다. `limit`은 1~10 사이 정수이고 기본은 3이다. `count`는 반환 행 수다.
+이름을 모르면 “항목별로 합산해서 상위 그룹 구하기”처럼 대상과 필요한 결과를 짧게 적는다.
+이름 일치가 우선이다. 띄어 쓴 두 어절 이상의 목적은 준비된 로컬 인코더가 있으면 설명과 의미도 비교한다.
+`matched_by:semantic`은 의미로만 찾은 후보, `terms`는 어절 근거가 있는 후보다. 후보라는 사실만으로
+입출력·부작용이 맞는다고 가정하지 않는다. 의미 비교를 쓸 수 없어도 이름과 어절로 조회할 수 있다.
 `more_available`은 한도 밖의 후보가 더 있음을, `complete:false`는 일부 원장을 조회하지 못했음을 뜻한다.
 `description_omitted`가 켜지면 설명을 생략한 행이다. `inspect`가 가리키는 계약과 부작용을 확인한다.
 `fn`은 `describe`로 확인한 뒤 원래 이름으로 호출한다. `script`는 [등록 목록](script.md)의 `id`에 행의

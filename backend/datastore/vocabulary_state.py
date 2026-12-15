@@ -71,13 +71,26 @@ def inventory(root: Path = None) -> dict:
     """두 보관 폴더가 보유 정본. 내용은 import하지 않고 정의만 읽는다."""
     root = Path(root or get_base_path())
     from edition_parts import part_directories, parts_directory
+    import runtime_utils
     held = _scope.get()
-    scope_key = (str(root), str(parts_directory(root))) if held is not None else None
+    parts_root = parts_directory(root)
+    scope_key = (str(root), str(parts_root))
+    # 실행 세대의 설치 파일만 불변이다. 원본 편집(source_parts)·다른 몸의 경로는
+    # 매번 파일 변경을 검사한다. 활성 선택은 이 캐시와 별도로 read_state가 읽는다.
+    sealed = (runtime_utils.in_generation() and root == runtime_utils.get_base_path()
+              and parts_root != root / "data" / "parts")
     if held is not None:
         seen = held.get(scope_key)
         if seen and (held.get(_PINNED) or time.monotonic() - seen[0] < _SCOPE_WINDOW_S):
             return seen[1]
     with LOCK:
+        # 같은 세대여도 라이브 앱이 동명의 부품을 가릴 수 있어 유효 부품 목록은 대조한다.
+        parts = tuple(part_directories(root))
+        cached = _inventory_cache.get(scope_key)
+        if sealed and cached and cached[2] == parts:
+            if held is not None:
+                held[scope_key] = (time.monotonic(), cached[1])
+            return cached[1]
         paths = []
         base = _location_root(root, "installed")
         for kind in ("tools", "extensions"):
@@ -89,12 +102,11 @@ def inventory(root: Path = None) -> dict:
                              and ((p / "tool.json").is_file()
                                   or (p / "ibl_actions.yaml").is_file() or (p / "handler.py").is_file()
                                   or (p / "manifest.json").is_file()))
-        paths.extend((p, "part") for p in part_directories(root))
+        paths.extend((p, "part") for p in parts)
         stamps = tuple((str(p), tuple((name, (p / name).stat().st_mtime_ns,
                                       (p / name).stat().st_size)
                                      for name in ("tool.json", "ibl_actions.yaml", "manifest.json")
                                      if (p / name).is_file())) for p, _ in paths)
-        cached = _inventory_cache.get(str(root))
         if cached and cached[0] == stamps:
             if held is not None:
                 held[scope_key] = (time.monotonic(), cached[1])
@@ -125,7 +137,7 @@ def inventory(root: Path = None) -> dict:
                             raise ValueError(f"어휘 이름 충돌: {key}")
                         actions[key] = pid
         result = {"packages": packages, "tools": tools, "actions": actions}
-        _inventory_cache[str(root)] = (stamps, result)
+        _inventory_cache[scope_key] = (stamps, result, parts)
         if held is not None:
             held[scope_key] = (time.monotonic(), result)
         return result

@@ -142,3 +142,37 @@ def test_utf8_definitions_and_activation_ignore_windows_locale(box, monkeypatch,
             assert inv["tools"][value] == "base"
         else:
             assert inv["actions"]["sense:" + value] == "base"
+
+
+def test_frozen_package_metadata_reuses_only_one_generation(box, monkeypatch):
+    from edition_parts import source_parts
+
+    scans = []
+    location = state._location_root
+    monkeypatch.setattr(state, "_location_root", lambda r, k: scans.append(k) or location(r, k))
+    first = box / "v1"
+    second = box / "v2"
+    for generation, name in ((first, "one"), (second, "two")):
+        path = generation / "_code_data/packages/installed/tools" / name
+        path.mkdir(parents=True)
+        (path / "tool.json").write_text(json.dumps({"tools": [{"name": name}]}))
+    (first / "_code_data/parts/extra").mkdir(parents=True)
+    monkeypatch.setenv("INDIEBIZ_CODE_ROOT", str(first))
+    for _ in range(3):
+        assert set(state.inventory()["packages"]) == {"one", "extra"}
+    assert scans == ["installed"]
+    # 라이브 앱의 우선권과 편집 중인 원본은 봉인 세대와 별개다.
+    (box / "data/instruments").mkdir()
+    (box / "data/instruments/extra.yaml").write_text("{}")
+    assert set(state.inventory()["packages"]) == {"one"}
+    with source_parts():
+        assert "asleep" in state.inventory()["packages"]
+        (box / "data/parts/added").mkdir()
+        assert "added" in state.inventory()["packages"]
+    assert set(state.inventory()["packages"]) == {"one"}
+    monkeypatch.setenv("INDIEBIZ_CODE_ROOT", str(second))
+    assert set(state.inventory()["packages"]) == {"two"}
+    scans.clear()
+    state.invalidate_inventory()
+    assert set(state.inventory()["packages"]) == {"two"}
+    assert scans == ["installed"]

@@ -6,23 +6,14 @@ from reusable_purpose import Purpose
 
 
 def _reader():
-    import principal
-    import execution_turn
-    import thread_context
-    from clue_experience import current_origin
+    from reusable_lessons import direct_scope
 
-    turn = execution_turn.current()
-    if (not turn or turn.agent != 'system_ai' or not principal.is_owner()
-            or turn.context.get('task_origin') != 'user' or turn.context.get('surface')
-            or thread_context.get_current_surface() or not current_origin()):
+    reader = direct_scope()
+    if not reader or reader[2] != 'system_ai':
         return None
-    current = thread_context.get_allowed_nodes()
-    initial = turn.context.get('allowed_nodes')
-    limits = [frozenset(nodes) for nodes in (initial, current) if nodes is not None]
-    allowed = frozenset.intersection(*limits) if limits else None
-    if allowed is not None and 'self' not in allowed:
+    if reader[1] is not None and 'self' not in reader[1]:
         return None
-    return id(turn), allowed
+    return reader[:2]
 
 
 def inspection_hint(kind, allowed):
@@ -113,6 +104,8 @@ def _functions(purpose, allowed, limit):
         from vocabulary_state import inventory_scope
         with inventory_scope(pinned=True):
             rows = [row for row in rows if eligible(row)]
+        from reusable_lessons import add_examples
+        add_examples(rows, sources)
     matches = purpose.matches(rows)
     if not matches:
         return []

@@ -1312,6 +1312,14 @@ def describe_actions(names, allowed_nodes, edition=None, program=None):
     # 여러 계약의 명시 조회도 원문 페이지와 같은 전송 계약을 쓴다.
     # 여전히 큰 묶음은 파일 경로 대신 기존 read_result로 각 계약을 선택한다.
     chars = len(json.dumps(result, ensure_ascii=False))
+    if not program and runtime_registry is not None and chars < MAX_LIMIT:
+        from reusable_lessons import related
+        cards = related(known, allowed, runtime_registry)
+        if cards:
+            extended = {**result, 'related_idioms': cards}
+            size = len(json.dumps(extended, ensure_ascii=False))
+            if size <= MAX_LIMIT:
+                result, chars = extended, size
     if chars <= MAX_LIMIT:
         result['_display'] = {'max_chars': chars}
     else:

@@ -9,6 +9,8 @@ import weakref
 from reusable_catalog import explicit_matches
 
 MIN_SCORE = 0.54
+# 예문은 구체적인 소재만 같아도 높은 점수를 받는다. 용도 설명보다 엄격하게 제한한다.
+MIN_EXAMPLE_SCORE = 0.80
 MAX_ROWS = 512
 WAIT_SECONDS = 3.0
 _slot = threading.Lock()
@@ -71,6 +73,10 @@ class Purpose:
             return
         descriptions = {r['id']: r['name'][:80] + ' ' + r['description'][:115] for r in rows
                         if isinstance(r.get('description'), str) and r['description'].strip()}
+        # 용도와 실제 요청 예문을 따로 비교한다. 둘을 이어 붙여 기존 용도의 적중을 희석하지 않는다.
+        for row in rows:
+            if row.get('example_intent') and row['id'] in descriptions:
+                descriptions[(row['id'], 'example')] = row['example_intent'][:115]
         if not descriptions:
             return
         if self.remaining <= 0 or not _slot.acquire(blocking=False):
@@ -97,7 +103,12 @@ class Purpose:
             return
         try:
             self.question, scores = future.result(timeout=self.remaining)
-            self.scores.update(scores)
+            for key, score in scores.items():
+                if isinstance(key, tuple):
+                    if score < MIN_EXAMPLE_SCORE:
+                        continue
+                    key = key[0]
+                self.scores[key] = max(self.scores.get(key, score), score)
             if self.status == 'ready':
                 self.status = 'ok'
         except TimeoutError:

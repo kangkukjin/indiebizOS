@@ -20,6 +20,7 @@
   },
   {
     "intent": "이번 호에서 이미 읽은 URL을 빼고 새 후보만 남겨줘.",
+    "discovery": {"function": "미처리만고르기", "actions": ["table:join", "table:dedup"]},
     "ibl_code": "#!ibl edition=2\n[fn:미처리만고르기]{후보:[{url:\"https://a.example/1\",title:\"A\"},{url:\"https://b.example/2\",title:\"B\"}],키:\"url\",처리됨:[{url:\"https://b.example/2\"}]}",
     "edition": 2,
     "alias": "",
@@ -56,6 +57,7 @@
   },
   {
     "intent": "검색 결과에서 같은 URL 중복을 빼고 앞 5개만 보여줘.",
+    "discovery": {"function": "중복빼고추리기", "actions": ["table:dedup", "table:take"]},
     "ibl_code": "#!ibl edition=2\n[fn:중복빼고추리기]{목록:[{url:\"u1\",t:1},{url:\"u1\",t:2},{url:\"u2\",t:3}],키:\"url\",개수:5}",
     "edition": 2,
     "alias": "",
@@ -92,6 +94,7 @@
   },
   {
     "intent": "매출 목록을 지역별로 묶어 합계가 큰 상위 3곳만 보여줘.",
+    "discovery": {"function": "묶어순위내기", "actions": ["table:groupby", "table:sort"]},
     "ibl_code": "#!ibl edition=2\n[fn:묶어순위내기]{목록:[{지역:\"서울\",매출:3},{지역:\"부산\",매출:5},{지역:\"서울\",매출:4}],묶음:\"지역\",값열:\"매출\",개수:3}",
     "edition": 2,
     "alias": "",

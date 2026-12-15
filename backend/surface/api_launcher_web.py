@@ -14,6 +14,7 @@ import re
 import json
 import uuid
 import sqlite3
+import threading
 import launcher_sessions
 from restart_protocol import atomic_json
 import hashlib
@@ -170,6 +171,7 @@ IBL_NODES_PATH = str(get_vocabulary_path())
 # (하부구조=어휘 / 상부구조=앱 의 깨끗한 이음매 — docs/APP_AS_MANIFEST_DESIGN.md)
 INSTRUMENTS_DIR = str(get_base_path() / "data/instruments")
 _instruments_cache = {"mtime": None, "payload": None}
+_instruments_lock = threading.Lock()
 
 
 def _repo_base() -> str:
@@ -891,15 +893,9 @@ def set_config(update: ConfigModel):
     save_config(config)
     return {"success": True}
 
-@router.get("/instruments")
-async def get_instruments(include_sleeping_apps: bool = False):
-    """앱 표면 계기 매니페스트 — ibl_nodes.yaml app: 블록에서 파생 (mtime 캐시).
-
-    표면은 이걸 해석만 한다 (선언형). 새 IBL 액션에 app: 블록만 달면 자동 등장.
-    원격 인증: api.py:remote_access_guard가 외부 요청에 launcher 세션을 요구
-    (화이트리스트 아님 — 데이터 엔드포인트라 로그인 후 접근이 맞음).
-    """
-    try:
+def _cached_instruments(include_sleeping_apps: bool):
+    # 작업 스레드끼리 첫 계산을 중복하거나 다른 모드의 결과를 섞지 않는다.
+    with _instruments_lock:
         # 캐시 키 = 파일 mtime + 어휘 활성 원장 판본 — 묶음을 깨우거나 잠재우면 홈 그리드도 따라 바뀐다.
         try:
             from vocabulary_state import revision as _vocab_revision
@@ -911,7 +907,20 @@ async def get_instruments(include_sleeping_apps: bool = False):
             _instruments_cache["payload"] = (_derive_instruments(include_sleeping_apps=True)
                                               if include_sleeping_apps else _derive_instruments())
             _instruments_cache["mtime"] = mtime
-        payload = _instruments_cache["payload"]
+        return _instruments_cache["payload"]
+
+
+@router.get("/instruments")
+async def get_instruments(include_sleeping_apps: bool = False):
+    """앱 표면 계기 매니페스트 — ibl_nodes.yaml app: 블록에서 파생 (mtime 캐시).
+
+    표면은 이걸 해석만 한다 (선언형). 새 IBL 액션에 app: 블록만 달면 자동 등장.
+    원격 인증: api.py:remote_access_guard가 외부 요청에 launcher 세션을 요구
+    (화이트리스트 아님 — 데이터 엔드포인트라 로그인 후 접근이 맞음).
+    """
+    try:
+        import anyio
+        payload = await anyio.to_thread.run_sync(_cached_instruments, include_sleeping_apps)
         # 보고 있는 주체(② 권한 연결 2026-10-05) — 표면의 $principal(읽기 전용 표시·분기). 캐시 밖에서 요청마다 붙인다(주체는 요청마다 다르다).
         try:
             import principal as _principal

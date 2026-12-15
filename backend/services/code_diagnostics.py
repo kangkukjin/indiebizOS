@@ -159,7 +159,9 @@ class Feedback:
                 value = future.result(timeout=max(0, deadline - time.monotonic()))
             except TimeoutError:
                 value = {'path': path, 'status': 'pending', 'document_hash': version}
-            if future.done():
+            else:
+                # 제한 시각 직후 끝난 future도 결과를 읽기 전에는 회수하지 않는다.
+                # 다음 전달에서 같은 작업의 실제 결과를 읽고 나서만 재시도를 판단한다.
                 with self.lock:
                     if self.jobs.get(path, (None,))[0] is not future:
                         continue

@@ -97,3 +97,41 @@ def test_non_server_caller_finishes_existing_catalog_update(monkeypatch, tmp_pat
     outcome = {'updated': ['existing'], 'conflicts': []}
     monkeypatch.setattr(function_install, 'install', lambda base: outcome)
     assert boot_common._start_function_install('[test]', defer_updates=False) == outcome
+
+
+def test_contract_check_scans_once_and_refreshes_next_time(monkeypatch, tmp_path):
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / 'scripts'))
+    from iblbuild_v2 import validate_v2_contracts
+    import ibl_param_vocab
+
+    scans = []
+    location = vs._location_root
+    monkeypatch.setattr(vs, '_location_root', lambda r, k: scans.append(k) or location(r, k))
+    monkeypatch.setattr(vs, '_SCOPE_WINDOW_S', 0.0)
+
+    def outside(*args):
+        vs.inventory(tmp_path)
+        return {'unknown'}
+
+    monkeypatch.setattr(ibl_param_vocab, 'vocab_outside_allowed', outside)
+    actions = {k: {'callable_contract': {'params': {}}} for k in ('first', 'second')}
+    for n in (1, 2):
+        issues = validate_v2_contracts({'nodes': {'sense': {'actions': actions}}})
+        assert sum('unknown' in issue for issue in issues) == 2
+        assert scans.count('installed') == n
+
+
+def test_path_effects_parse_each_package_once_not_each_action(monkeypatch, tmp_path):
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / 'scripts'))
+    import iblbuild_user_path_effects as gate
+
+    scans = []
+    monkeypatch.setattr(gate, 'build_tool_index', lambda root: {'tool': (tmp_path,)})
+    monkeypatch.setattr(gate, '_modules', lambda path: scans.append(path) or {})
+    actions = {name: {'router': 'handler', 'tool': 'tool'} for name in ('one', 'two')}
+    for request in (1, 2):
+        issues, unknown = gate.validate_user_path_effects({'nodes': {'sense': {'actions': actions}}}, tmp_path)
+        assert not issues and unknown == ['[sense:one]', '[sense:two]']
+        assert scans == [tmp_path] * request

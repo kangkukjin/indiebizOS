@@ -111,6 +111,35 @@ def test_deadline_failure_and_superseded_result_do_not_certify_success(active, t
         auto.close()
 
 
+def test_timeout_race_delivers_finished_result_without_restarting(tmp_path):
+    """result()가 시간 초과를 알린 직후 완료돼도 다음 전달에서 회수한다."""
+    from concurrent.futures import Future
+
+    class LateResult(Future):
+        def result(self, timeout=None):
+            if not self.done():
+                self.set_result({'path': str(path), 'document_hash': version,
+                                 'status': 'received', 'items': [{'message': 'late'}]})
+                raise TimeoutError()
+            return super().result(timeout)
+
+    path = tmp_path / 'late.py'
+    path.write_text('x: int = "bad"')
+    version = revision(path)
+    auto = Feedback()
+    try:
+        auto.mark(path)
+        key = str(path)
+        auto.jobs[key] = (LateResult(), auto.pending.pop(key))
+        assert auto.flush(wait=0)[0]['status'] == 'pending'
+        assert not auto.pending and auto.retries[key] == 0
+        row, = auto.flush(wait=0)
+        assert row['status'] == 'received' and row['items'] == [{'message': 'late'}]
+        assert not auto.jobs and auto.flush(wait=0) == []
+    finally:
+        auto.close()
+
+
 def test_scope_and_unsupported_files_do_not_start_servers(active, tmp_path):
     from code_analysis_scope import bind
     root = tmp_path / 'copy'; root.mkdir()

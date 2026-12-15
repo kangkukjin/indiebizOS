@@ -4,8 +4,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 import boot_paths  # noqa: E402,F401
 from ibl_v2_adapters import validate_contract
+from vocabulary_state import inventory_scope
 
 
+# 한 카탈로그를 검사할 때 액션마다 같은 설치 파일들을 다시 stat하지 않는다.
+@inventory_scope(pinned=True)
 def validate_v2_contracts(data):
     issues = []
     for name, node in (data.get("nodes") or {}).items():

@@ -68,7 +68,18 @@ def test_command_response_includes_diagnostics_without_explicit_lsp_call(tmp_pat
         result = request(bridge.channel.config, {'op': 'command',
             'command': "printf 'answer: int = \"bad\"\\n' > a.py"})
         assert result['success'] and result['exit_code'] == 0
-        assert result['code_diagnostics'][0]['items'], result
-        assert result['code_diagnostics'][0]['automatic'] is True
+        from code_diagnostics import revision
+        version = revision(root / 'a.py')
+        # 한 전달의 제한은 4초다. 늦은 결과도 분석 호출이나 재편집 없이
+        # 다음 명령 응답에 실려야 한다. 재시도 횟수는 유한하게 둔다.
+        for delivery in range(4):
+            row, = result['code_diagnostics']
+            assert row['automatic'] is True and row['document_hash'] == version, row
+            if row['status'] != 'pending' or delivery == 3:
+                break
+            result = request(bridge.channel.config, {'op': 'command', 'command': ':'})
+            assert result['success'] and result['exit_code'] == 0
+        assert row['status'] == 'received' and row['items'], row
+        assert row['document_version'] == row['diagnostic_version']
     finally:
         bridge.close()

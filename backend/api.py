@@ -179,6 +179,11 @@ async def lifespan(app: FastAPI):
     boot_status.record("import", True,
                        detail=f"모듈 임포트 {_boot_time.monotonic() - _PROC_T0:.1f}s")
 
+    # /ping은 모든 include_router 뒤에 등록된다. 공개 역방향 경로 조회로
+    # FastAPI의 지연 경로·인자 구성을 수신 전에 마친다. 핸들러는 실행하지 않는다.
+    app.url_path_for("ping")
+    boot_status.record("routes", True)
+
     # 번들 런타임 PATH 설정 (내장 Python의 Scripts/site-packages를 PATH/sys.path에 등록)
     # → subprocess에서 yt-dlp 등 pip CLI 도구를 찾을 수 있고, import도 정상 동작
     from runtime_utils import setup_bundled_runtime_paths

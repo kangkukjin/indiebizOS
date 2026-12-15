@@ -410,7 +410,10 @@ def validate_user_path_effects(data: dict, root: Path) -> tuple[list[str], list[
                 continue
             tool = cfg["tool"]
             pkg_dir = tool_index[tool][0]
-            pkg = packages.setdefault(pkg_dir, _Package(_modules(pkg_dir)))
+            # setdefault의 기본값은 적중해도 평가된다. 같은 묶음의 파싱은 검사당 한 번만.
+            if pkg_dir not in packages:
+                packages[pkg_dir] = _Package(_modules(pkg_dir))
+            pkg = packages[pkg_dir]
             ops = list((ops_block(cfg).get("values") or {}) or [None])
             for op in ops:
                 starts = _starts(pkg, tool, op)

@@ -58,3 +58,36 @@ def test_pdf_upload_size_boundary(tmp_path, monkeypatch):
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__]))
+
+
+def test_instruments_offloads_and_serializes_cache_misses(monkeypatch):
+    import asyncio
+    import threading
+    import api_launcher_web as api
+    import vocabulary_state as vs
+
+    revision = 1
+    seen = []
+    loop_thread = threading.get_ident()
+
+    def derive(include_sleeping_apps=False):
+        assert threading.get_ident() != loop_thread
+        seen.append(include_sleeping_apps)
+        return {'instruments': [{'id': 'all' if include_sleeping_apps else 'active'}]}
+
+    monkeypatch.setattr(vs, 'revision', lambda: revision)
+    monkeypatch.setattr(api, '_instruments_mtime', lambda: 1)
+    monkeypatch.setattr(api, '_derive_instruments', derive)
+    monkeypatch.setattr(api, '_instruments_cache', {'mtime': None, 'payload': None})
+
+    async def fetch():
+        return await asyncio.gather(api.get_instruments(), api.get_instruments())
+
+    first, second = asyncio.run(fetch())
+    assert seen == [False]
+    assert first['instruments'][0]['id'] == second['instruments'][0]['id'] == 'active'
+    assert 'principal' not in api._instruments_cache['payload']['instruments'][0]
+    revision += 1
+    asyncio.run(api.get_instruments())
+    assert asyncio.run(api.get_instruments(True))['instruments'][0]['id'] == 'all'
+    assert seen == [False, False, True]

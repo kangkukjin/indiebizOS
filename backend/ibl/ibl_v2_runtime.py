@@ -244,7 +244,7 @@ class Runtime(ExpressionEvaluator):
             except Returned as returned:
                 return returned.binding
 
-    def eval(self, node, env, piped=None, *, control=()):
+    def eval(self, node, env, piped=None, *, control=(), fallback=None):
         if node is None:
             return Binding(UNIT)
         # Every evaluated child contributes on all three exits: value, return,
@@ -263,7 +263,7 @@ class Runtime(ExpressionEvaluator):
         try:
             self.check()
             try:
-                result = self._eval(node, env, piped)
+                result = self._eval(node, env, piped, fallback)
             except Exception as exc:
                 if isinstance(exc, Fault):
                     raise
@@ -291,7 +291,7 @@ class Runtime(ExpressionEvaluator):
             if previous is not None:
                 previous.update(roots)
 
-    def _eval(self, node, env, piped):
+    def _eval(self, node, env, piped, fallback):
         d, kind = node.data, node.kind
         sub = lambda n: self.eval(n, env)
         unspecified = self.plan.unspecified
@@ -362,22 +362,8 @@ class Runtime(ExpressionEvaluator):
         if kind == "pipe":
             return self.eval(d["right"], env, sub(d["left"]))
         if kind == "fallback":
-            try:
-                return sub(d["left"])
-            except Fault as exc:
-                if not exc.catchable:
-                    raise
-                # 왼쪽이 낱말 호출 하나이고 바로 그 호출이 부분 값을 싣고 실패했으면 대체값 대신 받은 값을 돌려준다
-                # (2026-12-06 언어 개정 — ibl.md '폴백'). 안쪽에서 올라온 부분 값은 왼쪽 식의 타입이 아니라
-                # 돌려주지 않는다. 불완전 표지(tool_failure)는 그대로 근거에 남는다.
-                kept = getattr(exc, "kept_partial", None)
-                kept = kept if kept is not None and kept[0] == id(d["left"]) else None
-                eid = self.event(node, "recovered", exc.evidence, error=projection(exc.view(self.plan.source)),
-                                 **({"partial_kept": True, **kept[2]} if kept else {}))
-                if kept:
-                    return Binding(kept[1], frozenset({eid}))
-                result = sub(d["right"])
-                return result.with_roots(result.evidence | {eid})
+            from ibl_v2_fallback import evaluate
+            return evaluate(self, node, env)
         if kind == "parallel":
             nodes = list(parallel_branches(node))
             from ibl_v2_access import admit
@@ -391,7 +377,8 @@ class Runtime(ExpressionEvaluator):
                 return self.each(node, env, args, piped)
             if d["node"] == "fn" and "symbol" in d:
                 from common.expression_ops import CallableRef
-                return self.apply_component(node, Binding(CallableRef('fn', d['action'], d['symbol'])), args, piped)
+                fn = Binding(CallableRef('fn', d['action'], d['symbol']))
+                return self.apply_component(node, fn, args, piped, fallback=fallback)
             return self.invoke(node, args, piped)
         if kind == "if":
             condition = sub(d["value"])
@@ -468,7 +455,7 @@ class Runtime(ExpressionEvaluator):
             return Binding(UNIT, frozenset(parents))
         raise Fault("IR", f"지원하지 않는 구문: {kind}", node, kind="protocol")
 
-    def apply_component(self, node, fn, args, piped=None):
+    def apply_component(self, node, fn, args, piped=None, *, fallback=None):
         from common.expression_ops import CallableRef, callable_identity
         target = fn.value
         if isinstance(target, Builtin) and not isinstance(args, Binding):
@@ -494,7 +481,7 @@ class Runtime(ExpressionEvaluator):
                 if target.symbol:
                     if target.symbol not in self.plan.functions:
                         raise Fault('DEFINITION_CHANGED', '함수 참조가 현재 계획에 없습니다.', node, kind='protocol')
-                    result = self.call_function(virtual, args, piped)
+                    result = self.call_function(virtual, args, piped, fallback=fallback)
                 else:
                     if key not in self.plan.registry:
                         raise Fault('DEFINITION_CHANGED', '어휘 참조가 현재 사전에 없습니다.', node, kind='protocol')
@@ -535,7 +522,7 @@ class Runtime(ExpressionEvaluator):
         finally:
             self.local.depth = depth
 
-    def call_function(self, node, args, piped=None):
+    def call_function(self, node, args, piped=None, *, fallback=None):
         d = node.data
         definition = self.plan.functions[d["symbol"]]
         params = definition.data["params"]
@@ -554,6 +541,10 @@ class Runtime(ExpressionEvaluator):
             runtime_annotations(self, definition, local)
         from ibl_function_control import prepare
         operation = prepare(self, node, definition, local)
+        if fallback is not None:
+            from functools import partial
+            from ibl_v2_fallback import project_read
+            operation = partial(project_read, self, fallback, definition, local, operation)
         entry = next((e for e in self.plan.dependencies.get('source_map', [])[1:]
                       if e['start'] <= definition.start < e['end']), {})
         function_ref = entry.get('function_ref')
@@ -1037,6 +1028,7 @@ class Runtime(ExpressionEvaluator):
                     kept = _unpack(pack(exc.partial))
                     guard(kept, contract["result"], f"{key} 반환")
                     rows = kept.get("items") if isinstance(kept, dict) else kept
+                    exc.partial_read = read_only and not stateful
                     exc.kept_partial = (id(node), kept, {"partial_rows": len(rows)} if isinstance(rows, list) else {})
                 except Exception:
                     pass

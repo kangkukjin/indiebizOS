@@ -378,6 +378,7 @@
     "ibl/ibl_v2_entry",
     "ibl/ibl_v2_exits",
     "ibl/ibl_v2_expr",
+    "ibl/ibl_v2_fallback",
     "ibl/ibl_v2_ir",
     "ibl/ibl_v2_learning",
     "ibl/ibl_v2_narrow",
@@ -659,8 +660,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 648,
-    "engine": 622,
+    "total": 649,
+    "engine": 623,
     "blocklist": 26
   }
 }

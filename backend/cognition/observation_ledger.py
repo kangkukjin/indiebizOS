@@ -144,6 +144,8 @@ def call_rows(result, code=""):
             if cover is not None:
                 row["covered"] = {"by": "??" if str(cover.get("node_id", "")).startswith("fallback:") else "catch",
                                   "kept": cover.get("partial_kept") is True}
+                if "projected_rows" in cover:
+                    row["covered"]["projected_rows"] = cover["projected_rows"]
         elif "value" in receipt:
             value = _unpacked(receipt["value"])
             row["rows"], row["counts"] = _rows(value), _counts(value)
@@ -200,12 +202,19 @@ def turn_calls(store, limit=400, upto=None):
     return out
 
 
+def _projection_note(row):
+    count = f"{row['rows']}행" if row["rows"] is not None else "부분 행"
+    return f" ?? 왼쪽 함수가 받은 {count}을 가공해 {row['covered']['projected_rows']}행을 반환했다. 원천은 불완전하다."
+
+
 def _call_line(row, later):
     """낱말 호출 한 줄. later = 이 호출 뒤에 온 낱말 호출들(같은 조회를 다시 불렀는지 본다)."""
     if row["failed"]:
         line = f"- {row['text']}: 실패({row.get('code', '')}" + (f" — {row['message']}" if row.get("message") else "") + ")."
         cover = row["covered"]
-        if cover and cover["kept"]:
+        if cover and "projected_rows" in cover:
+            line += _projection_note(row)
+        elif cover and cover["kept"]:
             line += f" 프로그램의 {cover['by']} 가 받은 {row['rows']}행을 그대로 넘겼다(부분)."
         elif cover and cover["by"] == "catch" and row["rows"]:
             # catch 블록이 실패에 실린 부분 값($error.partial)을 넘겼는지는 실행 기록에 없다 — 버렸다고 적지 않는다.
@@ -370,7 +379,9 @@ def incomplete_sources(result, limit=8):
         item = {"action": row["action"], **({"targets": row["targets"]} if row["targets"] else {}),
                 "code": row.get("code", "")}
         cover = row["covered"]
-        if cover and cover["kept"]:
+        if cover and "projected_rows" in cover:
+            item["fallback"] = _projection_note(row).strip()
+        elif cover and cover["kept"]:
             item["fallback"] = f"{cover['by']} 가 받은 {row['rows']}행을 그대로 넘겼다. 값은 부분 결과다."
         elif cover and cover["by"] == "catch" and row["rows"]:
             # 에피소드 7284(12-06): 읽기 관용구의 catch 는 `$error.partial` 을 그대로 넘기는데 "받았던 7행은 버려졌다"가

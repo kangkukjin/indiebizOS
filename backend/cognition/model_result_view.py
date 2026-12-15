@@ -1069,6 +1069,11 @@ def _sources_first(out, result):
     if not failed:
         return out
     note = {"failed_or_partial_calls": failed, **({"omitted": omitted} if omitted else {})}
+    continuation = out.get("continuation") or {}
+    if (out.get("success") and continuation.get("read_calls") and continuation.get("reuse_args")
+            and continuation.get("state_change_possible") is False):
+        note["retry_hint"] = ("누락을 보충할 때 이전 시점의 성공한 읽기를 유지해도 되면 "
+                              "재시도 요청에 continuation.reuse_args를 합치세요. 실패한 호출은 재사용되지 않습니다.")
     head = {k: out[k] for k in ("success", "error") if k in out}   # 실패한 실행은 error·recover 가 먼저다
     return {**head, "incomplete_sources": note, **{k: v for k, v in out.items() if k not in head}}
 

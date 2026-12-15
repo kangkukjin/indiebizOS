@@ -129,6 +129,34 @@ def test_known_function_and_table_operation_need_no_lookup(tmp_path, monkeypatch
     assert result['success'] and result['value'] == [{'값': 14}]
 
 
+def test_workflow_guide_search_then_compose(tmp_path, monkeypatch, installed_functions):
+    import re
+    from pathlib import Path
+    import function_library
+    from system_tools_ibl import _execute_ibl_unified_impl
+
+    data = Path(__file__).resolve().parents[1] / 'data'
+    seeds = json.loads((data / 'idioms/legacy_port_seeds.json').read_text(encoding='utf-8'))
+    seed = next(s for s in seeds if s.get('alias') == '묶어순위내기')
+    function_library.register(seed['alias'], seed['ibl_code'], seed['intent'], edition=2)
+    monkeypatch.setattr(search, '_scripts', lambda *args: [])
+    monkeypatch.setattr('tree_recall.ready_model', lambda: None)
+    guide = (data / 'guides/workflow.md').read_text(encoding='utf-8')
+    section = guide.split('### 낯선 단계만 찾아 조합하기', 1)[1].split('## 저장', 1)[0]
+    lookup, compose = re.findall(r'```ibl\n(.*?)\n```', section, re.S)
+    rows = [{'지역': k, '매출': v} for k, v in [('가', 2), ('나', 7), ('다', 4), ('가', 8), ('라', 3)]]
+    with direct():
+        found = handle_request(dict(code=lookup, edition=2), str(tmp_path), 'system_ai')
+        card = found['value']['items'][0]
+        assert card['id'] == 'fn:묶어순위내기' and card['matched_by'] == 'terms'
+        info = json.loads(_execute_ibl_unified_impl(card['inspect'], str(tmp_path), 'system_ai'))
+        params = info['actions'][0]['definition']['callable_contract']['params']
+        assert set(params) == {'목록', '묶음', '값열', '개수'}
+        result = handle_request(dict(code=compose, edition=2, inputs={'rows': rows}), str(tmp_path), 'system_ai')
+        assert result['success'] and result['value'] == [
+            {'지역': '가', '합계': 10}, {'지역': '나', '합계': 7}, {'지역': '다', '합계': 4}]
+
+
 def test_end_to_end_selection_and_telemetry(tmp_path, monkeypatch, installed_functions):
     import function_library
     function_library.register("온도변환시험", '#!ibl edition=2\n[def:온도변환시험]($n){return $n*2}', '온도 시험', edition=2)

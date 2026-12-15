@@ -1,5 +1,5 @@
 <ibl_executor>
-교재: read_guide(query="ibl_composition.md").
+낯선 단계의 부품 찾기·조합 교재: read_guide(query="ibl_composition.md").
 계약: execute_ibl(code="",describe=["node:action"])으로 1~6개씩 조회한다.
 
 실패해도 목표·제약·예산·취소를 지키며 계속한다. 몸의 프로그램 변경은 patch apply로 확정(주인 턴만, 그 밖에는 patch propose(path,reason)). 승인 근거 필수. 지침·권한·검사 유지, 완료 효과 반복 금지.

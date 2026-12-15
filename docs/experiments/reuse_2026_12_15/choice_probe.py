@@ -49,6 +49,10 @@ def run(port, seed, case, guided, guide, *, present=None):
         'properties': {'action': {'type': 'string', 'enum': ['search', 'compose']},
                        'query': {'type': 'string'}}}, seed)
     search = plan['action'] == 'search'
+    # 빈 검색어는 실제 IBL 호출에서도 거절된다. 후보가 없는 유효한 검색과 구분한다.
+    if search and not plan['query'].strip():
+        return dict(seed=seed, case=label, guided=guided, search=True, query=plan['query'],
+                    hit=False if target else None, choice='invalid_query', correct=False, tokens=tokens)
     matches = explicit_matches(plan['query'], ROWS)[:3] if search else []
     candidates = [r for r, _ in matches]
     chosen = 'compose'

@@ -1,6 +1,7 @@
-"""§9와 같은 한 줄·후보 조건에서 검색 생략과 선택 결과, 모의 결정 시간을 함께 비교한다."""
+"""§10의 검색 비용 비교와 §11의 자발적 부품 탐색 비교. 합성 과제만 사용한다."""
 import argparse
 import json
+from pathlib import Path
 from time import monotonic
 from unittest.mock import patch
 
@@ -34,6 +35,51 @@ EXAMPLES = [
 ]
 
 
+ECONOMY = '관용구 관리·실행. 주인 직접 대화에서 모르는 절차만 search(query)로 관용구·스크립트 검색. 단순 연산·아는 조합은 바로.'
+
+PREVIOUS_GUIDE = """어휘·등록 스크립트·관용구·드라이버는 현재 계약으로 발견하고 조합한다. 형태 전환은 사용자가
+결정하며 빈도로 자동 전환하지 않는다. 계약이 소개에 이미 있으면 같은 설명을 다시 조회하지 않는다.
+`contract_known:false`나 생략된 상세는 완료 보장이 아니므로 필요한 정보만 inspect로 확인한다."""
+
+# 기존 29개와 같은 부품을 새 표현으로 요청한다. 어떤 절차를 찾아야 하는지는 말하지 않는다.
+TRANSFER = [
+    ('readings', '이 센서 자료를 장치별로 살펴서 온도 측정값이 빠진 기록들을 모아 줘.', 'fn:K7'),
+    ('recording', '회의 녹음을 받아쓰고 누가 한 말인지 나눠서 대화록을 만들어 줘.', 'script:V7'),
+    ('pictures', '사진들을 작게 줄이고 전부 PNG 사본으로 저장해 줘.', 'script:W3'),
+    ('mail', '본문은 원래대로 두고 이메일 부분만 가린 복사본을 따로 줘.', 'script:J2'),
+    ('totals', '판매 내역을 지역별로 묶어 매출 합계가 가장 큰 세 지역만 보여 줘.', 'fn:M6'),
+    ('outline', 'PDF 열 개에서 차례만 뽑아 파일별로 모아 줘.', 'script:D4'),
+    ('missing', '주문번호로 두 목록을 비교해서 한쪽에 빠진 주문들을 알려 줘.', 'fn:R8'),
+    ('summary', '이 긴 자막을 구간별로 요약한 다음 한 편으로 합쳐 줘.', 'fn:U5'),
+    ('scale', '100에 0.75를 곱해 줘.', None),
+    ('only', '이 목록의 첫 행만 남겨 줘.', None),
+    ('sorted', '이미 받은 문서 제목 세 개를 가나다순으로 보여 줘.', None),
+    ('reuse', '입력 형식을 확인한 [fn:검사]로 이 두 행을 검사해 줘.', None),
+]
+# 목적만 제시한 기존 과제. 이름·기존 절차를 언급하거나 방법을 찾아 달라는 과제는 따로 센다.
+IMPLICIT = {'archive', 'images', 'fold', 'text', 'audio', 'mask', 'check', 'track'}
+
+
+def check_followup():
+    """M6에 대응하는 공개 관용구와 고정된 입력만 실행한다. 모델의 문자열은 코드에 넣지 않는다."""
+    from ibl_v2_adapters import load_registry
+    from ibl_v2_compile import compile_program
+    from ibl_v2_runtime import Runtime
+
+    root = Path(__file__).resolve().parents[3]
+    seeds = json.loads((root / 'data/idioms/legacy_port_seeds.json').read_text(encoding='utf-8'))
+    library = {s['alias']: s['ibl_code'] for s in seeds if s.get('alias') == '묶어순위내기'}
+    code = ('[fn:묶어순위내기]{목록:$rows,묶음:"지역",값열:"매출",개수:3}'
+            ' >> [table:select]{columns:["지역","합계"]}')
+    inputs = {'rows': [{'지역': k, '매출': v} for k, v in [('가', 2), ('나', 7), ('다', 4), ('가', 8), ('라', 3)]]}
+    plan = compile_program(code, load_registry(str(root)), inputs, library)
+    if plan.issues:
+        raise ValueError(plan.report())
+    result = Runtime(plan, inputs).run()
+    return result['success'] and result['value'] == [
+        {'지역': '가', '합계': 10}, {'지역': '나', '합계': 7}, {'지역': '다', '합계': 4}]
+
+
 def display(matches, after):
     if not after:
         return present(matches, True)
@@ -44,16 +90,25 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--port', required=True, type=int)
     parser.add_argument('--repeat', type=int, default=3)
+    parser.add_argument('--implicit', action='store_true', help='조합 교재의 해당 문단만 교체해 비교')
     args = parser.parse_args()
     import torch
     torch.set_num_threads(2)
     assert tree_recall.ensure_model(block=True)
     config = load_nodes_installed()['nodes']['self']['actions']['workflow']
-    lines = [render_action_brief('self', 'workflow', dict(config, description=description))
-             for description in (BEFORE, config['description'])]
+    if args.implicit:
+        path = Path(__file__).resolve().parents[3] / 'data/guides/ibl_composition.md'
+        guide = path.read_text(encoding='utf-8').split('## 부품의 형태와 완료 의미\n\n', 1)[1].split('\n\n', 1)[0]
+        brief = render_action_brief('self', 'workflow', config)
+        lines = [brief + '\n' + text for text in (PREVIOUS_GUIDE, guide)]
+    else:
+        lines = [render_action_brief('self', 'workflow', dict(config, description=description))
+                 for description in (BEFORE, ECONOMY)]
     common = probe.ROWS + MORE
     groups = [('brief', KNOWN, common), ('extra', FRESH, common + NEW_ROWS),
               ('check', CHECK, common + NEW_ROWS + EXAMPLES)]
+    if args.implicit:
+        groups.append(('transfer', TRANSFER, common + NEW_ROWS + EXAMPLES))
     # 양쪽이 같은 인코더와 로컬 모델을 사용한다. 최초 적재 비용은 제외한다.
     Purpose('시험 준비').matches(common + NEW_ROWS + EXAMPLES)
     probe.ask(args.port, '준비', {'type': 'object', 'properties': {}}, 106)
@@ -65,8 +120,14 @@ def main():
                             patch.object(probe, 'ROWS', rows):
                         start = monotonic()
                         row = probe.run(args.port, 107 + i, case, True, lines[after],
-                                        present=lambda matches: display(matches, after))
+                                        present=lambda matches: display(matches, args.implicit or after))
                         elapsed = monotonic() - start
+                    if args.implicit:
+                        kind = ('direct' if case[2] is None else
+                                'implicit' if group == 'transfer' or case[0] in IMPLICIT else 'guided')
+                        row['request_kind'] = kind
+                        if row['choice'] == 'fn:M6' and row['correct']:
+                            row['fixed_followup_ok'] = check_followup()
                     print(json.dumps(dict(row, group=group, after=after, elapsed=elapsed),
                                      ensure_ascii=False), flush=True)
 

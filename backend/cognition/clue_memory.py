@@ -62,8 +62,11 @@ def lookup(payload):
     if current_origin() != origin:
         return unavailable
     from episode_logger import record_trajectory_event
-    record_trajectory_event("clue.lookup", {"op": payload["op"], "status": answer["status"],
-                                            "hits": len(answer["items"])})
+    metrics = {"op": payload["op"], "status": answer["status"], "hits": len(answer["items"])}
+    if payload["op"] == "search":
+        metrics.update(semantic_status=answer.get("semantic_status"), complete=answer.get("complete"),
+                       truncated=answer.get("truncated"))
+    record_trajectory_event("clue.lookup", metrics)
     return answer
 
 
@@ -76,9 +79,18 @@ def bind(ai, execute):
     base = getattr(binding.runner, "_ai_base", None)
     if (not base or ai is base or getattr(base, "_provider", None) is provider
             or getattr(provider, "no_tools", False) or not getattr(provider, "tools", None)
-            or getattr(binding.runner, "ai", None) is not ai or not current_origin()
-            or not store().path.is_file()):
+            or getattr(binding.runner, "ai", None) is not ai):
         return execute
+    origin = current_origin()
+    if not origin:
+        return execute
+    graph = store()
+    if not graph.path.is_file():
+        return execute
+    try:
+        graph.semantic.prepare(graph, origin.creator)
+    except Exception:
+        pass  # 색인 준비가 실패해도 글자 검색과 상세 조회는 열어 둔다.
     if not any(tool.get("name") == "clue_memory" for tool in provider.tools):
         provider.tools = [*provider.tools, schema()]
 

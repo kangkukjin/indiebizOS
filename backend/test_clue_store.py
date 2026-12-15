@@ -217,3 +217,15 @@ def test_two_premises_from_one_node_keep_both_keys_without_duplicate_cards(graph
     items = graph.call(dict(op="search", query="시험 결론"))["items"]
     assert [r["id"] for r in items] == [saved["id"], first["id"]]
     assert {e["event_key"] for e in items[0]["evidence"]} == {"report1", "report2"}
+
+
+def test_long_context_needs_more_than_two_short_background_words(graph):
+    for i, text in enumerate(("사용 조건", "실패 조건", "경험 제품", "제품 사용")):
+        save(graph, f"noise-{i}", dict(title="개발 도구", source="report", text=text))
+    query = "프라이팬 구매 제품 추천 코팅 인덕션 가스레인지 크기 예산 사용 경험 실패 조건"
+    assert not graph.call(dict(op="search", query=query))["items"]
+    useful = save(graph, "useful", dict(title="프라이팬", source="report", text="열원 선택"))
+    exact = save(graph, "exact", dict(title=query, source="report", text="별도 조건"))
+    found = graph.call(dict(op="search", query=query))["items"]
+    assert [item["id"] for item in found] == [exact["id"], useful["id"]]
+    assert graph.call(dict(op="search", query="사용 조건"))["items"]

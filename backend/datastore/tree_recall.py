@@ -146,8 +146,10 @@ def ensure_model(block: bool = False) -> bool:
     return _model_state == "ready"
 
 
-def ready_model():
-    """이미 준비된 인코더만 공유한다. 적재·다운로드를 시작하지 않는다."""
+def ready_model(*, wait_loading=False):
+    """적재를 새로 시작하지 않는다. 백그라운드 준비만 이미 시작된 적재를 기다릴 수 있다."""
+    if wait_loading and _model_state == "loading":
+        ensure_model(block=True)
     return _model if _model_state == "ready" else None
 
 

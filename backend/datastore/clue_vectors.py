@@ -4,6 +4,7 @@ from concurrent.futures import Future, TimeoutError
 import hashlib
 import json
 import threading
+import time
 import weakref
 
 from clue_events import CLAIMS, effective
@@ -12,6 +13,9 @@ from clue_index import ACTIVE, RANK_LIMIT
 CACHE_BYTES = 64 * 1024 * 1024
 MAX_EVENTS = 16384
 WAIT_SECONDS = 0.150
+BATCH_EVENTS = 64
+BACKGROUND_EVENTS = 4 * BATCH_EVENTS
+MAX_PREPARATIONS = 4
 TEXT_VERSION = 1
 # 개발 묶음으로 점검한 후보 하한. 근거 채택 여부를 판정하는 점수가 아니다.
 MIN_SCORE = 0.42
@@ -111,6 +115,8 @@ class VectorSearch:
         self._size = 0
         self._model = None
         self._busy = False
+        self._warming = False
+        self._preparing = set()
         self._invalid = set()
         with _guard:
             _instances.add(self)
@@ -122,22 +128,67 @@ class VectorSearch:
                     self._discard(key)
             self._invalid.clear()
 
+    def _finish(self):
+        with _guard:
+            self._busy = self._warming = False
+            self._purge()
+        self._slot.release()
+
+    def prepare(self, store, reader):
+        """인증된 턴의 독자만 미리 색인한다. 질문·결과를 만들지 않고 같은 요청은 합친다."""
+        key = (str(store.path.resolve()), reader)
+        with _guard:
+            if key in self._preparing or len(self._preparing) >= MAX_PREPARATIONS:
+                return
+            self._preparing.add(key)
+
+        def run():
+            try:
+                if self.prepared is _prepared:
+                    from tree_recall import ready_model
+                    model = ready_model(wait_loading=True)
+                else:
+                    model = self.prepared()
+                if model is None or not self._slot.acquire(timeout=5):
+                    return
+                try:
+                    with _guard:
+                        self._busy = self._warming = True
+                    self._rank(store, reader, None, "", model, threading.Event())
+                finally:
+                    self._finish()
+            except Exception:
+                # 원장 교체 등 준비 실패 시 실제 조회에서 현재 상태를 다시 판정한다.
+                return
+            finally:
+                with _guard:
+                    self._preparing.discard(key)
+
+        worker = threading.Thread(target=run, daemon=True, name="clue-vector-prepare")
+        try:
+            worker.start()
+        except Exception:
+            with _guard:
+                self._preparing.discard(key)
+            raise
+        return worker
+
     def lookup(self, store, reader, query, exclude=""):
         model = self.prepared()
         if model is None:
             return (), "unsupported"
+        deadline = time.monotonic() + WAIT_SECONDS
         if not self._slot.acquire(blocking=False):
-            return (), "budget"
+            with _guard:
+                warming = self._warming
+            if not warming:
+                return (), "budget"
+            if not self._slot.acquire(timeout=max(0, deadline - time.monotonic())):
+                return (), "indexing"
         with _guard:
             self._busy = True
         future = Future()
         expired = threading.Event()
-
-        def finish():
-            with _guard:
-                self._busy = False
-                self._purge()
-            self._slot.release()
 
         def run():
             try:
@@ -145,16 +196,16 @@ class VectorSearch:
             except Exception:
                 answer = (), "failed"
             finally:
-                finish()
+                self._finish()
             future.set_result(answer)
 
         try:
             threading.Thread(target=run, daemon=True, name="clue-vector-search").start()
         except Exception:
-            finish()
+            self._finish()
             raise
         try:
-            return future.result(timeout=WAIT_SECONDS)
+            return future.result(timeout=max(0, deadline - time.monotonic()))
         except TimeoutError:
             expired.set()
             return (), "indexing"
@@ -181,9 +232,12 @@ class VectorSearch:
                 self._discard(key)
         missing = [r for r in records if (partition, r) not in self._cache]
         status = "ok"
-        # 한정된 배치만 준비한다. 같은 판본은 다음 호출부터 재사용한다.
-        for start in range(0, len(missing), 64):
-            batch = missing[start:start+64]
+        # 화면 대기가 끝나도 다음 검색이 또 한 묶음씩 기다리지 않게 한다.
+        # 백그라운드에서 한 원장이 모델을 독점하지 않도록 작업량을 제한한다.
+        for start in range(0, len(missing), BATCH_EVENTS):
+            if start >= BACKGROUND_EVENTS and (query is None or expired.is_set()):
+                return (), "indexing"
+            batch = missing[start:start + BATCH_EVENTS]
             entries = _snapshot(store, reader, missing=batch)
             pieces, offsets = [], {}
             for record, entry in entries.items():
@@ -211,8 +265,8 @@ class VectorSearch:
                         self._discard(next(iter(self._cache)))
                     self._cache[partition, record] = vecs
                     self._size += vecs.nbytes
-            if expired.is_set():
-                return (), "indexing"
+        if query is None or expired.is_set():
+            return (), "indexing" if expired.is_set() else status
         if not records:
             return (), "ok"
         q = model.encode([query], normalize_embeddings=True, show_progress_bar=False)[0]

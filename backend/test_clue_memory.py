@@ -119,6 +119,7 @@ def test_clue_mcp_records_only_live_turn_lookups_after_context_loss(tmp_path, mo
     app = FastAPI()
     app.include_router(router)
     task = "clue-mcp-test"
+    monkeypatch.setattr("tree_recall.ready_model", lambda **kw: None)
     monkeypatch.setattr(mcp_server, "_http_identity", lambda _: ("owner", "", task, ""))
 
     with TestClient(app) as client:
@@ -148,8 +149,13 @@ def test_clue_mcp_records_only_live_turn_lookups_after_context_loss(tmp_path, mo
     with closing(journal._get_db()) as db:
         rows = db.execute("SELECT * FROM trajectory_event WHERE kind='clue.lookup' ORDER BY event_seq").fetchall()
     assert [json.loads(r["data"]) for r in rows] == [
-        {"op": op, "status": "ok", "hits": count}
-        for op, count in [("search", 1), ("read", 1), ("expand", 0), ("search", 0), ("read", 1)]
+        {"op": "search", "status": "ok", "hits": 1, "semantic_status": "off",
+         "complete": True, "truncated": False},
+        {"op": "read", "status": "ok", "hits": 1},
+        {"op": "expand", "status": "ok", "hits": 0},
+        {"op": "search", "status": "ok", "hits": 0, "semantic_status": "unsupported",
+         "complete": False, "truncated": False},
+        {"op": "read", "status": "ok", "hits": 1},
     ]
     assert {(r["episode_id"], r["task_id"], r["run_id"]) for r in rows} == {(718, task, trace.run_id)}
 
@@ -238,7 +244,8 @@ def test_recall_policy_does_not_inject_candidates_and_logs_counts_only(tmp_path,
     from ai_agent import AIAgent
     monkeypatch.setattr(runtime_utils, "get_base_path", lambda: tmp_path)
     monkeypatch.setattr(runtime_utils, "in_test_process", lambda: False)
-    events, prompts = [], []
+    events, prompts, prepares = [], [], []
+    monkeypatch.setattr("clue_vectors.shared.prepare", lambda graph, reader: prepares.append(reader))
     monkeypatch.setattr(episode_logger, "record_trajectory_event",
                         lambda kind, data: events.append((kind, data)))
 
@@ -252,13 +259,15 @@ def test_recall_policy_does_not_inject_candidates_and_logs_counts_only(tmp_path,
         ai._provider.process_message = respond
         ai.role = "execution"
         list(AIAgent.process_message_stream(ai, "간단한 질문"))
-        assert prompts[-1] == "간단한 질문"
+        assert prompts[-1] == "간단한 질문" and prepares == []
         clue_experience.store().learn("docs", dict(title="위키", text="private-canary", source="trial"),
                                      origin=clue_experience.current_origin(), verified={"trial"})
         list(AIAgent.process_message_stream(ai, "사내 위키를 평가해줘"))
         assert clue_memory.RECALL_GUIDE in prompts[-1] and "private-canary" not in prompts[-1]
         clue_memory.lookup(dict(op="search", query="위키"))
-        assert ("clue.lookup", {"op": "search", "status": "ok", "hits": 1}) in events
+        assert prepares == [principal.OWNER.key()]
+        assert ("clue.lookup", {"op": "search", "status": "ok", "hits": 1, "semantic_status": "off",
+                                "complete": True, "truncated": False}) in events
         assert "위키" not in str(events)
 
 

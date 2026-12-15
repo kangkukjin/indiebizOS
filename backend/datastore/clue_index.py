@@ -157,6 +157,11 @@ def _lexical(db, query, exclude):
             if not (exact or identified):
                 if len(groups) >= 4 and len(support) < 2 and not named:
                     continue
+                # 긴 질문의 배경어 두 개만으로 본문 전체를 추천하지 않는다.
+                # 제목·찾는 말의 긴 이름과 독립적인 의미 후보는 보존한다.
+                if (len(groups) >= 8 and len(support) < 3 and not named
+                        and not any(len(w) >= 3 and w in found for w in support)):
+                    continue
                 if len(groups) >= 2 and not support and not (found & words):
                     continue
             score = (not exact, not identified, not (identified and e.get("basis") == "synthesis"),

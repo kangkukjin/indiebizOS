@@ -298,3 +298,21 @@ def test_pending_episode_delta_searches_retained_vectors_under_current_ids(TR, m
     assert result["ids"] == ["old"]
     # 유사도는 벡터가 남아 있는 현재 항목에만, 하한과 무관하게 실린다.
     assert set(result["similarities"]) == {"old"} and result["similarities"]["old"] >= 0.9
+
+
+def test_waiting_for_ready_model_never_starts_idle_encoder(monkeypatch):
+    import tree_recall as tree
+    model = object()
+    calls = []
+
+    def finish(block):
+        calls.append(block)
+        tree._model_state = "ready"
+
+    monkeypatch.setattr(tree, "ensure_model", finish)
+    monkeypatch.setattr(tree, "_model", model)
+    monkeypatch.setattr(tree, "_model_state", "idle")
+    assert tree.ready_model(wait_loading=True) is None and not calls
+    tree._model_state = "loading"
+    assert tree.ready_model() is None and not calls
+    assert tree.ready_model(wait_loading=True) is model and calls == [True]

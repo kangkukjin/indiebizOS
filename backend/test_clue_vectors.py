@@ -160,3 +160,82 @@ def test_automatic_exact_fast_path_and_enforced_cache_purge(memory):
                               expected_revision=row["revision"], entry=dict(kind="retire", reason="폐기")),
                          origin=OWNER, verified=set())
     assert retired["saved"] and not graph.semantic._cache
+
+
+def test_turn_prepares_multiple_batches_without_query_and_keeps_readers_separate(memory):
+    graph, model = memory
+    with graph.transaction(write=True) as db:
+        for i in range(67):
+            graph._learn(db, f"entry-{i}", dict(title=str(i), text="소포", source="src"), OWNER, {"src"})
+    graph.learn_reading([dict(title="비공개", source="src", basis="reported",
+                              text="소포", scope="private")], [],
+                        origin=OWNER, verified={"src"}, private=True)
+    worker = graph.semantic.prepare(graph, "other")
+    worker.join(3)
+    assert not worker.is_alive()
+    assert [len(batch) for batch in model.batches] == [64, 3]
+    assert not any("비공개" in text for batch in model.batches for text in batch)
+    assert graph.call(QUERY, reader="other")["semantic_status"] == "ok"
+    assert model.batches[2:] == [[QUERY["query"]]]
+    graph.semantic.prepare(graph, "other").join(3)
+    assert len(model.batches) == 3
+    graph.semantic.prepare(graph, OWNER.creator).join(3)
+    assert any("비공개" in text for batch in model.batches for text in batch)
+    graph.semantic.prepare(graph, "other").join(3)
+    assert not graph.semantic._preparing
+
+
+def test_prepare_coalesces_and_timeout_preserves_lexical_fallback(memory, monkeypatch):
+    graph, model = memory
+    row = learn(graph, "배송 지연")
+    entered, release = threading.Event(), threading.Event()
+    original = model.encode
+
+    def slow(strings, **kw):
+        entered.set()
+        assert release.wait(3)
+        return original(strings, **kw)
+
+    model.encode = slow
+    monkeypatch.setattr(clue_vectors, "WAIT_SECONDS", .01)
+    worker = graph.semantic.prepare(graph, "other")
+    try:
+        assert entered.wait(1)
+        assert graph.semantic.prepare(graph, "other") is None
+        reply = graph.call(QUERY, reader="other")
+        assert reply["semantic_status"] == "indexing" and not reply["complete"]
+        assert reply["items"][0]["id"] == row["id"]
+        graph.call(dict(op="append", id=row["id"], key="retire", expected_revision=row["revision"],
+                        entry=dict(kind="retire", reason="폐기")), origin=OWNER, verified=set())
+    finally:
+        release.set()
+        worker.join(3)
+    assert not graph.semantic._cache and not graph.semantic._preparing
+    assert not graph.call(QUERY, reader="other")["items"]
+
+
+def test_expired_query_finishes_more_than_one_batch_without_encoding_query(memory, monkeypatch):
+    graph, model = memory
+    monkeypatch.setattr(clue_vectors, "BATCH_EVENTS", 2)
+    monkeypatch.setattr(clue_vectors, "BACKGROUND_EVENTS", 4)
+    for i in range(5):
+        learn(graph, str(i))
+    original = model.encode
+    release = threading.Event()
+
+    def slow(strings, **kw):
+        assert release.wait(3)
+        return original(strings, **kw)
+
+    model.encode = slow
+    monkeypatch.setattr(clue_vectors, "WAIT_SECONDS", .01)
+    try:
+        assert graph.call(QUERY)["semantic_status"] == "indexing"
+    finally:
+        release.set()
+    assert graph.semantic._slot.acquire(timeout=3)
+    graph.semantic._slot.release()
+    assert list(map(len, model.batches)) == [2, 2]
+    monkeypatch.setattr(clue_vectors, "WAIT_SECONDS", 3)
+    assert graph.call(QUERY)["semantic_status"] == "ok"
+    assert list(map(len, model.batches)) == [2, 2, 1, 1]

@@ -462,13 +462,14 @@ def _entry_item(sid, e, state):
 
 def op_list(tool_input):
     """등록 목록 + 마지막 실행 상태 (items 통화)."""
+    started = time.monotonic()
     registry, state = _read_registry(), _read_state()
     items = [_entry_item(sid, e, state) for sid, e in sorted(registry.items())]
     if tool_input.get('id'):
         items = [row for row in items if row['id'] == tool_input['id']]
     if tool_input.get('query'):
-        from reusable_catalog import ranked
-        items = ranked(str(tool_input['query']), items, 10)
+        from reusable_catalog import explicit_matches
+        items = [row for row, _ in explicit_matches(str(tool_input['query']), items)[:10]]
     result = {"success": True, "count": len(items), "items": items}
     if tool_input.get('id') or tool_input.get('query'):
         from guide_registry import callable_control_briefs
@@ -478,6 +479,9 @@ def op_list(tool_input):
         result["message"] = (
             "검색 조건에 맞는 스크립트가 없습니다 — query/id를 바꾸거나 조건 없이 목록을 조회하세요."
             if registry else "등록된 스크립트가 없습니다 — op:register 로 등록 (path 필수).")
+    from reusable_usage import lookup
+    lookup('script.id' if tool_input.get('id') else 'script.query' if tool_input.get('query') else 'script.list',
+           result, started)
     return result
 
 

@@ -404,6 +404,8 @@
     "ibl/part_libraries",
     "ibl/part_lifecycle",
     "ibl/reusable_catalog",
+    "ibl/reusable_search",
+    "ibl/reusable_usage",
     "ibl/script_mutation",
     "ibl/tool_batch",
     "ibl/tool_context",
@@ -657,8 +659,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 646,
-    "engine": 620,
+    "total": 648,
+    "engine": 622,
     "blocklist": 26
   }
 }

@@ -142,7 +142,7 @@ def retrieval():
     # 조회 순위만 재현한다. 스크립트는 실행하지 않는다.
     sys.path.insert(0, str(ROOT / "backend"))
     import boot_paths  # noqa: F401
-    from reusable_catalog import ranked
+    from reusable_catalog import explicit_matches
     from script_mutation import registry_view
 
     registry = registry_view(DATA / "scripts/registry.yaml")
@@ -151,7 +151,7 @@ def retrieval():
     targets = [name for name in registry if len(name) >= 4]
 
     def found(query, target):
-        return any(row["id"] == target for row in ranked(query, rows, 10))
+        return any(row["id"] == target for row, _ in explicit_matches(query, rows)[:10])
 
     print("현재 등록 / 비교 대상 / 정확한 이름 / 앞 절반", len(rows), len(targets),
           sum(found(name, name) for name in targets),

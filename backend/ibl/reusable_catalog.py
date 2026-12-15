@@ -5,6 +5,7 @@ bounded and optional; matching describes candidates, never proves suitability.
 """
 import json
 import math
+import unicodedata
 from pathlib import Path
 
 from recall_relevance import lexical_evidence, terms
@@ -79,6 +80,36 @@ def ranked(query, entries, limit=3):
     ordered = sorted(scored, key=lambda item: (-item[0], -item[1], str(item[2]['id'])))
     return [row for _, _, row in ordered[:limit]]
 
+
+def _name_key(value):
+    return "".join(unicodedata.normalize("NFKC", value).casefold().split())
+
+
+def explicit_matches(query, entries):
+    """명시 검색만 이름을 넓힌다. 원래 식별자·자동 회상·기존 어절 증거는 유지한다."""
+    raw = query.strip()
+    key = _name_key(raw)
+    if not key:
+        return []
+    lexical = {r["id"]: i for i, r in enumerate(ranked(raw, entries, len(entries)))}
+    ordered = []
+    for row in entries:
+        sid = row["id"]
+        name = row.get("name") or sid
+        names = (sid, name) if ':' in raw else (name,)
+        if raw in names:
+            group = 0
+        elif any(_name_key(n) == key for n in names):
+            group = 1
+        elif len(key) >= 3 and any(_name_key(n).startswith(key) for n in names):
+            group = 2
+        elif sid in lexical:
+            group = 3
+        else:
+            continue
+        ordered.append(((group, lexical.get(sid, len(entries)), sid), row))
+    kinds = ("exact", "normalized", "prefix", "terms")
+    return [(row, kinds[order[0]]) for order, row in sorted(ordered, key=lambda pair: pair[0])]
 
 
 def candidates(query, limit=3):

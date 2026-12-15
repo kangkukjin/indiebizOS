@@ -1158,6 +1158,8 @@ def project_v2_result(result):
     from episode_logger import record_trajectory_event
     text_view = ({**out, "images": [{"media_type": item.get("media_type", "image/png")} for item in images]}
                  if images else out)
+    from reusable_usage import projected
+    projected(result, out)
     record_trajectory_event("context.result_projected", {
         "raw_chars": len(raw), "model_chars": len(json.dumps(text_view, ensure_ascii=False)),
         "image_count": len(images), "evidence_id": ref["id"]})
@@ -1256,6 +1258,8 @@ def describe_actions(names, allowed_nodes, edition=None, program=None):
             if definition.get("error"):
                 answer.append({"action": name, **definition})
                 continue
+            from reusable_usage import described
+            described(name, definition, bool(program))
             observed = observed_returns_of_alias(action)
             if observed:
                 definition = {**definition, "observed_returns": observed,

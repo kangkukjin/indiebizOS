@@ -179,15 +179,23 @@ def describe(name, allowed_nodes=None):
         return _describe(name, allowed_nodes)
 
 
-def _describe(name, allowed_nodes=None):
-    """Expose compiler-owned function signatures without publishing every body."""
+def describe_in_view(allowed_nodes=None):
+    """한 원장 사본을 조회하는 동안만 컴파일러 사전과 라이브러리를 공유한다."""
     from ibl_v2_adapters import load_registry
-    from ibl_v2_compile import compile_program
     registry = load_registry()
     if allowed_nodes is not None:
         registry = {key:value for key,value in registry.items()
                     if key.split(':')[0] in allowed_nodes or key.startswith('fn:')}
     sources = library()
+    return lambda name: _describe_in_view(name, registry, sources)
+
+
+def _describe(name, allowed_nodes=None):
+    return describe_in_view(allowed_nodes)(name)
+
+
+def _describe_in_view(name, registry, sources):
+    from ibl_v2_compile import compile_program
     if name in sources.conflicts:
         return {'error': f"같은 이름의 저장 정의가 여럿이라 고를 수 없습니다: {', '.join(sources.conflicts[name])}"}
     if name not in sources:

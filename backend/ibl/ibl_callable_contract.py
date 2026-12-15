@@ -129,10 +129,12 @@ def validate_extensions(contract):
     for variant in contract.get('variants', []):
         if not isinstance(variant.get('when'), dict) or not variant['when'] or set(variant['when']) - params.keys():
             raise ValueError('variants.when은 선언 인자의 리터럴 값입니다')
+        if 'per_run' in variant and variant['per_run'] is not True:
+            raise ValueError('조건부 per_run은 새 관측을 요구하는 true만 허용합니다')
         # 자원 선언도 조건부다 — 한 낱말의 op 마다 건드리는 것이 다르다(취소는 접수증, 명령은 기기). 빈 선언({})은
         # 그 조건에서 '선언 없음'으로 되돌린다(무엇을 건드릴지 모르는 op).
         if set(variant) - {'when', 'result', 'effects', 'required', 'required_any', 'enums', 'integers', 'integer_values', 'minimum', 'maximum', 'nonempty', 'forbidden', 'exclusive',
-                           'read_resources', 'write_resources'}:
+                           'read_resources', 'write_resources', 'per_run'}:
             raise ValueError('조건부 계약의 변경 가능 필드가 아닙니다')
         from ibl_v2_adapters import validate_contract
         validate_contract({**{k:v for k,v in contract.items() if k!='variants'},

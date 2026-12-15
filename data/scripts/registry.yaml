@@ -1017,7 +1017,7 @@ arxiv최신피드:
       success: Bool
     version: 1
   created_at: null
-  description: 'arXiv 카테고리 최신 제출 다건 피드 — args: categories(기본 cs.AI·cs.CL·cs.LG), limit(기본
+  description: 'arXiv 카테고리별 최신 논문 제출 피드. 분류별 목록 조회용이며 임의 키워드 본문 검색은 지원하지 않는다. args: categories(기본 cs.AI·cs.CL·cs.LG), limit(기본
     60, 별칭 max_results), sort(submitted|updated). UA·백오프·카테고리별 폴백 포함'
   file: arxiv최신피드.py
   interpreter: python

@@ -97,6 +97,22 @@ def script_invocation_snapshot(args):
     return script_snapshot(args, invocation=True)
 
 
+def observed_script_revision(sid, snapshot):
+    # 관측용 지문을 재개·재사용 해시에 넣지 않는다. 호출 뒤 바뀐 원장/본문은 판본 미확인이다.
+    from runtime_utils import get_base_path
+    from script_mutation import revision
+    root = Path(get_base_path()) / 'data/scripts'
+    registry = _script_registry(root / 'registry.yaml')
+    entry = registry.get(sid)
+    if not entry or digest(registry if snapshot['scope'] == 'script-namespace' else {sid: entry}) != snapshot.get('registry'):
+        return None
+    path = root / entry['file']
+    observed = revision(entry, root)
+    if path.is_file() and digest(path.read_bytes().hex()) == snapshot['files'].get(str(path)):
+        return observed
+    return None
+
+
 def _script_snapshot(root, sid, operation, registry=None):
     if registry is None:
         registry = _script_registry(root / 'registry.yaml')

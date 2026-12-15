@@ -1182,6 +1182,9 @@ class Runtime(ExpressionEvaluator):
                 if receipt_adapter.get("receipt_ref") and self.journal and isinstance(value, dict):
                     value = {**value, "_receipt_ref": {"run_id": self.journal.run_id, "call_id": call_id}}
                 guard(value, contract["result"], f"{key} 반환")
+                if invocation_dependency:
+                    from reusable_usage import script
+                    script(self, eid, args.value, invocation_dependency, call_id, True)
                 if external:
                     receipt = {"request_hash": request_hash, "value": pack(value), "evidence": tool_evidence,
                                "action": key, "reuse_key": reuse_key, "reuse_parts": reuse_parts,
@@ -1212,6 +1215,9 @@ class Runtime(ExpressionEvaluator):
                                                      "reason": error.code, "details": projection(error.details)})
                     self.event(node, "suspended", [eid], reason=error.code)
                     raise
+                if invocation_dependency:
+                    from reusable_usage import script
+                    script(self, eid, args.value, invocation_dependency, call_id, False)
                 exc = failed(error)
                 receipt = {"request_hash": request_hash, "action": key, "reuse_key": reuse_key,
                            "error": projection(exc.view(self.plan.source)), "partial": pack(exc.partial),

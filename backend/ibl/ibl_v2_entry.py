@@ -178,6 +178,8 @@ def _handle_request(request, project_path=".", agent_id=None, cancel_check=None,
             record_functions(plan, result)
         except Exception:
             pass  # Usage accounting never retries an already executed program.
+        from reusable_usage import executed
+        executed(plan, result)
         return result
     except (Fault, ValueError, OSError) as exc:
         if runtime is not None and runtime.execution_started:

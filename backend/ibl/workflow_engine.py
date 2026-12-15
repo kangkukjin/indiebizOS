@@ -28,6 +28,9 @@ def execute_workflow_action(action, params, project_path):
         action = (params.get('op') or '').strip()
     action = {'list_workflows': 'list', 'get_workflow': 'detail', 'get': 'detail',
               'save_workflow': 'save', 'delete_workflow': 'delete'}.get(action, action)
+    if action == 'search':
+        from reusable_search import search
+        return search(params)
     identifier = params.get('workflow_id') or params.get('name') or params.get('id') or ''
     workflow_id = identifier if params.get('history') is True else _resolve_workflow_id(identifier)
     if action == 'list':

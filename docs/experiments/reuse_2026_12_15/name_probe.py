@@ -1,43 +1,21 @@
 """명시적 스크립트 검색의 이름 일치 규칙만 비교한다. 실행기를 호출하지 않는다."""
 import hashlib
 import json
-import re
 import sys
-import unicodedata
 from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "backend"))
 import boot_paths  # noqa: E402,F401
-from reusable_catalog import ranked  # noqa: E402
+from reusable_catalog import explicit_matches, ranked  # noqa: E402
 from script_mutation import registry_view  # noqa: E402
 
 
-def normalize(name):
-    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", name).casefold())
-
-
 def compare(query, rows):
-    current = [row["id"] for row in ranked(query, rows, len(rows))]
-    positions = {name: index for index, name in enumerate(current)}
-    key = normalize(query)
-    candidates = []
-    for row in rows:
-        name = row["id"]
-        normalized = normalize(name)
-        if query == name:
-            group = 0
-        elif normalized == key:
-            group = 1
-        elif len(key) >= 3 and normalized.startswith(key):
-            group = 2
-        elif name in positions:
-            group = 3
-        else:
-            continue
-        candidates.append((group, positions.get(name, len(rows)), name))
-    return current[:10], [name for _, _, name in sorted(candidates)[:10]]
+    current = [row["id"] for row in ranked(query, rows, 10)]
+    explicit = [row["id"] for row, _ in explicit_matches(query, rows)[:10]]
+    return current, explicit
 
 
 def main():

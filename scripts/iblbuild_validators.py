@@ -715,6 +715,8 @@ def validate_phone_reachability(data: dict, root: Path) -> list[str]:
     즉 anywhere 와 pc_only 가 폰에서 행동이 같아 태그가 거짓 → silent-forward 라 self-check 가
     못 잡던 부류. 해소: 패키지를 PHONE_VERIFIED 에 넣거나(폰 로컬 실행) 액션에 runs_on: pc_only
     명시(허브 포워드 명시). 비-패키지(system/engine 등) 액션은 대상 아님(번들 모듈로 폰서 실행)."""
+    from iblbuild_derive import verified_phone_packages
+    verified = verified_phone_packages(root)
     issues: list[str] = []
     tool_index = build_tool_index(root)
     nodes = data.get("nodes", {}) if isinstance(data, dict) else {}
@@ -731,8 +733,7 @@ def validate_phone_reachability(data: dict, root: Path) -> list[str]:
             if not tool or tool not in tool_index:
                 continue  # 비-패키지 액션(system/engine 등) — 번들 모듈로 폰 실행
             pkg = tool_index[tool][0].name
-            from iblbuild_derive import verified_phone_packages
-            if pkg not in verified_phone_packages(root):
+            if pkg not in verified:
                 issues.append(
                     f"{node_name}:{action_name} — runs_on=anywhere 인데 패키지 '{pkg}' 폰 미검증 "
                     f"→ 폰서 조용히 허브 포워드(태그 거짓). 패키지를 PHONE_VERIFIED_PACKAGES 에 넣거나 "

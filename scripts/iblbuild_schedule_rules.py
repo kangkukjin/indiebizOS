@@ -130,6 +130,11 @@ def validate_calendar_write_path(root: Path) -> list[str]:
             tree = ast.parse(path.read_text(encoding="utf-8"))
         except (SyntaxError, UnicodeDecodeError):
             continue
+        # 규칙 A의 두 출발점은 .config와 ._save_config뿐이다. 둘 다 없는
+        # 모듈은 함수별로 같은 트리를 여러 번 순회하지 않는다.
+        if not any(isinstance(n, ast.Attribute) and n.attr in ("config", "_save_config")
+                   for n in ast.walk(tree)):
+            continue
         manager = rel in MANAGER_MODULES
         for fn in _functions(tree):
             names = _event_names(fn)

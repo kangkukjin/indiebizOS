@@ -1013,6 +1013,8 @@ def check_app_templates_edition2(data: dict, root: Path) -> tuple[list[str], lis
         if str(root / "backend") not in _sys.path:
             _sys.path.insert(0, str(root / "backend"))
         import boot_paths  # noqa: F401
+        from ibl_dependencies import compilation_dependencies
+        from vocabulary_state import inventory_scope
         from ibl_v2_adapters import load_registry
         from ibl_v2_compile import compile_program
         from ibl_v2_store import definitions
@@ -1020,37 +1022,39 @@ def check_app_templates_edition2(data: dict, root: Path) -> tuple[list[str], lis
     except Exception as exc:  # noqa: BLE001
         warnings.append(f"판본 2 템플릿 컴파일 검사 건너뜀 — 백엔드 적재 실패: {type(exc).__name__}: {exc}")
         return issues, warnings
-    registry = load_registry(str(root), None)
-    defs = definitions()
-    nodes = data.get("nodes", {}) if isinstance(data, dict) else {}
-    catalog_actions = {f"{n}:{a}" for n, nd in nodes.items() if isinstance(nd, dict) for a in (nd.get("actions") or {})}
-    # Same source implies the same input types in this fixed registry/library
-    # view. Retain diagnostics only, and report every original location below.
-    checked = {}
-    for label, blk in blocks:
-        for t in _app_action_templates(blk):
-            try:
-                if t not in checked:
-                    names = _template_input_names(t) - {"item", "principal"}
-                    types = {n: UNKNOWN for n in names}
-                    if re.search(r"\$\{?item\b", t):
-                        types["item"] = Type("Record", (), open=True)
-                    if re.search(r"\$\{?principal\b", t):
-                        types["principal"] = Type("Record", (("kind", Type("Text")), ("level", UNKNOWN), ("id", Type("Text"))), open=False)
-                    checked[t] = compile_program(t, registry, {}, defs, input_types=types).issues
-            except Exception as exc:  # noqa: BLE001 — 파서 Fault 포함
-                issues.append(f"{label}: 판본 2 파싱/컴파일 실패 — {type(exc).__name__}: {str(exc)[:160]} ({t!r})")
-                continue
-            for issue in checked[t]:
-                if issue.get("code") == "FUNCTION" and "등록된 함수가 없습니다" in issue.get("message", ""):
-                    warnings.append(f"{label}: {issue['message']} — 실행 시 함수 원장에서 해소되지 않으면 거절된다 ({t!r})")
+    # 고정 사전의 템플릿을 검사하는 동안만 재고와 컴파일 의존 정보를 공유한다.
+    with compilation_dependencies(fresh=True), inventory_scope(pinned=True):
+        registry = load_registry(str(root), None)
+        defs = definitions()
+        nodes = data.get("nodes", {}) if isinstance(data, dict) else {}
+        catalog_actions = {f"{n}:{a}" for n, nd in nodes.items() if isinstance(nd, dict) for a in (nd.get("actions") or {})}
+        # Same source implies the same input types in this fixed registry/library
+        # view. Retain diagnostics only, and report every original location below.
+        checked = {}
+        for label, blk in blocks:
+            for t in _app_action_templates(blk):
+                try:
+                    if t not in checked:
+                        names = _template_input_names(t) - {"item", "principal"}
+                        types = {n: UNKNOWN for n in names}
+                        if re.search(r"\$\{?item\b", t):
+                            types["item"] = Type("Record", (), open=True)
+                        if re.search(r"\$\{?principal\b", t):
+                            types["principal"] = Type("Record", (("kind", Type("Text")), ("level", UNKNOWN), ("id", Type("Text"))), open=False)
+                        checked[t] = compile_program(t, registry, {}, defs, input_types=types).issues
+                except Exception as exc:  # noqa: BLE001 — 파서 Fault 포함
+                    issues.append(f"{label}: 판본 2 파싱/컴파일 실패 — {type(exc).__name__}: {str(exc)[:160]} ({t!r})")
                     continue
-                if issue.get("code") == "UNSUPPORTED_ADAPTER":
-                    # 사전집(배포물)에는 있는데 이 몸의 활성 레지스트리에 없는 어휘 = 잠든 패키지 또는 다른 몸 전용(phone_only 등).
-                    # 템플릿의 잘못이 아니라 이 몸의 설치 상태라 경고로 남긴다(그 몸·활성 상태에서는 같은 가드가 실제 컴파일 검사를 한다).
-                    missing = re.findall(r"판본 2 계약이 없는 어휘: (\w+:\w+)", issue.get("message", ""))
-                    if missing and all(k in catalog_actions and k not in registry for k in missing):
-                        warnings.append(f"{label}: {', '.join(missing)} 는 이 몸의 활성 레지스트리에 없는 어휘(잠든 패키지 또는 다른 몸 전용) — 컴파일 검사 건너뜀 ({t!r})")
+                for issue in checked[t]:
+                    if issue.get("code") == "FUNCTION" and "등록된 함수가 없습니다" in issue.get("message", ""):
+                        warnings.append(f"{label}: {issue['message']} — 실행 시 함수 원장에서 해소되지 않으면 거절된다 ({t!r})")
                         continue
-                issues.append(f"{label}: [{issue.get('code')}] {issue.get('message')} ({t!r})")
+                    if issue.get("code") == "UNSUPPORTED_ADAPTER":
+                        # 사전집(배포물)에는 있는데 이 몸의 활성 레지스트리에 없는 어휘 = 잠든 패키지 또는 다른 몸 전용(phone_only 등).
+                        # 템플릿의 잘못이 아니라 이 몸의 설치 상태라 경고로 남긴다(그 몸·활성 상태에서는 같은 가드가 실제 컴파일 검사를 한다).
+                        missing = re.findall(r"판본 2 계약이 없는 어휘: (\w+:\w+)", issue.get("message", ""))
+                        if missing and all(k in catalog_actions and k not in registry for k in missing):
+                            warnings.append(f"{label}: {', '.join(missing)} 는 이 몸의 활성 레지스트리에 없는 어휘(잠든 패키지 또는 다른 몸 전용) — 컴파일 검사 건너뜀 ({t!r})")
+                            continue
+                    issues.append(f"{label}: [{issue.get('code')}] {issue.get('message')} ({t!r})")
     return issues, warnings

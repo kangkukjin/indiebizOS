@@ -19,9 +19,13 @@ _READ_TURN = r"""
     const parts = [];
     for (const host of reply.querySelectorAll('aurora-ui')) {
         if (!host.shadowRoot) return false;
-        for (const el of host.shadowRoot.querySelectorAll('aurora-text')) {
-            if (!el.closest('aurora-button, dds-chat-suggestion') && el.innerText.trim())
-                parts.push(el.innerText.trim());
+        // JSON은 본문 대신 코드 블록으로 올 수 있다. 언어명과 복사 버튼은 제외한다.
+        const nodes = host.shadowRoot.querySelectorAll('aurora-text, aurora-code pre');
+        for (const el of nodes) {
+            if (el.closest('aurora-button, dds-chat-suggestion') ||
+                el.parentElement?.closest('aurora-text, aurora-code pre')) continue;
+            const body = el.matches('pre') ? (el.querySelector('code') || el) : el;
+            if (body.innerText.trim()) parts.push(body.innerText.trim());
         }
     }
     if (parts.length) return {answer: parts.join('\n')};

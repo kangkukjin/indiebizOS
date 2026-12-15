@@ -166,6 +166,27 @@ def test_eeum_shadow_answers(chromium):
         page.context.close()
 
 
+def test_eeum_code_only_and_mixed_answers(chromium):
+    page = chromium.new_page()
+    try:
+        page.set_content("""
+        <div role="article" aria-label="내 질문"><dds-chat-bubble>JSON</dds-chat-bubble></div>
+        <div role="article" aria-label="AI 답변" aria-busy="false"><aurora-ui></aurora-ui></div>
+        <script>
+        const root = document.querySelector('aurora-ui').attachShadow({mode: 'open'});
+        root.innerHTML = '<aurora-code><span>JSON</span><button>복사</button>' +
+            '<pre><code>{"total":42}</code></pre></aurora-code>' +
+            '<aurora-button><aurora-text>다시 해볼까요?</aurora-text></aurora-button>';
+        </script>""")
+        args = dict(turn=1, prompt="JSON")
+        assert page.evaluate(EEUM.read_turn, args) == {"answer": '{"total":42}'}
+        page.evaluate("""document.querySelector('aurora-ui').shadowRoot.firstElementChild
+                      .insertAdjacentHTML('beforebegin','<aurora-text>결과</aurora-text>')""")
+        assert page.evaluate(EEUM.read_turn, args) == {"answer": '결과\n{"total":42}'}
+    finally:
+        page.context.close()
+
+
 def test_eeum_reads_ranking_without_prompt(chromium):
     from eeum_chat import trends
     page = chromium.new_page()

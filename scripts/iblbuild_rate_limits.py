@@ -39,7 +39,7 @@ def validate_rate_limits(root: Path) -> list[str]:
     for path in sorted(tools.rglob("*.py")):
         if "__pycache__" in path.parts or path.name.startswith("test_"):
             continue
-        rel = str(path.relative_to(tools))
+        rel = path.relative_to(tools).as_posix()
         if rel in ALLOW:
             continue
         try:

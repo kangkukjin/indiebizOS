@@ -180,6 +180,20 @@ def test_rate_limit_gate_is_clean():
     assert script('iblbuild_rate_limits').validate_rate_limits(ROOT) == []
 
 
+def test_rate_limit_exception_only_matches_reviewed_windows_path():
+    from pathlib import PureWindowsPath
+
+    class WindowsSource(PureWindowsPath):
+        def rglob(self, pattern):
+            return [self / package / 'tool_webcrawl.py' for package in ('web', 'other')]
+
+        def read_text(self, encoding):
+            return 'if status in (403, 429): pass'
+
+    issues = script('iblbuild_rate_limits').validate_rate_limits(WindowsSource('C:/checkout'))
+    assert len(issues) == 1 and issues[0].startswith('other/tool_webcrawl.py:1 HTTP 429')
+
+
 # ── F76-2 재확인: 관측 좌표 축 ──
 
 def test_shape_axes_derive_from_declarations():

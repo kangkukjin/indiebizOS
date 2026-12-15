@@ -100,6 +100,7 @@ def test_reads_that_must_be_fresh_after_a_write_are_not_called_already_read(tmp_
     # 이번 실행 자신이 쓰고 읽으면 싣지 않는다(쓰기가 있었던 실행)
     _, writes_then_reads = run("$w = [t:write]{n:9}\n$r = [t:read]{n:1}\nreturn $r", registry(calls), tmp_path, turn="T1")
     assert writes_then_reads["continuation"]["state_change_possible"] is True and told(writes_then_reads) is None
+    assert 'read_sources' not in writes_then_reads['continuation']
 
 
 def test_file_changed_since_the_earlier_read_is_not_called_already_read(tmp_path):
@@ -161,3 +162,136 @@ def test_entry_writes_the_fact_for_real_vocabulary_in_one_task(tmp_path):
     assert second["success"], second.get("error")
     assert told(second) == [{"run_id": first["resume"]["run_id"], "calls": 1, "actions": ["self:read"]}]
     assert third["success"] and third["reuse"]["reused_calls"] == 1 and told(third) is None
+
+
+
+def test_read_offer_on_first_result_and_later_check_is_optional(tmp_path, monkeypatch):
+    import model_result_view
+    from supervision_store import TurnStore
+    from thread_context import actor_context
+    from system_tools_ibl import _execute_ibl_unified
+    from ibl_turn_reads import read_metrics
+
+    import episode_logger
+    events = []
+    original = episode_logger.record_trajectory_event
+
+    def observe(kind, data, *a, **kw):
+        if kind == 'ibl.finished':
+            events.append(data.get('read_reuse'))
+        return original(kind, data, *a, **kw)
+
+    monkeypatch.setattr(episode_logger, 'record_trajectory_event', observe)
+    store = TurnStore(tmp_path / 'evidence')
+    monkeypatch.setattr(model_result_view, 'evidence_store', lambda: store)
+    path = tmp_path / 'first.txt'
+    path.write_text('첫 판본', encoding='utf-8')
+    (tmp_path / 'other.txt').write_text('별도', encoding='utf-8')
+
+    def invoke(code, **kw):
+        return json.loads(_execute_ibl_unified(dict(edition=2, code=code, **kw), str(tmp_path)))
+
+    with actor_context(agent_id='system_ai', task_id='test-read-choice', origin='user'):
+        first = invoke('return [self:read]{path:"first.txt"}')
+        cont = first['continuation']
+        rid = cont['reuse_args']['reuse']['run_id']
+        assert cont['read_sources'] == {'self:read': 1} and 'reuse' in cont['reuse_when']
+        assert 'first.txt' not in json.dumps(cont)
+        assert read_metrics(first) == {'offered_calls': 1, 'offered_run': rid}
+        other = invoke('return [self:read]{path:"other.txt"}')
+        assert other['success'] and not told(other)
+        code = '$r = [self:read]{path:"first.txt"}\nreturn $r.text'
+        checked = invoke(code, check=True)
+        assert checked['ok'] and not checked['executed']
+        choice = checked['read_candidate']
+        assert choice['actions'] == ['self:read'] and 'first.txt' not in json.dumps(choice)
+        assert choice['reuse_args'] == {'reuse': {'run_id': rid, 'models': False}}
+        assert read_metrics(checked) == {'candidate_run': rid, 'matching_inputs': 1}
+        assert 'reuse' not in checked['execute_args']
+        # 검사한 프로그램의 계산을 새로 하고 앞선 읽기만 빌린다.
+        args = checked['execute_args']
+        reused = invoke(**args, **choice['reuse_args'])
+        assert reused['success'] and '첫 판본' in reused['value']
+        assert read_metrics(reused) == {'requested_run': rid, 'read_hits': 1}
+        assert 'read_sources' not in reused.get('continuation', {})
+        fresh = invoke(**args)
+        assert 'reuse' not in fresh and read_metrics(fresh)['repeat_calls'] == 1
+        path.write_text('수정된 판본', encoding='utf-8')
+        changed = invoke(**args, **choice['reuse_args'])
+        assert '수정된 판본' in changed['value'] and read_metrics(changed)['read_hits'] == 0
+        assert changed['reuse']['skipped'][0]['reason'] == 'resource_changed'
+        assert events == [read_metrics(x) for x in (first, other, checked, reused, fresh, changed)]
+        assert 'first.txt' not in json.dumps(events)
+
+
+def test_precheck_rejects_unrelated_scopes_inputs_and_writes(tmp_path, monkeypatch):
+    from thread_context import actor_context
+    from ibl_v2_entry import handle_request
+    import ibl_turn_reads as turns
+    (tmp_path / 'a.txt').write_text('A', encoding='utf-8')
+    code = 'return [self:read]{path:"a.txt"}'
+
+    def invoke(source=code, **kw):
+        return handle_request(dict(edition=2, code=source, **kw), str(tmp_path))
+
+    with actor_context(agent_id='system_ai', task_id='test-read-A', origin='user'):
+        result = invoke()
+        args = result['continuation']['reuse_args']
+        assert invoke(check=True)['read_candidate']
+        assert 'read_candidate' not in invoke(check=True, **args)
+        assert 'read_candidate' not in invoke(code.replace('a.txt', 'b.txt'), check=True)
+        assert 'read_candidate' not in invoke('return [self:read]{path:$p}', inputs={'p': 'a.txt'}, check=True)
+        with monkeypatch.context() as patch:
+            patch.setattr('ibl_run_journal.receipt_access_scope', lambda: 'different')
+            assert 'read_candidate' not in invoke(check=True)
+            denied = invoke(**args)
+            assert denied['reuse']['reused_calls'] == 0 and told(denied) is None
+        with monkeypatch.context() as patch:
+            patch.setattr(turns, 'earlier_runs', lambda *a, **kw: 1 / 0)
+            checked = invoke(check=True)
+            assert checked['ok'] and 'read_candidate' not in checked
+    with actor_context(agent_id='system_ai', task_id='test-read-B', origin='user'):
+        assert 'read_candidate' not in invoke(check=True)
+    with actor_context(agent_id='system_ai', task_id='test-read-A', origin='user'):
+        assert invoke(check=True)['read_candidate']
+        changed = invoke('return [self:write]{path:"a.txt", content:"B"}')
+        assert changed['success'], changed.get('error')
+        assert 'read_candidate' not in invoke(check=True)
+        assert 'read_sources' not in changed.get('continuation', {})
+
+
+def test_excludes_live_reads_missing_turn_and_model_hits(tmp_path):
+    from ibl_turn_reads import read_metrics
+    calls = []
+    reg = registry(calls)
+    _, no_turn = run('return [t:read]{n:1}', reg, tmp_path)
+    assert 'read_sources' not in no_turn.get('continuation', {})
+    reg['t:read'].contract['per_run'] = True
+    first_id, first = run('return [t:read]{n:1}', reg, tmp_path, turn='T')
+    _, second = run('return [t:read]{n:1}', reg, tmp_path, turn='T', reuse_id=first_id)
+    assert 'read_sources' not in first.get('continuation', {})
+    assert calls == [('read', 1)] * 3 and second['reuse']['reused_calls'] == 0
+    assert read_metrics({'reuse': {'run_id': 'R', 'model_calls': 3, 'reused_calls': 4}})['read_hits'] == 1
+
+
+def test_best_source_keeps_fresh_and_changed_inputs_separate(tmp_path):
+    from ibl_v2_entry import handle_request
+    from thread_context import actor_context
+
+    def run_program(source, **kw):
+        return handle_request(dict(edition=2, code=source, **kw), str(tmp_path))
+
+    for name in ('a', 'b', 'c'):
+        (tmp_path / (name + '.txt')).write_text(name, encoding='utf-8')
+    two = '$a = [self:read]{path:"a.txt"}\n$b = [self:read]{path:"b.txt"}\n'
+    three = two + '$c = [self:read]{path:"c.txt"}\nreturn $c.text + $b.text + $a.text'
+    with actor_context(agent_id='system_ai', task_id='test-read-ranking', origin='user'):
+        original = run_program(two + 'return [$a.text, $b.text]')
+        run_program('return [self:read]{path:"a.txt"}')
+        choice = run_program(three, check=True)['read_candidate']
+        assert choice['matching_inputs'] == 2
+        assert choice['reuse_args']['reuse']['run_id'] == original['resume']['run_id']
+        (tmp_path / 'b.txt').write_text('B2', encoding='utf-8')
+        result = run_program(three, **choice['reuse_args'])
+        assert result['value'] == 'cB2a' and result['reuse']['reused_calls'] == 1
+        assert {row['reason'] for row in result['reuse']['skipped']} == {'resource_changed', 'no_matching_receipt'}

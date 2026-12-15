@@ -485,6 +485,13 @@ def _execute_ibl_unified(tool_input: dict, project_path: str, agent_id: str = No
             _markers = _collect_honesty_markers(obj) if isinstance(obj, dict) else {}
             if _markers:
                 _finished["markers"] = _markers
+            try:
+                from ibl_turn_reads import read_metrics
+                reads = read_metrics(obj)
+                if reads:
+                    _finished["read_reuse"] = reads
+            except Exception:
+                pass  # 관측이 실패해도 실행 완료 기록은 보존한다.
             record_trajectory_event("ibl.finished", _finished)
             # 원문 코퍼스 — 궤적은 해시만 싣는 계약이라 원문은 여기(같은 해시로 조인).
             # 2026-09-06 부활. 실패 사유는 봉투의 error 한 줄(캡·마스킹은 기록기 몫).

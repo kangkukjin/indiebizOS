@@ -134,6 +134,9 @@ def _handle_request(request, project_path=".", agent_id=None, cancel_check=None,
             context_warning = project_context_warning(plan, project_path)
             if context_warning:
                 checked['warnings'] = list(checked.get('warnings') or []) + [context_warning]
+            if not (reuse or repair or request.get("resume") or plan.issues):
+                from ibl_turn_reads import offer_on_check
+                offer_on_check(plan, journal_root(project_path), checked)
             return checked
         if plan.issues:
             return Runtime(plan, inputs, value_protocols=protocols).run()

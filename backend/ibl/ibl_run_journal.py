@@ -519,6 +519,7 @@ def reusable_receipts(root, run_id):
         raise Fault('JOURNAL_IO', '실행 영수증 저장소를 읽을 수 없습니다.', kind='protocol') from exc
     finally:
         lock.release()
+    scope = receipt_access_scope()
     out, ambiguous_models = {}, set()
     for (raw,) in rows:
         try:
@@ -526,6 +527,9 @@ def reusable_receipts(root, run_id):
         except ValueError:
             continue
         if isinstance(receipt, dict) and 'value' in receipt and receipt.get('reuse_key') and not receipt.get('reuse_disabled'):
+            # 검사 뒤에 주체·허용 노드가 바뀌어도 다른 범위에서 생성한 값은 빌리지 않는다.
+            if receipt.get('access_scope', scope) != scope:
+                continue
             key = receipt['reuse_key']
             if key in out and receipt.get('model_identity'):
                 ambiguous_models.add(key)

@@ -184,7 +184,7 @@ def build_execute_ibl_tool(allowed_nodes: Optional[List[str]] = None) -> Optiona
                     )
                 },
                 "resume": {"type": "object", "description": "현재 IBL은 반환된 {run_id}와 동일 code·inputs로 재개. 완료 영수증을 재사용하며 결과 불명 외부 작업은 재실행하지 않는다. 기존 저장 코드의 재개 인자도 보존."},
-                "reuse": {"type": "object", "description": "앞 실행 {run_id, models?:Bool}이 같은 낱말·같은 인자로 이미 읽은 성공 결과와 선언된 모델 성공 결과를 다시 부르지 않고 쓴다. 고친 프로그램이든 다른 함수로 새로 짠 프로그램이든 같다. 지금 상태를 새로 봐야 하는 읽기에는 쓰지 않는다. 결과의 continuation.already_read는 방금 실행의 읽기 가운데 같은 턴의 앞 실행(run_id)이 이미 읽어 둔 건수다. 입력·지시·구현·모델 설정이 바뀐 호출은 새로 실행. models:false면 모델은 새로 판단. 쓰기는 반복 실행하며 resume과 병용 불가."},
+                "reuse": {"type": "object", "description": "앞 실행 {run_id, models?:Bool}의 같은 낱말·인자 읽기를 다음 프로그램에서도 쓴다. continuation.read_sources와 검사 시 read_candidate를 보고 이전 시점으로 충분할 때만 reuse_args를 합친다. 최신 조회·재확인은 reuse 없이. already_read는 재조회 건수다. 입력·구현·설정 변경 시 새로 실행. 선언된 모델도 재사용하며 models:false면 새로 판단. 쓰기는 반복 실행하며 resume과 병용 불가."},
                 "budget": {"type": "object", "description": (
                     f"판본 2 실행 예산: steps 기본 {Budget.steps}(최대 {Budget.REQUEST_LIMITS['steps']}), "
                     f"rows 기본 {Budget.rows}(최대 {Budget.REQUEST_LIMITS['rows']}). 양의 정수. "

@@ -139,8 +139,10 @@ async def capability_card(detail: str = "full"):
     몸 독립 소통 연구(실험 1): 두 몸이 서로의 어휘를 통째로 아는 대신 명함을
     교환한다. detail=full(액션 desc 전부) | summary(노드·그룹 집계).
     """
+    # 느린 디스크에서 패키지를 확인하는 동안에도 /ping·/health 가 응답해야 한다.
+    import anyio
     from capability_card import build_card
-    return build_card(detail=detail)
+    return await anyio.to_thread.run_sync(build_card, detail)
 
 
 class AskRequest(BaseModel):

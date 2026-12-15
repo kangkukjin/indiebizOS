@@ -33,6 +33,7 @@ def _registry() -> Dict:
 # 쓰는 것은 self_can_run 뿐이라, 이동기의 재수출(foreign_actions·code_is_own)은
 # 소비자 0 을 확인하고 걷었다 — 소비처는 ibl_registry 직수입이 정착 (2026-08-24).
 from ibl_registry import self_can_run
+from vocabulary_state import inventory_scope
 
 
 def action_entry(node: str, action: str, cfg: dict) -> Dict[str, Any]:
@@ -44,6 +45,8 @@ def action_entry(node: str, action: str, cfg: dict) -> Dict[str, Any]:
     return entry
 
 
+# 명함 한 장은 같은 패키지 재고로 판정한다. 다음 요청은 설치·삭제를 다시 확인한다.
+@inventory_scope(pinned=True)
 def build_card(detail: str = "full") -> Dict[str, Any]:
     """자기 명함 파생. detail: full(액션 desc 전부) | summary(노드·그룹 집계만)."""
     data = _registry()
@@ -51,30 +54,29 @@ def build_card(detail: str = "full") -> Dict[str, Any]:
 
     core_nodes = sorted(n for n, c in nodes.items() if c.get("always_on"))
     capabilities: List[Dict[str, Any]] = []
-    total = 0
+    full_proj: List[Dict[str, Any]] = []
     for node_name, node_cfg in nodes.items():
         if node_cfg.get("always_on"):
             continue  # 표준 코어 — 공통어휘 전제, 소개 불필요
         actions = node_cfg.get("actions", {}) or {}
-        entries = [
-            action_entry(node_name, a, c)
-            for a, c in actions.items()
-            if self_can_run(node_name, a, c)
-        ]
+        entries = []
+        groups: Dict[str, int] = {}
+        for action, cfg in actions.items():
+            if not self_can_run(node_name, action, cfg):
+                continue
+            entries.append(action_entry(node_name, action, cfg))
+            if detail == "summary":
+                group = cfg.get("group", "-")
+                groups[group] = groups.get(group, 0) + 1
         if not entries:
             continue
-        total += len(entries)
+        full_proj.extend(entries)
         cap: Dict[str, Any] = {
             "node": node_name,
             "desc": node_cfg.get("description", ""),
             "count": len(entries),
         }
         if detail == "summary":
-            groups: Dict[str, int] = {}
-            for a, c in actions.items():
-                if self_can_run(node_name, a, c):
-                    g = c.get("group", "-")
-                    groups[g] = groups.get(g, 0) + 1
             cap["groups"] = groups
         else:
             cap["actions"] = entries
@@ -82,12 +84,6 @@ def build_card(detail: str = "full") -> Dict[str, Any]:
 
     # hash 는 full 프로젝션 기준(사전의 지문) — detail 과 무관하게 동일해야
     # "명함이 낡았는가" 대조에 쓸 수 있다.
-    full_proj = [
-        action_entry(n, a, c)
-        for n, ncfg in nodes.items() if not ncfg.get("always_on")
-        for a, c in (ncfg.get("actions", {}) or {}).items()
-        if self_can_run(n, a, c)
-    ]
     canonical = json.dumps(full_proj, ensure_ascii=False, sort_keys=True)
     dictionary_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:12]
 
@@ -114,6 +110,6 @@ def build_card(detail: str = "full") -> Dict[str, Any]:
         },
         "dictionary_hash": dictionary_hash,
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-        "action_count": total,
+        "action_count": len(full_proj),
         "capabilities": capabilities,
     }

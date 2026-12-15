@@ -103,6 +103,82 @@ def test_mcp_reentry_uses_live_task_and_exposes_no_origin(tmp_path, monkeypatch)
 
 
 
+def test_clue_mcp_records_only_live_turn_lookups_after_context_loss(tmp_path, monkeypatch):
+    import asyncio
+    from contextlib import closing
+    from contextvars import Context
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    import episode_logger as journal
+    import mcp_server
+    from api_ibl import router
+
+    monkeypatch.setattr(runtime_utils, "get_base_path", lambda: tmp_path)
+    monkeypatch.setattr(journal, "get_base_path", lambda: tmp_path)
+    journal._ensure_episode_tables()
+    app = FastAPI()
+    app.include_router(router)
+    task = "clue-mcp-test"
+    monkeypatch.setattr(mcp_server, "_http_identity", lambda _: ("owner", "", task, ""))
+
+    with TestClient(app) as client:
+        # 실제 MCP는 별도 프로세스다. TestClient에 원 호출자의 ContextVar를 물려주지 않는다.
+        def post(path, payload, timeout):
+            return Context().run(client.post, path, json=payload).text
+
+        monkeypatch.setattr(mcp_server, "_post_backend", post)
+
+        def call(op, **kwargs):
+            return json.loads(asyncio.run(mcp_server.clue_memory(op, **kwargs)))
+
+        with journal.trajectory_scope(task_id=task, episode_id=718) as trace, \
+                turn(tmp_path, principal.OWNER, task):
+            clue_experience.store().learn("docs", dict(title="비교", text="private-canary", source="trial"),
+                                          origin=clue_experience.current_origin(), verified={"trial"})
+            result = call("search", query="비교")
+            assert len(result["items"]) == 1
+            node = result["items"][0]["id"]
+            assert call("read", id=node)["items"]
+            assert call("expand", id=node)["items"] == []
+            assert call("search", query="관측불가")["items"] == []
+            assert clue_memory.lookup(dict(op="read", id=node))["items"]
+            assert journal.capture_trace() is trace
+        assert call("search", query="비교")["status"] == "unavailable"
+
+    with closing(journal._get_db()) as db:
+        rows = db.execute("SELECT * FROM trajectory_event WHERE kind='clue.lookup' ORDER BY event_seq").fetchall()
+    assert [json.loads(r["data"]) for r in rows] == [
+        {"op": op, "status": "ok", "hits": count}
+        for op, count in [("search", 1), ("read", 1), ("expand", 0), ("search", 0), ("read", 1)]
+    ]
+    assert {(r["episode_id"], r["task_id"], r["run_id"]) for r in rows} == {(718, task, trace.run_id)}
+
+
+def test_clue_bridge_isolates_other_trajectory_and_restores_on_error(tmp_path, monkeypatch):
+    import episode_logger as journal
+    import pytest
+    from api_ibl import ClueRequest, clue_memory_bridge
+
+    request = ClueRequest(agent_id="owner", task_id="target", request={"op": "search", "query": "test"})
+    with journal.trajectory_scope(task_id="caller") as caller, turn(tmp_path, principal.OWNER, "target"):
+        def observe(payload):
+            return journal.capture_trace()
+
+        monkeypatch.setattr(clue_memory, "lookup", observe)
+        # 턴 생성 때 이웃의 궤적을 물려받았다면 그쪽에 기록하지 않는다.
+        assert clue_memory_bridge(request) is None
+        assert journal.capture_trace() is caller
+
+        def fail(payload):
+            assert journal.capture_trace() is None
+            raise RuntimeError("test failure")
+
+        monkeypatch.setattr(clue_memory, "lookup", fail)
+        with pytest.raises(RuntimeError, match="test failure"):
+            clue_memory_bridge(request)
+        assert journal.capture_trace() is caller
+
+
 def test_conclusion_keeps_its_creator_and_each_premise(tmp_path, monkeypatch):
     monkeypatch.setattr(runtime_utils, "get_base_path", lambda: tmp_path)
     record = dict(member_id="b", approved=True, web=True, device_id="d", key="fixture", env={"client": "talk"})

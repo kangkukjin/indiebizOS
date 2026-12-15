@@ -196,6 +196,15 @@ def resume_episode_trajectory(episode_id):
     if row and row["run_id"]:
         trace = _Trajectory(row["run_id"], row["task_id"], row["parent_run_id"])
         trace.episode_id = episode_id
+    with captured_trajectory(trace):
+        yield trace
+
+
+@contextmanager
+def captured_trajectory(trace, *, task_id=None):
+    """서버가 보관한 궤적만 잠시 연결한다. 손잡이가 없으면 호출자 궤적도 가린다."""
+    if not isinstance(trace, _Trajectory) or (task_id is not None and trace.task_id != task_id):
+        trace = None
     # 워커에 남아 있는 다른 턴 신원으로 쓰지 않는다.
     ep_token = _current_episode.set(None)
     trace_token = _current_trajectory.set(trace)

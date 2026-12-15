@@ -28,7 +28,13 @@
 
 1. `data/world_pulse.db`의 `episode_log`에서 `source='usage'`와 위 기간을 적용한다. `agent='system_ai'`를 따로 뽑고 `task_id`로 `data/system_ai_memory.db`의 `tasks.requester_channel`을 대조한다. 에피소드 시각은 한국 시각, 대화 이벤트 시각은 UTC다.
 2. `trajectory_event`의 `supervision.tool.started`와 `supervision.tool.finished`를 실행별 도구 ID(`data.id`)로 연결한다. 모델 호출 ID 하나에 여러 도구가 속할 수 있다. `clue_memory`와 `mcp__indiebizos__clue_memory`를 포함하고 입력의 `op`와 반환의 `status`·`items`를 확인한다. 발췌가 잘린 경우 원래 증거를 확인한다.
-3. [전용 조회 사건](../../../backend/cognition/clue_memory.py)인 `clue.lookup`은 해당 기간 0건이었다. 일반 도구 기록과 런타임 로그에는 검색 12회·읽기 5회가 있다. [MCP 재진입](../../../backend/surface/api_ibl.py)에서 [실행 턴](../../../backend/base/execution_turn.py)과 [궤적 문맥](../../../backend/base/episode_logger.py)이 각각 복원되는지 별도 검증이 필요하다. 전용 사건만으로 검색률을 계산하지 않는다.
+3. [전용 조회 사건](../../../backend/cognition/clue_memory.py)인 `clue.lookup`은 해당 기간 0건이었다. 일반 도구 기록과 런타임 로그에는 검색 12회·읽기 5회가 있다. 전용 사건만으로 검색률을 계산하지 않는다.
 4. 직접 대화는 `conversation_events`의 도구 결과와 최종 응답으로 교차 확인한다. 같은 호출이 전달 과정에서 중복 표시되므로 합산하지 않는다. 검색 전 문제 규정과 검색 뒤 실행·답변을 대조해 단서와 일치한 행동, 새로 추가된 행동, 확인 불가를 구별한다.
 
 다음 조사에서는 수리 이후의 자연 발생 요청을 분리한다. 검색 기록을 보기 전에 요청만으로 과거 경험이 유용한지 분류하고, 두 집단에서 각각 검색 시도·유효한 후보·후속 판단 변화·추가 비용을 센다. 검색 여부만으로 놓친 기회나 불필요한 호출을 판정하지 않는다.
+
+## 조사 후 계측 수리
+
+별도 프로세스에서 돌아오는 [MCP 요청](../../../backend/surface/api_ibl.py)은 [실행 턴](../../../backend/base/execution_turn.py)을 찾았지만 원래 에피소드의 궤적을 복원하지 않았다. [기록기](../../../backend/base/episode_logger.py)는 현재 궤적이 없으면 사건을 쓰지 않는다. 조회 결과는 정상이어도 전용 기록이 빠진 이유다. 수리 후에는 본체가 확인한 활성 턴의 작업과 일치하는 궤적만 조회 동안 연결하고 종료 시 이전 문맥을 복원한다.
+
+[격리 회귀시험](../../../backend/test_clue_memory.py)에서 원 호출자의 문맥을 끊자 MCP 조회 4건이 누락되고 직접 조회 1건만 기록됐다. 수리 뒤에는 검색 2회(빈 결과 포함)·상세 읽기 2회·관계 확장 1회가 같은 실행에 각각 한 번 기록됐다. 전용 사건의 내용은 연산·상태·결과 건수로 제한한다. 조회 전에 거절된 시도는 일반 도구 기록에서만 센다. 과거 원장은 소급 변경하지 않았으며 이 시험은 수리 뒤 자연 발생 사용량에 포함하지 않는다.

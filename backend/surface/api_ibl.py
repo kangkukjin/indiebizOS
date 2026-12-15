@@ -118,11 +118,16 @@ class ClueRequest(BaseModel):
 @router.post("/clue_memory")
 def clue_memory_bridge(req: ClueRequest):
     """기존에 열린 직접 대화의 읽기만 재진입한다."""
+    from episode_logger import captured_trajectory
     from execution_turn import adopt_session
     from thread_context import actor_context
     from clue_memory import lookup
-    with actor_context(agent_id=req.agent_id, task_id=req.task_id), adopt_session(req.agent_id, req.task_id):
-        return lookup(req.request)
+    with actor_context(agent_id=req.agent_id, task_id=req.task_id), \
+            adopt_session(req.agent_id, req.task_id) as binding:
+        # MCP 요청에는 궤적이 없다. 인증된 턴의 스냅샷만 사용하고 새 run은 만들지 않는다.
+        trace = binding.context.get("_trajectory_trace") if binding else None
+        with captured_trajectory(trace, task_id=req.task_id):
+            return lookup(req.request)
 
 
 class ReframeRequest(BaseModel):

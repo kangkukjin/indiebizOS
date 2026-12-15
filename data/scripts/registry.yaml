@@ -1886,6 +1886,31 @@ web_component:
   registered_at: '2026-11-29T02:54:07.575358+00:00'
   registration_updated_at: '2026-11-29T09:06:24.705327+00:00'
   timeout: 300
+에이닷올:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    effects:
+    - read_external
+    - write_external
+    params:
+      prompt: Text
+      followups: List<Text>
+    required:
+    - prompt
+    result:
+      success: Bool
+      verified: Bool
+      surface: Text
+      answer: Text
+      items: List<Record>
+    version: 1
+  created_at: '2026-12-15T04:51:33+00:00'
+  description: 'SKT 모두의 AI 에이닷올 웹에 prompt를 보내고 답변을 받는다. 선택 followups는 같은 대화의 후속 질문 목록. 호출마다 새 비로그인 대화. answer는 마지막 답변, items는 턴별 답변. 가이드 adot_chat.md.'
+  file: adot_chat.py
+  interpreter: python
+  registered_at: '2026-12-15T04:51:33+00:00'
+  timeout: 135
 에피소드통계:
   callable_contract:
     adapter:

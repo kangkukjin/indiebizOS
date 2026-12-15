@@ -310,6 +310,30 @@
       "topic": "웹앱·홈페이지"
     },
     {
+      "id": "adot_chat",
+      "name": "에이닷올 웹 대화 드라이버",
+      "description": "SKT 모두의 AI 에이닷올에 한 번 또는 이어서 질문하고 텍스트 답변을 받을 때 쓴다.",
+      "keywords": [
+        "에이닷올",
+        "에이닷",
+        "모두의 AI",
+        "모두의AI",
+        "SKT",
+        "A.ll",
+        "adot",
+        "all.adot.ai"
+      ],
+      "file": "adot_chat.md",
+      "topic": "브라우저·데스크톱 제어",
+      "control_surfaces": [
+        "site:all.adot.ai"
+      ],
+      "control_brief_section": "빠른 호출",
+      "control_callables": [
+        "script:에이닷올"
+      ]
+    },
+    {
       "id": "browser_action",
       "name": "브라우저 자동화 가이드",
       "description": "웹페이지의 본문·폼·탭을 내장 브라우저·Chrome·Playwright로 읽고 조작할 때 드라이버 선택과 결과 확인법을 찾는다.",

@@ -114,6 +114,21 @@ def test_bounded_collisions_and_errors(monkeypatch):
         assert not result['success'] and 'not for display' not in str(result)
 
 
+def test_known_function_and_table_operation_need_no_lookup(tmp_path, monkeypatch, installed_functions):
+    import function_library
+    function_library.register('배수시험', '#!ibl edition=2\n[def:배수시험]($n){return $n*2}', '배수', edition=2)
+
+    def reject(*args, **kwargs):
+        pytest.fail('아는 조합을 실행하는 데 부품 검색을 시작하지 않는다')
+
+    monkeypatch.setattr(search, 'search', reject)
+    monkeypatch.setattr(usage, 'lookup', reject)
+    with direct():
+        code = '$v=[fn:배수시험]{n:7}; return [{값:$v,번호:1}] >> [table:select]{columns:["값"]}'
+        result = handle_request(dict(code=code, edition=2), str(tmp_path), 'system_ai')
+    assert result['success'] and result['value'] == [{'값': 14}]
+
+
 def test_end_to_end_selection_and_telemetry(tmp_path, monkeypatch, installed_functions):
     import function_library
     function_library.register("온도변환시험", '#!ibl edition=2\n[def:온도변환시험]($n){return $n*2}', '온도 시험', edition=2)

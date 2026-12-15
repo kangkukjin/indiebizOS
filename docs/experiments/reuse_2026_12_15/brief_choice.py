@@ -35,6 +35,8 @@ NEW_ROWS = [
 def present(matches, after):
     # 원장 내용 없이 동일한 64자리 가상 판본을 쓴다. 수리 전의 순서와 키를 고정한다.
     result = _bounded([(dict(r, revision='a' * 64), reason) for r, reason in matches], 3, True)
+    if after and result['items']:
+        result['hint'] = 'id는 상세 조회 후보이다. 작업 대상과 결과가 맞는 후보의 inspect로 계약을 확인한 뒤 필요한 단계만 조합한다.'
     if not after:
         result.pop('hint', None)
         keys = ('kind', 'name', 'id', 'revision', 'matched_by', 'inspect', 'effects',
@@ -51,7 +53,8 @@ def main():
     import torch
     torch.set_num_threads(2)
     assert tree_recall.ensure_model(block=True)
-    config = load_nodes_installed()['nodes']['self']['actions']['workflow']
+    # §9 당시의 설명을 고정한다. 이후 수리의 비교는 economy_choice에서 한다.
+    config = dict(load_nodes_installed()['nodes']['self']['actions']['workflow'], description=BEFORE)
     new_line = render_action_brief('self', 'workflow', config)
     for i in range(args.repeat):
         for group, cases, rows in [('brief', KNOWN, probe.ROWS + MORE),

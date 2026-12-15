@@ -1,0 +1,12 @@
+parent,edge_id [('a', 'c/c'), ('b', 'c/c')]
+구판 검색 신판은 정상 ['a']
+withdraw needs_review 0
+cursor 164 invalid
+101 exact in top4 False omitted ['공통어', '공통', '통어']
+499 ok []
+500 ok []
+501 budget ['semantic_budget']
+500 bytes 1536000 ms p50 p95 [0.01  0.012]
+501 bytes 1539072 ms p50 p95 [0.01  0.012]
+10000 bytes 30720000 ms p50 p95 [0.251 0.287]
+100000 bytes 307200000 ms p50 p95 [2.058 2.865]

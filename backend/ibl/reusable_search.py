@@ -134,9 +134,9 @@ def _card(row, reason):
     kind = row['id'].partition(':')[0]
     inspect = ({'describe': [row['id']]} if kind == 'fn' else
                {'code': '[self:script]' + json.dumps({'op': 'list', 'id': row['name']}, ensure_ascii=False)})
-    return {'kind': kind, 'name': row['name'], 'id': row['id'], 'revision': row['revision'],
-            'matched_by': reason, 'inspect': inspect, 'effects': 'unknown',
-            'description': '', 'description_omitted': bool(row.get('description'))}
+    return {'id': row['id'], 'description': '', 'kind': kind, 'name': row['name'],
+            'revision': row['revision'], 'matched_by': reason, 'inspect': inspect,
+            'effects': 'unknown', 'description_omitted': bool(row.get('description'))}
 
 
 def _bounded(matches, limit, complete, budget=5000):
@@ -172,6 +172,13 @@ def _bounded(matches, limit, complete, budget=5000):
                 for key in summary:
                     card.pop(key)
                 card['effects'] = 'unknown'
+    # 안내가 실제 후보나 계약을 밀어내지 않도록 맨 마지막에 넣는다.
+    if items:
+        out['hint'] = 'id는 상세 조회 후보이다. 작업 대상과 결과가 맞는 후보의 inspect로 계약을 확인한 뒤 필요한 단계만 조합한다.'
+    elif complete:
+        out['hint'] = '일치하는 후보가 없다. 필요하면 대상과 원하는 결과를 두 어절 이상으로 적거나 직접 조합한다.'
+    if not fits():
+        out.pop('hint', None)
     return out
 
 

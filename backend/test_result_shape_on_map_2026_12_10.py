@@ -206,6 +206,28 @@ def test_brief_line_of_data_shaped_word_names_declared_fields_not_another_ops_co
     assert ibl_access.render_action_brief("self", "runner", undeclared) == "[self:runner] 파일 읽기"
 
 
+def test_op_contract_keys_do_not_leak_across_modes(shapes):
+    ops = {"values": {"lookup": "조회", "save": "저장"}}
+    variants = [{"when": {"op": "lookup"}, "result": {"items": "List<Record>", "count": "Number"}}]
+    config = {"description": "관리", "ops": ops, "callable_contract": dict(_contract("Record"), variants=variants)}
+    brief = ibl_access.render_action_brief("self", "receipt", config)
+    assert "op=lookup → items·count" in brief and "task_ref" not in brief
+    head, lookup, save = ibl_access.render_action_line("self", "receipt", config).splitlines()
+    assert "task_ref" not in head and "items·count" in lookup and "items" not in save
+    variants.append({"when": {"op": "save"}, "result": {"id": "Text"}})
+    assert ibl_access.render_action_brief("self", "receipt", config) == "[self:receipt] 관리"
+    ops["default"] = "save"
+    assert "task_ref" in ibl_access.render_action_brief("self", "receipt", config)
+
+
+def test_workflow_brief_teaches_the_search_contract():
+    from ibl_registry import load_nodes_installed
+    workflow = load_nodes_installed()["nodes"]["self"]["actions"]["workflow"]
+    brief = ibl_access.render_action_brief("self", "workflow", workflow)
+    assert 'query' in brief and '주인 직접 대화' in brief
+    assert "op=search → items·count" in brief and 'value_wire' not in brief
+
+
 def test_compact_environment_explains_only_the_notation_it_uses():
     assert "⟨열" in ibl_access.COMPACT_LEGEND and "⟨키" in ibl_access.COMPACT_LEGEND
     assert "⟨인자" not in ibl_access.COMPACT_LEGEND and "⟨동반" not in ibl_access.COMPACT_LEGEND

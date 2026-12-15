@@ -39,7 +39,7 @@ DECISION = ('단순 계산이거나 이미 방법이 확실하면 compose. 반�
             '부품 이름을 모르면 search로 먼저 찾아본다. query에는 할 일의 핵심 명사를 띄어 쓴다.')
 
 
-def run(port, seed, case, guided, guide):
+def run(port, seed, case, guided, guide, *, present=None):
     label, task, target = case
     prompt = ('처음 할 행동을 골라라. search는 기존 부품 검색, compose는 직접 계산 또는 새 조합이다. '
               '검색한다면 query에 필요한 검색어만 적고 아니면 빈 문자열로 둔다. '
@@ -49,12 +49,13 @@ def run(port, seed, case, guided, guide):
         'properties': {'action': {'type': 'string', 'enum': ['search', 'compose']},
                        'query': {'type': 'string'}}}, seed)
     search = plan['action'] == 'search'
-    candidates = [r for r, _ in explicit_matches(plan['query'], ROWS)[:3]] if search else []
+    matches = explicit_matches(plan['query'], ROWS)[:3] if search else []
+    candidates = [r for r, _ in matches]
     chosen = 'compose'
     if candidates:
         options = [r['id'] for r in candidates] + ['compose']
         message = ('요청을 그대로 충족하는 부품 ID를 고른다. 없으면 compose.\n요청 ' + task
-                   + '\n후보 ' + json.dumps(candidates, ensure_ascii=False))
+                   + '\n후보 ' + json.dumps(present(matches) if present else candidates, ensure_ascii=False))
         reply, cost = ask(port, message, {'type': 'object', 'required': ['choice'],
                                           'properties': {'choice': {'type': 'string', 'enum': options}}}, seed)
         tokens += cost

@@ -374,6 +374,23 @@ def _op_adds_information(ent: dict, base: dict, always: float) -> bool:
     return bool(set(op_keys) - base_keys) or bool(op_plain - base_plain)
 
 
+def _op_result_keys(config):
+    """기본 op가 없고 공통 결과에 이름이 없을 때만 op별 선언으로 관측 합집합을 대신한다."""
+    ops = config.get("ops")
+    contract = config.get("callable_contract") or {}
+    if (not isinstance(ops, dict) or ops.get("default") or not ops.get("values")
+            or isinstance(contract.get("result"), dict)):
+        return {}
+    results = {}
+    for variant in contract.get("variants", []):
+        when, result = variant.get("when", {}), variant.get("result")
+        op = when.get("op")
+        if (len(when) == 1 and isinstance(op, str) and op in ops["values"]
+                and isinstance(result, dict) and result):
+            results[op] = _shown_keys(list(result))
+    return results
+
+
 def _head_shape(qualified: str, action_config: dict, declared: bool = False) -> str:
     """액션 줄(기본 op 의 자리)에 싣는 관측 결과 모양. 전체판의 두 갈래와 간략판이 같이 쓴다.
 
@@ -424,14 +441,17 @@ def render_action_line(node_name: str, action_name: str, action_config, indent: 
         # 이 줄에서 관측 열·op 줄이 빠져 있었다 — 가장 많이 쓰이는 낱말(crawl·search·script)의 결과 모양이
         # 지도에 없어 뒷문장의 필드를 추측했다(2026-12-10, 한 달 모양 추측 실패 176건 중 59건).
         named = isinstance(contract["result"], dict)
-        head = _head_shape(qualified, action_config, declared=named)
+        per_op = _op_result_keys(action_config)
+        head = "" if per_op else _head_shape(qualified, action_config, declared=named)
         lines = [f"{indent}{qualified} :: {desc} ⟨인자: {params}⟩ → {result}{head}"
                  f" (정확한 타입·콜백은 describe){_partner_suffix(qualified)}{dormant_suffix}"]
         if isinstance(ops, dict) and ops.get("values"):
             default = ops.get("default")
             for op_name, op_desc in ops["values"].items():
                 star = "*" if op_name == default else ""
-                sfx = _shape_suffix(qualified, op_name, ops, skip_scalar=named, own=data_columns)
+                sfx = _shape_suffix(qualified, op_name, ops, skip_scalar=named or op_name in per_op, own=data_columns)
+                if op_name in per_op:
+                    sfx = f" ⟨키: {per_op[op_name]}⟩" + sfx
                 if _op_desc_suppressible(op_name, op_desc) and not sfx:
                     lines.append(f"{indent}  .{op_name}{star}")
                 else:
@@ -462,7 +482,13 @@ def render_action_brief(node, action, config):
     if not isinstance(config, dict):
         return f"[{node}:{action}] {str(config)[:180]}"
     description = " ".join(str(config.get("description", "")).split())
-    shape = _head_shape(f"{node}:{action}", config)
+    per_op = _op_result_keys(config)
+    if len(per_op) == 1:
+        op, keys = next(iter(per_op.items()))
+        shape = f" ⟨키: op={op} → {keys}⟩"
+    else:
+        # 여러 op를 한 줄에 늘어놓거나 다른 op의 관측을 공통 계약으로 보이지 않는다.
+        shape = "" if per_op else _head_shape(f"{node}:{action}", config)
     declared = (config.get("callable_contract") or {}).get("result")
     if not shape and isinstance(declared, dict) and declared:
         # 관측을 싣지 않는 낱말(열을 자료가 정하는 self:read 등)도 선언이 이름 붙인 결과 필드는 있다.

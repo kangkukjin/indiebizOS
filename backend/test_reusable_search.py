@@ -137,7 +137,10 @@ def test_end_to_end_selection_and_telemetry(tmp_path, monkeypatch, installed_fun
         assert actual['success'], actual.get('error')
         assert actual['value']['more_available']
         assert actual['value']['items'][0]['id'] == 'fn:온도변환시험'
-        model_result_view.project_result(actual)
+        shown = model_result_view.project_result(actual)
+        assert 'inspect' in shown['value']['hint']
+        assert shown['value']['items'][0]['inspect'] == {'describe': ['fn:온도변환시험']}
+        assert not any(k == 'capability.invoked' for k, _ in logs)
         entries = dict(logs)
         assert entries['capability.lookup']['ibl_run'] == actual['resume']['run_id']
         assert entries['capability.projected']['confirmed_ranks'] == [1]
@@ -149,6 +152,7 @@ def test_end_to_end_selection_and_telemetry(tmp_path, monkeypatch, installed_fun
         result = run('[self:workflow]{op:"search",query:"겹치지않는문장XYZ"}')
         assert result['value']['count'] == 0 and result['value']['complete']
         assert result['value']['more_available'] is False
+        assert '직접 조합' in result['value']['hint']
         monkeypatch.setattr(search, '_scripts', fail)
         partial = run(code)
         assert partial['success'] and partial['value']['warning']
@@ -157,6 +161,16 @@ def test_end_to_end_selection_and_telemetry(tmp_path, monkeypatch, installed_fun
         assert used['value'] == [{'v': 10}]
         assert dict(logs)['capability.invoked']['id'] == 'fn:온도변환시험'
         assert dict(logs)['capability.invoked']['feeds_invoke']
+
+
+def test_optional_hint_never_replaces_contract_or_claims_partial_miss():
+    matches = [(dict(row('fn:날짜', '날짜 변환'), summary={'inputs': ['text']}), 'exact')]
+    body = search._bounded(matches, 3, True)
+    assert 'inspect' in body.pop('hint')
+    budget = len(json.dumps({'success': True, **body}, ensure_ascii=False))
+    assert search._bounded(matches, 3, True, budget) == body
+    assert 'hint' not in search._bounded([], 3, False)
+    assert 'hint' not in query()
 
 
 def test_limits_follow_nested_dependencies(monkeypatch):

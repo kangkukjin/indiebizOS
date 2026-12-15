@@ -328,3 +328,54 @@ def test_local_approval_refusal_precedes_launch(device, setup):
     assert not result["side_effects_possible"] and not device.sent
     assert result["error"].startswith("ROUTE_REVIEW_REQUIRED")
     assert setup[0].entered == setup[0].released
+
+
+@pytest.mark.parametrize("error", ["PROTECTED_APP", "APP_NOT_ALLOWED", "WINDOW_CHANGED"])
+def test_launch_waits_for_previous_window_without_relaunch(device, monkeypatch, error):
+    bridge = sys.modules["indiebiz_android"]
+    original = bridge.call
+    device.pages = [screen(["이전"]), screen(["상세"], 2)]
+    transient = [error]
+
+    def during_transition(method, *args):
+        if method == "snapshot" and transient:
+            raise RuntimeError(transient.pop())
+        return original(method, *args)
+
+    monkeypatch.setattr(bridge, "call", during_transition)
+    plan, result = execute(device, sequence({"action": "app_launch", "package": PKG}, FIND))
+    assert verify(plan, result)["verified"]
+    assert [part["op"] for part in device.sent] == ["app_launch"]
+
+
+def test_non_launch_wait_still_stops_on_protected_window(device, monkeypatch):
+    def protected(method, *args):
+        raise RuntimeError("PROTECTED_APP")
+
+    monkeypatch.setattr(sys.modules["indiebiz_android"], "call", protected)
+    _, result = execute(device, {"action": "ui_wait", "until": {"package": PKG}})
+    assert result["value"]["error"].startswith("PROTECTED_APP")
+    assert not device.sent
+
+
+@pytest.mark.parametrize("action", ["tap", "scroll"])
+def test_post_input_window_transition_only_repeats_observation(device, monkeypatch, action):
+    bridge = sys.modules["indiebiz_android"]
+    original = bridge.call
+    pending = ["WINDOW_CHANGED"]
+
+    def transition(method, *args):
+        if method == "snapshot" and device.sent and pending:
+            raise RuntimeError(pending.pop())
+        return original(method, *args)
+
+    monkeypatch.setattr(bridge, "call", transition)
+    if action == "tap":
+        device.pages = [screen(["상세"]), screen(["열림"], 2)]
+        request = sequence(TAP)
+    else:
+        device.pages = [screen(["A", "B"], forward=True), screen(["B", "C"], 2)]
+        request = LIST
+    plan, result = execute(device, request)
+    assert verify(plan, result)["verified"]
+    assert not pending and len(device.sent) == 1

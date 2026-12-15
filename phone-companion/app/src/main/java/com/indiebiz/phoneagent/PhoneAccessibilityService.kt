@@ -61,7 +61,12 @@ class PhoneAccessibilityService : AccessibilityService() {
                     val edgeBar = window.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM &&
                         (bounds.top <= area.top || bounds.bottom >= area.bottom) &&
                         bounds.height() <= (resources.displayMetrics.density * 52).toInt()
-                    check(edgeBar || !Rect.intersects(bounds, area)) { "OBSCURED" }
+                    val metrics = resources.displayMetrics
+                    val handle = window.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM &&
+                        ControlPolicy.edgeHandle(window.isFocused || window.isActive,
+                            bounds.left == 0 || bounds.right == metrics.widthPixels,
+                            bounds.width(), bounds.height(), metrics.density)
+                    check(edgeBar || handle || !Rect.intersects(bounds, area)) { "OBSCURED" }
                 }
             }
         }

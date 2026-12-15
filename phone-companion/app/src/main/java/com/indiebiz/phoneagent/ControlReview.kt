@@ -19,6 +19,12 @@ import org.json.JSONObject
 internal object ControlPolicy {
     fun routeKey(digest: String, version: Long, languages: String) = "$digest:$version:$languages"
 
+    // Only a narrow, unfocused system handle at the display edge can coexist
+    // with a full app window. The input guard still checks target occlusion.
+    fun edgeHandle(focused: Boolean, atEdge: Boolean, width: Int, height: Int, density: Float) =
+        !focused && atEdge && width > 0 && width <= 20 * density &&
+            height >= 3 * width && height <= 128 * density
+
     fun writable(action: String, limit: Int) =
         action == "app_launch" || action == "tap" || action == "ui_read_list" && limit > 0
 

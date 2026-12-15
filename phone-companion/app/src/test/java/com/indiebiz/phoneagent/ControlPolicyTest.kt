@@ -13,6 +13,16 @@ class ControlPolicyTest {
         assertFalse(ControlPolicy.canUse("example.other", false, false, apps, apps))
     }
 
+    @Test fun edgeHandleDoesNotExemptAnExpandedOrFocusedOverlay() {
+        val density = 450f / 160f
+        assertTrue(ControlPolicy.edgeHandle(false, true, 47, 283, density))
+        assertFalse(ControlPolicy.edgeHandle(true, true, 47, 283, density))
+        assertFalse(ControlPolicy.edgeHandle(false, false, 47, 283, density))
+        assertFalse(ControlPolicy.edgeHandle(false, true, 360, 900, density))
+        assertFalse(ControlPolicy.edgeHandle(false, true, 47, 2340, density))
+        assertFalse(ControlPolicy.edgeHandle(false, true, 47, 47, density))
+    }
+
     @Test fun scrollingCountsAsInput() {
         assertFalse(ControlPolicy.writable("ui_read_list", 0))
         assertTrue(ControlPolicy.writable("ui_read_list", 1))

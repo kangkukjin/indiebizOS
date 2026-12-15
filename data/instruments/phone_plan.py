@@ -107,9 +107,12 @@ class Runner:
             try:
                 screen = self.snapshot()
             except (RuntimeError, Stop) as exc:
-                # An empty accessibility root can be transient while an activity attaches.
-                if str(exc) != "UI_UNREADABLE" and "활성 창 없음" not in str(exc) and not (
-                        launch and str(exc) == "APP_NOT_ALLOWED"):
+                # While a new window attaches, only repeat observation, never the input.
+                reason = str(exc)
+                transient = (reason == "UI_UNREADABLE" or "활성 창 없음" in reason
+                             or (reason == "WINDOW_CHANGED" and (launch or previous is not None))
+                             or (launch and reason in {"APP_NOT_ALLOWED", "PROTECTED_APP"}))
+                if not transient:
                     raise
                 last = None
                 self.sleep(0.12)

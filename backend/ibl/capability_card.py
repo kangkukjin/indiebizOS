@@ -32,7 +32,8 @@ def _registry() -> Dict:
 # 이동 — 해마·카탈로그가 명함 모듈을 import 하지 않게 (2026-08-05 ⑦). 명함이 실제로
 # 쓰는 것은 self_can_run 뿐이라, 이동기의 재수출(foreign_actions·code_is_own)은
 # 소비자 0 을 확인하고 걷었다 — 소비처는 ibl_registry 직수입이 정착 (2026-08-24).
-from ibl_registry import self_can_run
+from ibl_registry import installed_action_visible, self_can_run
+from runtime_utils import in_generation
 from vocabulary_state import inventory_scope
 
 
@@ -45,11 +46,15 @@ def action_entry(node: str, action: str, cfg: dict) -> Dict[str, Any]:
     return entry
 
 
-# 명함 한 장은 같은 패키지 재고로 판정한다. 다음 요청은 설치·삭제를 다시 확인한다.
+# 한 장의 모든 판정은 같은 재고를 본다. 다음 요청은 사전과 활성 원장을 다시 확인한다.
 @inventory_scope(pinned=True)
 def build_card(detail: str = "full") -> Dict[str, Any]:
     """자기 명함 파생. detail: full(액션 desc 전부) | summary(노드·그룹 집계만)."""
     data = _registry()
+    # 봉인 세대의 패키지 파일은 불변이다. load_nodes_installed 가 매번 활성 판본을
+    # 대조하고 바뀌면 설치 필터까지 다시 돌리므로 같은 파일 검사를 반복하지 않는다.
+    # 편집 가능한 원본에서는 파일만 바뀔 수도 있어 종전대로 재고를 확인한다.
+    visible = installed_action_visible if in_generation() else self_can_run
     nodes = data.get("nodes", {})
 
     core_nodes = sorted(n for n, c in nodes.items() if c.get("always_on"))
@@ -62,7 +67,7 @@ def build_card(detail: str = "full") -> Dict[str, Any]:
         entries = []
         groups: Dict[str, int] = {}
         for action, cfg in actions.items():
-            if not self_can_run(node_name, action, cfg):
+            if not visible(node_name, action, cfg):
                 continue
             entries.append(action_entry(node_name, action, cfg))
             if detail == "summary":

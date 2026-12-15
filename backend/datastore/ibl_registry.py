@@ -174,7 +174,10 @@ def _load_nodes_installed() -> Dict:
     # 런타임에 설치되는 어휘는 자기 것만 — PC는 phone_only 를 모르고, 폰은 runnable
     # 만 안다. 남의 몸 능력은 명함(냄새)으로 알고 [others:ask] 로 부탁한다.
     # 코어(항상-on) 어휘는 양 몸 공통이라 @alias 크로스바디 포워딩이 그대로 산다.
-    _prune_foreign_vocabulary(nodes)
+    # 사전 한 판의 설치 필터는 액션마다 파일 트리를 다시 확인할 필요가 없다.
+    from vocabulary_state import inventory_scope
+    with inventory_scope(pinned=True):
+        _prune_foreign_vocabulary(nodes)
     _nodes = nodes  # 필터가 끝난 사전만 다른 소비자에게 공개한다.
     _nodes_revision = current_revision
 
@@ -239,6 +242,11 @@ def self_can_run(node: str, action: str, cfg: dict) -> bool:
     from vocabulary_state import action_reason
     if action_reason(node, action, cfg):
         return False
+    return installed_action_visible(node, action, cfg)
+
+
+def installed_action_visible(node: str, action: str, cfg: dict) -> bool:
+    """설치 필터를 통과한 액션의 노출 판정. 미설치·원본 사전은 self_can_run 으로 판정한다."""
     if cfg.get("router") == "stub":
         return False
     if cfg.get("prompt_hidden"):

@@ -484,6 +484,11 @@
           # 초 단위로 적었고, 거절문의 "비슷한 인자: wait_ms"(process 출력 조회의 밀리초 대기 — 다른 인자)를 따라
           # wait_ms:8000 으로 고쳐 의도와 다른 대기로 통과한 턴이 있었다(11-20). 단위가 같은 timeout(초)에 묶는다.
           timeout: [wait]
+        result_guidance:
+          - when: {op: [status, wait, cancel]}
+            field: result
+            nullable: true
+            hint: 'state가 succeeded일 때만 결과가 올 수 있다. result가 null이면 state·failure·task_ref를 보존하고, 미완료면 같은 task_ref로 다시 조회한다. get 기본값은 null인 객체를 대체하지 않는다.'
         # 반환 칸 선언(2026-10-07 긴문장 26회차 L26-1): 선언이 없어 검사기가 `$r.error` 같은 없는 칸을 못 잡았고,
         # 실행 중 MISSING_FIELD 는 이미 시작한 작업을 남긴 채 프로그램을 끝냈다. 투영은 항상 이 칸들을 갖는다.
         callable_contract:

@@ -108,6 +108,15 @@ def number(value):
                              "input_type": type(value).__name__, "expected": "finite number"}) from exc
 
 
+def diagnostic_type(value):
+    """진단용 IBL 값 타입 이름 — 파이썬 표현(Decimal·float)을 드러내지 않는다."""
+    if isinstance(value, bool):
+        return "Bool"
+    if isinstance(value, (int, float, Decimal)):
+        return "Number"
+    return {str: "Text", list: "List", tuple: "List", dict: "Record", type(None): "Null"}.get(type(value), type(value).__name__)
+
+
 def scalar_text(value):
     if isinstance(value, bool):
         return "true" if value else "false"
@@ -120,9 +129,10 @@ def scalar_text(value):
     if value is None:
         raise Fault("TEXT_REQUIRED", "Text·Number·Bool만 문자열로 바꿀 수 있습니다. 이 값은 null입니다 — "
                     "보간·text() 앞에서 `$x == null ? '없음' : text($x)`처럼 가르세요.",
-                    details={"actual": "Null", "expected": "Bool | Number | Text"})
+                    details={"actual": "Null", "ibl_type": "Null", "expected": "Bool | Number | Text"})
     raise Fault("TEXT_REQUIRED", "Text·Number·Bool만 문자열로 바꿀 수 있습니다. 구조에는 json()을 쓰세요.",
-                details={"actual": type(value).__name__, "expected": "Bool | Number | Text"})
+                details={"actual": type(value).__name__, "ibl_type": diagnostic_type(value),
+                         "expected": "Bool | Number | Text"})
 
 
 def binary(op, left, right, *, legacy=False):
@@ -188,7 +198,9 @@ def pure_call(name, args, *, tick=lambda: None, callback=None):
         return len(normalized_text(first) if isinstance(first, str) else first)
     if name in ("has", "get"):
         if not isinstance(first, dict) or not isinstance(args[1], str):
-            raise Fault("RECORD_REQUIRED", "has/get은 Record와 Text 키를 받습니다.")
+            raise Fault("RECORD_REQUIRED", "has/get은 Record와 Text 키를 받습니다.",
+                        details={"ibl_type": diagnostic_type(first), "key_type": diagnostic_type(args[1]),
+                                 "operation": name})
         # get 의 기본값은 생략하면 null 이다(2026-09-30 개정).
         return args[1] in first if name == "has" else first.get(args[1], args[2] if len(args) > 2 else None)
     if name == "json":

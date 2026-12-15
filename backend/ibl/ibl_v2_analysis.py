@@ -27,6 +27,19 @@ RESULT_JSON_HINT = (
 
 def runtime_hint(fault):
     """Give cause-specific advice without changing the value rejection contract."""
+    actual = fault.details.get("ibl_type")
+    if actual and fault.code in {"FIELD_TYPE", "RECORD_REQUIRED", "TEXT_REQUIRED"}:
+        if actual == "Null":
+            return ("값이 null입니다. $v == null ? null : $v.field 처럼 먼저 분기하세요. "
+                    "get의 기본값은 Record에 키가 없을 때만 적용됩니다.")
+        if fault.code == "TEXT_REQUIRED" and actual in ("Record", "List"):
+            return f"{actual}입니다. 필요한 글자 필드만 고르거나 구조 전체를 표시하려면 json($v)를 쓰세요."
+        if actual == "List":
+            return "List입니다. 길이를 확인한 뒤 $v[0]처럼 행을 먼저 고르거나 map으로 각 행을 처리하세요."
+        if actual == "Record":
+            return "Record의 키는 Text여야 합니다. keys($v)로 필드 이름을 확인하세요."
+        if fault.code != "TEXT_REQUIRED":
+            return f"{actual}입니다. 필드를 읽으려면 Record가 필요합니다. 반환 계약과 선택한 경로를 확인하세요."
     if fault.code not in {"NON_JSON_RESULT", "NONFINITE_RESULT"}:
         return None
     if (fault.details.get('reason') == 'unsupported_type'

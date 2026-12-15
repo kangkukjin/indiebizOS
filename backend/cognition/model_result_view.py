@@ -1217,6 +1217,7 @@ def current_action_definition(spec, runtime_contract):
                if contract.get("adapter", {}).get("protocol") in {"legacy-envelope", "document-value/1"}
                and spec.get("target_description_edition", 2) == 2
                and spec.get("target_description") else {}),
+            **({"result_guidance": guides} if (guides := runtime_contract.get("analysis", {}).get("result_guidance")) else {}),
             "callable_contract": contract,
             "operations": (spec.get("ops") or {}).get("values", {})}
 

@@ -4,7 +4,8 @@ import copy
 from common.expression_ir import Fault, UNIT
 from common.value_semantics import integer_value, TextView
 from common.expression_ops import (Builtin, Closure, binary, boolean, number,
-                                   scalar_text, pure_call, check_arity, free_names)
+                                   scalar_text, pure_call, check_arity, free_names,
+                                   diagnostic_type as _value_type)
 
 
 @dataclass(frozen=True)
@@ -183,7 +184,8 @@ class ExpressionEvaluator:
                 key = Binding(position, key.evidence)
             else:
                 raise Fault("FIELD_TYPE", "이 값에는 해당 필드/인덱스 접근을 할 수 없습니다.", node,
-                            details={"field": key.value, "actual_type": type(base.value).__name__})
+                            details={"field": key.value, "actual_type": type(base.value).__name__,
+                                     "ibl_type": _value_type(base.value), "key_type": _value_type(key.value)})
             if d["base"].kind == "ref" and d["base"].data["name"] == "error" and key.value == "partial":
                 self.event(node, "handled_partial", base.evidence)
             return Binding(view.select(key.value), self.parents([base, key])) if view else base.select(key.value).controlled(key.evidence)
@@ -308,15 +310,6 @@ class ValueEvaluator(ExpressionEvaluator):
         if result is NotImplemented:
             raise Fault("PURE_EXPRESSION", "순수 값 식만 사용할 수 있습니다.", node)
         return result
-
-
-def _value_type(value):
-    """진단용 IBL 값 타입 이름 — 파이썬 표현(Decimal·float)을 드러내지 않는다."""
-    if isinstance(value, bool):
-        return "Bool"
-    if isinstance(value, (int, float)) or type(value).__name__ == "Decimal":
-        return "Number"
-    return {str: "Text", list: "List", tuple: "List", dict: "Record", type(None): "Null"}.get(type(value), type(value).__name__)
 
 
 def _index_repr(value):

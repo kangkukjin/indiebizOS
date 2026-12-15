@@ -725,6 +725,16 @@ nodes:
                 - '{summary|opt:}'
       body:
         returns: items
+        result_guidance:
+          - when: {op: trajectory, view: trace}
+            field: path
+            kind: Record
+            nullable: true
+            hint: '첫 쪽에 경로 요약이 있을 때만 path가 있다. $p=get($tr,"path");return $p == null ? null : $p.text 로 요약을 읽고, 구조 전체는 json($p)로 표시한다.'
+          - when: {op: trajectory, view: trace}
+            field: response
+            absent: true
+            hint: 'trace 최상위에 response는 없다. links.documents에서 필요한 원문의 source_ref를 찾아 view:"document"로 읽는다.'
         # 회상 6 + 각인 1(commit) — commit 이 유일한 쓰기 굴절. 개서(amend/rebase)·전파(push)는
         # 낱말이 없다(push 부재 = 원격 URL 이 몸 코드에 존재할 자리 자체가 없음 — 이식성 계명).
         side_effect: true    # 각인 op 보유 — 통화(returns)와 안전은 다른 축 (others:board 선례)

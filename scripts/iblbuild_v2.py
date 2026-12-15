@@ -17,6 +17,8 @@ def validate_v2_contracts(data):
         for action, entry in (node.get("actions") or {}).items():
             if not isinstance(entry, dict):
                 continue
+            if "result_guidance" in entry:
+                issues.extend(f"{name}:{action} result_guidance: {p}" for p in _guidance_problems(entry))
             if entry.get("pipe_in"):
                 from ibl_v2_contracts import handler_contract
                 contract = entry.get("callable_contract") or handler_contract(name, action, entry, set((entry.get("params") or {})))
@@ -86,6 +88,34 @@ def validate_v2_contracts(data):
             if support is not None:
                 issues.extend(f"{name}:{action} param_support: {p}" for p in _param_support_problems(support, entry))
     return issues
+
+
+def _guidance_problems(entry):
+    rows = entry['result_guidance']
+    if not isinstance(rows, list) or not rows:
+        yield "안내 목록이 필요합니다"
+        return
+    operations = (entry.get('ops') or {}).get('values') or {}
+    for i, row in enumerate(rows):
+        if (not isinstance(row, dict) or set(row) - {'field', 'when', 'nullable', 'absent', 'kind', 'hint'}
+                or not all(isinstance(row.get(k), str) and row[k].strip() for k in ('field', 'hint'))):
+            yield f"{i}번 항목의 field·hint 또는 키를 확인하세요"
+            continue
+        if (row.get('kind', 'Unknown') not in ('Record', 'Unknown')
+                or any(type(row[k]) is not bool for k in ('nullable', 'absent') if k in row)
+                or row.get('absent') and (row.get('nullable') or 'kind' in row)
+                or not (row.get('absent') or row.get('nullable') or row.get('kind') == 'Record')):
+            yield f"{i}번 항목의 kind·nullable·absent 선언을 확인하세요"
+        when = row.get('when', {})
+        if not isinstance(when, dict):
+            yield f"{i}번 when은 매핑이어야 합니다"
+            continue
+        for key, value in when.items():
+            options = value if isinstance(value, list) else [value]
+            if (not isinstance(key, str) or not options
+                    or any(type(v) not in (str, bool, int) for v in options)
+                    or key == 'op' and operations and any(v not in operations for v in options)):
+                yield f"{i}번 when의 조건을 확인하세요 ({key})"
 
 
 def _param_support_problems(support, entry):

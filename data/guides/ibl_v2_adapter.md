@@ -4,6 +4,12 @@
 
 ## 선언과 검증
 
+액션의 `result_guidance`는 명시 조회와 정적 경고에만 쓰는 선택 목록이다. 예를 들어
+`[{when: {op: [status, wait]}, field: result, nullable: true, hint: "미완료면 접수증을 보존한다."}]`처럼 쓴다.
+`when`의 모든 조건이 확인될 때만 해당 필드를 추적한다. 값이 목록이면 그중 하나와 일치해야 한다.
+한 필드에 여러 조건이 맞으면 첫 선언을 쓴다. `absent`는 키 부재, `nullable`은 null 가능성, `kind: Record`는 값이 있을 때 구조임을 뜻한다. 실행을 제한하거나 값을 변환하지 않는다.
+강제하는 반환 타입은 계속 `callable_contract.result`에 선언한다.
+
 어휘를 새로 늘리지 않고 원천 YAML의 `callable_contract`에 version/params/required/pipe_input/result/effects/adapter를 선언한다.
 빌더와 런타임은 같은 validator를 사용한다. callable_contract는 현재 IBL이 소비한다. 기존 returns/flow는 저장 원문 호환 실행을 위해 유지한다.
 인자는 해당 액션이 실제로 읽는 키만 선언한다. `target`도 액션 고유 인자이며 공용 실행 대상이 아니다.

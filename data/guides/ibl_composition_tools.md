@@ -105,6 +105,13 @@ stdout은 진단, 결과 파일은 값이다. 수정·재현·권한은 [Script 
 보여 준 결과가 짧으면 `result_ref.read_args`로 필요한 필드만 읽는다. 상세 조회를 위해 원래 작업을
 재실행하지 않는다.
 
+### 결과 필드를 읽기 전에
+
+반환 구조가 낯설면 `describe`의 `result_guidance`와 `check`의 `RESULT_ACCESS` 위치를 본다. 이 안내는 실행 전에 아는 조건만 다룬다.
+- 긴 작업의 접수 응답은 `$v=get($s,"result");return $v == null ? $s.task_ref : $v`처럼 분리한다. 미완료면 같은 접수증으로 기다린다. 이미 보낸 명령을 다시 보내지 않는다.
+- `[self:task]`의 대기가 끝나도 결과가 null일 수 있다. `[if:$t.result == null]{return $t}`로 상태와 실패 사유를 남긴 뒤, 결과가 Record인 작업에서만 `get($t.result,"output")`을 쓴다.
+- `[self:body]`의 trajectory·trace에서 `path`는 선택적 Record다. `$p=get($tr,"path");return $p == null ? null : $p.text`로 글만 읽는다. 구조 전체를 표시하려면 `json($p)`를 쓴다.
+
 ## 중단 뒤 이어가기와 문서 읽기
 
 `result_ref.input_args`를 `inputs`에 넣으면 코드에서 `$입력`으로 쓴다(이름 변경 가능).

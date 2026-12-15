@@ -12,6 +12,16 @@ nodes:
         read_resources: {limb: limb}
         write_resources: {limb: limb, file: {param: local_path, optional: true}}
         receipt_ref: true  # 원 접수 영수증을 후속 확인에 연결
+        result_guidance:
+          - when: {op: shell, background: true}
+            field: result
+            absent: true
+            hint: '백그라운드 접수 응답에는 결과가 없다. task_ref를 보존하고 [self:task]에서 같은 작업을 기다린다.'
+          - when: {op: [shell, python]}
+            field: result
+            kind: Record
+            nullable: true
+            hint: '접수 직후에는 result가 없거나 null일 수 있다. $v=get($s,"result");return $v == null ? $s.task_ref : $v 처럼 나눈다. 미완료면 명령을 재전송하지 말고 같은 task_ref로 [self:task]에서 기다린다.'
         per_run: true  # 원격 관측은 새 실행마다 현재 값을 읽는다. resume 영수증은 유지.
         params:
           code: string      # op=ibl 또는 python

@@ -473,6 +473,8 @@ def load_registry(project_path=".", agent_id=None):
                     closed_ops[op] = list(shape["cols"])
             if closed_ops:
                 contract["analysis"]["closed_scalar_ops"] = closed_ops
+            if action_config.get('result_guidance'):
+                contract["analysis"]["result_guidance"] = action_config["result_guidance"]
             if action_config.get('requires'):
                 # 같은 선언을 관문과 사전 안내가 읽는다. 검사에서는 gate/exists/토큰을 호출하지 않는다.
                 contract['analysis']['approval_policy'] = {

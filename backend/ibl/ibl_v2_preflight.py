@@ -3,7 +3,7 @@
 Declared model calls, approval policies and static list cardinalities are observed.
 Unknown cardinalities/definitions are explicitly reported, never counted as zero.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 import copy
 
@@ -14,6 +14,62 @@ from common.expression_ops import free_names
 
 
 @dataclass(frozen=True)
+class FieldGuide:
+    """Authoring advice only. Does not change the result type or supply a value."""
+    action: str
+    field: str
+    kind: str
+    nullable: bool
+    absent: bool
+    hint: str
+
+
+def _guides(action, declarations, values):
+    from common.value_semantics import values_equal
+
+    def matches(name, allowed):
+        actual = values.get(name, UNRESOLVED)
+        choices = allowed if isinstance(allowed, list) else [allowed]
+        return actual is not UNRESOLVED and any(values_equal(actual, v) for v in choices)
+
+    if not isinstance(declarations, list):
+        return
+    for row in declarations:
+        if not isinstance(row, dict) or not isinstance(row.get('when', {}), dict):
+            continue
+        if not all(isinstance(row.get(k), str) and row[k] for k in ('field', 'hint')):
+            continue
+        if all(matches(k, v) for k, v in row.get('when', {}).items()):
+            yield FieldGuide(action, row['field'], 'Record' if row.get('kind') == 'Record' else 'Unknown',
+                             row.get('nullable') is True, row.get('absent') is True, row['hint'])
+
+
+def _guarded(env, condition, truth):
+    """Drop only the null warning proved unnecessary along this continuation."""
+    from ibl_v2_narrow import path
+    d = condition.data
+    if condition.kind != 'binary' or d['op'] != ('!=' if truth else '=='):
+        return env
+    left, right = d['left'], d['right']
+    if left.kind == 'literal':
+        left, right = right, left
+    if right.kind != 'literal' or right.data['value'] is not None:
+        return env
+    keys = path(left)
+    if not keys or keys[0] not in env:
+        return env
+    fact = env[keys[0]]
+    if len(keys) == 1 and fact.selected:
+        fact = replace(fact, selected=replace(fact.selected, nullable=False))
+    elif len(keys) == 2 and fact.guides:
+        fact = replace(fact, guides=tuple(replace(g, nullable=False) if g.field == keys[1] else g
+                                          for g in fact.guides))
+    else:
+        return env
+    return {**env, keys[0]: fact}
+
+
+@dataclass(frozen=True)
 class Facts:
     count: object = None
     dependencies: frozenset = frozenset()
@@ -21,11 +77,14 @@ class Facts:
     fields: tuple = ()
     target: tuple = ()
     open: bool = True
+    guides: tuple = ()
+    selected: FieldGuide | None = None
 
     @cached_property
     def _hash(self):
         # Shared captures are a DAG, not an exponentially expanded hash tree.
-        return hash((self.count, self.dependencies, self.value, self.fields, self.target, self.open))
+        return hash((self.count, self.dependencies, self.value, self.fields, self.target, self.open,
+                     self.guides, self.selected))
 
     def __hash__(self):
         return self._hash
@@ -90,6 +149,47 @@ def analyze(compiler, root, inputs):
     def where(node):
         return location(compiler.source, compiler.source_map, node)
 
+    def check_access(node, guide, operation):
+        nonlocal warnings_omitted
+        if not guide:
+            return
+        if guide.absent:
+            shape = 'missing'
+            message = f'{guide.action}의 이 반환에는 {guide.field} 필드가 없습니다.'
+        elif guide.nullable or operation == 'text' and guide.kind == 'Record':
+            shape = guide.kind + (' | Null' if guide.nullable else '')
+            required = {'text': 'text()는 Text·Number·Bool만 받습니다.',
+                        'field': '하위 필드를 읽기 전에 Record인지 확인하세요.',
+                        'index': 'null은 인덱싱할 수 없습니다.'}
+            message = (f'{guide.action}의 {guide.field} 필드가 '
+                       + ('null일 수 있습니다. ' if guide.nullable else 'Record입니다. ')
+                       + required.get(operation, f'{operation}()의 첫 인자는 Record여야 합니다.'))
+        else:
+            return
+        entry = {'rule': 'RESULT_ACCESS', 'code': 'RESULT_ACCESS', 'severity': 'warning',
+                 'location': where(node), 'hint': guide.hint,
+                 'message': message,
+                 'facts': {'action': guide.action, 'field': guide.field, 'operation': operation,
+                           'shape': shape, 'callers': list(callers)}}
+        if entry not in warnings:
+            if sum(w.get('code') == 'RESULT_ACCESS' for w in warnings) < 4:
+                warnings.append(entry)
+            else:
+                warnings_omitted += 1
+
+    def select_field(node, base, key, *, safe=False, has_default=False):
+        for guide in base.guides:
+            if guide.field != key:
+                continue
+            if guide.absent:
+                if not safe:
+                    check_access(node, guide, 'field')
+                    return Facts()
+                if has_default:
+                    return Facts()  # advice cannot determine execution or effect bounds
+            return Facts(selected=guide)
+        return dict(base.fields).get(key, Facts())
+
     def unknown(node, reason):
         entry = {'location': where(node), 'reason': reason}
         if entry not in unknowns and len(unknowns) < 32:
@@ -128,7 +228,8 @@ def analyze(compiler, root, inputs):
         if kind in ('field', 'index'):
             base = sub(d['base'])
             key = d['key'] if kind == 'field' else sub(d['key']).value
-            return dict(base.fields).get(key, Facts())
+            check_access(node, base.selected, kind)
+            return select_field(node, base, key)
         if kind == 'builtin':
             return Facts(target=('builtin', d['name']))
         if kind == 'callable_ref':
@@ -139,11 +240,16 @@ def analyze(compiler, root, inputs):
             return Facts(target=('lambda', node.id, captures))
         if kind in ('pure_call', 'named_call'):
             return application(node, env, loops, multiplier, depth, conditional)
+        if kind == 'binary' and d['op'] in ('and', '&&', 'or', '||'):
+            left = sub(d['left'])
+            right = sub(d['right'], _guarded(env, d['left'], d['op'] in ('and', '&&')))
+            return Facts(dependencies=left.dependencies | right.dependencies)
         if kind == 'conditional':
             condition = sub(d['condition']).value
             if type(condition) is bool:
                 return sub(d['yes'] if condition else d['no'])
-            yes, no = sub(d['yes']), sub(d['no'])
+            yes = sub(d['yes'], _guarded(env, d['condition'], True))
+            no = sub(d['no'], _guarded(env, d['condition'], False))
             return yes if yes == no else Facts(target=('alternatives', yes, no))
 
         if kind == 'bind':
@@ -199,7 +305,14 @@ def analyze(compiler, root, inputs):
             # Visit all branches for a conservative bound, but do not assert an
             # exact result cardinality or retain pre-branch mutation facts.
             for child in children(node):
-                walk(child, env.copy(), loops, multiplier, depth, conditional or kind != 'parallel')
+                local = env.copy()
+                if kind == 'if':
+                    if child is d['value']:
+                        continue  # condition already visited above
+                    local = _guarded(local, d['value'], child is d['body'])
+                walk(child, local, loops, multiplier, depth, conditional or kind != 'parallel')
+            if kind == 'if' and compiler.returns_unconditionally(d['body']):
+                env.update(_guarded(env, d['value'], False))
             from ibl_v2_analysis import assigned_names
             for name in assigned_names(node) & env.keys():
                 env[name] = Facts()
@@ -269,9 +382,13 @@ def analyze(compiler, root, inputs):
         if isinstance(args, dict):
             unknown(node, '위치 인자 계약 미상')
             return Facts()
+        if name in ('get', 'has', 'text') and args:
+            check_access(node, args[0].selected, name)
         if name == 'get' and len(args) >= 2:
             if args[1].value is UNRESOLVED:
                 return Facts()
+            if args[0].guides:
+                return select_field(node, args[0], args[1].value, safe=True, has_default=len(args) > 2)
             fields = dict(args[0].fields)
             if args[1].value in fields:
                 return fields[args[1].value]
@@ -450,10 +567,16 @@ def analyze(compiler, root, inputs):
                             warnings.append(entry)
         elif 'unknown' in effects and not inspect_only:
             unknown(node, '호환·스크립트 경계 내부의 모델 호출은 미상')
-        return Facts(dependencies=frozenset().union(*(v.dependencies for v in args.values())))
+        guides = ()
+        if analysis.get('result_guidance') and not _unknown_spread(d['params']):
+            guides = tuple(_guides(key, analysis['result_guidance'], approval_values))
+        return Facts(dependencies=frozenset().union(*(v.dependencies for v in args.values())),
+                     guides=guides)
 
     env = {k: Facts(len(v) if isinstance(v, list) else None, value=_scalar(v)) for k, v in inputs.items()}
     walk(root, env)
+    # Preserve space for existing notices such as approval requirements.
+    warnings.sort(key=lambda w: w.get('code') == 'RESULT_ACCESS')
     return {'status': 'partial' if unknowns else 'analyzed',
             'declared_ai_visits_upper_bound': None if unknowns else visits,
             'unknowns': unknowns, 'warnings': warnings[:32],

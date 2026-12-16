@@ -4,7 +4,7 @@ import json
 import execution_turn
 import runtime_utils
 from clue_events import result, digest, encode
-from clue_experience import current_origin, store
+from clue_experience import current_origin, learning_origin, store
 
 
 def remember(request, *, evidence, speaker="", subject=""):
@@ -53,13 +53,13 @@ def lookup(payload):
     unavailable = result("unavailable")
     if not isinstance(payload, dict) or payload.get("op") not in ("search", "read", "expand"):
         return unavailable
-    origin = current_origin()
+    origin = learning_origin()
     if not origin:
         return unavailable
     if "mode" in payload:
         return result("invalid")
-    answer = store().call(payload, reader=origin.creator, automatic=True)
-    if current_origin() != origin:
+    answer = store().call(payload, reader=origin.reader, automatic=True)
+    if learning_origin() != origin:
         return unavailable
     from episode_logger import record_trajectory_event
     metrics = {"op": payload["op"], "status": answer["status"], "hits": len(answer["items"])}
@@ -81,14 +81,14 @@ def bind(ai, execute):
             or getattr(provider, "no_tools", False) or not getattr(provider, "tools", None)
             or getattr(binding.runner, "ai", None) is not ai):
         return execute
-    origin = current_origin()
+    origin = learning_origin()
     if not origin:
         return execute
     graph = store()
     if not graph.path.is_file():
         return execute
     try:
-        graph.semantic.prepare(graph, origin.creator)
+        graph.semantic.prepare(graph, origin.reader)
     except Exception:
         pass  # 색인 준비가 실패해도 글자 검색과 상세 조회는 열어 둔다.
     if not any(tool.get("name") == "clue_memory" for tool in provider.tools):

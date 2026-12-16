@@ -222,7 +222,7 @@ class VectorSearch:
             self._model = model
         stat = store.path.stat()
         partition = (str(store.path.resolve()), stat.st_dev, stat.st_ino, TEXT_VERSION,
-                     hashlib.sha256(reader.encode()).digest())
+                     hashlib.sha256(repr(reader).encode()).digest())
         records = _snapshot(store, reader)
         if len(records) > MAX_EVENTS:
             return (), "budget"

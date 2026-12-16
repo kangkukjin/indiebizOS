@@ -137,6 +137,7 @@
     "cognition/clue_learning",
     "cognition/clue_memory",
     "cognition/clue_sections",
+    "cognition/clue_worker",
     "cognition/cognitive_consciousness",
     "cognition/cognitive_distill",
     "cognition/cognitive_eval",
@@ -662,8 +663,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 651,
-    "engine": 625,
+    "total": 652,
+    "engine": 626,
     "blocklist": 26
   }
 }

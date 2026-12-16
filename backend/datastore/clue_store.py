@@ -23,6 +23,11 @@ class Origin:
     work_task: str = ""
     delegators: tuple = ()
 
+    @property
+    def reader(self):
+        # 자동 업무는 생성자 개인 권한을 상속하지 않는다.
+        return self if self.work_kind else self.creator
+
     def __post_init__(self):
         if self.work_kind:
             require(self.work_kind in ("scheduler", "delegation") and self.work_task and not self.speaker)
@@ -72,10 +77,24 @@ class ClueStore:
     def _audience(db, reader):
         """해당 연결에서 검색 순위·이웃·직접 조회 모두 같은 자료 범위를 본다."""
         db.execute("CREATE TEMP TABLE audience(prefix TEXT)")
-        if reader:
+        db.execute("CREATE TEMP TABLE work_visible(id TEXT PRIMARY KEY)")
+        if isinstance(reader, Origin):
+            require(reader.work_kind, "unavailable")
+            # read는 지난 판본까지 싣는다. 모든 사건이 같은 실행에 귀속된 낱장만 허용한다.
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='work_origin'").fetchone():
+                db.execute("""INSERT INTO work_visible
+                    SELECT n.id FROM main.node n JOIN event e ON e.node=n.id
+                    LEFT JOIN work_origin w ON w.node=e.node AND w.key=e.key
+                        AND w.creator=? AND w.executor=? AND w.task=? AND w.kind=? AND w.delegators=?
+                    WHERE instr(n.identity,?)=1
+                    GROUP BY n.id HAVING count(*)=count(w.key)""",
+                           (reader.creator, reader.executor, reader.work_task, reader.work_kind,
+                            encode(list(reader.delegators)), "private/" + digest(reader.creator.encode()) + "/"))
+        elif reader:
             db.execute("INSERT INTO audience VALUES(?)", ("private/" + digest(reader.encode()) + "/",))
         db.execute("""CREATE TEMP VIEW visible AS SELECT * FROM main.node
                       WHERE identity IS NULL OR identity NOT GLOB 'private/*'
+                      OR id IN (SELECT id FROM work_visible)
                       OR EXISTS(SELECT 1 FROM audience WHERE instr(identity, prefix)=1)""")
         # 과거 저장분에도 보이지 않는 필수 전제의 참조가 섞이면 그 파생 낱장을 감춘다.
         db.execute("""CREATE TEMP VIEW node AS
@@ -322,7 +341,7 @@ class ClueStore:
             return self._learn(db, identity, observation, origin, verified)
 
     def learn_reading(self, facts, judgments, *, origin, verified, private,
-                      episode_id=None, answer_hash="", public_facts=(), correction=None):
+                      episode_id=None, answer_hash="", public_facts=(), correction=None, selection=None):
         """전제의 실제 사건 키를 같은 거래에서 붙인다. 실패한 묶음은 일부만 남지 않는다."""
         prefix = "private/" + digest(origin.creator.encode()) + "/" if private else ""
         saved = []
@@ -350,16 +369,46 @@ class ClueStore:
             for fact in public_facts:
                 require(private and fact["basis"] == "reported")
                 save_report(fact, "")
-            if episode_id is not None:
-                require(type(episode_id) is int and episode_id > 0 and len(answer_hash) == 64)
-                # 같은 근거가 여러 업무에서 재발견될 수 있다. 검색·도구에는 원장 신원을 싣지 않는다.
-                db.execute("""CREATE TABLE IF NOT EXISTS reading_episode(
-                    node TEXT, key TEXT, creator TEXT, executor TEXT, episode_id INTEGER, answer_hash TEXT,
-                    PRIMARY KEY(node,key,creator,executor,episode_id,answer_hash))""")
-                db.executemany("INSERT OR IGNORE INTO reading_episode VALUES(?,?,?,?,?,?)", (
-                    (r["id"], r["event_key"], origin.creator, origin.executor, episode_id, answer_hash)
-                    for r in saved))
+            self._link_episode(db, saved, origin, episode_id, answer_hash)
+            if selection and saved:
+                # 원문·질문·모델 응답은 캐시하지 않는다. 철회된 사건은 재생하지 않는다.
+                db.execute("""CREATE TABLE IF NOT EXISTS reading_selection(
+                    fingerprint TEXT PRIMARY KEY, refs TEXT NOT NULL)""")
+                refs = [(r["id"], r["event_key"], self.node(db, r["id"])["revision"]) for r in saved]
+                db.execute("INSERT OR IGNORE INTO reading_selection VALUES(?,?)", (selection, encode(refs)))
         return saved
+
+    @staticmethod
+    def _link_episode(db, saved, origin, episode_id, answer_hash):
+        if episode_id is not None:
+            require(type(episode_id) is int and episode_id > 0 and len(answer_hash) == 64)
+            # 같은 근거가 여러 업무에서 재발견될 수 있다. 검색·도구에는 원장 신원을 싣지 않는다.
+            db.execute("""CREATE TABLE IF NOT EXISTS reading_episode(
+                node TEXT, key TEXT, creator TEXT, executor TEXT, episode_id INTEGER, answer_hash TEXT,
+                PRIMARY KEY(node,key,creator,executor,episode_id,answer_hash))""")
+            db.executemany("INSERT OR IGNORE INTO reading_episode VALUES(?,?,?,?,?,?)", (
+                (r["id"], r["event_key"], origin.creator, origin.executor, episode_id, answer_hash)
+                for r in saved))
+
+    def reuse_reading(self, selection, origin, episode_id, answer_hash):
+        """동일한 선별 입력에 한해 새 발견 경위만 기록한다. 판본이 바뀌면 옛 판단을 되살리지 않는다."""
+        with self.transaction(write=True) as db:
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reading_selection'").fetchone():
+                return None
+            row = db.execute("SELECT refs FROM reading_selection WHERE fingerprint=?", (selection,)).fetchone()
+            if not row:
+                return None
+            saved = []
+            for node, key, revision in json.loads(row["refs"]):
+                if not db.execute("""SELECT 1 FROM node n JOIN event e ON n.id=e.node
+                        WHERE n.id=? AND e.key=? AND n.revision=? AND n.state='active'
+                        AND e.state IN ('active','duplicate')""", (node, key, revision)).fetchone():
+                    return []
+                saved.append(dict(id=node, event_key=key, revision=revision, saved=True))
+            for item in saved:
+                self._attribute(db, item["id"], item["event_key"], origin)
+            self._link_episode(db, saved, origin, episode_id, answer_hash)
+            return saved
 
     def _learn(self, db, identity, observation, origin, verified):
         require(isinstance(identity, str) and 0 < len(identity) <= 200)

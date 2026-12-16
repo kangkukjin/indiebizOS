@@ -117,7 +117,7 @@ class ClueRequest(BaseModel):
 
 @router.post("/clue_memory")
 def clue_memory_bridge(req: ClueRequest):
-    """기존에 열린 직접 대화의 읽기만 재진입한다."""
+    """활성 턴의 읽기 범위만 복원한다. 자동 업무의 범위는 서버가 확인한다."""
     from episode_logger import captured_trajectory
     from execution_turn import adopt_session
     from thread_context import actor_context

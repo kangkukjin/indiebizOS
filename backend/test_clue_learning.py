@@ -96,6 +96,8 @@ def test_read_then_recall_across_turns(tmp_path, env, monkeypatch):
         handoff.recovery.return_value = ""
         events = list(dialogue_continuation.run(factory, "private-canary", [], member.key(), "first", handoff))
         assert events == [dict(type="final", content=ANSWER)]
+        from clue_worker import _pool
+        _pool.submit(lambda: None).result(timeout=5)
         assert env.call_count == 2
         for call in env.call_args_list:
             assert call.args[0] == "member-model" and "private-canary" not in call.args[1]
@@ -529,7 +531,7 @@ def test_work_learning_and_provenance(tmp_path, env, monkeypatch, source, chain,
         thread_context.clear_task_origin()
         rows = finish()
         assert len(rows) == 4
-        assert clue_memory.lookup(query)["status"] == "unavailable"
+        assert clue_memory.lookup(query)["items"][0]["id"] == rows[2]["id"]
         assert not clue_memory.remember({"op": "capture"}, evidence={})["saved"]
         # 위임문은 사용자 정정이 아니다.
         assert not clue_learning.learn_from_reading(dict(content=FIXED), QUESTION, [])
@@ -617,3 +619,198 @@ def test_long_work_protects_full_reads_from_snippet_flood(tmp_path, env):
         passages = clue_reading.take(execution_turn.current())
         assert len(passages) == clue_reading.MAX_READS
         assert [p.text for p in passages if p.coverage == "full"] == [A, B]
+
+
+def test_response_finishes_before_learning_and_retains_trace(tmp_path, env, monkeypatch):
+    import threading
+    import clue_worker
+    from contextlib import closing
+    monkeypatch.setattr(episode_logger, "get_base_path", lambda: tmp_path)
+    episode_logger._ensure_episode_tables()
+    monkeypatch.setattr(steer_inbox, "take_or_seal", lambda *args: [])
+    monkeypatch.setattr(steer_inbox, "complete", lambda *args: None)
+    started, release = threading.Event(), threading.Event()
+    original = env.side_effect
+    checks = []
+
+    def blocked(*args, **kwargs):
+        started.set()
+        checks.append((execution_turn.current(), consciousness_agent.is_oneshot_background(),
+                       episode_logger.current_trajectory_identity()["episode_id"]))
+        assert release.wait(5)
+        return original(*args, **kwargs)
+
+    def generate(*args):
+        observe()
+        yield {"type": "final", "content": ANSWER}
+
+    env.side_effect = blocked
+    handoff = Mock()
+    handoff.recovery.return_value = ""
+    try:
+        with episode_logger.trajectory_scope(task_id="delayed", episode_id=1216) as trace, \
+                turn(tmp_path, principal.OWNER, "delayed"):
+            assert list(dialogue_continuation.run(generate, "비교", [], "owner", "delayed", handoff)) == [
+                dict(type="final", content=ANSWER)]
+        assert started.wait(3) and env.call_count == 1
+        assert not clue_experience.store().path.exists()
+    finally:
+        release.set()
+        clue_worker._pool.submit(lambda: None).result(timeout=5)
+    assert checks == [(None, True, 1216)] * 2
+    with closing(episode_logger._get_db()) as db:
+        assert db.execute("SELECT count(*) FROM trajectory_event WHERE run_id=? AND kind='clue.reading.saved'",
+                          (trace.run_id,)).fetchone()[0] == 1
+    with clue_experience.store().transaction() as db:
+        assert db.execute("SELECT count(*) FROM reading_episode WHERE episode_id=1216").fetchone()[0] == 4
+
+
+def test_background_revocation_queue_limit_and_budget(tmp_path, env, monkeypatch):
+    import threading
+    import clue_worker
+    from providers.base import turn_token_scope, _turn_token_ledger
+    monkeypatch.setattr(clue_worker, "_slots", threading.BoundedSemaphore(1))
+    release = threading.Event()
+    clue_worker._pool.submit(release.wait, 5)
+    try:
+        with turn(tmp_path, principal.member("a", 4, "d"), "revoked"):
+            execution_turn.current().runner._role_provider = lambda role: "member-model"
+            observe()
+            first = clue_learning.learn_from_reading(dict(content=ANSWER), "", [], background=True)
+            observe()
+            assert clue_learning.learn_from_reading(dict(content=ANSWER), "", [], background=True) is None
+        monkeypatch.setattr(limb_keys, "validate", lambda _: None)
+    finally:
+        release.set()
+    assert first.result(timeout=5) is None and not env.called
+    release = threading.Event()
+    clue_worker._pool.submit(release.wait, 5)
+    try:
+        with turn(tmp_path, principal.OWNER, "budget"), turn_token_scope("owner", "budget", hard_token_limit=4):
+            observe()
+            future = clue_learning.learn_from_reading(dict(content=ANSWER), "", [], background=True)
+            _turn_token_ledger.get()["input"] = 4
+    finally:
+        release.set()
+    assert future.result(timeout=5) is None and not env.called
+    assert not clue_experience.store().path.exists()
+
+
+def test_learn_once_with_rediscovery_and_withdrawal(tmp_path, env, monkeypatch):
+    graph = clue_experience.store()
+    with turn(tmp_path, principal.OWNER, "original"):
+        observe()
+        assert not clue_learning.learn_from_reading(dict(content="요청하신 작업을 완료했습니다."), "", [])
+        assert not env.called
+        observe()
+        rows = finish()
+        assert env.call_count == 2
+    with turn(tmp_path, principal.OWNER, "repeat"):
+        monkeypatch.setattr(episode_logger, "current_trajectory_identity", lambda: {"episode_id": 918})
+        observe()
+        assert [r["id"] for r in finish()] == [r["id"] for r in rows]
+        assert env.call_count == 2
+        with graph.transaction() as db:
+            assert db.execute("SELECT count(*) FROM reading_episode WHERE episode_id=918").fetchone()[0] == 4
+        observe()
+        assert clue_learning.learn_from_reading(dict(content=ANSWER+" 새 질문에 대한 결론."), "", [])
+        assert env.call_count == 4
+        assert graph.call(dict(op="append", id=rows[0]["id"], expected_revision=rows[0]["revision"],
+                              key="remove", entry=dict(kind="revise", target_key=rows[0]["event_key"],
+                              evidence="err", reason="오류", withdraw=True)),
+                          origin=clue_experience.current_origin(), verified={"err"})["saved"]
+        observe()
+        assert not finish() and env.call_count == 4
+        assert graph.call(dict(op="read", id=rows[2]["id"]))["state"] == "needs_review"
+
+
+@pytest.mark.parametrize("kind", ["scheduler", "delegation"])
+def test_work_reads_shared_and_own_only(tmp_path, env, kind):
+    from dataclasses import replace
+    graph = clue_experience.store()
+    with turn(tmp_path, principal.OWNER, "seed"):
+        observe()
+        shared = finish()
+        direct = clue_experience.current_origin()
+    with work_turn("scheduler" if kind == "scheduler" else "user", ["parent"]):
+        origin = clue_experience.learning_origin()
+        assert origin.work_kind == kind
+        assert clue_memory.lookup(dict(op="search", query="냉각 비교"))["items"][0]["id"] == shared[2]["id"]
+        assert len(clue_memory.lookup(dict(op="expand", id=shared[2]["id"]))["items"]) == 2
+        for index, author in enumerate([origin, direct, replace(origin, work_task="other"),
+                                        replace(origin, executor="other"), replace(origin, delegators=("else",)),
+                                        replace(origin, creator="member:else")]):
+            title = f"검증대상{index}"
+            row = graph.learn_reading([dict(title=title, text="specific", scope=title, basis="reported", source="s")],
+                                      [], origin=author, verified={"s"}, private=True)[0]
+            for op in ("read", "expand"):
+                answer = clue_memory.lookup(dict(op=op, id=row["id"]))
+                assert answer["status"] == ("ok" if not index else "unavailable")
+            result = clue_memory.lookup(dict(op="search", query=title))
+            assert any(r["id"] == row["id"] for r in result["items"]) == (index == 0)
+        assert clue_memory.lookup(dict(op="search", query="냉각 비교", reader="owner"))["status"] == "invalid"
+        assert not clue_memory.remember({"op": "capture"}, evidence={})["saved"]
+
+
+@pytest.mark.parametrize("withdraw", [False, True])
+def test_research_finishes_before_worker(tmp_path, env, withdraw):
+    import threading
+    import clue_worker
+    from research_store import ResearchStore
+    from research_library import ResearchLibrary
+    store = ResearchStore(tmp_path, "study")
+    tid = store.create_thread("읽기")["id"]
+    run, _ = store.begin_run(tid, "비교", "unique")
+    ctx = dict(project_uid=store.uid, epoch=store.epoch, thread_id=tid, run_id=run, path=str(tmp_path))
+    library = ResearchLibrary(store, tid)
+    release = threading.Event()
+    clue_worker._pool.submit(release.wait, 5)
+    try:
+        with turn(tmp_path, principal.OWNER, run), research_context.scope(ctx):
+            for i, body in enumerate((B, A)):
+                receipt = library.capture(body, title="test", origin=URL+str(i), run=run, paragraphs=[["p", body]])
+                library.access(receipt["version_ref"], 1, "p", body)
+            future = clue_learning.learn_from_reading(dict(content=ANSWER), "", [], background=True)
+        store.write_response(tid, run, ANSWER, "completed")
+        if withdraw:
+            library.exclude(receipt["source_ref"])
+    finally:
+        release.set()
+    result = future.result(timeout=5)
+    if withdraw:
+        assert not result and not env.called
+    else:
+        assert len(result) == 4
+
+
+def test_automatic_mcp_and_vector_cache_use_same_work_scope(tmp_path, env, monkeypatch):
+    from contextvars import Context
+    from api_ibl import ClueRequest, clue_memory_bridge
+    from test_clue_vectors import Encoder
+    import clue_vectors
+    encoder = Encoder()
+    monkeypatch.setattr(clue_vectors, "shared", clue_vectors.VectorSearch(lambda: encoder))
+    graph = clue_experience.store()
+    with turn(tmp_path, principal.OWNER, "direct"):
+        author = clue_experience.current_origin()
+        hidden = graph.learn_reading([dict(title="비공개", source="secret", basis="reported",
+                                           text="소포 비공개", scope="직접")], [],
+                                     origin=author, verified={"secret"}, private=True)[0]
+        shared = graph.learn("public", dict(title="공용", text="소포 공용", source="notice"),
+                             origin=author, verified={"notice"})
+        query = dict(op="search", query="배송 지연")
+        assert hidden["id"] in [item["id"] for item in clue_memory.lookup(query)["items"]]
+    encoder.batches.clear()
+    with work_turn("scheduler", ["scheduler"]) as binding:
+        def call(payload):
+            request = ClueRequest(agent_id=binding.agent, task_id=binding.task, request=payload)
+            return Context().run(clue_memory_bridge, request)
+
+        answer = call(query)
+        assert answer == clue_memory.lookup(query)
+        assert [item["id"] for item in answer["items"]] == [shared["id"]]
+        assert not any("비공개" in text for batch in encoder.batches for text in batch)
+        assert call(dict(op="read", id=hidden["id"]))["status"] == "unavailable"
+        binding.cancel_check = lambda: True
+        assert call(query)["status"] == "unavailable"
+    assert call(query)["status"] == "unavailable"

@@ -1,5 +1,6 @@
 """확정된 대화에서 다음 업무의 판단을 바꿀 읽기와 추론을 자발적으로 선별한다."""
 from collections import Counter
+from dataclasses import dataclass
 import json
 import logging
 from pathlib import Path
@@ -79,9 +80,14 @@ category가 correction이면 사용자 발언은 지적의 근거이고, 답변�
 
 def _background(binding, prompt, payload):
     from consciousness_agent import call_oneshot_provider
+    from clue_worker import Worker
+    if isinstance(binding, Worker) and not binding.allowed():
+        raise Refused("cancelled")
     if binding.principal.is_owner:
         from model_resolver import get_provider_for
         provider, _ = get_provider_for("background", oneshot=True)
+    elif isinstance(binding, Worker):
+        provider = binding.member_provider
     else:
         provider = binding.runner._role_provider("background")
     if not provider:
@@ -98,13 +104,27 @@ def _select(binding, passages, answer):
     return _background(binding, PROMPT, payload)
 
 
-def _research(context, answer):
+def _research(context, answer, *, sealed_hash=None):
     from research_store import ResearchStore
     path = Path(context["path"])
     if not (path / "conversations.db").is_file():
         return []
     library = ResearchStore(path)
     with library.connect() as db:
+        if sealed_hash:
+            # 대화 중에 확인한 영수증만 재대조한다. 종료 후 새 인용 권한은 주지 않는다.
+            if library.uid != context["project_uid"] or library.epoch != context["epoch"]:
+                return []
+            tid, run = context["thread_id"], context["run_id"]
+            thread = library.thread(tid, db)
+            if thread["trashed"]:
+                return []
+            if thread["active_run"] != run:
+                row = db.execute("""SELECT content FROM messages WHERE thread_id=? AND research_run=?
+                                 AND research_role='assistant' AND research_status='completed'""",
+                                 (tid, run)).fetchone()
+                if not row or digest(row["content"].encode()) != sealed_hash:
+                    return []
         rows = db.execute("""
             SELECT a.version_id,a.revision,a.locator,a.quote,v.coverage,s.origin,v.source_id,
                 ROW_NUMBER() OVER (PARTITION BY v.source_id ORDER BY a.rowid DESC) AS position
@@ -122,7 +142,13 @@ def _research(context, answer):
         ref = dict(version_ref=row["version_id"], extraction_revision=row["revision"],
                    locator=row["locator"], quote=row["quote"])
         try:
-            source = research_source(library, ref)
+            if sealed_hash:
+                from research_evidence import validate_reference
+                with library.connect() as db:
+                    proof = validate_reference(library, db, tid, ref, run=run)
+                source = digest(encode([library.uid, library.epoch, tid, proof["evidence_id"]]).encode())
+            else:
+                source = research_source(library, ref)
         except ValueError:
             continue
         passages.append(passage_for(source, row["quote"], row["coverage"], not public_url(row["origin"]),
@@ -406,7 +432,39 @@ source는 입력 번호, quote는 원문에서 연속 10~35자, text는 직접 �
         return []
 
 
-def learn_from_reading(final, query, observations):
+@dataclass(frozen=True)
+class Reading:
+    origin: object
+    passages: tuple
+    clean: str
+    query: str
+    corrected: bool
+    private: bool
+    delivery_source: str
+    redacted: bool
+    long_answer: bool
+    video_ids: tuple
+    episode_id: object
+    answer_hash: str
+    research: object
+
+    def verified(self):
+        if not self.research:
+            return True
+        current = _research(self.research, self.clean, sealed_hash=self.answer_hash)
+        return {p.source for p in self.passages} <= {p.source for p in current}
+
+    def fingerprint(self):
+        # 정정은 사용자 발언과 판단을 매번 재대조한다. 다른 사람·실행자·자료 판본에 결과를 옮기지 않는다.
+        if self.corrected or self.research:
+            return None
+        o = self.origin
+        inputs = [(p.source, p.coverage, p.private, p.source_group) for p in self.passages]
+        return digest(encode(["reading-v1", o.creator, o.executor, o.work_kind, o.delegators,
+                              self.private, self.answer_hash, self.delivery_source, inputs]).encode())
+
+
+def learn_from_reading(final, query, observations, *, background=False):
     """부가 학습은 답변을 바꾸지 않으며 별도의 실행 권한을 만들지 않는다."""
     try:
         binding = execution_turn.current()
@@ -452,75 +510,111 @@ def learn_from_reading(final, query, observations):
         if len(answer.strip()) < 10:
             return
         from episode_logger import current_trajectory_identity, record_trajectory_event
-        identity = current_trajectory_identity()
-        batches = []
-        rejected = Counter()
-        failed = 0
-        windows = reading_batches(passages, clean, long_answer=len(answer) > 4200)
-        sections = [(evidence, part) for evidence, part in windows
-                    if len(part.replace(GAP, "").strip()) >= 10 and safe(part)]
-        for evidence, section in sections:
-            if learning_origin() != origin or turn_limit_reason():
-                return
-            try:
-                raw = _select(binding, evidence, section)
-                batches.append(_parse(raw, evidence, section, rejected))
-            except Exception as exc:
-                # 한 구간의 거절은 독립적인 다른 구간의 검증 결과를 무효화하지 않는다.
-                failed += 1
-                log.warning("독서 단서 구간 생략 (%s)", type(exc).__name__)
-        if learning_origin() != origin or turn_limit_reason() or (context and research_context.current() is not context):
+        if not corrected and re.fullmatch(
+                r"(?:요청하신\s*)?(?:작업|처리|저장|확인|업로드|수정|변경|전송|등록|적용)(?:을|를)?\s*"
+                r"(?:완료|완료했|했|되었|하였|해 두었|마쳤)(?:습니다|했습니다|어요)?[.! ]*", clean.strip()):
+            record_trajectory_event("clue.reading.skipped", {"reason": "acknowledgement"})
             return
-        if context:
-            chosen = {f["source"] for group, _, _ in batches for f in group}
-            if not chosen <= {p.source for p in _research(context, clean)}:
-                return
-        correction = None
-        if corrected:
-            try:
-                # 본문에서 직접 언급했고 실제 자막도 읽은 영상만 정정의 회상 단서로 붙인다.
-                videos = list(dict.fromkeys(
-                    p.source_group for p in passages if p.coverage == "transcript" and p.source_group
-                    and (p.source_group in query or p.source_group in answer)))
-                correction = _correction(binding, query, clean, videos)
-            except Exception as exc:
-                rejected["correction"] += 1
-                log.warning("정정 교훈 생략 (%s)", type(exc).__name__)
         if learning_origin() != origin or turn_limit_reason():
             return
-        facts, judgments, correction = _review(binding, batches, rejected, correction)
         private = corrected or getattr(binding, "clue_private", False) or any(p.private for p in passages)
-        public = []
-        if private and learning_origin() == origin and not turn_limit_reason():
-            if context and research_context.current() is not context:
-                return
-            # 자동 조사에서 모델이 근거로 고르지도 않은 변경 내역·광고 등을 따로 학습하지 않는다.
-            anchors = None
-            if origin.work_kind:
-                anchors = {}
-                for _, _, group in batches:
-                    for source, quote, _ in group:
-                        if quote:
-                            anchors.setdefault(source, set()).add(quote)
-            public = _public_reports(binding, sections, rejected, anchors)
-        extra = int(correction is not None)
-        record_trajectory_event("clue.reading.selected", {
-            "work_kind": origin.work_kind, "delivery_source": delivery.source if delivery else "",
-            "sections": len(sections), "failed": failed, "rejected": dict(rejected), "sources": len(passages),
-            "redacted": redacted, "sampled_answer": sum(len(part) for _, part in sections) < len(clean),
-            "facts": len(facts) + len(public) + extra, "judgments": len(judgments) + extra,
-            "correction": bool(correction),
-            "isolated_public": len(public), "private_context": bool(private)})
-        if not (facts or public or correction) or (context and research_context.current() is not context):
-            return
-        verified = {p.source for p in (_research(context, clean) if context else passages)}
-        if correction:
-            verified.add(correction[0]["source"])
-        if learning_origin() == origin and not turn_limit_reason():
-            saved = store().learn_reading(facts, judgments, origin=origin, verified=verified,
-                                         private=private, public_facts=public, correction=correction,
-                                         episode_id=identity.get("episode_id"), answer_hash=digest(answer.encode()))
-            record_trajectory_event("clue.reading.saved", {"receipts": len(saved)})
-            return saved
+        research = {k: context[k] for k in ("path", "project_uid", "epoch", "thread_id", "run_id")} if context else None
+        job = Reading(origin, tuple(passages), clean, query if corrected else "", corrected, private,
+                      delivery.source if delivery else "", redacted, len(answer) > 4200,
+                      tuple(p.source_group for p in passages if p.source_group and p.source_group in answer),
+                      current_trajectory_identity().get("episode_id"), digest(answer.encode()), research)
+        if background:
+            from clue_worker import submit
+            return submit(binding, _process, job)
+
+        def allowed():
+            return (learning_origin() == origin and not turn_limit_reason()
+                    and (not context or research_context.current() is context))
+
+        return _process(binding, job, allowed)
     except Exception as exc:
         log.warning("독서 단서 선별 생략 (%s)", type(exc).__name__)
+
+
+def _process(binding, job, allowed):
+    from episode_logger import record_trajectory_event
+    if not allowed() or not job.verified():
+        record_trajectory_event("clue.reading.skipped", {"reason": "expired"})
+        return
+    origin, passages, clean = job.origin, job.passages, job.clean
+    corrected, query, private = job.corrected, job.query, job.private
+    selection = job.fingerprint()
+    graph = store()
+    if selection and graph.path.is_file():
+        reused = graph.reuse_reading(selection, origin, job.episode_id, job.answer_hash)
+        if reused is not None:
+            record_trajectory_event("clue.reading.skipped", {
+                "reason": "reused" if reused else "superseded", "receipts": len(reused)})
+            return reused
+    batches = []
+    rejected = Counter()
+    failed = 0
+    windows = reading_batches(passages, clean, long_answer=job.long_answer)
+    sections = [(evidence, part) for evidence, part in windows
+                if len(part.replace(GAP, "").strip()) >= 10 and safe(part)]
+    for evidence, section in sections:
+        if not allowed():
+            return
+        try:
+            raw = _select(binding, evidence, section)
+            batches.append(_parse(raw, evidence, section, rejected))
+        except Exception as exc:
+            # 한 구간의 거절은 독립적인 다른 구간의 검증 결과를 무효화하지 않는다.
+            failed += 1
+            log.warning("독서 단서 구간 생략 (%s)", type(exc).__name__)
+    if not allowed():
+        return
+    if not job.verified():
+        return
+    correction = None
+    if corrected:
+        try:
+            # 본문에서 직접 언급했고 실제 자막도 읽은 영상만 정정의 회상 단서로 붙인다.
+            videos = list(dict.fromkeys(
+                p.source_group for p in passages if p.coverage == "transcript" and p.source_group
+                and (p.source_group in query or p.source_group in job.video_ids)))
+            correction = _correction(binding, query, clean, videos)
+        except Exception as exc:
+            rejected["correction"] += 1
+            log.warning("정정 교훈 생략 (%s)", type(exc).__name__)
+    if not allowed():
+        return
+    facts, judgments, correction = _review(binding, batches, rejected, correction)
+    public = []
+    if private and allowed():
+        # 자동 조사에서 모델이 근거로 고르지도 않은 변경 내역·광고 등을 따로 학습하지 않는다.
+        anchors = None
+        if origin.work_kind:
+            anchors = {}
+            for _, _, group in batches:
+                for source, quote, _ in group:
+                    if quote:
+                        anchors.setdefault(source, set()).add(quote)
+        public = _public_reports(binding, sections, rejected, anchors)
+    extra = int(correction is not None)
+    record_trajectory_event("clue.reading.selected", {
+        "work_kind": origin.work_kind, "delivery_source": job.delivery_source,
+        "sections": len(sections), "failed": failed, "rejected": dict(rejected), "sources": len(passages),
+        "redacted": job.redacted, "sampled_answer": sum(len(part) for _, part in sections) < len(clean),
+        "facts": len(facts) + len(public) + extra, "judgments": len(judgments) + extra,
+        "correction": bool(correction),
+        "isolated_public": len(public), "private_context": bool(private)})
+    if not (facts or public or correction) or not allowed():
+        return
+    if not job.verified():
+        return
+    verified = {p.source for p in passages}
+    if correction:
+        verified.add(correction[0]["source"])
+    if allowed():
+        saved = store().learn_reading(facts, judgments, origin=origin, verified=verified,
+                                     private=private, public_facts=public, correction=correction,
+                                     episode_id=job.episode_id, answer_hash=job.answer_hash,
+                                     selection=selection if not failed and not any(rejected.values()) else None)
+        record_trajectory_event("clue.reading.saved", {"receipts": len(saved)})
+        return saved

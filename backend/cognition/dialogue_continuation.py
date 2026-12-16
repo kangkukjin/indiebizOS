@@ -98,7 +98,7 @@ def run(factory, message, history, agent_id, task_id, handoff=None, cancel_check
                 success = True
                 if not limit:
                     from clue_learning import learn_from_reading
-                    learn_from_reading(final, query, observations)
+                    learn_from_reading(final, query, observations, background=True)
                 yield final
                 return
             history += [{"role": "user", "content": prompt}]

@@ -14,7 +14,7 @@ log = logging.getLogger(__name__)
 
 
 def learning_origin():
-    """서버가 수집한 관측만 자동 업무에 허용한다. 검색과 임의 기록은 직접 대화 경로에 둔다."""
+    """자동 업무도 관측 학습과 제한된 조회에만 이 신원을 쓴다. 임의 기록은 허용하지 않는다."""
     return current_origin(learning=True)
 
 
@@ -50,23 +50,28 @@ def current_origin(*, learning=False):
         if (not binding.owner_turn and not work) or member_runtime.current():
             return None
     elif p.kind == principal.KIND_MEMBER:
-        import limb_keys
-        import member_home
-        state = member_runtime.current()
-        if (not state or state["task_id"] != task or state["device_id"] != p.device_id
-                or time.monotonic() >= state["deadline"] or state["cancel"].is_set()):
-            return None
-        record = limb_keys.get_by_device(p.device_id) or {}
-        verified = limb_keys.validate(record.get("key")) if record.get("key") else None
-        if not (verified and verified.get("approved") and verified.get("web")
-                and verified.get("device_id") == p.device_id and str(verified.get("member_id")) == p.id
-                and member_home.serves(verified)):
+        if not member_authorized(p, member_runtime.current(), task):
             return None
     else:
         return None
     if work:
         return Origin(p.key(), binding.agent, work_kind=work, work_task=binding.task, delegators=chain)
     return Origin(p.key(), binding.agent)
+
+
+def member_authorized(p, state, task):
+    import limb_keys
+    import member_home
+    if (not state or state["task_id"] != task or state["device_id"] != p.device_id
+            or time.monotonic() >= state["deadline"] or state["cancel"].is_set()):
+        return False
+    record = limb_keys.get_by_device(p.device_id) or {}
+    verified = limb_keys.validate(record.get("key")) if record.get("key") else None
+    if not (verified and verified.get("approved") and verified.get("web")
+            and verified.get("device_id") == p.device_id and str(verified.get("member_id")) == p.id
+            and member_home.serves(verified)):
+        return False
+    return True
 
 
 def store():

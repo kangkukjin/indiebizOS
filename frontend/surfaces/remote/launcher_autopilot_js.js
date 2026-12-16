@@ -126,7 +126,7 @@ function apPickThread(i){
 /* 연구 대화 기록 — 실행 중이면 진행 중 답(running)도 함께 온다. */
 async function apResearchMsgs(){
   const d=await apResearch(apChat.projectId,'thread_messages',{thread_ref:apChat.threadRef,limit:40});
-  return {items:(d.items||[]).map(m=>({id:m.id,role:m.role==='user'?'user':'assistant',status:m.status,
+  return {items:(d.items||[]).map(m=>({id:m.id,role:m.role==='user'?'user':'assistant',status:m.status,questions:m.questions,
     content:m.content||'',statusLabel:m.status!=='running'?m.status_label:''})), active:!!d.active_run};
 }
 /* 에이전트 생성/삭제 — POST/DELETE /projects/{id}/agents 는 catch-all 로 맥 (패리티) */
@@ -342,7 +342,11 @@ async function apLoadHistory(){
       const msgs=((await r.json()).messages||[]).slice().reverse();  // DESC → 시간순
       convs=msgs.map(m=>({role:(m.is_agent===true)?'assistant':'user', content:m.content||'', images:m.images||null}));
     }else if(apChat.type==='research'){
-      convs=(await apResearchMsgs()).items;
+      const chat=apChat;
+      const history=await apResearchMsgs();
+      if(chat!==apChat||apSessionContext)return;
+      convs=history.items;
+      if(!history.active)apResearchQuestion(chat,convs[convs.length-1]);
     }else return;
     if(!convs.length) return;  // 이력 없으면 안내문 유지
     const c=document.getElementById('apMsgs'); c.innerHTML='';
@@ -414,18 +418,42 @@ async function apPollAssistant(baselineId,bub,statusUrl){
   return {content:'⏳ 아직 처리 중입니다. 잠시 후 대화를 다시 열어 확인해 주세요.', images:null};
 }
 /* 연구 대화 전송 — 접수 뒤 대화 기록을 폴링해 실행이 끝나면 마지막 답을 보여 준다(최대 ~10분). */
-async function apResearchSend(message,bub){
-  const before=apMaxId((await apResearchMsgs()).items);
+function apResearchQuestion(chat,last){
+  const panel=last?.role==='assistant' && last.status!=='running'
+    ? {status:'pending',created_at:String(last.id),questions:last.questions} : null;
+  const box=document.getElementById('apQuestions');
+  getConversation().questionPanel(box,panel,false,async message=>{
+    const btn=document.getElementById('apSend');
+    if(chat!==apChat||btn.disabled)return;
+    btn.disabled=true;box.refreshAnswer(true);
+    apAddMsg('user',message,[]);
+    const bubble=apAddMsg('assistant','…',[],{pending:true});
+    try{await apResearchSend(message,bubble,last.id)}
+    catch(e){bubble.textContent='오류: '+e.message}
+    finally{if(chat===apChat){btn.disabled=false;box.refreshAnswer?.(false)}}
+  });
+}
+async function apResearchSend(message,bub,questionId){
+  const chat=apChat,history=await apResearchMsgs();
+  if(chat!==apChat)return;
+  const before=apMaxId(history.items);
+  if(questionId!=null && (history.active||history.items.at(-1)?.id!==questionId)){
+    await apLoadHistory();return;
+  }
   const request_id=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():String(Date.now())+Math.random();
   await apResearch(apChat.projectId,'thread_send',{thread_ref:apChat.threadRef,message:message,request_id:request_id});
+  if(chat!==apChat)return;
+  getConversation().questionPanel(document.getElementById('apQuestions'),null);
   const dots=['조사 중…','조사 중… ·','조사 중… · ·','조사 중… · · ·'];
   const deadline=Date.now()+10*60*1000;
   for(let i=0;Date.now()<deadline;i++){
     await apSleep(i<6?1500:3000);
+    if(chat!==apChat)return;
     let v; try{ v=await apResearchMsgs(); }catch(e){ continue; }
+    if(chat!==apChat)return;
     const fresh=v.items.filter(m=>m.role==='assistant'&&m.id>before);
     const last=fresh[fresh.length-1];
-    if(!v.active&&last){ apRenderBubble(bub,'assistant',last.content,[],{statusLabel:last.statusLabel}); const mc=document.getElementById('apMsgs'); mc.scrollTop=mc.scrollHeight; return; }
+    if(!v.active&&last){ apResearchQuestion(chat,last); apRenderBubble(bub,'assistant',last.content,[],{statusLabel:last.statusLabel}); const mc=document.getElementById('apMsgs'); mc.scrollTop=mc.scrollHeight; return; }
     bub.textContent=(last&&last.content)?last.content:dots[i%dots.length];
   }
   bub.textContent='⏳ 아직 조사 중입니다. 잠시 후 이 주제를 다시 열어 확인해 주세요.';

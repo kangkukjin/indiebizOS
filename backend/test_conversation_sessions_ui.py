@@ -267,9 +267,13 @@ def test_session_workspace_in_browser(tmp_path):
                 page.evaluate("""() => {
                   fixtureRoot.render(fixtureReact.createElement(fixtureChat,{chatTarget:{type:'session',id:'research-topic',title:'연구 주제'},
                     session:{messages:[{id:'r1',role:'assistant',content:'이 주제의 자료와 분석',timestamp:new Date()}],loading:false,
-                    loadOlder:async()=>{},send:async()=>true,cancel:async()=>{}}}));
+                    questions:[{header:'요청',question:'어떻게 할까요?',options:[]}],
+                    loadOlder:async()=>{},send:async text=>{window.fixtureReply=text;return true},cancel:async()=>{}}}));
                 }""")
                 expect(page.get_by_text('이 주제의 자료와 분석',exact=True)).to_be_visible()
+                page.get_by_label('어떻게 할까요?').fill('작성만 해주세요')
+                page.get_by_role('button', name='응답 제출').click()
+                assert '어떻게 할까요?\n작성만 해주세요' in page.evaluate('fixtureReply')
                 expect(page.get_by_role('complementary',name='대화 세션')).to_have_count(0)
                 expect(page.get_by_role('button',name='새 세션',exact=True)).not_to_be_visible()
             finally: browser.close()

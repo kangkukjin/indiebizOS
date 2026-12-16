@@ -3,6 +3,9 @@ function apSessionControls(s){
  if(!apSessionLive(s))return;
  document.getElementById('apVoiceControls').hidden=Boolean(IS_PHONE)||!s.id||!s.loaded;
  const item=s.items.find(x=>x.id===s.id),pending=s.pending.has(s.id);
+ const id=s.id,generation=s.generation;
+ getConversation().questionPanel(document.getElementById('apQuestions'),s.snapshot?.panels?.question,
+  pending||s.running,(message,created)=>apAnswerQuestion(s,id,generation,message,created));
  document.getElementById('apSend').disabled=!s.id||!s.loaded||(s.running&&!s.snapshot?.continuity)||pending;
  document.getElementById('apSessionStop').hidden=!s.running;
  document.getElementById('apSessionOlder').hidden=!s.older;

@@ -8,18 +8,22 @@ from playwright.sync_api import expect, sync_playwright
 
 def test_research_project_shows_topics_and_chats_by_topic():
     from launcher_surface_remote import launcher_html
+    from surface_assets import source_build
+    with source_build():
+        html = launcher_html()
 
     threads = [{'id': 't1', 'title': '우크라이나', 'updated_label': '2026-10-11 19:09', 'mode_label': '자료 + 추가 조사'},
                {'id': 't2', 'title': '교육', 'updated_label': '2026-10-10 12:21'}]
     messages = {'t1': [{'id': 1, 'role': 'user', 'content': '전쟁은 언제 끝날까', 'status': 'complete', 'status_label': ''},
-                       {'id': 2, 'role': 'assistant', 'content': '네 가지 시나리오', 'status': 'complete', 'status_label': ''}]}
+                       {'id': 2, 'role': 'assistant', 'content': '네 가지 시나리오',
+                        'questions': [{'question': '어떤 주제인가요?', 'options': [{'label':'교육'}]}], 'status': 'complete', 'status_label': ''}]}
     calls, errors, agent_requests = [], [], []
     state = {'running': False}
 
     def route(r):
         path = urlsplit(r.request.url).path
         if path == '/launcher/app':
-            r.fulfill(content_type='text/html', body=launcher_html())
+            r.fulfill(content_type='text/html', body=html)
             return
         data = {}
         if path == '/projects':
@@ -69,9 +73,11 @@ def test_research_project_shows_topics_and_chats_by_topic():
         browse.get_by_text('우크라이나', exact=True).click()
         expect(page.locator('#apTitle')).to_contain_text('우크라이나')
         expect(page.locator('#apMsgs')).to_contain_text('네 가지 시나리오')
+        expect(page.locator('#apQuestions')).to_contain_text('어떤 주제인가요?')
         page.locator('#apInput').fill('다음 질문')
         page.locator('#apSend').click()
         expect(page.locator('#apMsgs')).to_contain_text('새 답변', timeout=15000)
+        expect(page.locator('#apQuestions')).to_be_empty()
         sent = [c for c in calls if c['op'] == 'thread_send']
         assert len(sent) == 1 and sent[0]['thread_ref'] == 't1' and sent[0]['message'] == '다음 질문'
         # 뒤로 가면 같은 프로젝트의 주제 목록으로 돌아오고 새 주제를 만들 수 있다

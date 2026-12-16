@@ -902,7 +902,7 @@ export function useChatHost({ chatTarget, layout = 'fullpage', show = true, onCl
     const answerText = Object.entries(answers)
       .map(([idx, ans]) => {
         const q = questions[parseInt(idx)];
-        return `**${q?.header}**: ${Array.isArray(ans) ? ans.join(', ') : ans}`;
+        return `${q?.header ? '**'+q.header+'** ' : ''}${q?.question || ''}\n${Array.isArray(ans) ? ans.join(', ') : ans}`;
       })
       .join('\n');
     if (session) { if (session.respondToPanel) await session.respondToPanel('answer', `[질문 답변]\n${answerText}`); else await session.send(`[질문 답변]\n${answerText}`, [], null); return; }

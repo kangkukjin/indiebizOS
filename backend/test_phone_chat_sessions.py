@@ -325,3 +325,27 @@ def test_phone_without_key_prepares_on_registered_hub(phone, monkeypatch):
     sid = client.post("/chat-sessions", json={}).json()["id"]
     assert client.get("/chat-sessions/" + sid + "/voice-config").is_success
     assert len(seen) == 1
+
+
+@pytest.mark.parametrize("target", [{"target": "system_ai"},
+                                     {"target": "agent", "project_id": "p", "agent_id": "a"}])
+def test_phone_answers_pending_question_once(phone, tmp_path, target):
+    import json
+    client, seen, _, _ = phone
+    sid = client.post('/chat-sessions', json=target).json()['id']
+    root = '/chat-sessions/' + sid
+    path = tmp_path / 'conversation_state' / sid / 'question_state.json'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    panel = dict(status='pending', questions=[{'question': '어느 쪽?'}], created_at='now')
+    path.write_text(json.dumps(panel))
+    assert client.get(root, params=target).json()['panels']['question'] == panel
+    answer = dict(target, panel_action='answer', message='왼쪽', request_id='question-now',
+                  question_created_at='now')
+    assert client.post(root+'/messages', json=dict(answer, after_turn_id='old')).status_code == 409
+    response = client.post(root+'/messages', json=answer)
+    assert response.status_code == 202
+    state = finished(client, sid, target)['panels']['question']
+    assert state['status'] == 'answered' and state['answer'] == '왼쪽'
+    assert client.post(root+'/messages', json=answer).json()['replayed']
+    assert client.post(root+'/messages', json=dict(answer, message='오른쪽')).status_code == 409
+    assert [message for message, _ in seen] == ['왼쪽']

@@ -12,6 +12,7 @@ function apSessionsEnabled(){return ['system','agent'].includes(apChat.type)}
 function apOpenSessionHistory(){if(apChat.type==='research'){apResearchHistory();return}const d=document.getElementById('apSessionHistory');d.showModal()}
 function apCloseSessionHistory(){document.getElementById('apSessionHistory').close()}
 function apStopSessions(){
+ getConversation().questionPanel(document.getElementById('apQuestions'),null);
  document.getElementById('apTaskPanel')?.remove();
  apStopVoice();document.getElementById("apVoiceControls").hidden=true;apCloseSessionHistory();
  if(apSessionContext)clearTimeout(apSessionContext.timer);
@@ -77,6 +78,23 @@ function apTaskPanel(s,id,d){
   panel.append(button);
  }
 }
+async function apAnswerQuestion(s,id,generation,message,created){
+ if(!apSessionLive(s,id)||s.generation!==generation||s.running||s.pending.has(id))return;
+ // 패널 응답은 별도 초안이다. 작성 중인 일반 메시지와 첨부, 음성 작업을 끌고 가지 않는다.
+ const panel=s.snapshot?.panels?.question;
+ if(panel?.status!=='pending'||panel.created_at!==created)return;
+ s.pending.add(id);apSessionControls(s);
+ try{
+  await apTaskRequest(s,id)('/messages','POST',{
+   message,panel_action:'answer',revision:s.snapshot.revision,
+   ...(created?{question_created_at:created,request_id:'question-'+created}:{})
+  });
+  if(!apSessionLive(s,id)||s.generation!==generation)return;
+  apSessionError(s,'answer',null,generation);
+  await apSessionSnapshot(s,id);
+ }catch(e){apSessionError(s,'answer',e,generation)}
+ finally{s.pending.delete(id);apSessionControls(s)}
+}
 async function apSessionSnapshot(s,id,before){
  const seq=before?0:(s.seq=(s.seq||0)+1);
  const generation=s.generation,source=before?'older':'messages';
@@ -98,10 +116,11 @@ async function apSessionSnapshot(s,id,before){
  if(!s.loaded&&!apVoiceOpening&&(!IS_PHONE||window.phoneConversation?.enabled)){
   void prepareChatVoice((path,method,body)=>apSessionRequest(s,'/'+encodeURIComponent(id)+path,method,body));
  }
- s.loaded=true;apRenderSessionMessages(s,Boolean(before));apSessionControls(s);
+ s.loaded=true;apSessionControls(s);apRenderSessionMessages(s,Boolean(before));
 }
 async function apSelectSession(id,preserveDraft=false){
  const s=apSessionContext;if(!s)return;
+ getConversation().questionPanel(document.getElementById('apQuestions'),null);
  apStopVoice();apCloseSessionHistory();s.generation=(s.generation||0)+1;s.id=id;s.messages=[];s.loaded=false;s.running=false;s.older=false;s.reading=false;s.snapshot=null;s.signature='';s.rendered=false;
  try{localStorage.setItem(s.key,id)}catch(e){}
  if(!preserveDraft){s.initialMessage=null;document.getElementById('apInput').value='';apImages=[];apDocuments=[];apRenderChips();}document.getElementById('apMsgs').replaceChildren();
@@ -218,7 +237,7 @@ function apStopVoice() {
 }
 /* 음성대화는 이 몸의 '대화' 프로젝트에서 한다. 음성 연결마다 새 세션을 열고 화면도 그 세션으로 옮긴다
    (끊겼다 이어도 실행 문맥이 쌓이지 않게 — 이어지는 것은 기억과 직전 말 4개). 열린 세션 문맥을 돌려준다. */
-async function apOpenVoiceSession() {
+async function apOpenVoiceSession(resumeQuestion=false) {
   const prior = apSessionContext;
   const r = await jfetch('/chat-sessions/voice-start', {method:'POST', body:'{}'});
   const d = await r.json().catch(() => ({}));
@@ -227,12 +246,24 @@ async function apOpenVoiceSession() {
   if(!IS_PHONE && prior?.target?.project_id===target.project_id && prior.target.agent_id===target.agent_id)
     chatTasks.inherit(prior.id,d.session.id);
   else if (IS_PHONE) chatTasks.inherit('',d.session.id);
-  try { localStorage.setItem('remote-conversation:' + JSON.stringify(target), d.session.id); } catch (e) {}
+  const key='remote-conversation:' + JSON.stringify(target);
+  let selected=d.session.id;
+  // 폰 대화 모드를 다시 열었을 때만 마지막으로 보던 대화의 미답 질문을 복원한다.
+  if(resumeQuestion && IS_PHONE){
+    try{
+      const saved=localStorage.getItem(key);
+      if(saved && saved!==selected){
+        const previous=await apSessionRequest({target},'/'+encodeURIComponent(saved));
+        if(previous.panels?.question?.status==='pending')selected=saved;
+      }
+    }catch(e){} // 삭제된 대화라면 기본 세션으로 연다.
+  }
+  try { localStorage.setItem(key, selected); } catch (e) {}
   apChat = {type:'agent', projectId:d.project_id, agentId:String(d.agent_id), agentName:d.project_id};
   apOpenChat(d.project_id + ' · 음성대화', '');
   for (let i = 0; i < 150; i++) {
     const s = apSessionContext;
-    if (s && s.id === d.session.id && s.loaded) return s;
+    if (s && s.id === selected && s.loaded) return s;
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   throw Error('대화 세션을 열지 못했습니다.');

@@ -82,7 +82,7 @@ export function renderChatDisplay(bindings: ChatDisplayBindings) {
 
       {/* 질문 패널 */}
       {questionStatus === 'pending' && questions.length > 0 && (
-        <QuestionPanel questions={questions} onSubmit={handleSubmitAnswer} />
+        <QuestionPanel key={JSON.stringify(questions)} busy={isLoading} questions={questions} onSubmit={handleSubmitAnswer} />
       )}
 
       {/* 계획 모드 패널 */}

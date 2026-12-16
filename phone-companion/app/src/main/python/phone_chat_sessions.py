@@ -2,7 +2,7 @@
 import hashlib
 import json
 import threading
-from typing import Any
+from typing import Any, Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
@@ -19,6 +19,8 @@ class SessionRequest(BaseModel):
     after_turn_id: str = Field(default="", max_length=128)
     pending_id: str = Field(default="", max_length=128)
     revision: int | None = None
+    panel_action: Literal["answer"] | None = None
+    question_created_at: str | None = Field(default=None, max_length=80)
     voice: bool = False
     # 음성 정정: 실행 중인 이 턴을 멈추고 고친 요청으로 대신한다(허브·회원 대화창과 같은 계약).
     replace_turn_id: str = Field(default="", max_length=128)
@@ -98,9 +100,13 @@ def create_router(project_manager, system_runner, agent_runner, hub_post=None):
                     if running.get(key) == (binding.turn_id, cancel):
                         running.pop(key)
             import turn_followups
+            import chat_session_service as service
             payload = turn_followups.next_request(store, binding)
             while payload:
                 try:
+                    if service.needs_response(service.snapshot(store, binding.session_id)["panels"]):
+                        turn_followups.hold(store, binding)
+                        break
                     result = start(binding.session_id, SessionRequest(**payload), claim=True)
                     if result.get("state") != "cancelled":
                         break
@@ -111,6 +117,8 @@ def create_router(project_manager, system_runner, agent_runner, hub_post=None):
 
     @router.post("/{sid}/messages", status_code=202)
     def send(sid: str, req: SessionRequest):
+        if req.panel_action and (req.replace_turn_id or req.after_turn_id):
+            raise HTTPException(409, "질문 답변은 대기시키거나 앞 요청을 대신할 수 없습니다.")
         if req.replace_turn_id:
             return replace(sid, req)
         return start(sid, req)
@@ -177,6 +185,9 @@ def create_router(project_manager, system_runner, agent_runner, hub_post=None):
         try:
             body = {k: v for k, v in dict(req).items()
                     if k not in ("after_turn_id", "revision", "pending_id", "replace_turn_id")}
+            if not req.panel_action:
+                body.pop("panel_action")
+                body.pop("question_created_at")
             digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest() if req.request_id else None
             binding, fresh = store.begin_request(
                 sid, req.request_id, digest, after=req.after_turn_id, payload=dict(req),
@@ -193,13 +204,15 @@ def create_router(project_manager, system_runner, agent_runner, hub_post=None):
         with lock:
             running[(store.path, sid)] = (binding.turn_id, cancel)
         try:
+            if req.panel_action:
+                service.respond_panel(binding, req.panel_action, req.message, req.question_created_at)
             threading.Thread(target=work, args=(store, config, binding, req, cancel), daemon=True).start()
         except Exception as exc:
             with lock:
                 running.pop((store.path, sid), None)
             store.finish(binding, "failed", str(exc))
-            with lock:
-                running.pop((store.path, sid), None)
+            if isinstance(exc, service.QuestionChanged):
+                raise HTTPException(409, str(exc)) from exc
             raise HTTPException(503, str(exc)) from exc
         return {"session_id": sid, "turn_id": binding.turn_id}
 

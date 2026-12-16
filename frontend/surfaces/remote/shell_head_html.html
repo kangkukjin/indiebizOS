@@ -120,6 +120,20 @@ input,textarea,select{ font-family:inherit; }
 .ap-session-row span{display:block;overflow-wrap:anywhere}.ap-session-row small{color:var(--dim)}.ap-session-row[aria-current="true"]{background:var(--bg3,var(--bg))}
 #apSessionBar{padding:8px 12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-bottom:1px solid var(--line)}#apSessionTitle{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
 #apSessionError{color:var(--down);padding:0 12px}#apSessionError:empty{display:none}
+#apQuestions:empty{display:none}
+#apQuestions{background:var(--bg2);border-top:1px solid var(--line);display:flex;flex-direction:column;max-height:52vh;max-height:52dvh;min-height:0}
+#apQuestions form{display:flex;flex-direction:column;width:100%;max-width:760px;margin:0 auto;min-height:0;padding:0 16px 8px;overflow-wrap:anywhere}
+#apQuestions form>div{overflow:auto;overscroll-behavior:contain;padding:10px 2px 2px;margin:0 -2px 6px}
+#apQuestions fieldset{min-width:0;border:0}#apQuestions fieldset+fieldset{margin-top:12px}
+#apQuestions legend{width:100%;margin-bottom:8px;font-size:16px;white-space:pre-wrap}
+#apQuestions legend small{display:block;color:var(--acc2);font-weight:600;margin-bottom:2px}
+#apQuestions label{display:flex;align-items:flex-start;gap:10px;padding:7px 10px;border:1px solid var(--line);border-radius:12px;margin-bottom:6px;font-size:15px;cursor:pointer}
+#apQuestions label:has(input:checked){background:var(--acc-soft);border-color:var(--acc)}
+#apQuestions input{flex-shrink:0;width:18px;height:18px;accent-color:var(--acc2);margin-top:2px}
+#apQuestions span small{display:block;font-size:13px;color:#716153}
+#apQuestions textarea{display:block;width:100%;font-size:16px;padding:10px;border-radius:10px;border:1px solid var(--line);resize:vertical}
+#apQuestions button{display:block;flex-shrink:0;width:100%;font-size:15px;font-weight:600;background:var(--acc2);color:white;border:0;border-radius:10px;padding:12px}
+#apQuestions button:disabled{opacity:.5;cursor:default}
 .ap-head{ padding:11px 14px; background:var(--bg2); border-bottom:1px solid var(--line); display:flex; align-items:center; gap:10px; }
 .ap-head .ap-head-t{ min-width:0; flex:1; }
 .ap-head h2{ font-size:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }

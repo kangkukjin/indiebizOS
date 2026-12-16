@@ -167,7 +167,25 @@ const recent = () => log.filter(item => item.text.trim()).slice(-4)
 
 let modern = false, lastTask = '', draft = null, epoch = 0;
 const tracking = new Set(), uploadPaths = new WeakMap();
-let waitingBox, observedTask;
+let waitingBox, observedTask, awaitingReply;
+const defaultPrompt = $('message').placeholder;
+function markQuestion(element) {
+  awaitingReply?.classList.remove('question');
+  awaitingReply = element;
+  element?.classList.add('question');
+  $('message').placeholder = element ? '질문에 답하기' : defaultPrompt;
+  if (element) scrollDown();
+}
+function showQuestion(task, restored = false) {
+  // 회원 질문은 선택지 대신 에이전트의 마지막 발화로 저장된다.
+  const text = task.response || task.detail;
+  if (!text) return;
+  const last = log[log.length - 1];
+  const saved = restored && last?.role === 'assistant' && last.text === text
+    && $('log').querySelector('.bubble.agent:last-of-type');
+  const element = saved || wrote('assistant','agent',text);
+  if (task.turn_id === lastTask) markQuestion(element);
+}
 // 새 대화 직후 새로고침하면 비동기 IndexedDB 쓰기가 끝나지 않을 수 있다.
 const selectionKey = () => 'talk-selection:' + device.requestId;
 function pick(id) {
@@ -208,14 +226,15 @@ async function recover(id, initial) {
   }
   if (!task.turn_id) return;
   lastTask = task.turn_id;
-  waiting(task.pending);
   if (task.state === 'running') {
     if (task.question) wrote('user','me',task.question);
     working(task.turn_id);
     void follow(task.turn_id);
   } else if (task.state === 'completed' || task.state === 'waiting_input') {
+    if (task.state === 'waiting_input') showQuestion(task,true);
     shown.add(task.turn_id);
   } else settle(task);
+  waiting(task.pending);
 }
 async function accepted(result, ticket) {
   if (ticket !== epoch) return;
@@ -236,12 +255,14 @@ async function accepted(result, ticket) {
     result = latest;
   }
   if (!result.turn_id) return;
+  markQuestion(null);
   lastTask = result.turn_id;
   working(result.turn_id);
   void follow(result.turn_id);
 }
 
 function freshConversation(id = '') {
+  markQuestion(null);
   epoch++; draft = null; lastTask = ''; waitingBox = null;
   photos = []; documents = []; preparing = null; sending = false; chips();
   $('sendButton').disabled = $('voice').disabled = false;
@@ -369,7 +390,8 @@ function settle(status) {
   shown.add(status.turn_id);
   notes.get(status.turn_id)?.remove();
   notes.delete(status.turn_id);
-  if (status.state === 'completed' || status.state === 'waiting_input') wrote('assistant', 'agent', status.response || status.detail || '(답이 비어 있습니다)');
+  if (status.state === 'waiting_input') showQuestion(status);
+  else if (status.state === 'completed') wrote('assistant', 'agent', status.response || status.detail || '(답이 비어 있습니다)');
   else {
     spoken = null;
     bubble('note error', status.state === 'cancelled' ? '요청을 중단했습니다.' : (status.response || status.detail || '요청을 처리하지 못했습니다.'));
@@ -653,8 +675,8 @@ async function send(voiceBody = null) {
   let uploading;
   try {
     let notice;
-    if (voiceBody) current.route = {after_turn_id:voiceBody.after_turn_id};
-    else if (!current.route && modern && lastTask) {
+    if (voiceBody) current.route = awaitingReply ? {} : {after_turn_id:voiceBody.after_turn_id};
+    else if (!current.route && modern && lastTask && !awaitingReply) {
       current.route = await routeTaskText(voiceRequest,text,files.length,current.key,false,value=>{notice=value;}) || {};
     }
     if (epoch !== ticket) return;
@@ -760,7 +782,7 @@ async function voiceRequest(path, method, body = {}) {
       if (body.attachmentDraft) return await send(body);
       const result = await call('/m/talk/messages', {key, conversation, message:body.message, request_id:body.request_id,
         ...(body.replace_turn_id ? {replace_turn_id:body.replace_turn_id} : {}),
-        ...(body.after_turn_id ? {after_turn_id:body.after_turn_id} : {}), ...(body.memory ? {memory:body.memory} : {})});
+        ...(body.after_turn_id && !awaitingReply ? {after_turn_id:body.after_turn_id} : {}), ...(body.memory ? {memory:body.memory} : {})});
       await accepted(result,ticket);
       return result;
     }

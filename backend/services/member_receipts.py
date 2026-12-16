@@ -98,7 +98,7 @@ def finish(row, result, allowed):
     with journal(row['member']) as db:
         task = result.get('task_id')
         notice = row['response'] if row['state'] == 'failed' else ''
-        if not task and row['state'] == 'completed':
+        if not task and row['state'] in ('completed', 'waiting_input'):
             # 별도 실행 기록이 없는 짧은 응답도 원문 한 벌만 저장한다.
             task = row['id']
             db.execute("INSERT OR IGNORE INTO conversations VALUES(?,?,?,?,?)",

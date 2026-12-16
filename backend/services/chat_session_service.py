@@ -320,13 +320,30 @@ def _progress_view(raw):
     return prog
 
 
-def respond_panel(binding, action, message):
+def needs_response(panels):
+    return (panels.get("question", {}).get("status") == "pending"
+            or panels.get("plan_mode", {}).get("phase") == "pending")
+
+
+class QuestionChanged(ValueError):
+    pass
+
+
+def respond_panel(binding, action, message, created_at=None):
     import json
     directory = sessions.state_directory(binding)
     name = "question" if action == "answer" else "plan_mode"
     path = directory / (name + "_state.json")
-    state = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        if action == "answer":
+            raise QuestionChanged("대기 중인 질문이 없습니다.") from exc
+        raise
     if action == "answer":
+        if (state.get("status") != "pending"
+                or (created_at and created_at != state.get("created_at"))):
+            raise QuestionChanged("질문이 바뀌었거나 이미 답변했습니다. 최신 대화를 확인해 주세요.")
         state.update(status="answered", answer=message)
     else:
         state.update(active=action != "approve", phase="approved" if action == "approve" else "designing")

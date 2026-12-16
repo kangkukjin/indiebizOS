@@ -149,11 +149,11 @@ window.phoneConversation = (() => {
     $('phoneTalkNew').addEventListener('click', () => void fresh());
   }
   // 새 대화 = 폰 '대화' 프로젝트의 새 세션(말 없이 끝난 빈 세션은 다시 쓰므로 눌러도 쌓이지 않는다).
-  async function open() {
+  async function open(resumeQuestion = true) {
     setSurface('autopilot');
     if (opening) return false;
     opening = true;
-    try { await apOpenVoiceSession(); return true; }
+    try { await apOpenVoiceSession(resumeQuestion); return true; }
     catch (e) { label('대화를 열지 못했습니다 · ' + e.message); return false; }
     finally { opening = false; }
   }
@@ -161,7 +161,7 @@ window.phoneConversation = (() => {
     stop();
     standby = '';
     $('phoneTalkNew').disabled = true;
-    if (await open() && !active) shown('off', '');
+    if (await open(false) && !active) shown('off', '');
     $('phoneTalkNew').disabled = false;
   }
   return {enabled, open, snapshot, stop};

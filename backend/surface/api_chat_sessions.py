@@ -39,6 +39,7 @@ class Message(Target):
     images: list = Field(default_factory=list, max_length=20)
     documents: list = Field(default_factory=list, max_length=20)
     action_hint: str | None = None
+    question_created_at: str | None = Field(default=None, max_length=80)
     panel_action: Literal["answer", "approve", "reject"] | None = None
     # 응답을 잃은 클라이언트의 재전송이 새 턴(과 그 턴의 외부 효과)을 만들지 않게 하는 요청 키.
     request_id: str | None = Field(default=None, min_length=1, max_length=128)
@@ -135,6 +136,8 @@ def _start(sid, req, *, claim=False, turn_id=None):
     store, config = get_store(req.target, req.project_id, req.agent_id)
     try:
         omit = (set() if req.desktop_voice else {"desktop_voice"}) | {"replace_turn_id"}
+        if not req.question_created_at:
+            omit.add("question_created_at")
         body = req.model_dump(exclude={"after_turn_id", "revision"} | omit)
         digest = None
         if req.request_id:
@@ -168,12 +171,14 @@ def _start(sid, req, *, claim=False, turn_id=None):
     handler = chat_streams.handle_chat_message_stream if req.target == "agent" else chat_streams.handle_system_ai_chat_stream
     try:
         if req.panel_action:
-            service.respond_panel(binding, req.panel_action, req.message)
+            service.respond_panel(binding, req.panel_action, req.message, req.question_created_at)
         task = registry.start(handler, "session_" + uuid.uuid4().hex, data, None, manager)
         if task is not None:
             task.add_done_callback(lambda _: _advance(store, binding))
     except Exception as exc:
         store.finish(binding, "failed", str(exc))
+        if isinstance(exc, service.QuestionChanged):
+            raise HTTPException(409, str(exc)) from exc
         raise HTTPException(503, str(exc)) from exc
     return {"turn_id": binding.turn_id, "session_id": sid}
 
@@ -184,8 +189,7 @@ def _advance(store, binding):
     while payload:
         try:
             panels = service.snapshot(store, binding.session_id).get("panels", {})
-            if (panels.get("question", {}).get("status") == "pending"
-                    or panels.get("plan_mode", {}).get("phase") == "pending"):
+            if service.needs_response(panels):
                 turn_followups.hold(store, binding)
                 return
             result = _start(binding.session_id, Message(**payload), claim=True)

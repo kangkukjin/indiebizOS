@@ -33,7 +33,14 @@
   #chatHistory { position:fixed; z-index:10; top:9%; left:3%; right:3%; bottom:9%; padding:16px; background:#222; border:1px solid #555; border-radius:12px; overflow:auto; }
   #chatHistory button.session { display:block; text-align:left; width:100%; margin:8px 0; }
   #chatError { padding:0 12px; word-wrap:break-word; }
-  #chatlog { padding:6px 10px 120px; }
+  #chatlog { padding:6px 10px; }
+  #chatQuestions{padding:0 12px 120px;word-wrap:break-word}
+  #chatQuestions fieldset{min-width:0;border:1px solid #555;margin:10px 0;padding:10px}
+  #chatQuestions label,#chatQuestions small{display:block;padding:6px 0}
+  #chatQuestions small{color:#bbb}
+  #chatQuestions input{-webkit-appearance:auto;appearance:auto;margin-right:8px;padding:0}
+  #chatQuestions textarea{box-sizing:border-box;width:100%}
+  #chatQuestions button:disabled{opacity:.45}
   .msg { margin:7px 0; }
   .msg .bub { display:inline-block; max-width:86%; padding:9px 12px; border-radius:14px; white-space:pre-wrap; word-wrap:break-word; text-align:left; line-height:1.5; }
   .msg.user { text-align:right; }
@@ -92,7 +99,7 @@
     <div id="chatHistory" class="hide" role="dialog" aria-label="대화 히스토리">
       <button id="chatHistoryClose">닫기</button><h3>대화 히스토리</h3><div id="chatSessions"></div>
     </div>
-    <div id="chatlog"></div>
+    <div id="chatlog"></div><div id="chatQuestions" aria-live="polite"></div>
     <div class="composer">
       <textarea id="cmsg" placeholder="시스템 AI에게 말하기"></textarea><button id="csend" class="pri">보내기</button>
     </div>
@@ -218,6 +225,7 @@
     if(!chatTimer)chatTimer=setInterval(function(){if(TAB==="chat")loadChat();},4000);
   }
   function selectChat(id){
+    getConversation().questionPanel($("chatQuestions"),null);
     chatId=id;chatGeneration++;chatRows=[];chatLoaded=false;chatRunning=false;chatSignature="";
     $("chatHistory").className="hide";$("chatlog").innerHTML="";$("cmsg").value="";$("chatError").textContent="";$("chatOlder").className="hide";
     try{localStorage.setItem("launcher-chat-session",id);}catch(e){}
@@ -235,7 +243,21 @@
       merged.sort(function(a,b){return Number(a.id)-Number(b.id);});chatRows=merged;
       if(!before)chatRunning=!!(d.turn&&d.turn.state==="running");
       chatLoaded=true;chatControls();
-      var signature=JSON.stringify([chatRows,chatRunning,d.turn]);if(signature===chatSignature)return;chatSignature=signature;
+      if(!before)getConversation().questionPanel($("chatQuestions"),d.panels&&d.panels.question,
+        chatRunning||chatPending[id],function(message,created){
+          if(chatId!==id||chatGeneration!==generation||chatPending[id]||chatRunning)return;
+          var body={target:"system_ai",message:message,panel_action:"answer",revision:d.revision};
+          if(created){body.question_created_at=created;body.request_id="question-"+created;}
+          chatPending[id]=true;chatControls();$("chatQuestions").refreshAnswer(true);
+          sessionApi("POST","/"+encodeURIComponent(id)+"/messages",body,function(code,result){
+            delete chatPending[id];
+            if(id!==chatId||generation!==chatGeneration)return;
+            chatControls();
+            if(code<200||code>=300){chatError(code,result);if($("chatQuestions").refreshAnswer)$("chatQuestions").refreshAnswer(false);return;}
+            getConversation().questionPanel($("chatQuestions"),null);readChat();
+          });
+        });
+      var signature=JSON.stringify([chatRows,chatRunning,d.turn,$("chatQuestions").questionKey]);if(signature===chatSignature)return;chatSignature=signature;
       var top=window.pageYOffset||0,height=document.body.scrollHeight,follow=height-top-window.innerHeight<160;
       renderLiteMessages({$:$,esc:esc,rows:chatRows,running:chatRunning,data:d});
       if(before)window.scrollTo(0,top+document.body.scrollHeight-height);else if(follow)window.scrollTo(0,document.body.scrollHeight);

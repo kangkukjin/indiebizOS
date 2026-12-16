@@ -29,6 +29,8 @@ async def _member_status_after_reload(hub, monkeypatch):
         def turn(self, *args, **kwargs):
             calls.append(args[4])
             images.append(kwargs.get('images', []))
+            if args[4] == '날짜 정하기':
+                return dict(success=True, input_required='언제가 좋을까요?', response='언제가 좋을까요?')
             release.wait(12)
             return {'success':True,'response':answer if args[4]=='분석 요청' else '답변 '+args[4]}
 
@@ -225,6 +227,20 @@ async def _member_status_after_reload(hub, monkeypatch):
             await expect(page.locator('.bubble.agent')).to_have_text(['답변 한빛주공아파트 일단지 가격 알려줘'])
             await expect(page.locator('#log')).not_to_contain_text('후속 요청을 저장')
             assert calls[-2:] == ['한빗 주공아파트 일단지 가격 알려줘', '한빛주공아파트 일단지 가격 알려줘']
+            await page.click('#newTalk')
+            release.set()
+            await page.fill('#message', '날짜 정하기')
+            await page.click('#sendButton')
+            await expect(page.locator('.agent.question')).to_have_text('언제가 좋을까요?')
+            member_talk.TURNS.clear()
+            await page.reload()
+            await expect(page.locator('.agent.question')).to_have_text('언제가 좋을까요?')
+            await expect(page.locator('.bubble.agent')).to_have_count(1)
+            await page.fill('#message', '내일')
+            await page.click('#sendButton')
+            await expect(page.locator('#log')).to_contain_text('답변 내일')
+            await expect(page.locator('.agent.question')).to_have_count(0)
+            assert calls[-2:] == ['날짜 정하기', '내일']
             assert not errors
         finally:
             release.set()

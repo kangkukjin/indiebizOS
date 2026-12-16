@@ -494,3 +494,36 @@ def test_worker_setup_exception_still_terminates_stream():
         assert await queue.get() is None
 
     asyncio.run(asyncio.wait_for(run(), 3))
+
+
+def test_pending_question_from_previous_login_only_accepts_its_own_answer(project, monkeypatch):
+    import api_chat_sessions as api
+    import chat_session_service as service
+    from chat_runs import registry
+    store = project[3]
+    sid = store.create()['id']
+    path = sessions.state_directory(sessions.Binding(store.path, sid, store.owner)) / 'question_state.json'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    panel = dict(status='pending', questions=[{'question': '어느 쪽?'}], created_at='first')
+    path.write_text(json.dumps(panel))
+    monkeypatch.setattr(api, 'get_store', lambda *args: (store, {}))
+    calls = []
+
+    def start(handler, client, data, *args):
+        calls.append(data['message'])
+        store.finish(data['_session_binding'], 'completed')
+
+    monkeypatch.setattr(registry, 'start', start)
+    request = api.Message(message='왼쪽', panel_action='answer', request_id='question-first',
+                          question_created_at='first')
+    assert not api._start(sid, request).get('replayed')
+    assert service.snapshot(store, sid)['panels']['question']['status'] == 'answered'
+    panel['created_at'] = 'second'
+    path.write_text(json.dumps(panel))
+    assert api._start(sid, request)['replayed']
+    for key in ['question-first', 'other-client']:
+        with pytest.raises(api.HTTPException) as exc:
+            api._start(sid, request.model_copy(update={'request_id': key, 'message': '다른 답'}))
+        assert exc.value.status_code == 409
+    assert service.snapshot(store, sid)['panels']['question'] == panel
+    assert calls == ['왼쪽']

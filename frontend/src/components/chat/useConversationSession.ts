@@ -19,7 +19,7 @@ interface Snapshot {
  context?: { tokens: number; provider?: string } | null;
  steering?: Steering[];
  messages: { id: string; role: string; content: string; timestamp: string; images: string[]; evaluation?: ChatMessage['evaluation'] }[];
- panels?: { todo?: {todos?: TodoItem[]; session_id?: string; turn_id?: string; revision?: number}; question?: {status?:string;questions?:QuestionItem[]}; plan_mode?: PlanModeState };
+ panels?: { todo?: {todos?: TodoItem[]; session_id?: string; turn_id?: string; revision?: number}; question?: {status?:string;created_at?:string;questions?:QuestionItem[]}; plan_mode?: PlanModeState };
  has_older: boolean; turn: { id: string; state: string; stream_content?: string; progress?: TurnProgress | null } | null; events: Event[];
 }
 /** 턴의 현재 진행(백엔드 conversation_turns.progress) — age_s 는 서버 시계 기준 마지막 움직임 경과 */
@@ -173,7 +173,9 @@ export function useConversationSession(id: string, target: SessionTarget, active
   respondToPanel:async (action,message) => {
    if (pending.current || running) return false;
    pending.current = true;setSending(true);
-   try {await sessionCall(`/${id}/messages`,targetRef.current,'POST',{message,panel_action:action});await load().catch(e => setError((e as Error).message));return true;}
+   const created = action==='answer' && snapshot?.panels?.question?.created_at;
+   const identity = created ? {question_created_at:created,request_id:'question-'+created,revision:snapshot?.revision} : {};
+   try {await sessionCall(`/${id}/messages`,targetRef.current,'POST',{message,panel_action:action,...identity});await load().catch(e => setError((e as Error).message));return true;}
    catch(e) {setError((e as Error).message);return false;} finally {pending.current=false;setSending(false);}
   },
   cancel:async () => { try { await sessionCall(`/${id}/cancel`,targetRef.current,'POST',{turn_id:snapshot?.turn?.id}); await load(); } catch(e) { setError((e as Error).message); } }

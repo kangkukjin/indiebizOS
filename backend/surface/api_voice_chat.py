@@ -176,6 +176,18 @@ def voice_said(sid: str, req: Said):
     return {"ok": True}
 
 
+class Ready(Target):
+    took: dict[str, int] = Field(max_length=8)
+
+
+@router.post("/{sid}/voice-ready")
+def voice_ready(sid: str, req: Ready):
+    """음성대화 시작을 누른 때부터 연결까지 화면이 잰 구간별 시간 — 기록만 한다."""
+    check_owner(sid, req)
+    _trace(sid, req, launcher_chat_voice.ready_trace(req.took))
+    return {"ok": True}
+
+
 @router.post("/{sid}/voice-intent")
 async def voice_intent(sid: str, req: VoiceRequest):
     """위임된 발화만 분류한다. 이 경로는 작업을 실행하지 않는다."""

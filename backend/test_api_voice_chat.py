@@ -175,6 +175,42 @@ def test_prepared_catalogue_is_scoped_and_recoverable(voice_client, monkeypatch,
         assert calls[1:] == [("list", "Bearer second", "gpt-live-2"), ("session", "Bearer second", "gpt-live-2")]
 
 
+def test_known_catalogue_opens_the_session_while_its_refresh_is_in_flight(monkeypatch):
+    """누를 때마다 목록을 다시 받되 연결은 그것을 기다리지 않는다(2026-12-12 — 목록 조회 약 1초가
+    누른 뒤의 연결 앞에 서 있었다). 갱신된 목록은 다음 연결부터 쓰인다."""
+    import asyncio
+
+    async def scenario():
+        gate, served = asyncio.Event(), []
+
+        async def models(client, headers=None):
+            served.append(headers["Authorization"])
+            if len(served) == 2:
+                await gate.wait()
+            return ["gpt-live-" + str(len(served))]
+
+        monkeypatch.setattr(live, "_live_models", models)
+        listing = live._ModelListing("openai")
+        try:
+            listing.prepare("key")
+            assert await listing.ready("key") == ["gpt-live-1"]      # 처음에는 받을 때까지 기다린다
+            listing.until = 0                                        # 30초 뒤에 다시 누름
+            assert await listing.ready("key") is None                # 준비 없이 온 연결은 스스로 조회한다
+            listing.prepare("key")
+            assert await asyncio.wait_for(listing.ready("key"), 1) == ["gpt-live-1"]
+            gate.set()
+            await listing.task
+            assert await listing.ready("key") == ["gpt-live-2"]
+            assert await listing.ready("other") is None
+            listing.prepare("other")                                 # 다른 키의 목록은 넘겨받지 않는다
+            assert listing.known is None
+            assert await listing.ready("other") == ["gpt-live-3"]
+        finally:
+            await listing.client.aclose()
+
+    asyncio.run(scenario())
+
+
 def test_phone_borrows_only_negotiation_through_authenticated_launcher(voice_client, monkeypatch, launcher_token):
     _, client = voice_client
     observed = []
@@ -363,6 +399,18 @@ def test_delegated_message_keeps_the_actual_dialogue_without_a_model_selected_qu
                         f"[직전 음성대화 — 이번 요청의 참고 자료]\n{history}\n[이번 사용자 발화] {utterance}"}
 
 
+def test_time_to_ready_leaves_a_trace(voice_client, capsys):
+    """음성대화 시작을 누른 때부터 연결까지 화면이 잰 구간별 시간이 허브 로그에 남는다(2026-12-12)."""
+    store, client = voice_client
+    sid = store.create()["id"]
+    ready = client.post(f"/chat-sessions/{sid}/voice-ready", json={"target": "system_ai", "took": {
+        "config": 180, "mic": 420, "offer": 510, "answer": 2630, "on": 3540, "unknown": 7}})
+    assert ready.json() == {"ok": True}
+    assert (f"[음성대화] system_ai({sid}) 음성 준비 3.5초 "
+            "(누른 뒤 설정 0.2 · 마이크 0.4 · 연결 제안 0.5 · 허브 응답 2.6 · 연결 3.5)") in capsys.readouterr().out
+    assert client.post(f"/chat-sessions/{sid}/voice-ready", json={"target": "system_ai", "took": {"on": "x"}}).status_code == 422
+
+
 def test_spoken_words_and_delegations_leave_a_trace(voice_client, monkeypatch, capsys):
     """음성모델이 에이전트에게 맡기지 않고 직접 답한 말도, 맡긴 말의 분류도 허브 로그에서 찾는다(2026-12-10 —
     기록해 둔 것을 물었는데 음성모델이 직접 "알 수 없다"고 답했고 서버에는 그 흔적이 없었다)."""
@@ -373,7 +421,6 @@ def test_spoken_words_and_delegations_leave_a_trace(voice_client, monkeypatch, c
     assert said(role="assistant", text="제가 알 수 없어요.").status_code == 200
     assert said(role="system", text="x").status_code == 422 and said(role="user", text="").status_code == 422
     assert client.post("/chat-sessions/없는대화/voice-said", json={"target": "system_ai", "role": "user", "text": "x"}).status_code == 404
-
     # 당시 분류기가 실제로 반환했던 되물음조차 원래 사용자 말로 에이전트에 전달한다.
     import consciousness_agent
     monkeypatch.setattr(consciousness_agent, 'oneshot_ai_call',

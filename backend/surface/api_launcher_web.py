@@ -658,7 +658,7 @@ def is_public_remote_path(method: str, path: str) -> bool:
     if (method, path) in {("GET", "/m/talk"), ("POST", "/m/talk/enroll"), ("POST", "/m/talk/enroll/status"),
                            ("POST", "/m/talk/hello"), ("POST", "/m/talk/messages"), ("POST", "/m/talk/state"),
                            ("POST", "/m/talk/cancel"), ("POST", "/m/talk/voice-config"), ("POST", "/m/talk/voice"),
-                           ("POST", "/m/talk/voice-intent"), ("POST", "/m/talk/voice-said"), ("POST", "/m/talk/files"), ("POST", "/m/talk/file"),
+                           ("POST", "/m/talk/voice-intent"), ("POST", "/m/talk/voice-said"), ("POST", "/m/talk/voice-ready"), ("POST", "/m/talk/files"), ("POST", "/m/talk/file"),
                            ("POST", "/m/talk/upload"), ("POST", "/m/talk/history"), ("POST", "/m/talk/history/open"),
                            ("POST", "/m/talk/media-result"), ("POST", "/m/talk/location-result")}:
         return True

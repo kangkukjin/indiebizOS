@@ -54,7 +54,7 @@ window.phoneConversation = (() => {
       // 폰 실행자는 진행 중 수정을 받지 않는다 — 고친 요청은 지금 작업이 끝나면 이어서 맡긴다.
       if (path === '/steer') return Promise.resolve({accepted:false, after_turn:true});
       // 폰은 음성으로 오간 말을 그 대화에 직접 저장한다(/voice-transcript) — 흔적을 따로 보내지 않는다.
-      if (path === '/voice-said') return Promise.resolve({});
+      if (path === '/voice-said' || path === '/voice-ready') return Promise.resolve({});
       return apSessionRequest(s,'/'+encodeURIComponent(sid)+path,method,
         path === '/messages' ? {...body,voice:true} : body);
     });

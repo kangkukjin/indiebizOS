@@ -304,6 +304,9 @@ def test_spoken_words_leave_a_trace_in_the_hub_log(turns, capsys):
     out = capsys.readouterr().out
     assert "[회원대화]" in out and "음성 말 회원 — '아버지 제삿날이 언제지?'" in out and "음성 말 음성모델 — '제가 알 수 없어요.'" in out
     assert post('/m/talk/voice-said', role='system', text='x')[0] == 422 and post('/m/talk/voice-said', role='user', text='')[0] == 422
+    # 대화 시작을 누른 때부터 연결까지 어디서 기다렸는지도 남는다(2026-12-12 — "5초는 걸린다"를 기록에서 가를 수 없었다).
+    assert post('/m/talk/voice-ready', took={'config': 150, 'mic': 600, 'offer': 700, 'answer': 2900, 'on': 4100}) == (200, {'ok': True})
+    assert "음성 준비 4.1초 (누른 뒤 설정 0.1 · 마이크 0.6 · 연결 제안 0.7 · 허브 응답 2.9 · 연결 4.1)" in capsys.readouterr().out
     assert calls == []                                              # 흔적만 남긴다 — 아무것도 실행하지 않는다
 
 

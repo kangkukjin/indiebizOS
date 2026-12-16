@@ -48,15 +48,20 @@ class _ModelListing:
         self.task = None
         self.identity = None
         self.until = 0
+        self.known = None   # 이 키로 마지막에 받은 목록
 
-    async def fetch(self, key):
+    async def fetch(self, key, identity):
         try:
             if self.provider == "gemini":
                 import voice_settings
-                return await voice_settings.gemini_models(self.client, {"x-goog-api-key": key})
-            return await _live_models(self.client, {"Authorization": "Bearer " + key})
+                models = await voice_settings.gemini_models(self.client, {"x-goog-api-key": key})
+            else:
+                models = await _live_models(self.client, {"Authorization": "Bearer " + key})
         except (httpx.HTTPError, HTTPException):
             return None  # The actual start retries and reports the upstream error if it persists.
+        if models and self.identity == identity:
+            self.known = models
+        return models
 
     def prepare(self, key):
         loop = asyncio.get_running_loop()
@@ -65,16 +70,31 @@ class _ModelListing:
             return
         if self.task:
             self.task.cancel()
+        if self.identity != identity:
+            self.known = None
         if self.client is None:
             self.client = httpx.AsyncClient(timeout=20, limits=httpx.Limits(keepalive_expiry=30))
         self.identity = identity
         self.until = loop.time() + 30
-        self.task = loop.create_task(self.fetch(key))
+        self.task = loop.create_task(self.fetch(key, identity))
 
-    def take(self, key):
-        if self.identity == hashlib.sha256(key.encode()).digest() and asyncio.get_running_loop().time() < self.until:
-            task, self.task = self.task, None
-            return task
+    async def ready(self, key):
+        """이 키로 준비한 목록(없으면 None). 목록 조회는 1초쯤 걸리고 누른 뒤의 연결이 그보다 먼저 온다
+        (2026-12-12 실측) — 갱신이 아직 오는 중이면 직전에 받은 목록을 바로 준다. 새 출시는 갱신이 끝난
+        다음 연결부터 잡히고, 사라진 모델은 negotiate 가 거절을 보고 목록을 다시 받는다."""
+        task = self.task
+        if not task or self.identity != hashlib.sha256(key.encode()).digest() \
+                or asyncio.get_running_loop().time() >= self.until:
+            return None
+        if not task.done() and self.known:
+            return list(self.known)
+        try:
+            models = await task
+        except asyncio.CancelledError:
+            if not task.cancelled():
+                raise   # 취소된 것은 준비 작업이 아니라 이 요청이다
+            models = None
+        return list(models or self.known or []) or None
 
 
 _listings = {}
@@ -190,9 +210,8 @@ async def negotiate(sdp, recent, instructions="", model="", voice="noeul"):
             client = listing.client if listing else None
             if client is None:
                 client = await stack.enter_async_context(httpx.AsyncClient(timeout=20))
-            pending = listing.take(key) if listing and not model else None
-            prepared = await pending if pending else None
-            candidates = [model] if model else prepared or await _live_models(client, headers)
+            prepared = await listing.ready(key) if listing and not model else None
+            candidates = [model] if model else list(prepared or await _live_models(client, headers))
             attempted = set()
             while candidates:
                 candidate = candidates.pop(0)
@@ -204,9 +223,10 @@ async def negotiate(sdp, recent, instructions="", model="", voice="noeul"):
                 result = await client.post(LIVE_URL, json=payload, headers=headers)
                 if not _model_rejected(result):
                     break
-                if not candidates and pending and prepared is not None:
+                if not candidates and prepared:
+                    # 준비해 둔 목록의 모델이 모두 거절됐다 — 지금 목록으로 한 번 더 고른다.
                     candidates = [m for m in await _live_models(client, headers) if m not in attempted]
-                    pending = None
+                    prepared = None
             else:
                 raise HTTPException(503, f"설정한 음성모델 {model}을 OpenAI가 받지 않습니다." if model else
                                     "현재 OpenAI 계정에서 연결 가능한 GPT-Live 대화 모델을 찾지 못했습니다.")
@@ -334,8 +354,7 @@ async def gemini_session(recent, instructions="", model="", voice="Kore"):
             headers = {"x-goog-api-key": key}
             if not model:
                 import voice_settings
-                task = listing.take(key) if listing else None
-                prepared = await task if task else None
+                prepared = await listing.ready(key) if listing else None
                 models = prepared or await voice_settings.gemini_models(client, headers)
                 if not models:
                     raise HTTPException(503, "현재 Gemini 키로 연결 가능한 Live 대화 모델을 찾지 못했습니다.")
@@ -360,6 +379,18 @@ async def gemini_session(recent, instructions="", model="", voice="Kore"):
 
 
 CHANGED = "음성모델 설정이 바뀌었습니다. 음성대화를 다시 시작해 주세요."
+
+# 화면이 잰, 누른 때부터 각 구간이 끝난 시각(ms) → 허브 로그의 한 줄.
+_LAPS = (("config", "설정"), ("mic", "마이크"), ("offer", "연결 제안"), ("answer", "허브 응답"), ("on", "연결"))
+
+
+def ready_trace(took):
+    """'음성 준비 3.1초 (설정 0.2 · 마이크 0.4 · …)' — 괄호 안은 누른 때부터 그 구간이 끝난 때까지."""
+    laps = [(label, took[name] / 1000) for name, label in _LAPS
+            if isinstance(took.get(name), int) and 0 <= took[name] <= 120000]
+    total = dict(laps).get("연결")
+    return ("음성 준비 " + (f"{total:.1f}초" if total is not None else "시간 모름")
+            + " (누른 뒤 " + " · ".join(f"{label} {at:.1f}" for label, at in laps) + ")")
 
 
 async def open_session(recent, instructions="", sdp=None, mismatch=CHANGED, settings=None):

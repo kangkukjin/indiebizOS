@@ -15,6 +15,10 @@ function createChatVoice(request, changed, observer = {}) {
     if (!sentRequests.has(id)) sentRequests.set(id,'voice-'+crypto.randomUUID());
     return sentRequests.get(id);
   };
+  // 누른 때부터 각 구간이 끝난 시각(ms) — 연결되면 호스트의 기록에 남긴다(/voice-ready).
+  let began = 0;
+  const took = {};
+  const lap = name => { took[name] = Date.now() - began; };
   let spoken = null, spokenTimer;   // 서버에 흔적으로 남길, 아직 보내지 않은 말(같은 사람의 이어진 말 한 덩이)
   const fragments = [], seen = new Set(), delegations = new Set(), watching = new Map();
   // 실행 중인 작업이 끝나면 맡길 요청(정정·새 요청). 버리지 않고 순서대로 넘긴다.
@@ -42,6 +46,9 @@ function createChatVoice(request, changed, observer = {}) {
   function opened() {
     if (ready || closed) return;
     ready = true; clearTimeout(handshakeTimer); changed('on','');
+    lap('on');
+    // 기록만 하는 길이라 실패는 대화를 막지 않는다(그 경로가 없는 호스트 포함).
+    Promise.resolve().then(() => request('/voice-ready','POST',{took:{...took}})).catch(() => {});
     poll().catch(failed);
   }
 
@@ -136,13 +143,56 @@ function createChatVoice(request, changed, observer = {}) {
     const text = row?.text.trim();
     if (text) Promise.resolve().then(() => request('/voice-said','POST',{role:row.role, text})).catch(() => {});
   }
+  // 스피커 소리가 마이크로 새면(에코 제거가 놓친 구간) 음성모델의 말이 사용자의 말로도 받아 적힌다
+  // (2026-12-12 회원 대화창 실측: 그 문장이 사용자 발화로 맡겨지고 기억에도 남았다).
+  // 음성모델이 방금 한 말과 글자가 길게 겹치는 사용자 쪽 받아 적기는 맡기는 요청에서 뺀다.
+  // 사람도 방금 들은 이름을 되받아 말하므로, 긴 겹침(ECHO_PROOF)이 한 번이라도 있어 소리가 새는 것이
+  // 드러난 연결에서만 짧은 겹침(ECHO_RUN)까지 뺀다. 화면·기록에 흘려보내는 받아 적기는 그대로 둔다.
+  const ECHO_PROOF = 16, ECHO_RUN = 8, ECHO_LAG = 2000, ECHO_LEAD = 500;
+  function withoutEcho(timeline) {
+    const letters = f => Array.from(f.text, (c, at) => ({c:c.toLowerCase(), at, f})).filter(x => /[\p{L}\p{N}]/u.test(x.c));
+    const said = timeline.filter(f => !f.user).flatMap(letters), got = timeline.filter(f => f.user).flatMap(letters);
+    const where = new Map(), until = f => Number.isFinite(f.end) ? f.end : f.start;
+    said.forEach((x, j) => { if (!where.has(x.c)) where.set(x.c, []); where.get(x.c).push(j); });
+    const runs = [];
+    for (let i = 0; i < got.length;) {
+      let best = 0;
+      for (const j of where.get(got[i].c) || []) {
+        // 되먹임은 그 말이 나온 직후에만 들린다. 한참 뒤에 같은 말을 하는 것은 사용자다.
+        if (said[j].f.start > until(got[i].f) + ECHO_LEAD || until(said[j].f) < got[i].f.start - ECHO_LAG) continue;
+        let n = 0;
+        while (i + n < got.length && j + n < said.length && got[i + n].c === said[j + n].c) n++;
+        if (n > best) best = n;
+      }
+      if (best >= ECHO_RUN) runs.push([i, best]);
+      i += best >= ECHO_RUN ? best : 1;
+    }
+    if (!runs.some(([, n]) => n >= ECHO_PROOF)) return timeline;
+    const echoed = new Map();
+    for (const [i, n] of runs) for (const x of got.slice(i, i + n)) {
+      if (!echoed.has(x.f)) echoed.set(x.f, new Set());
+      echoed.get(x.f).add(x.at);
+    }
+    return timeline.map(f => {
+      const gone = echoed.get(f);
+      if (!gone) return f;
+      // 빠진 글자에 붙어 있던 띄어쓰기·문장부호도 같이 뺀다.
+      const chars = Array.from(f.text), letter = c => /[\p{L}\p{N}]/u.test(c);
+      let text = '', dropping = gone.has(chars.findIndex(letter));
+      chars.forEach((c, at) => {
+        if (letter(c)) dropping = gone.has(at);
+        if (!dropping) text += c;
+      });
+      return text.trim() ? {...f, text} : null;
+    }).filter(Boolean);
+  }
   async function dispatch(id, position, hint = '') {
     // Delegations carry a position in the conversation, not the words. Give delayed transcripts time to arrive.
     await delay(450);
     if (closed) return;
     // Gemini transcripts carry no timestamps, so its position is read after the wait.
     const offset = typeof position === 'function' ? position() : position;
-    const timeline = fragments.filter(f => f.start <= offset).sort((a,b) => a.start - b.start);
+    const timeline = withoutEcho(fragments.filter(f => f.start <= offset).sort((a,b) => a.start - b.start));
     const fresh = timeline.filter(f => f.user && f.start > consumed);
     // Use prior turns as context; only the latest speech group may initiate an action.
     const newest = [];
@@ -291,7 +341,9 @@ function createChatVoice(request, changed, observer = {}) {
         const until = Date.now() + 5000;
         while (!closed && pc.iceGatheringState !== 'complete' && Date.now() < until) await delay(50);
         if (closed) return;
+        lap('offer');
         const result = await request('/voice','POST',{sdp:pc.localDescription.sdp});
+        lap('answer');
         if (!closed) await pc.setRemoteDescription({type:'answer',sdp:result.sdp});
       }
     };
@@ -425,7 +477,8 @@ function createChatVoice(request, changed, observer = {}) {
       },
       async open() {
         if (!window.WebSocket) throw Error('이 화면에서는 Gemini 음성 연결을 쓸 수 없습니다.');
-        const [, session] = await Promise.all([microphone(), request('/voice-token','POST',{})]);
+        const [, session] = await Promise.all([microphone().then(() => lap('offer')),
+          request('/voice-token','POST',{}).then(value => { lap('answer'); return value; })]);
         if (closed) return;
         ws = new WebSocket(session.url + '?access_token=' + encodeURIComponent(session.token));
         ws.binaryType = 'arraybuffer';
@@ -448,17 +501,18 @@ function createChatVoice(request, changed, observer = {}) {
   async function start() {
     try {
       changed('starting','');
+      began = Date.now();
       if (!navigator.mediaDevices?.getUserMedia)
         throw Error('HTTPS로 원격런처를 열고 마이크 사용을 허용해 주세요.');
       window.addEventListener('pagehide', leave);
       document.addEventListener('visibilitychange', visibility);
-      const configRequest = prepareChatVoice(request);
+      const configRequest = prepareChatVoice(request).then(value => { lap('config'); return value; });
       const microphoneRequest = navigator.mediaDevices.getUserMedia({audio:{
         echoCancellation:true,noiseSuppression:true,autoGainControl:true
       }}).then(media => {
         if (closed) media.getTracks().forEach(track => track.stop());
         else {
-          stream = media;
+          stream = media; lap('mic');
           handshakeTimer = setTimeout(() => failed(Error('음성 연결 시간이 초과되었습니다.')),35000);
         }
       });

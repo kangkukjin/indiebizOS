@@ -150,3 +150,37 @@ test('a brief spoken backchannel keeps the end of the user sentence in the deleg
   assert.equal(intents[0].body.utterance, '다음에도 알려 줬으면 좋겠어');
   assert.match(intents[0].body.context, /삼월 이십 일/);
 });
+
+test('speaker sound transcribed as the user is left out of the delegated request', async () => {
+  const {requests, server, speech, advance, click} = setup();
+  await click('phoneVoice'); server('session.started');
+  speech('input', '생일 정보랑 같이 합쳐서 잘 정리해 둬.', 0);
+  server('session.delegation.created', {delegation:{id:'one', target:'client'}, offset_ms:300});
+  await advance(1500);
+  // 2026-12-12 회원 대화창 기록의 모양: 음성모델의 말이 조금 늦게, 다르게 끊겨 사용자 쪽에도 받아 적힌다.
+  speech('output', '네, 정리해뒀습니다. ', 5000);
+  speech('input', '네 정', 5300);
+  speech('output', '아내 김희정 님 11월 18일, ', 5600);
+  speech('input', '리해뒀습니다. 아내 김희정님 ', 5700);
+  speech('output', '큰딸 예나 10월 27일이에요.', 6200);
+  speech('input', '11월18일, 큰딸 예나', 6300);
+  speech('input', ' 10월 27일이에요. 내 생일은 6월 29일이야.', 6600);
+  server('session.delegation.created', {delegation:{id:'two', target:'client'}, offset_ms:9000});
+  await advance(1500);
+  const intents = requests.filter(r => r.path.endsWith('/voice-intent'));
+  assert.equal(intents.length, 2);
+  assert.equal(intents[1].body.utterance, '내 생일은 6월 29일이야.');
+  assert.equal(intents[1].body.context,
+    '사용자 생일 정보랑 같이 합쳐서 잘 정리해 둬.\nAI 네, 정리해뒀습니다. 아내 김희정 님 11월 18일, 큰딸 예나 10월 27일이에요.');
+});
+
+test('a name the user repeats right after hearing it stays in the request', async () => {
+  const {requests, server, speech, advance, click} = setup();
+  await click('phoneVoice'); server('session.started');
+  speech('output', '오늘 빵 터지는 수목원 축제가 있어요.', 1000);
+  speech('input', '빵 터지는 수목원 축제는 어디야', 1900);
+  server('session.delegation.created', {delegation:{id:'one', target:'client'}, offset_ms:2500});
+  await advance(1500);
+  const intents = requests.filter(r => r.path.endsWith('/voice-intent'));
+  assert.equal(intents[0].body.utterance, '빵 터지는 수목원 축제는 어디야');
+});

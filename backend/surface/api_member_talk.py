@@ -525,6 +525,19 @@ def voice_said(req: Said):
     return {"ok": True}
 
 
+class Ready(Keyed):
+    took: dict[str, int] = Field(max_length=8)
+
+
+@router.post("/m/talk/voice-ready")
+def voice_ready(req: Ready):
+    """대화 시작을 누른 때부터 연결까지 화면이 잰 구간별 시간 — 어디서 기다렸는지 허브 로그에서 찾게 한다."""
+    from launcher_chat_voice import ready_trace
+    rec, _, _ = _member(req.key)
+    _trace(rec, ready_trace(req.took))
+    return {"ok": True}
+
+
 class Intent(Keyed):
     voice_correction: bool = False
     utterance: str = Field(min_length=1, max_length=2400)

@@ -53,7 +53,15 @@ input:focus,textarea:focus,button:focus-visible{outline:2px solid #5f9c82;outlin
 #send{display:flex;gap:8px;align-items:flex-end}
 #message{flex:1;min-width:0;resize:none;max-height:140px}
 #attach{background:#e2e8e2;color:#284f3e;padding:10px 12px;font-size:20px;line-height:1.2}
-#chips{display:flex;flex-wrap:wrap;gap:6px}
+#attachMenu{width:min(380px,calc(100vw - 32px));border:1px solid #d4ded7;border-radius:18px;padding:18px;color:#284f3e;background:#f7f8f2}
+#attachMenu::backdrop{background:rgba(31,45,42,.35)}
+#attachMenu h2{font-size:21px;margin:0 0 12px}
+#attachMenu button{width:100%;display:flex;align-items:center;gap:14px;background:white;border:1px solid #d4ded7;color:inherit;margin-top:8px}
+#attachMenu button:hover{background:#edf3ec}
+#attachMenu svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round}
+#attachMenu #attachClose{background:#e2e8e2;justify-content:center;border:0;margin-top:14px}
+#attachHint{margin:0;font-size:15px;color:#245644;text-align:center;word-break:keep-all}
+#chips{display:flex;flex-wrap:wrap;gap:6px;max-height:20dvh;overflow:auto}
 #chips span{display:flex;align-items:center;gap:6px;max-width:100%;background:#fff;border:1px solid #d4ded7;border-radius:10px;padding:4px 6px 4px 4px;font-size:15px}
 #chips img{width:40px;height:40px;object-fit:cover;border-radius:6px}
 #chips span b{font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px;padding-left:4px}

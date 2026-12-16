@@ -243,6 +243,7 @@ async function accepted(result, ticket) {
 
 function freshConversation(id = '') {
   epoch++; draft = null; lastTask = ''; waitingBox = null;
+  photos = []; documents = []; preparing = null; sending = false; chips();
   $('sendButton').disabled = $('voice').disabled = false;
   pick(id || 'talk-' + crypto.randomUUID());
   log = []; spoken = null; shown = new Set(); notes = new Map();
@@ -542,6 +543,7 @@ document.addEventListener('click', unlockAudio, true);
 
 /* ---- 사진·파일 첨부 — 사진은 긴 변 1600px JPEG 로 줄여 에이전트가 직접 보고, 파일은 회원 폴더 uploads/ 에 올린다 ---- */
 let photos = [], documents = [];
+let preparing = null, sending = false, attachmentVersion = 0;
 const FILE_MAX = 20 * 1024 * 1024;
 function shrink(file) {
   return new Promise((resolve, reject) => {
@@ -569,6 +571,7 @@ function asBase64(file) {
   });
 }
 function chips() {
+  attachmentControls();
   const box = $('chips');
   box.textContent = '';
   box.hidden = !photos.length && !documents.length;
@@ -577,46 +580,81 @@ function chips() {
     if (thumb) span.append(Object.assign(document.createElement('img'), {src:thumb, alt:''}));
     span.append(Object.assign(document.createElement('b'), {textContent:label}));
     const remove = Object.assign(document.createElement('button'), {type:'button', textContent:'×', title:'빼기'});
-    remove.onclick = () => { list.splice(index, 1); chips(); };
+    remove.onclick = () => {
+      if (sending || preparing) return;
+      list.splice(index, 1);
+      attachmentVersion++;
+      chips();
+    };
     span.append(remove);
     box.append(span);
   };
   photos.forEach((photo, i) => chip(photos, i, photo.dataUrl, photo.name || '사진'));
   documents.forEach((file, i) => chip(documents, i, '', '📎 ' + file.name));
 }
+function attachmentControls() {
+  $('attach').disabled = !!preparing || sending;
+  $('chips').inert = !!preparing || sending;
+  const hint = $('attachHint');
+  hint.hidden = !preparing && !photos.length && !documents.length;
+  hint.textContent = preparing ? '첨부를 준비하고 있습니다…' : sending ? '첨부를 보내고 있습니다…' :
+    '다음 음성 질문이나 글에 함께 보냅니다.';
+}
+async function prepareFiles(files, ticket) {
+  for (const file of files) {
+    if (ticket !== epoch) return;
+    if (/^image\/(jpeg|png|webp|heic|heif|gif|bmp)$/i.test(file.type) || /\.(heic|heif)$/i.test(file.name)) {
+      if (photos.length >= 4) { bubble('note error', '사진은 한 번에 4장까지입니다.'); continue; }
+      try {
+        const photo = await shrink(file);
+        if (ticket === epoch) photos.push(photo);
+        continue;
+      } catch { if (ticket !== epoch) return; } // 브라우저가 못 여는 사진은 파일로 올린다.
+    }
+    if (file.size > FILE_MAX) { bubble('note error', file.name + ' — 파일은 20MB까지 올릴 수 있습니다.'); continue; }
+    if (documents.length >= 10) { bubble('note error', '파일은 한 번에 10개까지입니다.'); continue; }
+    documents.push(file);
+  }
+}
 async function chosen(event) {
   const files = Array.from(event.target.files || []);
   event.target.value = '';
-  for (const file of files) {
-    if (/^image\/(jpeg|png|webp|heic|heif|gif|bmp)$/i.test(file.type) || /\.(heic|heif)$/i.test(file.name)) {
-      if (photos.length >= 4) { bubble('note error', '사진은 한 번에 4장까지입니다.'); continue; }
-      try { photos.push(await shrink(file)); }
-      catch (error) {   // 브라우저가 못 여는 사진(HEIC 등)은 파일로 올린다
-        if (file.size > FILE_MAX) { bubble('note error', file.name + ' — 20MB를 넘습니다.'); continue; }
-        documents.push(file);
-      }
-    } else {
-      if (file.size > FILE_MAX) { bubble('note error', file.name + ' — 파일은 20MB까지 올릴 수 있습니다.'); continue; }
-      if (documents.length >= 10) { bubble('note error', '파일은 한 번에 10개까지입니다.'); continue; }
-      documents.push(file);
-    }
-  }
-  chips();
+  if (!files.length || preparing || sending) return;
+  const ticket = epoch;
+  attachmentVersion++;
+  preparing = prepareFiles(files, ticket);
+  attachmentControls();
+  try { await preparing; }
+  finally { if (ticket === epoch) { preparing = null; chips(); } }
 }
-async function send() {
-  const input = $('message'), text = input.value.trim();
-  if ($('sendButton').disabled || (!text && !photos.length && !documents.length)) return;
+function attachmentDraft() {
+  // 변환 중에도 같은 선택을 가리킨다. 실제 파일은 이 화면에서만 다룬다.
+  if (preparing || photos.length || documents.length) return attachmentVersion;
+}
+async function send(voiceBody = null) {
   const ticket = epoch, target = conversation;
+  if (preparing) await preparing;
+  if (ticket !== epoch) return;
+  if (voiceBody && voiceBody.attachmentDraft !== attachmentDraft())
+    throw Error('첨부가 바뀌었습니다. 확인 후 다시 질문해 주세요.');
+  const input = $('message'), text = voiceBody ? voiceBody.message : input.value.trim();
+  if ($('sendButton').disabled) {
+    if (voiceBody) throw Error('전송 중입니다. 잠시 후 다시 질문해 주세요.');
+    return;
+  }
+  if (!text && !photos.length && !documents.length) return;
   const sendPhotos = photos.slice(), sendFiles = documents.slice(), files = [...sendPhotos,...sendFiles];
   const message = text || (sendFiles.length ? '첨부한 파일을 확인해 줘.' : '첨부한 사진을 봐줘.');
   if (!draft || draft.target !== target || draft.text !== text || draft.files.length !== files.length ||
-      files.some((f,i) => draft.files[i] !== f)) draft = {target,text,files,key:'typed-'+crypto.randomUUID()};
+      files.some((f,i) => draft.files[i] !== f)) draft = {target,text,files,key:voiceBody?.request_id || 'typed-'+crypto.randomUUID()};
   const current = draft;
-  $('sendButton').disabled = true;
+  sending = $('sendButton').disabled = true;
+  attachmentControls();
   let uploading;
   try {
     let notice;
-    if (!current.route && modern && lastTask) {
+    if (voiceBody) current.route = {after_turn_id:voiceBody.after_turn_id};
+    else if (!current.route && modern && lastTask) {
       current.route = await routeTaskText(voiceRequest,text,files.length,current.key,false,value=>{notice=value;}) || {};
     }
     if (epoch !== ticket) return;
@@ -625,8 +663,11 @@ async function send() {
       const attachments = [];
       if (sendFiles.length) uploading = bubble('note','파일을 올리는 중…');
       for (const file of sendFiles) {
+        if (epoch !== ticket) return;
         if (!uploadPaths.has(file)) {
-          const stored = await call('/m/talk/upload',{key:device.key,name:file.name,data:await asBase64(file),
+          const data = await asBase64(file);
+          if (epoch !== ticket) return;
+          const stored = await call('/m/talk/upload',{key:device.key,name:file.name,data,
             ...(modern ? {request_id:current.key+'-'+attachments.length} : {})});
           uploadPaths.set(file,stored.path);
         }
@@ -637,12 +678,17 @@ async function send() {
       result = await call('/m/talk/messages',{key:device.key,conversation:target,message,request_id:current.key,
         ...(current.route?.after_turn_id ? {after_turn_id:current.route.after_turn_id} : {}),
         images:sendPhotos.map(photo=>({base64:photo.b64,media_type:'image/jpeg'})),attachments});
+      if (!result.turn_id && !['queued','held'].includes(result.state)) throw Error('요청 접수를 확인하지 못했습니다.');
     }
-    if (epoch !== ticket) return;
+    if (epoch !== ticket) return result;
     draft = null;
     photos = photos.filter(f=>!files.includes(f)); documents = documents.filter(f=>!files.includes(f)); chips();
-    if (input.value.trim() === text) {input.value='';resize();}
-    const mine = wrote('user','me',[text,...sendFiles.map(file=>'📎 '+file.name)].filter(Boolean).join('\n') || '(사진)');
+    if (!voiceBody && input.value.trim() === text) {input.value='';resize();}
+    // 음성 원문은 전사 말풍선에 이미 있다. 글 초안은 그대로 둔다.
+    const labels = sendFiles.map(file=>'📎 '+file.name);
+    const mine = voiceBody ? bubble('me',labels.join('\n')) :
+      wrote('user','me',[text,...labels].filter(Boolean).join('\n') || '(사진)');
+    spoken = null;
     if (sendPhotos.length) {
       const shots = Object.assign(document.createElement('div'),{className:'shots'});
       for (const photo of sendPhotos) shots.append(Object.assign(document.createElement('img'),{src:photo.dataUrl,alt:'첨부한 사진'}));
@@ -650,14 +696,24 @@ async function send() {
     }
     if (notice) bubble('note',notice);
     if (result) await accepted(result,ticket);
+    return result;
   } catch (error) {
     uploading?.remove();
-    if (error.status === 409) draft = null;
-    if (!lost(error) && ticket === epoch) bubble('note error',error.message);
-  } finally { $('sendButton').disabled = false; }
+    if (error.status === 409 && draft === current) draft = null;
+    if (voiceBody) throw error;
+    if (ticket === epoch && !lost(error)) bubble('note error',error.message);
+  } finally {
+    if (ticket === epoch) { sending = $('sendButton').disabled = false; attachmentControls(); }
+  }
 }
-$('attach').addEventListener('click', () => $('attachFile').click());
-$('attachFile').addEventListener('change', chosen);
+const menu = $('attachMenu');
+$('attach').addEventListener('click', () => menu.showModal());
+$('attachClose').addEventListener('click', () => menu.close());
+for (const button of menu.querySelectorAll('[data-picker]')) {
+  const picker = $(button.dataset.picker);
+  picker.addEventListener('change', chosen);
+  button.addEventListener('click', () => { menu.close(); picker.click(); });
+}
 function resize() {
   const box = $('message');
   box.style.height = 'auto';
@@ -701,6 +757,7 @@ async function voiceRequest(path, method, body = {}) {
     if (path === '/steer') return {accepted:false, after_turn:true};
     if (path === '/cancel') return await call('/m/talk/cancel', {key, turn_id:body.turn_id || ''});
     if (path === '/messages') {
+      if (body.attachmentDraft) return await send(body);
       const result = await call('/m/talk/messages', {key, conversation, message:body.message, request_id:body.request_id,
         ...(body.replace_turn_id ? {replace_turn_id:body.replace_turn_id} : {}),
         ...(body.after_turn_id ? {after_turn_id:body.after_turn_id} : {}), ...(body.memory ? {memory:body.memory} : {})});
@@ -717,6 +774,7 @@ async function voiceRequest(path, method, body = {}) {
       return status;
     }
   } catch (error) {
+    if (ticket === epoch && body.attachmentDraft && error.status !== 401) bubble('note error',error.message);
     if (error.status === 401) setTimeout(boot, 0);
     throw error;
   }
@@ -751,6 +809,7 @@ function toggleVoice() {
       if (!idleTimer) { lastActive = Date.now(); idleTimer = setTimeout(checkIdle, 400); }
     }
   }, {
+    attachmentDraft,
     inspect:text=>inspectTask(voiceRequest,text,lastTask),
     notice:text=>{if (voice === current) bubble('note',text);},
     busy(value) { busy = value; lastActive = Date.now(); if (voice === current && !value) voiceShown('on', ''); },

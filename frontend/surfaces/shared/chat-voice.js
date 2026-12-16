@@ -186,7 +186,7 @@ function createChatVoice(request, changed, observer = {}) {
       return text.trim() ? {...f, text} : null;
     }).filter(Boolean);
   }
-  async function dispatch(id, position, hint = '') {
+  async function dispatch(id, position, hint = '', attachmentDraft) {
     // Delegations carry a position in the conversation, not the words. Give delayed transcripts time to arrive.
     await delay(450);
     if (closed) return;
@@ -220,7 +220,7 @@ function createChatVoice(request, changed, observer = {}) {
     const state = await request('/voice-state', 'GET', {});
     const turn = state.state === 'running' ? state.turn_id : '';
     if (closed) return;
-    const correction = turn && state.voice_request && newest.some(f => f.text.trim());
+    const correction = !attachmentDraft && turn && state.voice_request && newest.some(f => f.text.trim());
     const decision = await request('/voice-intent','POST',{utterance, context, turn_id:turn,
       ...(correction ? {voice_correction:true} : {})});
     if (closed) return;
@@ -244,6 +244,12 @@ function createChatVoice(request, changed, observer = {}) {
       tellResult(id,status); return;
     }
     if (decision.kind === 'clarify') { say(id, Array.from(decision.message).slice(0,100).join('')); return; }
+    // 첨부는 원래 질문과 함께 독립 접수한다. 상태 확인·취소는 대기 중인 첨부를 쓰지 않는다.
+    if (attachmentDraft && ['new','followup','steer'].includes(decision.kind)) {
+      await submit(id, utterance, undefined, {attachmentDraft,
+        ...(turn && state.continuity ? {after_turn_id:turn} : {})});
+      return;
+    }
     // 끝난 작업에 대한 정정은 새 요청이다. 실행 중이면 끝나는 대로 이어서 맡긴다 — 어느 쪽도 버리지 않는다.
     if (state.continuity && state.turn_id && (decision.kind === 'followup' || (turn && decision.kind === 'new'))) {
       await submit(id,decision.message,decision.memory,after);
@@ -268,7 +274,9 @@ function createChatVoice(request, changed, observer = {}) {
     if (!id || delegations.has(id) || !(typeof offset === 'function' || Number.isFinite(offset))) return;
     delegations.add(id);
     dispatches++; busy();
-    pending = pending.then(() => dispatch(id,offset,hint)).catch(error => {
+    // 위임 뒤 전사·분류를 기다리는 동안 새로 고른 파일이 앞 질문에 실리지 않도록 한다.
+    const attachmentDraft = observer.attachmentDraft?.();
+    pending = pending.then(() => dispatch(id,offset,hint,attachmentDraft)).catch(error => {
       const message = error?.message || '요청 접수 여부를 확인하지 못했습니다.';
       if (!closed) { changed('on',message); say(id, Array.from(message).slice(0,100).join('')); }
     }).finally(() => { transport?.settle?.(id); dispatches--; if (!closed) busy(); });

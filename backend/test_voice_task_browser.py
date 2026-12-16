@@ -20,13 +20,15 @@ async def _member_status_after_reload(hub, monkeypatch):
     from urllib.parse import urlsplit
     import threading
 
-    calls, errors = [], []
+    calls, errors, images, uploads, submissions = [], [], [], [], []
+    lose_receipt = False
     release = threading.Event()
     answer = '분석 결과 ' + '긴 내용 ' * 180 + '기존 배송비 조건'
 
     class Manager:
         def turn(self, *args, **kwargs):
             calls.append(args[4])
+            images.append(kwargs.get('images', []))
             release.wait(12)
             return {'success':True,'response':answer if args[4]=='분석 요청' else '답변 '+args[4]}
 
@@ -47,6 +49,7 @@ async def _member_status_after_reload(hub, monkeypatch):
         html = talk_html()
 
     async def respond(route):
+        nonlocal lose_receipt
         req = route.request
         path = urlsplit(req.url).path
         if path == '/m/talk':
@@ -63,6 +66,13 @@ async def _member_status_after_reload(hub, monkeypatch):
         result = await asyncio.to_thread(hub.post, path, headers=headers, content=req.post_data_buffer)
         if path.endswith('/enroll'):
             enrollment.approve(result.json()['request_id'])
+        if path.endswith('/upload'):
+            uploads.append(result.json()['path'])
+        if path.endswith('/messages'):
+            submissions.append(req.post_data_json['request_id'])
+            if lose_receipt:
+                lose_receipt = False
+                return await route.abort()
         await route.fulfill(status=result.status_code, content_type='application/json',body=result.content)
 
     async with async_playwright() as pw:
@@ -135,6 +145,93 @@ async def _member_status_after_reload(hub, monkeypatch):
             await expect(page.locator('#log')).to_contain_text('정정한 요청을 접수')
             await expect(page.locator('.bubble.agent')).to_have_text(['답변 백화라는 노래를 틀어줘'])
             assert calls[4:] == ['액화란 노래를 틀어줘', '백화라는 노래를 틀어줘'] and not errors
+
+            # 직전 대화가 있어도 선택한 사진·파일은 음성 질문에 한 번만 보낸다.
+            await page.set_viewport_size({'width': 360, 'height': 740})
+            await page.click('#voice')
+            await page.fill('#message', '쓰던 글')
+            await _pick(page, '사진 촬영', 'takePhoto', await _photo(page))
+            await _pick(page, '파일 선택', 'attachFile',
+                        {'name': 'list.txt', 'mimeType': 'text/plain', 'buffer': b'item'})
+            await expect(page.locator('#chips span')).to_have_count(2)
+            await page.click('#voice')
+            await expect(page.locator('#voiceStatus')).to_contain_text('듣고 있습니다')
+            async with page.expect_response('**/voice-intent'):
+                await page.evaluate("speak('하고 있어?',4000)")
+            await expect(page.locator('#chips span')).to_have_count(2)
+            assert not uploads
+            lose_receipt = True
+            await page.evaluate("speak('이런 걸 살려면 어디서 사지? 얼마나 해',6000)")
+            await expect(page.locator('#log')).to_contain_text('서버에 연결하지 못했습니다')
+            await expect(page.locator('#chips span')).to_have_count(2)
+            await page.evaluate("speak('이런 걸 살려면 어디서 사지? 얼마나 해',8000)")
+            await expect(page.locator('#chips')).to_be_hidden()
+            await expect(page.locator('#log .shots img')).to_have_count(1)
+            await expect(page.locator('#message')).to_have_value('쓰던 글')
+            await expect(page.locator('.bubble.agent')).to_have_count(2)
+            assert len(calls) == 7 and len(uploads) == 1
+            assert submissions[-1] == submissions[-2] and submissions[-1].startswith('voice-')
+            assert calls[-1].startswith('이런 걸 살려면 어디서 사지? 얼마나 해\n')
+            assert '사진 1:' in calls[-1] and '파일: ' + uploads[0] in calls[-1]
+            assert len(images[-1]) == 1 and images[-1][0]['media_type'] == 'image/jpeg'
+            assert images[-1][0]['base64'].startswith('/9j/')
+            await page.evaluate("speak('다음 질문',10000)")
+            await expect(page.locator('.bubble.agent')).to_have_count(3)
+            assert calls[-1] == '다음 질문' and not images[-1]
+
+            # 갤러리 사진을 글로 보낼 때와 대화 전환 때도 첨부가 남지 않는다.
+            await _pick(page, '갤러리', 'gallery', await _photo(page))
+            await page.click('#sendButton')
+            await expect(page.locator('.bubble.agent')).to_have_count(4)
+            assert calls[-1].startswith('쓰던 글\n') and len(images[-1]) == 1
+
+            # 실행 중 추가한 사진은 앞 작업을 교체하지 않고 질문과 함께 대기한다.
+            release.clear()
+            await page.evaluate("speak('먼저 조사해 줘',12000)")
+            await expect(page.get_by_role('button', name='중단', exact=True)).to_be_visible()
+            await _pick(page, '갤러리', 'gallery', await _photo(page))
+            await page.evaluate("speak('이 사진도 봐줘',14000)")
+            await expect(page.locator('#log')).to_contain_text('후속 요청을 저장했습니다')
+            await expect(page.locator('#chips')).to_be_hidden()
+            release.set()
+            await expect(page.locator('.bubble.agent')).to_have_count(6, timeout=10000)
+            assert calls[-2] == '먼저 조사해 줘' and calls[-1].startswith('이 사진도 봐줘\n')
+            assert not images[-2] and len(images[-1]) == 1
+
+            # 분류를 기다리는 동안 뺀 사진이 몰래 전송되거나 질문만 접수되지 않는다.
+            await _pick(page, '갤러리', 'gallery', await _photo(page))
+            await page.evaluate("""() => {
+                speak('이건 뭐야?',16000);
+                document.querySelector('#chips button').click();
+            }""")
+            await expect(page.locator('#log')).to_contain_text('첨부가 바뀌었습니다')
+            assert calls[-1].startswith('이 사진도 봐줘\n')
+            await _pick(page, '갤러리', 'gallery', await _photo(page))
+            await page.click('#newTalk')
+            await expect(page.locator('#chips')).to_be_hidden()
+            assert not errors
         finally:
             release.set()
             await browser.close()
+
+
+async def _photo(page):
+    import base64
+    data = await page.evaluate("document.createElement('canvas').toDataURL('image/png')")
+    return {'name': 'photo.png', 'mimeType': 'image/png', 'buffer': base64.b64decode(data.split(',')[1])}
+
+
+async def _pick(page, label, picker, file):
+    from playwright.async_api import expect
+    await page.click('#attach')
+    menu = page.locator('#attachMenu')
+    await expect(menu.locator('[data-picker]')).to_have_text(['사진 촬영', '갤러리', '파일 선택'])
+    async with page.expect_file_chooser() as event:
+        await menu.get_by_role('button', name=label).click()
+    chooser = await event.value
+    assert await chooser.element.get_attribute('id') == picker
+    assert chooser.is_multiple() == (picker != 'takePhoto')
+    assert await chooser.element.get_attribute('capture') == ('environment' if picker == 'takePhoto' else None)
+    assert await chooser.element.get_attribute('accept') == (None if picker == 'attachFile' else 'image/*')
+    await chooser.set_files(file)
+    await expect(page.locator('#attachHint')).to_contain_text('다음 음성 질문')

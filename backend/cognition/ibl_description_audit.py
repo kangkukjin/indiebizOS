@@ -44,12 +44,14 @@ _VOCAB_ANCHOR = """\
 - 통화는 하나뿐: `items` = [{…열린 dict…}] (목록형). 옛 records/table/document 표현은 전부 items로 흡수·은퇴됨. 설명이 "records 통화"·"table 통화"·"두 통화" 같은 옛 모델을 쓰면 드리프트다.
 - 액션의 역할은 `returns:`로 선언: items(통화 냄) / transform(통화→통화 변환자) / scalar(단일값) / effect(행동·종착).
 - 6개 노드만 존재: sense(감각·조회) / self(자기·관리) / limbs(손발·기기) / others(타인·소통) / engines(미디어 생성) / table(표·통화 변환 문법). 다른 노드명은 없다.
-- 변환자(returns:transform)는 통화를 받아 같은 통화를 낸다(closure) → `>>` 조합.
+- 변환자(returns:transform)는 `flow=받는것→내는것` 으로 입출력을 선언한다(빌드 필수). 대개 items→items(closure, `>>` 조합)지만 접기 변환자는 items→scalar 다(예: reduce 가 행 목록을 누적해 {value} 하나를 낸다) — flow 와 맞으면 모순이 아니다.
 - 변환자에는 단항(입력 1개)과 **이항**(입력 2개, `&` 병렬로 공급: join/union/merge)이 있다. "두 입력"·"두 items"는 이항 변환자의 *정상* 표현이다 — 통화가 둘이라는 뜻이 아니므로 드리프트가 아니다.
 - "통화는 하나"는 *통화의 종류*가 하나라는 뜻이지, 한 번에 입력을 하나만 받는다는 뜻이 아니다.
 - 도메인 명사(통계표·스프레드시트·시트·행·차트·문서 등)나 파라미터 이름(rows/sheets/blocks/table=…)은 통화 모델 주장이 아니다 — "records 통화"·"table 통화"·"두 통화"처럼 옛 *통화 모델*을 명시할 때만 currency 드리프트다.
 - returns:effect/scalar 액션이 결과를 `>>`로 다음 액션에 넘기라고 안내하는 것은 transform 주장이 아니다(파이프 사용법 안내일 뿐). op 분기 액션에서 단건 op의 응답 형태를 부연하는 것도 returns와의 모순이 아니다.
 - `scalar`는 "컬렉션이 아닌 단일 응답"이라는 뜻이다. 그 한 건이 여러 필드를 가진 레코드여도(예: 판정 하나 = passed/score/issues/notes, 상태 하나 = CPU/메모리/디스크) scalar 다 — **여러 건의 목록**을 낼 때만 items 여야 한다. "필드가 여럿"은 드리프트가 아니다.
+- op 분기 액션의 ops 는 `op:통화` 로 보인다 — op 별 통화 선언이 액션 `returns` 에 우선한다. `list` op 가 items 로 선언돼 있으면 액션이 scalar 여도 모순이 아니다.
+- `Record`·`List<Record>`·`Text`·`Unknown` 은 IBL 값 형식 이름이다(Record=열린 필드 묶음 한 건, List<Record>=그 목록). 옛 "records 통화"와 다르다 — 설명이 "응답=Record" 라 하면 단건 응답(scalar)이라는 *현행* 표현이다.
 - `effect`는 "부작용·종착"이지 "반환값 없음"이 아니다. effect 액션이 무엇을 돌려주는지(링크·상태·요약 등) 설명하는 것은 정확한 문서이지 모순이 아니다. ★단, effect 로 선언됐는데 설명이 **목록을 낸다**고 하면 그건 진짜 드리프트다 — 목록은 items 여야 하므로.
 """
 
@@ -75,6 +77,10 @@ def _load_actions() -> List[Dict]:
                 continue
             ops_block = adef.get("ops") or {}
             op_names = list((ops_block.get("values") or {}).keys()) if isinstance(ops_block, dict) else []
+            # op 별 통화 선언(ops.returns) — 액션 returns 는 대표 op 의 선언일 뿐이다. 이걸 감사기에
+            # 안 보이면 "list op 가 있는데 scalar" 같은 오탐이 난다(2026-12-16 self:goal, list:items 선언 있음).
+            op_ret = (ops_block.get("returns") or {}) if isinstance(ops_block, dict) else {}
+            op_returns = {o: r for o, r in op_ret.items() if isinstance(r, str)} if isinstance(op_ret, dict) else {}
             out.append({
                 "node": node,
                 "action": name,
@@ -82,6 +88,8 @@ def _load_actions() -> List[Dict]:
                 "description": str(adef.get("description") or "").strip(),
                 "returns": adef.get("returns"),
                 "ops": op_names,
+                "op_returns": op_returns,
+                "flow": adef.get("flow") if isinstance(adef.get("flow"), dict) else None,
             })
     return out
 
@@ -144,8 +152,14 @@ def _audit_batch_llm(batch: List[Dict], valid_names: List[str]) -> List[Dict]:
 
     lines = []
     for a in batch:
-        ops = f" ops={a['ops']}" if a["ops"] else ""
-        lines.append(f"- {a['fullname']} (returns:{a['returns']}{ops})\n    desc: {a['description']}")
+        ops = ""
+        if a["ops"]:
+            # op 별 선언이 있으면 op 마다 통화를 붙여 보인다(없는 op 는 액션 returns 상속).
+            ops = " ops=[" + ", ".join(
+                f"{o}:{a['op_returns'].get(o, a['returns'])}" for o in a["ops"]) + "]"
+        flow = a.get("flow") or {}
+        fl = f" flow={flow.get('accepts')}→{flow.get('emits')}" if flow else ""
+        lines.append(f"- {a['fullname']} (returns:{a['returns']}{fl}{ops})\n    desc: {a['description']}")
     listing = "\n".join(lines)
 
     prompt = (

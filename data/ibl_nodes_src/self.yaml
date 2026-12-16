@@ -812,6 +812,7 @@
           returns:
             transcode: effect
             hls: effect
+            subtitles: items   # 2026-12-16 설명 감사: 구현은 {items: 자막 파일 행, embedded} — 선언만 scalar 상속이었다
           side_effect:
             probe: false
             subtitles: false

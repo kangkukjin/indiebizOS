@@ -4,7 +4,8 @@
 하드웨어건." 회원 기기가 받던 봉투(read·write·list·…·memory_recall·memory_save)를 같은 모양으로 허브의 회원
 폴더에서 처리한다 — 낱말·변환기·턴 흐름은 봉투가 기기로 갔는지 여기로 왔는지 모른다(member_bridge.request).
 
-자리: data/member_home/<회원 id>/files/ (파일) · memory.sqlite3 (대화·지속 기억). 세션이 끝나도 남는다.
+자리: data/member_home/<회원 id>/files/ (파일) · memory.sqlite3 (대화·지속 기억·턴 원장). 세션이 끝나도 남는다.
+턴 원장(세션·턴·사건)은 주인 대화와 같은 conversation_sessions 의 표다 — 회원 턴의 인계가 여기서 읽고 쓴다.
 경로는 그 회원의 files/ 안으로만 풀리고, 회원에게는 그 안의 상대 경로만 보인다.
 정본: docs/EXTERNAL_SERVICE_APP_HANDOFF.md '회원의 자리'.
 """
@@ -278,6 +279,13 @@ def _schema(conn):
     conn.execute("""CREATE TEMP VIEW talk_answers AS
         SELECT c.rowid AS rowid,c.* FROM conversations c LEFT JOIN episodes e ON c.id=e.id
         WHERE coalesce(json_extract(CASE WHEN json_valid(e.body) THEN e.body END,'$.success'),1)!=0""")
+
+
+def database(member_id: str, base: Path = None) -> Path:
+    """이 회원의 기억 저장소 파일. 회원 턴의 턴 원장(세션·턴·사건)도 여기 둔다 — 회원의 것은 회원의 자리에."""
+    home = root(member_id, base)
+    home.mkdir(parents=True, exist_ok=True)
+    return home / "memory.sqlite3"
 
 
 @contextlib.contextmanager

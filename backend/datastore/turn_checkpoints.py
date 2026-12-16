@@ -29,7 +29,8 @@ def revision(conn, sid):
 
 
 def capture(conn, table, sid, tid, *, pinned=False):
-    ids = [r[0] for r in conn.execute(f'SELECT id FROM {table} WHERE session_id=? AND {visible(table)} ORDER BY id', (sid,))]
+    # 원문을 제 표에 따로 두는 표면(table 없음)은 되감을 메시지가 이 저장소에 없다.
+    ids = [] if table is None else [r[0] for r in conn.execute(f'SELECT id FROM {table} WHERE session_id=? AND {visible(table)} ORDER BY id', (sid,))]
     item = {'id': uuid.uuid4().hex, 'session_id': sid, 'turn_id': tid, 'created_at': time.time(),
             'messages': ids, 'revision': revision(conn, sid), 'pinned': pinned}
     conn.execute('INSERT INTO turn_checkpoints VALUES (?,?,?,?,?,?,?)',

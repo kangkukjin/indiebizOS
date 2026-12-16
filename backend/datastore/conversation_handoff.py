@@ -182,6 +182,10 @@ class Handoff:
     def _source_ref(self, turn):
         """발췌로 확인하지 못한 사건은 새 세션에서도 원문으로 돌아갈 수 있어야 한다."""
         if self.binding:
+            from member_runtime import is_member
+            if is_member():
+                # 회원 실행자는 허브의 저장소를 경로로 열 수 없다. 열 수 없는 자리를 출처로 대지 않는다.
+                return {"turn_id": turn, "availability": "unavailable"}
             return {"path": str(self.binding.db_path), "table": "conversation_events",
                     "where": {"session_id": self.binding.session_id, "turn_id": turn},
                     "column": "payload", "order_by": "id"}

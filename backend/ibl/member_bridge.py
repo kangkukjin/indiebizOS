@@ -88,12 +88,49 @@ def deliver_file(source, dest):
                     "content": base64.b64encode(data).decode("ascii")})
 
 
+_MEDIA_PLAYING = {"play": True, "resume": True, "volume": True, "stop": False, "pause": False}
+
+
+def media_effect(command, result, device):
+    """재생 봉투의 회신을 드라이버의 효과 보고로 옮긴다 — 주인 재생과 같은 계약(operation-effect/1).
+
+    회원 기기의 재생기가 돌려준 재생 상태만 확인으로 친다. 회신이 없거나 상태를 말하지 않으면 '알 수 없음'이고,
+    바란 상태와 다르면 불일치다. 자원은 그 기기의 재생기다(회원 재생기는 재생 하나하나의 번호를 돌려주지 않는다).
+    상태만 묻는 봉투는 효과가 아니므로 보고하지 않는다."""
+    action = str(command.get("action") or "")
+    if action not in _MEDIA_PLAYING or not isinstance(result, dict):
+        return None
+    from operation_effects import make
+    expected = _MEDIA_PLAYING[action]
+    playing = result.get("playing") if result.get("success") is True else None
+    reported = isinstance(playing, bool)
+    requested = {"operation": action, "playing": expected}
+    if command.get("name"):
+        requested["name"] = str(command["name"])[:120]
+    if "volume" in command:
+        requested["volume"] = command["volume"]
+    return make(driver="member_media", implementation=__file__,
+                resource={"kind": "media_player", "id": device}, scope="player_state",
+                requested=requested, actual={"playing": playing} if reported else {},
+                checks=[{"name": "player_reported_state", "matched": (playing is expected) if reported else None}],
+                target={"device_id": device, "generation": None}, method="client_report",
+                reason=None if reported else str(result.get("error_type") or "player_state_not_reported"))
+
+
 def request(command, timeout=None):
     p, state = principal.current(), member_runtime.current()
     if p.kind != principal.KIND_MEMBER or not state or state["device_id"] != p.device_id:
         return {"success": False, "error_type": "permission", "error": "회원 기기 바인딩 없음"}
-    if home_served(p.device_id):
-        return _home_request(p, state, command)
+    result = (_home_request(p, state, command) if home_served(p.device_id)
+              else _device_request(p, state, command, timeout))
+    if command.get("op") == "media":
+        effect = media_effect(command, result, p.device_id)
+        if effect:
+            result = {**result, "observation": effect}
+    return result
+
+
+def _device_request(p, state, command, timeout):
     import limb_keys
     rec = limb_keys.get_by_device(p.device_id) or {}
     if rec.get("member_id") and not state.get("body_session"):

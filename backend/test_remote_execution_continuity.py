@@ -368,3 +368,43 @@ def test_verifier_receives_the_hubs_own_view_of_the_receipts_task_not_a_callers_
     assert 'task' not in _with_task({'available': True, 'value': {'request': {}}})
     assert 'task' not in _with_task({'available': False, 'reason': 'receipt_missing'})
     assert 'task' not in _with_task({'available': True, 'value': {'task_ref': {'kind': 'guestpc', 'task_id': 'absent'}}})
+
+
+def test_confirmed_effect_reaches_the_next_turn_when_its_display_copy_was_also_seen(world):
+    """원문 옆에 표시 사본이 같이 관측돼도 드라이버가 확인한 효과는 다음 턴의 입력에 실린다(2026-12-16, #7610→#7611)."""
+    from operation_effects import bind, make, summaries
+    from situation_evidence import observe_result
+    sid = world.store.create()['id']
+    before = TurnStore(world.tmp / 'supervision' / ('4' * 32))
+    before.join_lineage('executor', '', 'owner', conversation=sid)
+    first = world.Turn(sid, '폰에서 음악을 틀어줘', evidence=before)
+    receipt = pcs.submit(world.rec['device_id'], {'op': 'media', 'path': '/music/a.mp3'}, 'play-1')
+    effect = make(driver='player', implementation=__file__, resource={'kind': 'playback', 'id': 'p1'},
+                  scope='player_state', requested={'state': 'playing'}, actual={'state': 'playing'},
+                  checks=[{'name': 'state', 'matched': True}], request_id='play-1', step_id='play')
+    original = bind({'value': {'play': {'observation': effect}}}, device=world.rec['device_id'],
+                    generation=world.rec['registration']['generation'], job_id=receipt['job_id'],
+                    request_id='play-1', received_at=1.0)
+    shown, _ = summaries(original, {'id': 'evidence'})
+    observe_result(first.situation, original, first.situation.evidence(original), 'call-1')
+    # 상주 작업 감시가 받은 결과에는 표시 사본이 들어 있었다.
+    watched = {'result': {'operation_observations': shown}}
+    observe_result(first.situation, watched, first.situation.evidence(watched), 'resident:' + receipt['job_id'])
+    first.model_input()
+    first.close()
+
+    joined = TurnStore(world.tmp / 'supervision' / ('5' * 32))
+    joined.join_lineage('executor', '', 'owner', conversation=sid)
+    second = world.Turn(sid, '방금 그 곡 꺼줘', evidence=joined)
+    row = next(r for r in references(second.model_input())
+               if r['latest']['subject'].get('kind') == 'operation_effect')
+    assert row['latest']['value']['status'] == 'confirmed'
+    assert row['latest']['value']['resource'] == {'kind': 'playback', 'id': 'p1'}
+    assert row['latest']['value']['transport_ref']['job_id'] == receipt['job_id']
+    # 출처는 사본이 아니라 원문이고, 앞 턴의 그 원문을 이 턴에서 열 수 있다.
+    ref = row['latest']['source_ref']
+    assert ref['availability'] == 'readable'
+    assert joined.read_evidence_across_turns(ref['id'], 0, 20)['from_turn'] == '4' * 32
+    assert ref['id'] == before.evidence(original)['id']
+    assert row['availability'] == 'last_observed' and row['origin']['turn_id'] == first.binding.turn_id
+    second.close()

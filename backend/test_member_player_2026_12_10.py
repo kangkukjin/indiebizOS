@@ -77,7 +77,9 @@ def test_talk_members_media_goes_to_the_page(tmp_path, monkeypatch):
     monkeypatch.setattr(MP, "request", lambda device, command: sent.append((device, command)) or {"success": True})
     with P.narrow(P.member("mem-1", 4, "talk-dev"), "t"), MR.turn_scope(tmp_path / "turn", "talk-dev", "task", threading.Event(), {}) as state:
         state["audit_base"] = tmp_path
-        assert member_bridge.request({"op": "media", "action": "play", "url": "https://radio/x"}) == {"success": True}
+        result = member_bridge.request({"op": "media", "action": "play", "url": "https://radio/x"})
+        # 재생기가 재생 상태를 말하지 않은 회신은 확인이 아니다 — 효과 보고는 '알 수 없음'으로 붙는다.
+        assert result.pop("observation")["status"] == "unknown" and result == {"success": True}
         assert member_bridge.request({"op": "shell", "command": "id"})["error_type"] == "no_body"
     assert sent == [("talk-dev", {"op": "media", "action": "play", "url": "https://radio/x"})]
 

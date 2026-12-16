@@ -56,6 +56,27 @@ def attach(binding, store=None, handoff=None):
                       source='user_request', basis='user_request', observed_at=time.time())
 
 
+def record_direct(handoff, task, calls):
+    """모델 없이 바로 실행한 동작의 결과를 같은 상황 기록을 거쳐 인계에 남긴다.
+
+    calls = [{'name','input','result'}]. 도구 결과의 구조 관측을 실행자 턴과 같은 수집기로 읽고
+    턴 끝 기록 하나를 인계에 싣는다. 근거 원문 저장소는 두지 않는다 — 다음 턴에는 값만 간다."""
+    if not handoff or not handoff.available or not calls:
+        return
+    import principal
+
+    def persist(kind, **fields):
+        if kind == 'situation.checkpoint':
+            handoff.record('situation', {'snapshot': fields, 'availability': 'last_observed',
+                                         'evidence_store': None})
+
+    unavailable = {'id': None, 'availability': 'evidence_store_unavailable'}
+    situation = Situation(principal.current().key(), task, persist, lambda value: dict(unavailable))
+    for index, call in enumerate(calls):
+        observe_result(situation, call.get('result'), dict(unavailable), 'direct:' + str(index))
+    situation.close()
+
+
 def restore_references(situation, handoff, store, persist):
     """Carry the completed turns' job and resource references into this execution.
 

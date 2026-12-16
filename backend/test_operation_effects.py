@@ -182,3 +182,56 @@ def test_receipt_without_generation_is_limited_evidence_and_action_name_is_not_a
     # 원장이 아는 세대는 구형 영수증의 빈 칸만 채운다.
     filled, _ = carried(old, {'task_ref': old['task_ref'], 'generation': 'gen-job', 'result_received_at': 2.0})
     assert filled['generation'] == 'gen-job' and filled['basis'] == 'hub_task_ledger'
+
+
+def _original_and_display(actual=3):
+    """원격에서 받은 원문과, 모델에게 보이려고 줄인 표시 사본."""
+    original = bind({'value': {'play': {'observation': observation(
+        actual={'volume': actual}, checks=[{'name': 'volume', 'matched': actual == 3}])}}},
+        device='phone', generation='gen', job_id='job', request_id='req', received_at=123)
+    shown, _ = summaries(original, {'id': 'evidence'})
+    return original, shown
+
+
+def _reported_effects(inputs):
+    from execution_situation import Situation
+    from situation_evidence import observe_result
+    situation = Situation('owner', 'task', lambda *a, **kw: None, lambda v: {'id': 'e'})
+    for index, value in enumerate(inputs):
+        observe_result(situation, value, {'id': f'result-{index}'}, f'call-{index}')
+    return [r for r in situation.snapshot()['observations'] if r['latest']['facet'] == 'reported_effect']
+
+
+@pytest.mark.parametrize('order', ['original_then_copy', 'copy_then_original', 'both_in_one_result'])
+def test_display_copy_beside_its_original_is_not_a_second_claim(order):
+    """표시 사본은 드라이버의 주장이 아니다 — 원문 옆에 와도 충돌을 만들지 않는다(2026-12-16, #7610)."""
+    original, shown = _original_and_display()
+    copy_only = {'result': {'operation_observations': shown}}
+    inputs = {'original_then_copy': [original, copy_only], 'copy_then_original': [copy_only, original],
+              'both_in_one_result': [{'value': {'result': {**original, 'operation_observations': shown}}}]}[order]
+    records = _reported_effects(inputs)
+    assert len(records) == 1 and 'conflict' not in records[0]
+    assert records[0]['latest']['value']['status'] == 'confirmed'
+    assert records[0]['latest']['source_ref']['path'][-2:] == ['play', 'observation']
+
+
+def test_display_copy_alone_does_not_make_an_effect():
+    """원문 없이 사본만 오면 효과 기록을 만들지 않는다. 모델은 사본의 source_ref 로 원문을 연다."""
+    _, shown = _original_and_display()
+    assert _reported_effects([{'result': {'operation_observations': shown}}]) == []
+    assert collect({'operation_observations': shown}) == ([], 0)
+
+
+def test_two_different_reports_still_conflict():
+    """사본을 빼도 서로 다른 두 보고의 충돌은 그대로 남는다."""
+    original, _ = _original_and_display()
+    mismatch, _ = _original_and_display(actual=4)
+    records = _reported_effects([original, mismatch])
+    assert len(records) == 1 and records[0]['availability'] == 'conflict'
+
+
+def test_showing_a_result_that_already_holds_a_copy_does_not_copy_the_copy():
+    original, shown = _original_and_display()
+    again, omitted = summaries({'value': {'result': {**original, 'operation_observations': shown}}}, {'id': 'evidence'})
+    assert len(again) == 1 and not omitted
+    assert again[0]['source_ref']['path'] == ['value', 'result', 'value', 'play', 'observation']

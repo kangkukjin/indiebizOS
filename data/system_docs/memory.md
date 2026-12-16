@@ -901,6 +901,12 @@ system_ai_state/memory_system_ai.db, 프로그램은 scripts/registry.yaml에 �
 `member_home` 이 받으므로 턴 흐름은 같다. 주인 기억과는 여전히 섞이지 않는다. 정본=`docs/EXTERNAL_SERVICE_APP_HANDOFF.md`
 '회원의 자리'.
 
+**2026-12-16 — 회원 턴의 턴 원장**: 허브에 자리가 있는 회원의 턴은 그 회원의 `memory.sqlite3` 에 주인 대화와 같은
+턴 원장(`conversation_sessions`·`conversation_turns`·`conversation_events`)으로 열린다. 그래서 턴 사이 인계(중단 복구
+관측·완료 작업 참조)는 주인과 같은 장치(`conversation_handoff`)가 그 저장소를 읽고 쓴다. 회원 기억의 `conversations`
+표는 모양이 달라 손대지 않는다(원문 표 없는 저장소). 세션은 기기와 대화 번호로 갈린다. 기억이 자기 PC 에 있는
+회원은 허브에 둘 자리가 없어 대화 턴 없이 돈다. 정본=`docs/ACTION_PREPARATION_DESIGN_2026_12_16.md` §5.
+
 ### 검색 결과 식별자와 범위 (2026-09-15)
 
 `[self:memory]{op:"search"}`의 장기기억 항목은 `memory_id`, 대화 항목은 `conversation_id`를 반환한다. `read/delete/move`에는 장기기억의 `memory_id`만 전달한다. 대화 ID는 장기기억 ID와 별개의 공간이다. `node/category`를 지정하면 대화는 섞지 않고 조건에 맞는 장기기억 후보 안에서 `top_k`를 적용한다. 벡터 검색과 키워드 검색이 같은 가지 경계를 사용한다.

@@ -1033,13 +1033,13 @@ nodes:
               print(json.dumps({"value": args["value"]}, ensure_ascii=False))
         member_transform: script_ops:member_script
         path_audited:
-          at: "2026-12-15"
+          at: "2026-12-16"
           impl: "b1109e00f8d68f7b"  # 기기 위임 유지. 서명 등록 대화창은 격리 실행·회원 파일만.
           dependencies:
             backend/base/member_sandbox.py: "1e0cee42814162dd8ecc448d6c599bf3563834ce4f827e97722aac7ec6187b69"
             backend/ibl/member_script.py: "1012f45df052d2c57612c4b629c2c80e75dfcb645acb4dff03811387ec2630c2"
-            backend/ibl/member_home.py: "9f8e0f73205a1d06f31d27c999df8b2d7ba42a84b981537a3d42b3b66acb81ad"
-            backend/ibl/member_bridge.py: "f7cc0857450a8a1df3cc65a8e79c471771688f210c6e179638446e0acf7c0035"
+            backend/ibl/member_home.py: "32158e67615444006e97cf9b08853130efc7cda1a9ea929273957ab7788c7de7"  # 2026-12-16 재감사: 저장소 경로 함수(database) 추가뿐, 스크립트 경로 불변
+            backend/ibl/member_bridge.py: "0f69c66c95f0c65d4d23e9fe56efb5dd32bd20f08c04a06f26a84bab11241f2a"  # 2026-12-16 재감사: 재생 봉투(op media) 회신에만 효과 보고를 붙임, script 봉투 경로 불변
         pipe_in: true
         lands_on: body
         limb_op: {op: script, action: $op, id: $id, path: $path, interpreter: $interpreter, args: $args, resources: $resources, dependencies: $dependencies}

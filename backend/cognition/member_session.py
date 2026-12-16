@@ -10,6 +10,8 @@
 - 기억: 회상은 주체 관문(0단계)이 닫고, 쓰기는 cognitive_distill._after_response 관문이 닫는다.
 - 행위자 봉투: principal member:<id> · agent=member:<id> · task_member_* · origin=member.
 - 임시 파일: data/_member_tmp/<nid>-<device>/ (세션 종료·부팅 시 삭제).
+- 대화 턴: 허브에 자리가 있는 회원의 턴은 그 회원 저장소에 주인 턴과 같은 턴 원장으로 열린다(_open_turn).
+  인계·복구 관측·완료 작업 참조는 주인과 같은 장치가 그 저장소를 읽고 쓴다 — 회원용을 따로 두지 않는다.
 - 회원의 자리(파일·기억): 회원 기기, 또는 대화창 회원은 허브의 data/member_home/<nid>/ (member_home — 남는다).
 - 비용·한도: data/member_policy.json — 회원당 세션 수·동시 턴·일일 턴. 메타 원장 data/member_usage.json
   (주체·날짜·턴 수·토큰). 관리자 작업 기록은 data/member_activity.sqlite3에 분리한다.
@@ -237,6 +239,9 @@ class MemberSessionManager:
         tokens = None
         state = {}
         status = 'failed'
+        journal = None   # 이 턴의 대화 턴(store, binding) — 회원 자신의 저장소에 연다
+        from contextlib import ExitStack
+        scopes = ExitStack()
         import member_activity
         from episode_logger import EpisodeLogger
         episode_open = False
@@ -261,6 +266,20 @@ class MemberSessionManager:
                 mr.current()["on_event"] = on_event
                 online = has_body(device_id)   # 자기 기기, 또는 허브의 회원 폴더(대화창)
                 mr.current()["client_context"] = client_context or {}
+                import sqlite3
+                import conversation_sessions as sessions
+                try:
+                    journal = _open_turn(self.base, nid, device_id, local_task_id, p.key(), message,
+                                         getattr(on_event, "turn_id", None))
+                    if journal:
+                        scopes.enter_context(sessions.scope(journal[1]))
+                        sessions.bind_task(task_id)
+                except ValueError as exc:
+                    # 턴을 열지 못하면 실행하지 않는다 — 주인 턴과 같은 규칙(무소유 실행 없음).
+                    return self._refused("busy", str(exc), nid, device_id)
+                except sqlite3.Error as exc:
+                    print(f"[회원턴] 턴 원장 장애 {type(exc).__name__}: {exc}")
+                    return self._refused("storage", "대화 기록을 열 수 없습니다. 잠시 뒤 다시 시도해 주세요.", nid, device_id)
                 if s.conversation_id != local_task_id:
                     s.conversations[s.conversation_id] = list(s.history)
                     s.history.clear()
@@ -378,6 +397,13 @@ class MemberSessionManager:
                 response = result.get("final") or result.get("error") or ""
                 tokens = (result.get("turn_tokens") or 0) + short_tokens
                 success = not bool(result.get("error")) and not s.cancel.is_set()
+                if journal and (short_result is not None or code is not None):
+                    try:
+                        calls = (result.get("tool_calls") or []) if code is None else [
+                            {"name": "execute_ibl", "input": payload, "result": result.get("app_result")}]
+                        _record_direct(message, task_id, calls, success, response)
+                    except Exception as exc:
+                        print(f"[회원턴] 직접 실행 기록 실패 {type(exc).__name__}: {exc}")
                 saved = False
                 if online and not s.cancel.is_set():
                     receipt = request({"op": "memory_save", "record": {
@@ -432,6 +458,13 @@ class MemberSessionManager:
             except Exception:
                 # 원장 장애가 세션 잠금 해제를 건너뛰어 다음 작업까지 막아서는 안 된다.
                 pass
+            if journal:
+                try:
+                    # 물음을 남기고 끝난 턴도 끝난 턴이다. 닫지 못하면 그 대화의 다음 턴이 열리지 않으므로 로그에 남긴다.
+                    journal[0].finish(journal[1], 'completed' if status == 'waiting_input' else status)
+                except Exception as exc:
+                    print(f"[회원턴] 턴 원장 마감 실패 {type(exc).__name__}: {exc}")
+            scopes.close()
             # 인지 생성기가 반환한 뒤에만 삭제. close()는 진행 중인 작업의 경로를 먼저 지우지 않는다.
             remembered = list(s.history) if not s.closed else []
             s.cleanup()
@@ -451,3 +484,40 @@ class MemberSessionManager:
 
 class MemberLimit(Exception):
     pass
+
+
+def _open_turn(base, member, device, chat, owner, message, turn_id=None):
+    """회원 턴을 그 회원의 저장소(허브의 회원 폴더)에 대화 턴으로 연다. (store, binding) 또는 None.
+
+    주인 턴과 같은 턴 원장이다 — 그래서 인계·중단 복구 관측·완료 작업 참조가 주인과 같은 장치로 돈다
+    (회원용을 따로 만들지 않는다). 다른 것은 누구의 저장소인가뿐이다. 세션은 기기와 대화 번호로 갈린다(접수
+    원장의 열쇠와 같다). 기억이 자기 PC 에 있는 회원은 허브에 둘 자리가 없어 열지 않는다."""
+    from member_bridge import home_served
+    if not home_served(device):
+        return None
+    import conversation_sessions as sessions
+    import member_home
+    store = sessions.SessionStore(member_home.database(member, base), None, owner)
+    sid = store.named(str(device) + "\n" + str(chat or ""), " ".join(str(message).split())[:60])["id"]
+    with sessions.connection(store.path) as conn:
+        # 이 회원·기기의 세션 잠금을 쥐고 들어온다 — 실행 중으로 남은 턴은 끝을 적지 못한 턴이다.
+        # 중단으로 닫아 다음 턴이 복구 관측으로 받게 한다(남겨 두면 이 대화의 턴이 다시 열리지 않는다).
+        conn.execute("UPDATE conversation_turns SET state='interrupted',finished_at=? "
+                     "WHERE session_id=? AND state='running'", (sessions.now(), sid))
+    return store, store.begin_request(sid, turn_id=turn_id)[0]
+
+
+def _record_direct(message, task_id, calls, success, response):
+    """실행자를 거치지 않은 턴(직접 제어·선언형 앱·짧은 응답)도 같은 턴 원장에 요청·도구 결과·끝을 남긴다."""
+    from conversation_handoff import Handoff
+    from situation_evidence import record_direct
+    handoff = Handoff()
+    if not handoff.available:
+        return
+    handoff.record("started", {"message": message})
+    for index, call in enumerate(calls):
+        ident = "direct:" + str(index)
+        handoff.record("tool_start", {"id": ident, "name": call.get("name"), "input": call.get("input")})
+        handoff.record("tool_result", {"id": ident, "name": call.get("name"), "result": call.get("result")})
+    record_direct(handoff, task_id, calls)
+    handoff.finish(bool(success), response)

@@ -1,4 +1,7 @@
-"""회원 대화창 접수·대기 기록. 원문은 같은 회원 DB의 conversations에서만 찾는다."""
+"""회원 대화창 접수·대기 기록. 원문은 같은 회원 DB의 conversations에서만 찾는다.
+
+접수(요청 키·대기·정정)는 여기서, 턴의 실행 사건과 다음 턴으로의 인계는 같은 DB 의 턴 원장
+(conversation_sessions)에서 맡는다. 두 기록은 같은 턴 번호를 쓴다."""
 import json
 import sqlite3
 import time

@@ -602,7 +602,7 @@ backend/base/{principal,member_runtime}, cognition/{member_runner,member_session
 surface/{api_member,member_shell}가 회원 경로다. helper/member*.go는 회원 모드, phone-companion/member는 Python 없는
 Android 모듈이다. data/member_manifest.json은 어휘 빌드 파생물이다.
 ibl/member_home 은 기기에 작업 폴더가 없는 회원(대화창 `/m/talk`)의 허브 쪽 자리다 — data/member_home/<회원 id>/ 의
-files/(파일)와 memory.sqlite3(대화·지속 기억), 저장소 추적 제외. 대화창의 '내 파일'은 POST /m/talk/files·/m/talk/file.
+files/(파일)와 memory.sqlite3(대화·지속 기억·턴 원장), 저장소 추적 제외. 대화창의 '내 파일'은 POST /m/talk/files·/m/talk/file.
 member_policy.json의 일일·레벨별·전역 한도와 턴 토큰/모델 호출/봉투 수/시간 상한은 member_usage.json에 원자 예약한다.
 정책·사용량·_member_tmp·member_imports는 개인 런타임 데이터로 Git에서 제외한다. 새 회원 키나 실제 공개 선택은
 배포와 별도로 사용자가 발급/선택한다. 가입 UI·공개 Worker 라우팅은 이번 변경에 추가하지 않았다.

@@ -82,7 +82,9 @@ def valid(value):
 def collect(value, limit=16, *, deduplicate=True):
     """Find structured claims including partial/failure bodies, preserving exact paths."""
     found, visited = [], 0
-    excluded = {'value_wire', 'partial_wire', 'source_map', 'evidence', 'recordings',
+    # operation_observations 는 summaries 가 모델에게 보이려고 만든 표시 사본이다. 원문을 가리키는
+    # 참조일 뿐 드라이버의 주장이 아니므로 줍지 않는다 — 주우면 원문과 두 필드가 달라 충돌이 된다.
+    excluded = {'value_wire', 'partial_wire', 'source_map', 'evidence', 'recordings', 'operation_observations',
                 'output', 'stdout', 'stderr', 'text', 'content', 'source', 'requested', 'actual'}
 
     def walk(obj, path):

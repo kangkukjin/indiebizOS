@@ -247,30 +247,23 @@ def connection(path):
 
 
 def ensure_schema(conn, table):
+    """턴 원장의 표. table 은 이 저장소에 있는 원문 표의 이름이다.
+
+    table=None 은 원문을 제 표에 따로 두는 표면(회원 대화창 — 회원 기억의 conversations 는 모양이 다르다)이다.
+    그 표에는 손대지 않고 세션·턴·사건만 둔다. 인계 장치는 원문 표를 읽지 않으므로 같은 것이 그대로 돈다."""
     import turn_checkpoints
     turn_checkpoints.schema(conn)
     turn_followups.schema(conn)
     conn.execute('''CREATE TABLE IF NOT EXISTS conversation_owned_receipts (session_id TEXT NOT NULL, kind TEXT NOT NULL, task_id TEXT NOT NULL, ref TEXT NOT NULL, turn_id TEXT NOT NULL, PRIMARY KEY(session_id,kind,task_id))''')
-    if table not in ("messages", "conversations"):
+    if table is not None and table not in ("messages", "conversations"):
         raise ValueError("잘못된 대화 테이블")
     conn.execute("""CREATE TABLE IF NOT EXISTS conversation_sessions (
         id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL,
         created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
         legacy INTEGER NOT NULL DEFAULT 0)""")
     conn.execute("CREATE INDEX IF NOT EXISTS session_owner ON conversation_sessions(owner, updated_at)")
-    cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
-    if "request_turn_id" not in cols:
-        conn.execute(f"ALTER TABLE {table} ADD COLUMN request_turn_id TEXT")
-    if "session_id" not in cols:
-        conn.execute(f"ALTER TABLE {table} ADD COLUMN session_id TEXT REFERENCES conversation_sessions(id)")
-    conn.execute(f"CREATE INDEX IF NOT EXISTS {table}_session ON {table}(session_id, id)")
-    # 기존 SQLite 연결들이 foreign_keys를 켜지 않은 경우에도 잘못된 소속은 거절한다.
-    for op in ("INSERT", "UPDATE OF session_id"):
-        name = "insert" if op == "INSERT" else "update"
-        conn.execute(f"""CREATE TRIGGER IF NOT EXISTS {table}_session_{name}
-            BEFORE {op} ON {table} WHEN NEW.session_id IS NOT NULL AND NOT EXISTS
-            (SELECT 1 FROM conversation_sessions WHERE id=NEW.session_id)
-            BEGIN SELECT RAISE(ABORT, 'unknown conversation session'); END""")
+    if table is not None:
+        _message_table(conn, table)
     conn.execute("""CREATE TABLE IF NOT EXISTS conversation_turns (
         id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES conversation_sessions(id),
         state TEXT NOT NULL, process TEXT NOT NULL, started_at TEXT NOT NULL,
@@ -294,6 +287,22 @@ def ensure_schema(conn, table):
         task_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, turn_id TEXT NOT NULL)""")
     if 'revision' not in {r[1] for r in conn.execute('PRAGMA table_info(conversation_task_links)')}:
         conn.execute('ALTER TABLE conversation_task_links ADD COLUMN revision INTEGER NOT NULL DEFAULT 0')
+
+
+def _message_table(conn, table):
+    cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+    if "request_turn_id" not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN request_turn_id TEXT")
+    if "session_id" not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN session_id TEXT REFERENCES conversation_sessions(id)")
+    conn.execute(f"CREATE INDEX IF NOT EXISTS {table}_session ON {table}(session_id, id)")
+    # 기존 SQLite 연결들이 foreign_keys를 켜지 않은 경우에도 잘못된 소속은 거절한다.
+    for op in ("INSERT", "UPDATE OF session_id"):
+        name = "insert" if op == "INSERT" else "update"
+        conn.execute(f"""CREATE TRIGGER IF NOT EXISTS {table}_session_{name}
+            BEFORE {op} ON {table} WHEN NEW.session_id IS NOT NULL AND NOT EXISTS
+            (SELECT 1 FROM conversation_sessions WHERE id=NEW.session_id)
+            BEGIN SELECT RAISE(ABORT, 'unknown conversation session'); END""")
 
 
 def _predicate(owner, table):
@@ -368,7 +377,7 @@ class SessionStore:
         self.path, self.table, self.owner = str(path), table, owner
         with connection(path) as conn:
             ensure_schema(conn, table)
-            if create_legacy:
+            if create_legacy and table is not None:
                 legacy(conn, owner, table)
             with _task_lock:
                 if self.path not in _loaded_paths:
@@ -417,6 +426,15 @@ class SessionStore:
                 (sid, self.owner, title, stamp, stamp))
             return self.require(conn, sid)
 
+    def named(self, key, title=""):
+        """표면이 제 대화 번호로 가리키는 세션. 같은 소유자의 같은 번호는 늘 같은 세션이다(없으면 만든다)."""
+        sid, stamp = uuid.uuid5(uuid.NAMESPACE_URL, self.owner + "\n" + str(key)).hex, now()
+        with connection(self.path) as conn:
+            conn.execute("""INSERT OR IGNORE INTO conversation_sessions
+                (id,owner,title,created_at,updated_at) VALUES (?,?,?,?,?)""",
+                (sid, self.owner, str(title).strip()[:120] or "새 세션", stamp, stamp))
+            return self.require(conn, sid)
+
     def update(self, sid, title=None):
         with connection(self.path) as conn:
             self.require(conn, sid)
@@ -463,11 +481,12 @@ class SessionStore:
         return self.begin_request(sid)[0]
 
     def begin_request(self, sid, request_id=None, digest=None, *, after="", payload=None,
-                      claim=False, expected=None, attachments=0):
+                      claim=False, expected=None, attachments=0, turn_id=None):
         """턴을 열고 (Binding, 새로 열었는가)를 돌려준다. 같은 요청 키·같은 내용의 재전송은 최초 턴의 영수증이다.
 
-        키와 턴은 한 트랜잭션에 남는다 — 턴을 열지 못하면 키도 남지 않는다. 다른 내용에 같은 키는 거절한다."""
-        tid = uuid.uuid4().hex
+        키와 턴은 한 트랜잭션에 남는다 — 턴을 열지 못하면 키도 남지 않는다. 다른 내용에 같은 키는 거절한다.
+        turn_id 는 표면이 이미 접수하며 정한 턴 번호다 — 접수 기록과 턴 원장이 한 번호를 쓴다."""
+        tid = str(turn_id) if turn_id else uuid.uuid4().hex
         with connection(self.path) as conn:
             conn.execute("BEGIN IMMEDIATE")
             self.require(conn, sid)
@@ -486,6 +505,8 @@ class SessionStore:
                         raise ValueError("같은 요청 키로 다른 내용을 보낼 수 없습니다")
                     return Binding(self.path, sid, self.owner, old["tid"], old["revision"]), False
             turn_checkpoints.assert_unlocked(conn, sid)
+            if turn_id and conn.execute("SELECT 1 FROM conversation_turns WHERE id=?", (tid,)).fetchone():
+                raise ValueError("이미 쓰인 턴 번호입니다")
             receipt = turn_followups.check(conn, sid, current_rev, request_id, digest, after, payload, claim)
             if receipt:
                 return None, receipt

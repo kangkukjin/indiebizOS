@@ -150,6 +150,11 @@
       "weight": "light",
       "locale": "kr"
     },
+    "iptime": {
+      "needs_key": [],
+      "weight": "light",
+      "locale": "universal"
+    },
     "kosis": {
       "needs_key": [
         "KOSIS_API_KEY"
@@ -312,6 +317,7 @@
     "limbs:guestpc": "guest-helper",
     "limbs:launch": "web",
     "limbs:radio": "radio",
+    "limbs:router": "iptime",
     "limbs:screen": "computer-use",
     "limbs:show_map": "location-services",
     "limbs:youtube": "youtube",

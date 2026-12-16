@@ -229,6 +229,48 @@ def test_member_voice_correction_replaces_only_the_named_turn(turns, monkeypatch
     assert calls == ['액화란 노래를 틀어줘', '백화라는 노래를 틀어줘']
 
 
+def test_member_correction_compares_only_the_running_voice_question(turns, monkeypatch):
+    import json
+    import consciousness_agent
+    from voice_message import delegated_message
+
+    post, release, _, manager = turns
+    question = '한빗 주공아파트 일단지 가격 알려줘'
+    original = delegated_message(question, '사용자 사진의 물건은 얼마야?\nAI 확인했습니다.')
+    first = post('/m/talk/messages', conversation='apt', request_id='voice-1', message=original)[1]['turn_id']
+    seen = []
+
+    def classify(prompt, system_prompt, **kwargs):
+        data = json.loads(prompt)
+        seen.append(data)
+        if 'active_request' not in data:
+            assert 'replace' not in system_prompt
+            return '{"kind":"new"}'
+        assert data['active_request'] == question
+        assert 'replace' in system_prompt and '고유명사' in system_prompt
+        if data['utterance'] == '전세도 알아봐':
+            return '{"kind":"followup"}'
+        return '{"kind":"replace","message":"한빛주공아파트 일단지 가격 알려줘"}'
+
+    monkeypatch.setattr(consciousness_agent, 'oneshot_ai_call', classify)
+
+    def intent(text='한빛주공아파트', chat='apt', delegated=True):
+        code, result = post('/m/talk/voice-intent', turn_id=first, conversation=chat, utterance=text,
+                            context='사용자 앞 발화가 잘린 전사', voice_correction=delegated)
+        assert code == 200
+        return result['kind']
+
+    assert intent(chat='other') == 'new'
+    assert intent(delegated=False) == 'new'
+    assert intent('전세도 알아봐') == 'steer'
+    assert intent() == intent('? 아파트 가격 한빛주공아파트') == 'replace'
+    assert not manager.closed
+    release.set()
+    _until(post, first, 'completed')
+    assert intent() == 'new'
+    assert [d.get('active_request') for d in seen] == [None, None, question, question, question, None]
+
+
 def test_cancel_then_resubmit_during_cleanup(turns, monkeypatch):
     import threading
     post, release, calls, manager = turns

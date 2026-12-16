@@ -35,10 +35,15 @@ async def _member_status_after_reload(hub, monkeypatch):
         def close(self, *args):
             release.set()
 
-    async def classify(text, context, turn, *, allow_replace=False):
+    async def classify(text, context, turn, *, active_request=""):
         if text == '아니야, 백화야 백화':
-            assert allow_replace and turn and '액화' in context
+            assert active_request == '액화란 노래를 틀어줘' and turn and '액화' in context
             return {'kind': 'replace', 'message': '백화라는 노래를 틀어줘'}
+        if text == '? 아파트 가격 한빛주공아파트':
+            assert active_request == '한빗 주공아파트 일단지 가격 알려줘'
+            return {'kind': 'replace', 'message': '한빛주공아파트 일단지 가격 알려줘'}
+        if text == '이 사진도 봐줘':
+            assert not active_request
         return {'kind':'status' if text=='하고 있어?' else 'new','message':text}
 
     manager = Manager()
@@ -209,6 +214,17 @@ async def _member_status_after_reload(hub, monkeypatch):
             await _pick(page, '갤러리', 'gallery', await _photo(page))
             await page.click('#newTalk')
             await expect(page.locator('#chips')).to_be_hidden()
+            # ‘아니’ 없이 명칭만 정정해도 앞 턴이 끝날 때까지 대기하지 않는다.
+            release.clear()
+            await page.click('#voice')
+            await expect(page.locator('#voiceStatus')).to_contain_text('듣고 있습니다')
+            await page.evaluate("speak('한빗 주공아파트 일단지 가격 알려줘',100)")
+            await expect(page.get_by_role('button', name='중단', exact=True)).to_be_visible()
+            await page.evaluate("speak('? 아파트 가격 한빛주공아파트',3000)")
+            await expect(page.locator('#log')).to_contain_text('정정한 요청을 접수')
+            await expect(page.locator('.bubble.agent')).to_have_text(['답변 한빛주공아파트 일단지 가격 알려줘'])
+            await expect(page.locator('#log')).not_to_contain_text('후속 요청을 저장')
+            assert calls[-2:] == ['한빗 주공아파트 일단지 가격 알려줘', '한빛주공아파트 일단지 가격 알려줘']
             assert not errors
         finally:
             release.set()

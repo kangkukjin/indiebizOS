@@ -27,7 +27,9 @@ MEMBER_INSTRUCTIONS = (
     " 이 대화창은 회원용이고 여기서 사용자는 회원이다. 에이전트는 회원에게 허용된 도구로 질문에 답하고 작업을 수행한다. "
     "에이전트가 갖고 있는 기록은 이 회원의 것이다. 백엔드가 닿지 않는 것은 허브 주인의 기기·설정·파일·개인 자료다. "
     "회원이 여기나 내 주변의 장소를 찾으면 회원 기기의 현재 위치를 써서 찾도록 원래 요청을 에이전트에 맡긴다. "
-    "잘못 알아들은 대상을 바로잡는 말은 즉시 위임한다. 앞 요청의 중단과 정정 접수 여부는 도구 응답으로 확인한다. "
+    "잘못 알아들은 대상을 바로잡는 말은 이름만 다시 말해도 즉시 위임한다. "
+    "도구가 중단 요청과 정정 접수를 확인해 준 뒤에만 바꿔서 진행한다고 말한다. "
+    "후속 요청 저장이면 앞 작업은 그대로 진행 중이고 새 요청은 대기 중이라고 알린다. "
     "별개의 요청이나 추가 조건은 대기할 수 있다. 이미 실행된 동작이 취소됐다고 단정하지 않는다."
 )
 _ID = r"^[A-Za-z0-9_-]{1,80}$"
@@ -540,6 +542,7 @@ def voice_ready(req: Ready):
 
 class Intent(Keyed):
     voice_correction: bool = False
+    conversation: str = Field(default="", pattern=_ID)
     utterance: str = Field(min_length=1, max_length=2400)
     context: str = Field(default="", max_length=2400)
     turn_id: str = Field(default="", max_length=80)
@@ -555,8 +558,16 @@ async def voice_intent(req: Intent):
         raise HTTPException(422, "턴 식별자가 올바르지 않습니다.")
     began = time.monotonic()
     try:
+        options = {}
+        if req.voice_correction and req.turn_id:
+            import member_talk
+            from voice_message import user_evidence
+            # 화면 전사에는 다른 주제가 섞이거나 앞 질문이 잘릴 수 있다. 서명된 기기의
+            # 지정 턴에서 이번 발화만 꺼낸다. 구버전 화면은 대화 번호 없이 턴을 지정한다.
+            active = await asyncio.to_thread(member_talk.state, rec, req.turn_id, req.conversation, restore=True)
+            if active["state"] == "running" and active.get("voice_request"):
+                options["active_request"] = user_evidence(active["question"])[0].strip()
         with member_model_settings.scope():   # 회원 요청의 분류는 회원 모델 설정으로 한다
-            options = {"allow_replace": True} if req.voice_correction and req.turn_id else {}
             decision = await launcher_chat_voice.classify(req.utterance, req.context, req.turn_id, **options)
     except HTTPException as exc:
         _trace(rec, f"음성 분류 실패 {exc.status_code}: {exc.detail} ({time.monotonic() - began:.1f}초) — {req.utterance[:80]!r}")

@@ -752,7 +752,7 @@ async function voiceRequest(path, method, body = {}) {
     // 누른 때부터 연결까지 구간별로 걸린 시간 — 허브 로그에 남는다.
     if (path === '/voice-ready') return await call('/m/talk/voice-ready', {key, took:body.took});
     if (path === '/voice-intent') return await call('/m/talk/voice-intent', {key, utterance:body.utterance,
-      context:body.context || '', turn_id:body.turn_id || '', ...(body.voice_correction ? {voice_correction:true} : {})});
+      context:body.context || '', turn_id:body.turn_id || '', ...(body.voice_correction ? {voice_correction:true,conversation} : {})});
     // 일반 조건 추가는 대기한다. 명확한 음성 정정은 /messages에서 앞 요청과 교체한다.
     if (path === '/steer') return {accepted:false, after_turn:true};
     if (path === '/cancel') return await call('/m/talk/cancel', {key, turn_id:body.turn_id || ''});

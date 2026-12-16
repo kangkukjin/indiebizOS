@@ -297,3 +297,125 @@ def test_a604g_mu_read_shapes(device):
     assert not device.approvals
     assert h.execute({"op": "set_led", "enabled": False}, ctx)["verified"]
     assert device.responses["led/config"] == {"mode": "off"}
+
+
+GATEWAY = "02:00:00:00:00:01"
+FIRST = "02:00:00:00:00:10"
+SECOND = "02:00:00:00:00:20"
+STATIONS = "network/interface/lan/stations"
+
+
+def station(mac=FIRST, ip="192.168.0.8", down=100, up=50, duration=60):
+    return {"mac": mac, "info": {"ip": ip, "name": "TV", "key": "PRIVATE"},
+            "connection": {"type": "wireless", "wireless": {
+                "bss": "2g.1", "down_bytes": down, "up_bytes": up, "duration": duration}}}
+
+
+@pytest.fixture
+def watch(device, monkeypatch, tmp_path):
+    monkeypatch.setenv("INDIEBIZ_BASE_PATH", str(tmp_path))
+    device.now = 1700000000
+    device.responses[STATIONS] = [station()]
+    device.responses["product/info"] = {"mac": GATEWAY}
+    monkeypatch.setattr(h.history, "time", SimpleNamespace(time=lambda: device.now))
+    monkeypatch.setattr(h.history, "model", lambda addr: "model")
+    h.history.folder().mkdir(parents=True)
+    (h.history.folder() / "monitor.json").write_text(json.dumps({
+        "address": "http://192.168.0.1", "model": "model", "mac": GATEWAY}))
+
+    def collect(gateway=GATEWAY, step=300):
+        device.now += step
+        return h.execute({"op": "record", "gateway": gateway}, ctx)
+
+    device.collect = collect
+    return device
+
+
+def events(**args):
+    return [r["event"] for r in h.execute(dict(op="history", **args), ctx)["items"]]
+
+
+def test_observation_identity_counters_and_offline_lookup(watch):
+    assert watch.collect(gateway="2:0:0:0:0:1")["devices"] == 1
+    assert watch.collect(step=15)["recorded"] is False
+    assert events() == ["baseline"]
+    assert h.execute({"op": "usage"}, ctx)["items"][0]["down_bytes"] is None
+    watch.responses[STATIONS] = [station(ip="192.168.0.9", down=450, up=90, duration=360), station(SECOND)]
+    assert watch.collect()["devices"] == 2
+    watch.responses[STATIONS] = [station(SECOND, down=60, up=10, duration=10)]
+    watch.collect()
+    watch.responses[STATIONS] = [station(down=2000), station(SECOND, down=85, up=17)]
+    watch.collect()
+    watch.calls.clear()
+    assert events(query=FIRST) == ["return", "left", "changed", "baseline"]
+    assert events(query=SECOND) == ["restart", "new"]
+    data = h.execute({"op": "usage", "query": "tv"}, ctx)
+    assert [(r["down_bytes"], r["up_bytes"]) for r in data["items"]] == [(350, 40), (25, 7)]
+    assert not watch.calls and "PRIVATE" not in str(data)
+    assert b"PRIVATE" not in (h.history.folder() / "history.db").read_bytes()
+
+
+def test_gap_failure_and_stale_gateway(watch):
+    assert not watch.collect(gateway=SECOND)["success"] and not watch.calls
+    assert events() == ["network"]
+    watch.collect()
+    watch.responses[STATIONS] = [{"unknown": "bad"}]
+    assert not watch.collect()["success"]
+    watch.responses[STATIONS] = []
+    watch.collect()
+    watch.responses[STATIONS] = [station(down=4000)]
+    watch.collect(step=900)
+    assert "left" not in events() and "return" not in events()
+    assert {"failed", "resumed", "gap", "observed"}.issubset(events())
+    assert h.execute({"op": "usage"}, ctx)["items"][0]["down_bytes"] is None
+    watch.collect(step=31 * 86400)
+    assert events(days=30) == ["baseline"]
+
+
+def test_collection_stops_after_rejection(watch):
+    watch.responses["session/login"] = b'{"error":{"code":-31997}}'
+    assert not watch.collect()["success"]
+    assert not watch.collect()["success"]
+    assert len(watch.calls) == 1 and events() == ["blocked"]
+
+
+def test_history_ignores_other_models_before_login(watch, monkeypatch):
+    monkeypatch.setattr(h.history, "model", lambda addr: "other")
+    assert not watch.collect()["success"] and not watch.calls
+    assert events() == ["network"]
+
+
+@pytest.mark.parametrize("args", [{"days": 0}, {"days": True}, {"days": 31}, {"query": 3}, {"gateway": FIRST}])
+def test_history_rejects_bad_parameters(watch, args):
+    assert not h.execute(dict(op="history", **args), ctx)["success"]
+    assert not watch.calls
+
+
+def test_search_uses_normalized_name(watch):
+    import unicodedata
+    watch.responses[STATIONS][0]["info"]["name"] = unicodedata.normalize("NFD", "거실TV")
+    watch.collect()
+    assert events(query=" 거실tv ") == ["baseline"]
+
+
+def test_product_code_preflight_is_anonymous(monkeypatch):
+    requests = []
+
+    class Page:
+        status = 200
+
+        def request(self, verb, path):
+            requests.append((verb, path))
+
+        def getresponse(self):
+            return self
+
+        def read(self, size):
+            return b'    PRODUCT: "example-router"'
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(h.history.http.client, "HTTPConnection", lambda *a, **kw: Page())
+    assert h.history.model("http://192.168.0.1") == "example-router"
+    assert requests == [("GET", "/ui/")]

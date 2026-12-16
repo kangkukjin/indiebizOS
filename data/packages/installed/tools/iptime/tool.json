@@ -3,7 +3,7 @@
   "id": "iptime",
   "name": "ipTIME 공유기",
   "description": "로컬 .env 또는 macOS 키체인에 등록한 내부망 공유기의 상태 조회 및 승인 후 관리",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "tools": [
     {
       "name": "iptime_op",
@@ -18,6 +18,9 @@
               "status",
               "capabilities",
               "devices",
+              "history",
+              "usage",
+              "record",
               "leases",
               "wifi",
               "forwards",
@@ -28,6 +31,18 @@
               "reboot"
             ],
             "default": "status"
+          },
+          "days": {
+            "type": "integer",
+            "description": "이력 조회 일수 (1~30)"
+          },
+          "query": {
+            "type": "string",
+            "description": "IP·MAC·이름 일부"
+          },
+          "gateway": {
+            "type": "string",
+            "description": "예약 수집기가 방금 확인한 공유기 MAC 또는 unknown"
           },
           "name": {
             "type": "string",

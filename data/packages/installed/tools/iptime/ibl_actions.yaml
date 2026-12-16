@@ -1,14 +1,14 @@
 node: limbs
 actions:
   router:
-    description: ipTIME 공유기 상태·LAN 기기·Wi-Fi·DHCP·포트포워딩 조회, 이름·LED 변경과 재부팅
+    description: ipTIME 공유기 상태·LAN 기기·접속 이력·사용량·Wi-Fi·DHCP·포트포워딩 조회, 이름·LED 변경과 재부팅
     group: device
     router: handler
     tool: iptime_op
     target_key: op
-    target_description: '루트 .env의 IPTIME_URL·IPTIME_USERNAME·IPTIME_PASSWORD를 우선 사용하고 미설정 시 맥 키체인을 쓴다. 암호를 채팅에 입력하지 않는다. status 기본, devices는 LAN 목록, leases는 DHCP 임대(현재 접속과 다름), wifi는 무선 네트워크, forwards는 포트포워딩. capabilities는 메서드 지원 여부만 표시(null은 미확인). name/led 조회. rename(name), set_led(enabled), reboot는 명시적 요청이 있을 때만 맥 확인창을 거쳐 실행한다. 변경 결과가 불명이면 재시도하지 말고 조회한다.'
+    target_description: '루트 .env의 IPTIME_URL·IPTIME_USERNAME·IPTIME_PASSWORD를 우선 사용하고 미설정 시 맥 키체인을 쓴다. 암호를 채팅에 입력하지 않는다. history와 usage는 로컬 접속 이력과 관측 사용량을 조회한다. days는 1~30 정수(기본 1), query는 IP·MAC·이름 검색. record는 맥 예약 수집 전용으로 gateway를 추측하거나 재사용하지 않는다. status 기본, devices는 LAN 목록, leases는 DHCP 임대(현재 접속과 다름), wifi는 무선 네트워크, forwards는 포트포워딩. capabilities는 메서드 지원 여부만 표시(null은 미확인). name/led 조회. rename(name), set_led(enabled), reboot는 명시적 요청이 있을 때만 맥 확인창을 거쳐 실행한다. 변경 결과가 불명이면 재시도하지 말고 조회한다.'
     implementation: 로컬 .env 또는 macOS 키체인에 등록한 내부망 ipTIME 한 대의 iUX3 API. 지원 메서드와 단순 설정 구조를 확인하고 변경 후 재조회한다.
-    keywords: [공유기, ipTIME, 아이피타임, 라우터, A604G-MU, 와이파이, 접속기기, DHCP, 포트포워딩, 재부팅]
+    keywords: [공유기, ipTIME, 아이피타임, 라우터, A604G-MU, 와이파이, 접속기기, 접속이력, 사용량, DHCP, 포트포워딩, 재부팅]
     runs_on: pc_only
     per_run: true
     read_resources: {router: []}
@@ -16,14 +16,17 @@ actions:
     returns: items
     side_effect: true
     exempt: 로컬 공유기와 개인 인증 정보 필요. 패키지 시험에서 모의 세션을 사용한다.
-    params: {name: string, enabled: boolean}
+    params: {name: string, enabled: boolean, days: integer, query: string, gateway: string}
     param_support:
       axis: op
-      params: [name, enabled]
+      params: [name, enabled, days, query, gateway]
       values:
         status: {}
         capabilities: {}
         devices: {}
+        history: {days: any, query: any}
+        usage: {days: any, query: any}
+        record: {gateway: any}
         leases: {}
         wifi: {}
         forwards: {}
@@ -33,12 +36,15 @@ actions:
         set_led: {enabled: any}
         reboot: {}
     ops:
-      required: {rename: [name], set_led: [enabled]}
+      required: {rename: [name], set_led: [enabled], record: [gateway]}
       default: status
       values:
         status: 모델·펌웨어·가동 시간 등 상태 조회
         capabilities: 등록된 기능별 API 지원 여부 조회 (변경 인자 형식은 별도 확인)
         devices: LAN 기기 목록 조회 (접속 여부는 online이 있을 때만 판단)
+        history: 최근 접속 변화와 수집 공백 조회 (최대 300건, 기본 24시간)
+        usage: 기기별 관측한 송수신 바이트 증가량과 마지막 관측 시각 조회
+        record: 예약 수집 전용. 현재 맥에서 확인한 gateway MAC 검증 후 LAN 관측 저장
         leases: DHCP 임대 목록 조회
         wifi: 무선 네트워크 이름·대역 등 조회 (비밀번호 제외)
         forwards: 사용자 포트포워딩 규칙 조회 (자동 UPnP 제외)
@@ -47,11 +53,13 @@ actions:
         rename: 공유기 자체 이름 변경 (name 필수, Wi-Fi SSID 유지)
         set_led: LED 켜기·끄기 (enabled 불리언 필수, 예약 설정 제외)
         reboot: 공유기 재부팅 요청 (접수와 완료 별개)
-      returns: {rename: effect, set_led: effect, reboot: effect}
-      side_effect: {status: false, capabilities: false, devices: false, leases: false, wifi: false, forwards: false, name: false, led: false}
+      returns: {record: effect, rename: effect, set_led: effect, reboot: effect}
+      side_effect: {history: false, usage: false, status: false, capabilities: false, devices: false, leases: false, wifi: false, forwards: false, name: false, led: false}
       exempt:
         status: 개인 인증 정보과 내부망 필요
         capabilities: 개인 인증 정보과 내부망 필요
+        history: 맥 로컬 접속 이력 필요
+        usage: 맥 로컬 사용량 이력 필요
         devices: 개인 인증 정보과 내부망 필요
         leases: 개인 인증 정보과 내부망 필요
         wifi: 개인 인증 정보과 내부망 필요
@@ -83,6 +91,24 @@ actions:
           from: items
           k: '{ip|opt:,}{name|opt: · ,}'
           v: '{mac|opt:,}{interface|opt: · ,}'
+      - name: 접속 이력
+        auto_run: true
+        action: '[limbs:router]{op:"history",days:7}'
+        view:
+        - type: kv_list
+          title: 최근 7일 접속 변화 · 최대 300건
+          from: items
+          k: '{label} · {time}'
+          v: '{name|opt:, }{ip|opt:, }{mac|opt:,}{interface|opt: · ,}{since|opt: · 이전 관측 ,}'
+      - name: 사용량
+        auto_run: true
+        action: '[limbs:router]{op:"usage"}'
+        view:
+        - type: kv_list
+          title: 최근 24시간 관측량 · 기기별 마지막 관측
+          from: items
+          k: '{name|opt:, }{ip|opt:, }{mac}'
+          v: '{traffic} · {last_seen}'
       - name: Wi-Fi
         auto_run: true
         action: '[limbs:router]{op:"wifi"}'
@@ -106,7 +132,7 @@ tool_json:
     id: iptime
     name: ipTIME 공유기
     description: 로컬 .env 또는 macOS 키체인에 등록한 내부망 공유기의 상태 조회 및 승인 후 관리
-    version: 1.0.0
+    version: 1.1.0
   tools:
   - name: iptime_op
     description: ipTIME iUX3 공유기 관리. 주소·인증 정보는 맥에서 직접 등록한다.
@@ -114,6 +140,9 @@ tool_json:
       type: object
       properties:
         op: {type: string, description: 조회 또는 변경 작업}
+        days: {type: integer, description: 이력 조회 일수 (1~30)}
+        query: {type: string, description: IP·MAC·이름 일부}
+        gateway: {type: string, description: 예약 수집기가 방금 확인한 공유기 MAC 또는 unknown}
         name: {type: string, description: rename 전용 공유기 이름 (31바이트 이내)}
         enabled: {type: boolean, description: set_led 전용 LED 켜짐 여부}
       additionalProperties: false

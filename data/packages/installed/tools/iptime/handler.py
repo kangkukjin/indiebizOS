@@ -1,10 +1,12 @@
 """.env 또는 키체인에 등록된 ipTIME 한 대를 관리한다. 원본 응답·비밀값은 IBL에 전달하지 않는다."""
 import re
+import sqlite3
 
 from common.pkg_utils import load_singleton
 
 local = load_singleton(__file__, "iptime_local")
 client = load_singleton(__file__, "iptime_client")
+history = load_singleton(__file__, "iptime_history")
 RouterError = local.RouterError
 
 # 메서드는 펌웨어마다 다르다. 동일 메서드를 조회와 변경에 쓰는 경우 인자의 유무가 중요하다.
@@ -51,6 +53,11 @@ def _row(op, item):
                 row[key] = row[key] or nested[key]
         if isinstance(connection, dict) and isinstance(connection.get("type"), str):
             row["interface"] = connection["type"]
+            link = connection.get(connection["type"])
+            if isinstance(link, dict):
+                for key in ("port", "bss", "duration", "down_bytes", "up_bytes"):
+                    if isinstance(link.get(key), (int, str)):
+                        row[key] = link[key]
     if op == "wifi" and isinstance(item.get("band"), list):
         bands = [b for b in item["band"] if isinstance(b, str)]
         row["band"] = ", ".join(bands) or None
@@ -166,8 +173,18 @@ def _unknown():
             "error": "변경 결과를 확인하지 못했습니다. 재전송하지 말고 현재 상태를 조회하세요."}
 
 
+def _history(router, op, args):
+    try:
+        if op == "record":
+            return history.record(args["gateway"], local.profile, client, _read)
+        return history.lookup(op, args)
+    except (OSError, sqlite3.Error):
+        raise RouterError("로컬 접속 이력 저장소를 열거나 갱신할 수 없습니다.") from None
+
+
 _OP_DISPATCHERS = {"iptime_op": {
     "status": _read, "devices": _read, "leases": _read, "wifi": _read, "forwards": _read,
+    "record": _history, "history": _history, "usage": _history,
     "capabilities": _capabilities, "name": _current, "led": _current,
     "rename": _change, "set_led": _change, "reboot": _change,
 }}
@@ -181,6 +198,13 @@ def execute(tool_input, context):
         if tool not in _OP_DISPATCHERS or not isinstance(op, str) or op not in _OP_DISPATCHERS[tool]:
             raise RouterError("알 수 없는 공유기 작업입니다.")
         args = {k: v for k, v in tool_input.items() if not k.startswith("_") and k != "op"}
+        if op in ("history", "usage", "record"):
+            if op == "record":
+                if set(args) != {"gateway"} or not isinstance(args["gateway"], str):
+                    raise RouterError("record는 수집기가 확인한 gateway만 받습니다.")
+            elif set(args) - {"days", "query"}:
+                raise RouterError("history와 usage는 days와 query만 받습니다.")
+            return _OP_DISPATCHERS[tool][op](None, op, args)
         expected = {"rename": {"name"}, "set_led": {"enabled"}}.get(op, set())
         if set(args) != expected:
             raise RouterError("rename은 name, set_led는 enabled만 받습니다. 나머지는 op만 지정하세요.")

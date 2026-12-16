@@ -11,7 +11,6 @@ from typing import Optional, List, Dict, Any
 
 from cognitive_trace import (
     serialize_tool_trace,
-    build_action_ledger,
     _FILE_PATH_INPUT_KEYS,
     _FILE_WRITE_TOOL_NAMES,
 )
@@ -335,7 +334,6 @@ class CognitiveEvalMixin:
                                response: str, created_files: str,
                                consciousness_output: dict = None,
                                tool_results_str: str = "",
-                               action_ledger: str = "",
                                execution_memory: str = "",
                                visual_artifacts: list = None,
                                evaluation_context: str = "", evaluation_policy: str = "",

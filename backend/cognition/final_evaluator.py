@@ -116,8 +116,8 @@ def goal_document_sections(controller):
 def runtime_calls(store, shown_result):
     """실행 결과의 원 증거에서 실제로 호출된 액션과 넘어간 대상을 읽는다(ep4211).
 
-    코드 글자에서 뽑은 원장은 계산된 경로(`path:$out+"/report.md"`)를 못 봐서, 한 재독을 '안 했다'로
-    판정하게 했다. None = 판본 2 실행 증거가 없다(원장이 코드 글자로 물러난다), [] = 검사·실행 전 거절."""
+    코드 글자만 봐서는 계산된 경로(`path:$out+"/report.md"`)를 알 수 없어, 한 재독을 '안 했다'로
+    판정하게 했다. None = 판본 2 실행 증거가 없다, [] = 검사·실행 전 거절."""
     try:
         shown = json.loads(shown_result) if isinstance(shown_result, str) else shown_result
         if not isinstance(shown, dict) or shown.get("edition") != 2:

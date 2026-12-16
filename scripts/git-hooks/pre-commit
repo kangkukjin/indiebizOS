@@ -185,6 +185,21 @@ if echo "$staged" | grep -qE '^(data/packages/installed/tools/.*|backend/.*\.py|
   echo "[pre-commit] 모듈 그림자 OK ✓"
 fi
 
+# 모듈 최상위 이름 재정의 — 한 파일에서 같은 이름을 두 번 정의하면 뒤가 앞을 조용히 덮는다
+# (cognitive_trace._IBL_ACTION_RE·forage_memory._HOST_RE 가 몇 달씩 남의 패턴으로 돈 부류, 2026-12-11 가드화).
+if echo "$staged" | grep -qE '^(backend/.*\.py|scripts/.*\.py|data/packages/installed/.*\.py)$'; then
+  repo_root=$(git rev-parse --show-toplevel)
+  echo "[pre-commit] 최상위 이름 재정의 검사 실행..."
+  if ! python3 "$repo_root/scripts/check_toplevel_redefinition.py"; then
+    echo "" >&2
+    echo "[pre-commit] 최상위 이름 재정의 위반 — 커밋 차단." >&2
+    echo "[pre-commit]   • 두 정의가 다른 일을 하면 이름을 나누고, 같은 일이면 하나만 남긴다" >&2
+    echo "[pre-commit]   • 우회: \`git commit --no-verify\` (권장 X)" >&2
+    exit 1
+  fi
+  echo "[pre-commit] 최상위 이름 재정의 OK ✓"
+fi
+
 # 파라미터·op 정본 — 같은 개념의 새 이름(검색어 7이름·상한 7이름 사태) 재발 차단.
 # 기존 위반은 스크립트 내 BASELINE 동결, 신규 어휘만 게이트 (2026-08-05 어휘 감사).
 if echo "$staged" | grep -qE '^(data/packages/installed/tools/.*/(ibl_actions\.yaml|tool\.json)|data/ibl_nodes_src/.*\.yaml|data/ibl_nodes\.yaml|scripts/check_param_canon\.py)$'; then

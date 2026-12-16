@@ -323,10 +323,9 @@ class AgentCommunicationMixin:
             history = self.db.get_history_for_ai(agent_id, user_id)
 
             # AI 처리 — 인지 파이프라인 제너레이터를 drain하는 블로킹 어댑터.
-            # 연상→분류→의식→실행→평가→반성→증류는 전부 runner.cognitive_stream
+            # 연상→분류→의식→실행→평가→증류는 전부 runner.cognitive_stream
             # (agent_pipeline.py) 안에서 일어난다. 스트림 경로(WS)와 같은 드라이버라
-            # 이메일/통신 경로도 자기반성을 자동 상속한다(★Task B payoff — 에피소드
-            # 727/728의 EXECUTE 무-반성 구멍이 여기서도 닫힘). 이 핸들러엔 채널 발송·
+            # 이메일/통신 경로도 인지 단계를 그대로 물려받는다. 이 핸들러엔 채널 발송·
             # 위임 체크만 남는다(SESSION_RESET·clarification은 result 플래그로 분기).
             if self.ai:
                 start_time = time_module.time()

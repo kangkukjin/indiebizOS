@@ -26,32 +26,6 @@ from contextlib import contextmanager as _contextmanager
 from typing import Generator, Dict, Any, List, Optional
 
 
-def _extract_map_tag_texts(text: str) -> List[str]:
-    """응답 텍스트에 실린 [MAP:{...}] 지도 태그를 원문 그대로 추출 (대괄호 짝 맞춤 —
-    프론트 parseMapData 와 동일 규칙). 반성 턴이 응답을 교체할 때 이월용."""
-    tags, i = [], 0
-    while True:
-        i = text.find("[MAP:", i)
-        if i < 0:
-            break
-        depth, j = 0, i + 5
-        while j < len(text):
-            ch = text[j]
-            if ch == "[":
-                depth += 1
-            elif ch == "]":
-                if depth == 0:
-                    break
-                depth -= 1
-            j += 1
-        if j < len(text):
-            tags.append(text[i:j + 1])
-            i = j + 1
-        else:
-            break
-    return tags
-
-
 def _quality_of_result(rt: Any) -> tuple:
     """명시된 품질 상태와 첫 미달 사유를 증류로 전달한다.
 

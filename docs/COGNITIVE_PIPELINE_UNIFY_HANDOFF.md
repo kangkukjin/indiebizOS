@@ -1,5 +1,7 @@
 # 인지 파이프라인 통합 (Task B) — ✅ 구현 완료 (2026-07-12)
 
+> **이후 변경(2026-12-11 덧붙임):** 이 문서는 2026-07-12 시점의 기록이다. 여기 나오는 자기반성 턴은 2026-09-12(`43e4c5c89`)에 파이프라인에서 호출이 빠졌고, `build_reflection_message`·`execution_reflection_prompt.md` 등 남은 코드는 2026-12-10~11(`66b7c979f` 및 후속)에 지웠다. 아래 반성 관련 서술과 경로는 현행이 아니다.
+
 > **✅ 완료 (2026-07-12):** 공유 드라이버 `AgentRunner.cognitive_stream`(신규 `backend/agent_pipeline.py`, `CognitivePipelineMixin`)으로 통합. **전 full-pipeline 복제(#1 프로젝트 스트림·#2 시스템AI 스트림·#3 프로젝트 블로킹·#5 이메일/외부채널·#7 시스템AI 블로킹) 5곳이 한 제너레이터를 pump(스트림)/drain(블로킹)한다.** 진입점은 이제 얇은 transport 어댑터.
 > - **스트림 어댑터**: WS 핸들러가 `for ev in runner.cognitive_stream(...)` 로 pump.
 > - **블로킹 어댑터**: `agent_pipeline.drain_stream(gen)` 이 final/error/clarify/session_reset 만 회수. → **이메일 경로가 자기반성을 자동 상속(★payoff 달성)**.

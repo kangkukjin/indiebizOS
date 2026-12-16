@@ -70,7 +70,4 @@ DEFAULT_DM_RELAYS = [
 # IndieNet 해시태그
 INDIENET_TAG = "IndieNet"
 
-# 폰 네이티브: pynostr/coincurve(C·libsecp256k1) 가 Chaquopy 에 빌드 불가 → nostr
-# 프리미티브를 폰 Kotlin 스택(RelayClient/Sender/NostrCrypto/Nip17/Nip44)에 위임한다.
-# (relay 읽기/쓰기·서명·NIP-17/44 = nostr_phone_bridge. 상위 로직은 믹스인에서 공유 → 드리프트 0.)
-_ON_PHONE = os.environ.get("INDIEBIZ_PROFILE") == "phone"
+

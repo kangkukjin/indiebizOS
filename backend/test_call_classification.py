@@ -65,6 +65,43 @@ def test_file_write_tool_is_write():
     assert kind == "write" and "파일 변경" in why
 
 
+def test_slice_and_clock_text_are_not_actions(monkeypatch):
+    """숫자로 시작하는 `[0:3]`(슬라이스)·`[12:30]`(시각)은 문법상 호출이 아니다 — 읽기를 쓰기로 올리지 않는다.
+    예전 패턴(`\\w+`)은 이것을 미등록 액션으로 보고 write 로 판정했다(감독 입력 발췌 23,842건 중 1,225건에 이 꼴)."""
+    _fake_safety(monkeypatch, {("table", "take"): True, ("sense", "search"): True})
+    assert _kind(_ibl("[table:take]{items: $x[0:3], n: 2}")) == ("read", "")
+    assert _kind(_ibl('[sense:search]{query: "회의 [12:30] 일정"}')) == ("read", "")
+
+
+def test_action_shaped_text_in_string_stays_conservative(monkeypatch):
+    """파서가 펴지 못하는 문자열 안의 호출 머리 꼴은 그대로 액션 롤업(보수)이다 — 이름 꼴 수정이 이것까지 풀지 않는다."""
+    _fake_safety(monkeypatch, {("sense", "search"): True, ("self", "write"): False})
+    kind, why = _kind(_ibl('[sense:search]{query: "[self:write] 사용법"}'))
+    assert kind == "write" and "self:write" in why
+    kind, why = _kind(_ibl('[sense:search]{query: "[fn:보고서] 사용법"}'))
+    assert kind == "write" and "fn:보고서" in why
+
+
+def test_spaced_call_head_is_judged_by_parser(monkeypatch):
+    """문법은 호출 머리 안의 공백을 받는다. 글자 패턴이 못 잡아도 파서가 본 호출로 판정한다(예전엔 unknown)."""
+    _fake_safety(monkeypatch, {("self", "read"): True, ("self", "write"): False})
+    assert _kind(_ibl('[ self : read ]{path: "a"}'))[0] == "read"
+    kind, why = _kind(_ibl('[ self : write ]{path: "a", content: "b"}'))
+    assert kind == "write" and "self:write" in why
+    assert _kind(_ibl("return 1"))[0] == "unknown"
+
+
+def test_action_pattern_names_follow_grammar():
+    """글자 패턴의 이름 꼴 = 문법의 이름 토큰. 문법이 바뀌면 여기서 걸린다."""
+    import re
+    from common.expression_parser import TOKEN
+    grammar = re.search(r"\(\?P<name>(.+?)\)\|\(\?P<", TOKEN.pattern).group(1)
+    for word in ("self", "search2", "_x", "보고서", "Self", "0", "3d", "12", "a-b", ""):
+        by_grammar = bool(re.fullmatch(grammar, word))
+        by_pattern = ct._IBL_ACTION_RE.fullmatch(f"[{word}:{word}]") is not None
+        assert by_grammar == by_pattern, word
+
+
 if __name__ == "__main__":
     import pytest as _pytest
     raise SystemExit(_pytest.main([__file__, "-q"]))

@@ -204,7 +204,9 @@ def _merge_provenance(old_json: Optional[str], new_prov: Optional[Dict[str, Any]
 _OWN_SPACE_BODIES = ("book:", "notebook:")
 # 호스트처럼 보이지만 파일 이름인 꼬리(handler.py 가 호스트로 통과하지 않게)
 _FILE_TAILS = (".py", ".js", ".ts", ".tsx", ".json", ".yaml", ".yml", ".md", ".txt", ".sh", ".html", ".css", ".db", ".log")
-_HOST_RE = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?")
+# 웹 호스트 꼴 — 주소 관문(locus_is_address, fullmatch)과 URL 판별(_is_url, match)이 같이 쓴다. 글자 TLD 를
+# 요구하므로 `v1.2`·`2026.09` 같은 이름은 호스트가 아니고, IP 주소(`192.168.0.1`)도 호스트로 치지 않는다.
+_HOST_RE = re.compile(r"^([a-z0-9-]+\.)+[a-z]{2,}(:\d+)?(/|$)", re.I)
 _PLACEHOLDER_RE = re.compile(r"^<\s*([^<>]*?)\s*>$")   # 자리표 괄호를 베낀 이름 `<제목>` (78회차 B78-5)
 
 
@@ -519,7 +521,6 @@ def _is_path(locus: str) -> bool:
 
 # ---- 웹 locus (2026-09-03: 웹 포식 기억도 host/path 트리로 비춘다 — 디스크의 절대 경로에 대응하는 위계)
 _URL_SCHEME_RE = re.compile(r"^https?://", re.I)
-_HOST_RE = re.compile(r"^([a-z0-9-]+\.)+[a-z]{2,}(:\d+)?(/|$)", re.I)
 WEB_BODY = "web"
 
 

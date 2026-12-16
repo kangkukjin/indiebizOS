@@ -107,46 +107,7 @@ def test_checked_reference_refuses_other_evidence_and_failed_checks(monkeypatch)
     assert tools._resolve_checked_code(plain) == (plain, None)
 
 
-# ---------------------------------------------------------------- 평가 원장
-def test_ledger_uses_runtime_targets_for_computed_paths():
-    from cognitive_trace import build_action_ledger
-    calls = [{"name": "mcp__indiebizos__execute_ibl",
-              "input": {"code": '$r=[self:read]{path:$out+"/report.md"} & [self:read]{path:$out+"/anomalies.json"}'},
-              "result": "{}", "runtime_calls": [
-                  {"action": "self:read", "targets": {"path": "/out/before_ledger/report.md"}},
-                  {"action": "self:read", "targets": {"path": "/out/before_ledger/anomalies.json"}}]}]
-    ledger = build_action_ledger(calls)
-    assert "self:read (×2)" in ledger
-    assert "/out/before_ledger/report.md" in ledger and "/out/before_ledger/anomalies.json" in ledger
-
-
-def test_ledger_does_not_count_check_only_calls_as_executed_actions():
-    from cognitive_trace import build_action_ledger
-    code = '[self:write]{path:"/out/a.md",content:"x"}'
-    ledger = build_action_ledger([
-        {"name": "execute_ibl", "input": {"code": code, "check": True}, "result": "{}"},
-        {"name": "execute_ibl", "input": {"code": code}, "result": "{}", "runtime_calls": []},
-        {"name": "execute_ibl", "input": {"code": code}, "result": "{}",
-         "runtime_calls": [{"action": "self:write", "targets": {"path": "/out/a.md"}}]}])
-    assert "self:write (×1)" in ledger and "(×2)" in ledger.split("self:write")[0]
-
-
-def test_ledger_keeps_last_targets_when_many():
-    from cognitive_trace import build_action_ledger
-    runtime = [{"action": "self:read", "targets": {"path": f"/in/tx_{n:02d}.csv"}} for n in range(1, 21)]
-    runtime.append({"action": "self:read", "targets": {"path": "/out/report.md"}})
-    ledger = build_action_ledger([{"name": "execute_ibl", "input": {"code": "x"}, "result": "{}",
-                                   "runtime_calls": runtime}])
-    assert "/in/tx_01.csv" in ledger and "/out/report.md" in ledger and "가운데 9개 생략" in ledger
-
-
-def test_ledger_falls_back_to_code_text_without_runtime_evidence():
-    from cognitive_trace import build_action_ledger
-    ledger = build_action_ledger([{"name": "execute_ibl", "result": "{}",
-                                   "input": {"code": '[self:read]{path: "/in/a.csv"}'}}])
-    assert "self:read (×1)" in ledger and "/in/a.csv" in ledger
-
-
+# ---------------------------------------------------------------- 실행 증거
 def test_runtime_calls_reads_invoke_events_from_stored_evidence():
     from final_evaluator import runtime_calls
 

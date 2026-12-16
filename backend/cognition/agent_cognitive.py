@@ -4,7 +4,7 @@ IndieBiz OS Core
 
 AgentRunner의 인지 관련 메서드를 분리한 Mixin 클래스.
 2026-07-17 모듈화(1500줄 규칙): 2455줄 단일 파일을 응집 클러스터로 분할 —
-  cognitive_trace.py          도구 trace 직렬화·액션 원장·자기반성 메시지 (모듈 함수)
+  cognitive_trace.py          도구 trace 직렬화·액션 원장·호출 분류·IBL 호출 경제 (모듈 함수)
   cognitive_recall.py         0단계 연상 회상 (고른 낱말+심층+일화+가이드 지도)
   cognitive_consciousness.py  의식·무의식 분류·framing 캐시·SESSION_RESET
   cognitive_distill.py        턴 종료 후 증류 (심층+포식+_after_response)
@@ -25,7 +25,6 @@ from ai_agent import AIAgent
 # agent_pipeline·test_evaluator_trace 등이 agent_cognitive 에서 가져가던 이름들.
 from cognitive_trace import (  # noqa: F401
     serialize_tool_trace,
-    build_action_ledger,
     _brief_input,
     _normalize_tool_entry,
     _merge_keywords,

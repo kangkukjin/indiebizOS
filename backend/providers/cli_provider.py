@@ -465,7 +465,7 @@ class CliSubprocessProvider(BaseProvider):
 
         임계 이하면 (False, "") 로 침묵. 임계 초과면 원칙은 fresh 리셋이되 **작업 경계**를
         존중한다(2026-09-06 사용자 결정, 임계 500K→300K 와 함께):
-        ① 같은 인지 턴의 두 번째 이후 실행 호출(goal 재실행·자기반성·약속 재시도)은
+        ① 같은 인지 턴의 두 번째 이후 실행 호출(goal 재실행·약속 재시도)은
            절대 끊지 않는다 — ep718 의 뿌리(임계 자체가 아니라 태스크 도중의 리셋).
         ② 직전 턴이 절단(max_tokens)·마감 실패로 끝났으면 다음 턴은 그 일을 잇는
            요청일 공산이 크다("마저 완성해") — 한 턴 유예. 단 유예는 임계의
@@ -694,7 +694,7 @@ class CliSubprocessProvider(BaseProvider):
         self._prev_turn_incomplete = bool(
             getattr(self, "_last_stop_reason", None) == "max_tokens"
             or getattr(self, "last_failure_kind", None))
-        # 이 호출이 인지 턴에서 몇 번째 실행 호출인가(0=첫 호출). goal 재실행·자기반성·
+        # 이 호출이 인지 턴에서 몇 번째 실행 호출인가(0=첫 호출). goal 재실행·
         # 약속 재시도는 1 이상 — 같은 작업의 연속이라 세션을 끊지 않는다.
         self._execution_call_ordinal = (0 if getattr(self, "agent_role", "execution") == "consciousness"
                                         else note_execution_call())

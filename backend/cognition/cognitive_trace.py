@@ -3,10 +3,11 @@ cognitive_trace.py - 도구 호출 trace 직렬화 + 호출 분류·IBL 호출 �
 IndieBiz OS Core
 
 agent_cognitive.py 에서 분리(2026-07-17, 1500줄 규칙 모듈화). 평가자 입력용
-도구 호출 시퀀스 직렬화(serialize_tool_trace)·검증용 액션 원장(build_action_ledger)·
-호출 읽기/쓰기 분류(_classify_call)·IBL 호출 경제(ibl_call_cost)와 그 헬퍼들.
+도구 호출 시퀀스 직렬화(serialize_tool_trace)·호출 읽기/쓰기 분류(_classify_call)·
+IBL 호출 경제(ibl_call_cost)와 그 헬퍼들.
 실행 에이전트 자기반성 턴(should_self_reflect·build_reflection_message)은 2026-09-12 호출이
-빠진 뒤(43e4c5c89) 남아 있던 것을 2026-12-10 지웠다.
+빠진 뒤(43e4c5c89) 남아 있던 것을 2026-12-10 지웠다. 검증용 액션 원장(build_action_ledger)도
+2026-11-07 호출이 빠진 뒤(980e15c33) 남아 있던 것을 2026-12-11 지웠다.
 전부 모듈 레벨 순수 함수라 mixin 과 독립 — 기존 import 경로(agent_cognitive)는
 재수출로 유지된다.
 """
@@ -66,8 +67,6 @@ def _normalize_tool_entry(entry: Union[str, Dict[str, Any]]) -> Dict[str, Any]:
             "input": entry.get("input") or {},
             "result": entry.get("result", ""),
             "is_error": bool(entry.get("is_error", False)),
-            # 실행 증거에서 읽은 실제 호출(액션·대상). 없으면 None — 원장이 코드 글자로 물러난다.
-            "runtime_calls": entry.get("runtime_calls"),
         }
     # 문자열 — name·input 불명, 결과만 보존 (backward-compat)
     return {"name": "", "input": {}, "result": str(entry), "is_error": False}
@@ -250,109 +249,14 @@ def serialize_tool_trace(
     return serialized
 
 
-# 검증용 액션 원장 — execute_ibl의 code에서 [node:action]을 추출해 '실제 실행된 액션 전수'를
-# 정규화 리스트로 만든다. serialize_tool_trace는 모든 execute_ibl을 'execute_ibl(+code)'로만
-# 보여줘(브리프에 code 미노출) 평가자가 어떤 IBL 액션이 실제 호출됐는지 — 예: 특정 파일을
-# 읽었는지, grep을 돌렸는지 — 를 볼 수 없었다. 이 원장은 그 '부재'를 검증 가능하게 노출한다.
-_IBL_ACTION_RE = re.compile(r'\[([a-z_]+):([a-z_]+)\]')
-_IBL_TARGET_RE = re.compile(
-    r'(?:path|file_path|image_path|source|destination|url|site_id|workflow_id|query|pattern)'
-    r'\s*:\s*"([^"]+)"'
-)
-
-
-def build_action_ledger(items: List[Union[str, Dict[str, Any]]]) -> str:
-    """실제 호출된 액션을 검증용으로 정규화한 원장 문자열.
-
-    execute_ibl 호출은 input.code에서 모든 `[node:action]`과 대상(path/url/query 등)을 추출한다.
-    비-IBL 도구(Bash 등)는 이름 + 핵심 인자로 집계한다. 액션별 호출 횟수와 distinct 대상을 모은다.
-    legacy str 항목(이름·input 없음)은 원장에 기여하지 못하므로 건너뛴다 (그 경우 빈 문자열 반환).
-    """
-    if not items:
-        return ""
-    from collections import OrderedDict
-    ledger: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
-
-    def _slot(key: str) -> Dict[str, Any]:
-        return ledger.setdefault(key, {"count": 0, "targets": []})
-
-    def _add_target(slot: Dict[str, Any], t: str):
-        if isinstance(t, str) and t:
-            tv = t if len(t) <= 90 else "…" + t[-89:]
-            if tv not in slot["targets"]:
-                slot["targets"].append(tv)
-
-    had_structured = False
-    for it in items:
-        ent = _normalize_tool_entry(it)
-        name = ent["name"]
-        if not name:
-            continue  # legacy str — 이름 없음, 원장 기여 불가
-        had_structured = True
-        inp = ent["input"] if isinstance(ent["input"], dict) else {}
-        code = inp.get("code")
-        if "execute_ibl" in name and isinstance(code, str):
-            if not code and (inp.get("describe") is not None or inp.get("read_result") is not None):
-                _slot("execute_ibl(메타데이터 조회)")["count"] += 1
-                continue
-            runtime = ent.get("runtime_calls")
-            if inp.get("check") or runtime == []:
-                # 검사만 했거나 실행 전에 거절된 호출의 액션은 '실행된 액션'이 아니다
-                # (ep4211: 검사 호출까지 세어 table:each ×69 가 됐다).
-                _slot("execute_ibl(검사만·실행 전 거절 — 액션 실행 없음)")["count"] += 1
-                continue
-            if runtime:
-                # 실행 증거가 있으면 그것이 원장이다 — 코드 글자가 아니라 실제로 넘어간 인자를 적는다.
-                fallback = _IBL_TARGET_RE.findall(code) if not any(c.get("targets") for c in runtime) else []
-                for call in runtime:
-                    slot = _slot(call["action"])
-                    slot["count"] += 1
-                    for value in (call.get("targets") or {}).values():
-                        _add_target(slot, value)
-                    for t in fallback:
-                        _add_target(slot, t)
-                continue
-            acts = _IBL_ACTION_RE.findall(code)
-            targets = _IBL_TARGET_RE.findall(code)
-            if not acts:
-                _slot("execute_ibl(파싱불가)")["count"] += 1
-                continue
-            for node, action in acts:
-                slot = _slot(f"{node}:{action}")
-                slot["count"] += 1
-                for t in targets:
-                    _add_target(slot, t)
-        else:
-            slot = _slot(name)
-            slot["count"] += 1
-            for tk in ("file_path", "path", "command", "url", "query"):
-                v = inp.get(tk)
-                if isinstance(v, str) and v:
-                    _add_target(slot, v)
-                    break
-
-    if not had_structured:
-        return ""
-
-    lines: List[str] = []
-    for key, slot in ledger.items():
-        tgt = ""
-        if slot["targets"]:
-            # 앞과 뒤를 함께 보인다 — 마지막 검증 대상이 앞쪽 수집 대상에 밀려 사라지지 않게.
-            all_targets = slot["targets"]
-            if len(all_targets) > 12:
-                shown = all_targets[:6] + [f"…(가운데 {len(all_targets) - 12}개 생략)…"] + all_targets[-6:]
-            else:
-                shown = all_targets
-            tgt = "  → " + " | ".join(shown)
-        lines.append(f"- {key} (×{slot['count']}){tgt}")
-    return "\n".join(lines)
-
-
 # ============================================================
 # 호출 읽기/쓰기 분류 — 안전지도(ibl_safety) 기반 (의식 감독이 쓴다)
 # ============================================================
-_IBL_ACTION_RE = re.compile(r'\[(\w+):(\w+)\]')
+# 호출 머리 꼴 `[이름:이름]` 의 글자 훑기. 실제 호출 자리의 정본은 파서(_ibl_steps)이고, 이 패턴은 파서가 펴지
+# 못한 자리(문자열 안에 든 코드, 파싱 못 한 코드)를 보수적으로 잡는 데만 쓴다. 이름 꼴은 문법의 이름 토큰
+# (common.expression_parser TOKEN 의 name)과 같아야 한다 — 숫자로 시작하는 `[0:3]`(슬라이스)·`[12:30]`(시각)은
+# 문법상 호출이 될 수 없으므로 액션으로 세지 않는다(예전 `\w+` 는 이것을 미등록 액션=쓰기로 판정했다).
+_IBL_ACTION_RE = re.compile(r'\[([^\W\d]\w*):([^\W\d]\w*)\]')
 _SAFETY_MAP_CACHE: dict = {}
 
 
@@ -461,7 +365,7 @@ def shell_command_is_read_only(command: str) -> bool:
 
 
 def _classify_call(tc: dict, safety: dict, op_safety: dict = None):
-    """도구 호출 1건 → ("read"|"write"|"unknown", 사유). 실패 판정은 호출자가 먼저 한다.
+    """도구 호출 1건 → ("read"|"write"|"unknown", 사유). 이름과 인자만 본다(호출의 성패는 보지 않는다).
     IBL 은 op 축으로 판정한다(2026-09-05) — 파싱해 (node, action, params) 를 얻고 실제 op 의 안전을 본다; 파싱 못 하는
     코드는 정규식으로 액션만 뽑아 액션 롤업(보수)으로 떨어진다."""
     if op_safety is None:
@@ -476,9 +380,9 @@ def _classify_call(tc: dict, safety: dict, op_safety: dict = None):
         if not code and (inp.get("describe") is not None or inp.get("read_result") is not None):
             return "read", "IBL 계약·기존 결과 조회"
         actions = _IBL_ACTION_RE.findall(code)
-        if not actions:
-            return "unknown", f"IBL 액션 없음 ({name})"
         steps = _ibl_steps(code)
+        if not actions and not steps:
+            return "unknown", f"IBL 액션 없음 ({name})"
         judged = set()
         for node, action, params in (steps or []):
             judged.add((node, action))
@@ -510,13 +414,10 @@ _READ_ONLY_TOOL_NAMES = {"Read", "Grep", "Glob", "LS", "ToolSearch", "WebSearch"
 # ============================================================
 # 이번 주행의 IBL 호출 경제 (증류·지표용)
 # ============================================================
-_IBL_HEAD_RE = re.compile(r"\[([a-z_]+):")
-
-
 def ibl_call_cost(tool_calls: list) -> Dict[str, int]:
     """이번 주행의 IBL 호출 경제 — 손에 있는 tool_calls 만으로 센다(궤적 DB 를 다시 읽지 않는다).
 
-    두 궤적 모양을 다 받는다: 평가/반성용 `{name, input, result, is_error}` 와 증류용
+    두 궤적 모양을 다 받는다: 평가용 `{name, input, result, is_error}` 와 증류용
     `{tool_name, input, success}`. 머리는 문자열·주석을 제외한 작성 구문으로 센다.
     fn_calls는 호환 키이며 실행 횟수가 아니다(분기·반복·지연 본문은 실행 원장 소관).
     반환: calls(execute_ibl 호출 수)·single(액션 1개 호출)·failed·typed_chars(code 자수 합).

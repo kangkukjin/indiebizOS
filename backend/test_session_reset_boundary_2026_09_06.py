@@ -78,7 +78,7 @@ def test_first_call_over_threshold_resets():
 
 
 def test_rerun_in_same_turn_never_resets():
-    """goal 재실행·자기반성·약속 재시도(서수≥1) — 크기와 무관하게 끊지 않는다(ep718 부류)."""
+    """goal 재실행·약속 재시도(서수≥1) — 크기와 무관하게 끊지 않는다(ep718 부류)."""
     p = _provider()
     p.SESSION_RESET_TOKEN_THRESHOLD = 300_000
     p._execution_call_ordinal, p._prev_turn_incomplete = 1, False

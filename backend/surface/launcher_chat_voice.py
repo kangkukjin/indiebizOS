@@ -239,6 +239,24 @@ async def negotiate(sdp, recent, instructions="", model="", voice="noeul"):
         raise HTTPException(502, "OpenAI 음성 연결 응답을 해석할 수 없습니다.") from exc
 
 
+def _corrected_request(active_request, utterance, decision):
+    """부분 정정은 두 발화에서 확인된 부분만 바꾼다. 원문의 나머지 조건은 그대로 둔다."""
+    if "before" not in decision and "after" not in decision:
+        return decision["message"].strip()  # 원래 일을 취소하고 다른 일을 대신 지시
+    before, after = decision["before"].strip(), decision["after"].strip()
+    if not before or not after:
+        raise ValueError()
+    if active_request.count(before) != 1 or "".join(after.split()) not in "".join(utterance.split()):
+        raise ValueError()
+    # 모델이 원문 범위를 넓게 잡아도, 다시 말한 공통 명사 뒤의 조건을 삭제하지 않는다.
+    # 예: '해솔 도서관 2층' → '해송도서관'에서 ' 2층'은 교체 범위 밖이다.
+    for word in reversed(list(re.finditer(r"\S+", before))):
+        if len(word.group()) >= 2 and after.endswith(word.group()):
+            before = before[:word.end()]
+            break
+    return active_request.replace(before, after, 1)
+
+
 async def classify(utterance, context, turn_id, *, active_request=""):
     from voice_message import playback_control
     control = playback_control(utterance)
@@ -263,10 +281,12 @@ async def classify(utterance, context, turn_id, *, active_request=""):
             " 먼저 실행 중인 원문 active_request와 이번 발화 utterance를 직접 대조한다. "
             "원문의 대상·이름·수량 등을 명확히 바로잡으면 new·steer보다 replace가 우선이다. "
             "음성 오인식 직후 발음이 비슷한 고유명사를 명료하게 다시 말하면 ‘아니’ 없이 이름만 말하거나 "
-            "질문의 끝부분이 앞에 섞여도 정정이다. 예: ‘해솔역 2번 출구 근처 약국 찾아줘’ → "
-            "‘? 약국 해송역’이면 {\"kind\":\"replace\",\"message\":\"해송역 2번 출구 근처 약국 찾아줘\"}. "
-            "바뀐 부분만 고치고 원문의 동작·단위·번호·조건을 보존한 독립적인 요청 한 문장을 message로 쓴다. "
-            "명시적으로 취소하고 다른 일을 대신 시키는 경우도 replace다. 중단만 지시하면 cancel이다. "
+            "질문의 끝부분이 앞에 섞여도 정정이다. 부분 정정은 active_request에서 바뀌는 최소 구절을 "
+            "띄어쓰기까지 그대로 before에, utterance의 정정 구절을 그대로 after에 복사한다. "
+            "유지할 공통 명사·동작·단위·번호·조건은 포함하지 않는다. 예: ‘해솔 도서관 2층 운영 시간 알려줘’ → "
+            "‘? 운영 시간 해송도서관’이면 {\"kind\":\"replace\",\"before\":\"해솔\",\"after\":\"해송\"}. "
+            "명시적으로 취소하고 다른 일을 대신 시키는 경우만 replace에 before·after 대신 새 요청 전체를 message로 쓴다. "
+            "중단만 지시하면 cancel이다. "
             "추가·비교 요청, 다른 질문, 같은 말의 반복, 맞장구, 배경음, 정정인지 모호한 말은 replace가 아니다."
         )
     from oneshot_facade import _strip_json
@@ -284,9 +304,11 @@ async def classify(utterance, context, turn_id, *, active_request=""):
             return {"kind": "new", "message": delegated_message(utterance, context),
                     **({"memory": decision["memory"]} if kind == "new" and decision.get("memory") in ("read", "write") else {})}
         if kind == "replace" and active_request and turn_id:
-            message = decision["message"].strip()
-            if not 0 < len(message) <= 2000:
+            message = _corrected_request(active_request, utterance, decision)
+            if not 0 < len(message) <= 2400:
                 raise ValueError()
+            if "".join(message.split()) == "".join(active_request.split()):
+                return {"kind": "clarify", "message": "같은 요청으로 들렸어요. 바꿀 부분을 다시 말씀해 주세요."}
             return {"kind": kind, "message": message}
         if kind not in {"status", "steer", "cancel"}:
             raise ValueError()

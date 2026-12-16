@@ -250,7 +250,8 @@ def test_member_correction_compares_only_the_running_voice_question(turns, monke
         assert 'replace' in system_prompt and '고유명사' in system_prompt
         if data['utterance'] == '전세도 알아봐':
             return '{"kind":"followup"}'
-        return '{"kind":"replace","message":"한빛주공아파트 일단지 가격 알려줘"}'
+        # 분류기가 번호까지 잘못 선택해도 다시 말하지 않은 번호가 지워지면 안 된다.
+        return '{"kind":"replace","before":"한빗 주공아파트 일단지","after":"한빛주공아파트"}'
 
     monkeypatch.setattr(consciousness_agent, 'oneshot_ai_call', classify)
 
@@ -258,6 +259,8 @@ def test_member_correction_compares_only_the_running_voice_question(turns, monke
         code, result = post('/m/talk/voice-intent', turn_id=first, conversation=chat, utterance=text,
                             context='사용자 앞 발화가 잘린 전사', voice_correction=delegated)
         assert code == 200
+        if result['kind'] == 'replace':
+            assert result['message'] == '한빛주공아파트 일단지 가격 알려줘'
         return result['kind']
 
     assert intent(chat='other') == 'new'
@@ -269,6 +272,26 @@ def test_member_correction_compares_only_the_running_voice_question(turns, monke
     _until(post, first, 'completed')
     assert intent() == 'new'
     assert [d.get('active_request') for d in seen] == [None, None, question, question, question, None]
+
+
+def test_voice_correction_requires_a_unique_source_and_spoken_change(monkeypatch):
+    import asyncio
+    import json
+    import pytest
+    import consciousness_agent
+    import launcher_chat_voice
+    from fastapi import HTTPException
+
+    def decide(original, heard, before, after):
+        answer = json.dumps(dict(kind='replace', before=before, after=after))
+        monkeypatch.setattr(consciousness_agent, 'oneshot_ai_call', lambda *a, **kw: answer)
+        return asyncio.run(launcher_chat_voice.classify(heard, '', 'turn', active_request=original))
+
+    assert decide('한빛 도서관 가자', '한빛도서관', '한빛 도서관', '한빛도서관')['kind'] == 'clarify'
+    assert decide('2번 출구까지', '3번이야', '2', '3')['message'] == '3번 출구까지'
+    for source, target in [('1번', '3번'), ('2번', '4번'), ('역', '3번')]:
+        with pytest.raises(HTTPException):
+            decide('가역 2번 출구에서 나역까지', '3번이야', source, target)
 
 
 def test_cancel_then_resubmit_during_cleanup(turns, monkeypatch):

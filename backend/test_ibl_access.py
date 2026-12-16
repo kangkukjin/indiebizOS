@@ -129,3 +129,73 @@ def test_compact_map_does_not_guess_unknown_signature():
     text = '\n'.join(ibl_access._idiom_lines(row))
     assert '[fn:미상] — 서명 미상, describe로 인자 확인' in text
     assert '연결:' not in text
+
+
+def _contract(code):
+    from ibl_v2_compile import compile_program
+    from ibl_v2_types import describe_type
+    plan = compile_program('#!ibl edition=2\n' + code)
+    assert not plan.issues, plan.issues
+    return describe_type(plan.result_type)
+
+
+def test_result_shape_reads_keys_and_row_columns_from_the_definition():
+    """본문이 글자로 정한 결과 키와 목록 필드의 행 열 — 12-11 [fn:검색묶음추리기] queries 행의 꼴."""
+    keys, rows, partial = ibl_access.result_shape(_contract(
+        'return {ok:true,items:[{title:"t",url:"u",dates:{date:null}}],'
+        'queries:[{query:{source:"s",query:"q"},ok:true,received:1}],failed:0}'))
+    assert keys == ['ok', 'items', 'queries', 'failed']
+    assert rows == {'items': ['title', 'url', 'dates'], 'queries': ['query', 'ok', 'received']}
+    assert partial == set()
+
+
+def test_result_shape_merges_branches_and_skips_rows_the_definition_does_not_know():
+    union = {'type': 'Union', 'alternatives': [
+        {'type': 'Record', 'open': False, 'fields': {
+            'ok': {'type': 'Bool'},
+            'items': {'type': 'List', 'item': {'type': 'Unknown'}},
+            'sources': {'type': 'List', 'item': {'type': 'Record', 'open': True, 'fields': {'url': {'type': 'Text'}}}}}},
+        {'type': 'Record', 'open': True, 'fields': {'ok': {'type': 'Bool'}, 'error': {'type': 'Text'}}}]}
+    keys, rows, partial = ibl_access.result_shape(union)
+    assert keys == ['ok', 'items', 'sources', 'error']
+    assert rows == {'sources': ['url']}          # 스크립트가 만든 items 행은 본문이 모른다 → 싣지 않는다
+    assert partial == {None, 'sources'}
+    assert ibl_access.result_shape({'type': 'Unknown'}) == ([], {}, set())
+    assert ibl_access.result_shape(None) == ([], {}, set())
+    assert ibl_access.result_shape(_contract('return [{a:1,b:2}]')) == ([], {'': ['a', 'b']}, set())
+
+
+def test_idiom_line_carries_declared_keys_and_rows_instead_of_the_observed_mark():
+    from ibl_signature_slot import signature_of
+    source = '#!ibl edition=2\n[def:조사]($목록,$개수){return $목록}'
+    row = ('뜻', source, 3, 0, '수집', '조사', 'Record⟨관측: ok·items⟩', signature_of(source))
+    declared = (['ok', 'items', 'queries'], {'items': ['title', 'url'], 'queries': ['query', 'ok']}, {None})
+    text = '\n'.join(ibl_access._idiom_lines(row, {'inputs': '입력 조건'}, authoring=True, declared=declared))
+    assert '→ Record⟨키: ok·items·queries…⟩' in text and '⟨관측' not in text
+    assert '  행: items⟨열: title·url⟩ · queries⟨열: query·ok⟩' in text
+    assert text.index('  행:') < text.index('  입력: 입력 조건')
+    listed = '\n'.join(ibl_access._idiom_lines(row, declared=([], {'': ['a', 'b']}, {''})))
+    assert '→ List<Record⟨열: a·b…⟩>' in listed and '  행:' not in listed
+    # 본문이 정한 것이 없으면 종전대로 관측 표지만 남긴다.
+    assert '→ Record⟨관측⟩' in '\n'.join(ibl_access._idiom_lines(row))
+
+
+def test_map_derives_shape_from_the_registered_definition(selected):
+    """등록된 정의에서 바로 뽑는다 — 실행 실적이 없어도, 교재가 열을 말하지 않아도 지도에 실린다."""
+    import function_exposure
+    from function_library import register
+    import hashlib
+    import json
+    import runtime_utils
+    source = '#!ibl edition=2\n[def:모양시험]($목록){return {ok:true,queries:[{query:$목록,shown:1}]}}'
+    register('모양시험', source, '모양 시험')
+    path = runtime_utils.get_base_path() / 'data/idioms/current_call_lessons.json'
+    lessons = json.loads(path.read_text())
+    lessons['idioms'].append({'name': '모양시험', 'source_edition': 2, 'inputs': '목록',
+                              'source_sha256': hashlib.sha256(source.strip().encode()).hexdigest()})
+    path.write_text(json.dumps(lessons, ensure_ascii=False))
+    function_exposure.introduce('모양시험', topic='시험')
+    ibl_access._idioms_cache.update(t=0.0, key=None)
+    text = ibl_access.idioms_map(None)
+    assert '[fn:모양시험]{목록: "…"} → Record⟨키: ok·queries⟩' in text
+    assert '  행: queries⟨열: query·shown⟩' in text

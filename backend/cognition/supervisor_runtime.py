@@ -197,7 +197,7 @@ class UsageSnapshots:
         })
 
 
-def invoke(controller, prompt, *, planning_prompt="", phase="review"):
+def invoke(controller, prompt, *, planning_prompt="", phase="review", reads=False):
     if phase == "final":
         raise ValueError("최종 평가는 final_evaluator의 도구 없는 평가 호출을 사용하세요")
     from ai_agent import AIAgent
@@ -229,7 +229,9 @@ def invoke(controller, prompt, *, planning_prompt="", phase="review"):
         restore(controller.context)
         set_current_agent_id(controller.supervisor_id)
         set_step_role("consciousness")
-        completion = phase in {"plan_completion", "reflect"}  # reflect = 심층실행의 도구 없는 되돌아보기
+        # reflect = 심층실행의 되돌아보기. 다시 생각하기는 도구가 없고, 판정 호출(reads)만 감독 도구를 받아 원문을 읽는다
+        # — 그 단계에서 받는 작업은 읽기뿐이다(Supervisor.tool).
+        completion = phase == "plan_completion" or (phase == "reflect" and not reads)
         if phase not in {"receipt", "plan_completion", "reflect"}:
             prompt += "\ntool_context=" + json.dumps(
                 tool_context(controller, include_idioms=phase in {"plan", "reframe"}), ensure_ascii=False)

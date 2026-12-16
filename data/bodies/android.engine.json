@@ -272,6 +272,7 @@
     "datastore/project_manager",
     "datastore/pulse_db",
     "datastore/pursuit_history",
+    "datastore/recent_inquiry",
     "datastore/record_admin",
     "datastore/record_assets",
     "datastore/record_commands",
@@ -663,8 +664,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 652,
-    "engine": 626,
+    "total": 653,
+    "engine": 627,
     "blocklist": 26
   }
 }

@@ -293,11 +293,59 @@ def test_pending_episode_delta_searches_retained_vectors_under_current_ids(TR, m
     store._i = [T.Item("new", (), "예산 보고"), T.Item("old", (), "벽화 복원")]
     monkeypatch.setattr(T, "_sync_background", lambda _: None)
     monkeypatch.setattr(store, "lexical", lambda *args: [])
-    result = T.search(store, "벽화 복원", wait=False, background_index=True, min_sim=0.9)
+    T._syncing.add(store.key)                       # 배경 동기화가 도는 중 — 즉석으로 겹쳐 맞추지 않는다
+    try:
+        result = T.search(store, "벽화 복원", wait=False, background_index=True, min_sim=0.9)
+    finally:
+        T._syncing.discard(store.key)
     assert result["status"] == "indexing" and result["semantic_searched"]
     assert result["ids"] == ["old"]
     # 유사도는 벡터가 남아 있는 현재 항목에만, 하한과 무관하게 실린다.
     assert set(result["similarities"]) == {"old"} and result["similarities"]["old"] >= 0.9
+
+
+def test_small_delta_is_indexed_in_place_so_the_latest_item_is_searchable(TR, monkeypatch):
+    # 2026-12-16: 색인이 검색 뒤 배경에서만 맞춰져 턴마다 한 박자 늦었다 — 방금 끝난 항목일수록 벡터가 없었다.
+    T = TR
+    store = _Store(T, [T.Item("old", (), "벽화 복원")], [])
+    T.build_now(store)
+    started = []
+    monkeypatch.setattr(T, "_sync_background", lambda s: started.append(s.key))
+    monkeypatch.setattr(store, "lexical", lambda *args: [])
+    store._i = [T.Item("old", (), "벽화 복원"), T.Item("new", (), "예산 보고 마감")]
+    T.calls.clear()
+    result = T.search(store, "예산 보고", wait=False, background_index=True, min_sim=0.5)
+    assert result["status"] == "ok" and result["ids"][0] == "new" and not started
+    assert set(result["similarities"]) == {"old", "new"}
+    assert T.calls == [1, 1]                          # 새 항목 하나 + 질의 하나만 임베딩
+
+
+def test_empty_cache_restores_from_disk_and_large_delta_still_uses_old_vectors(TR, monkeypatch):
+    T = TR
+    old = [T.Item(f"o{k}", (), f"오래된 기록 {k} 벽화") for k in range(5)]
+    store = _Store(T, list(old), [])
+    T.build_now(store)
+    started = []
+    monkeypatch.setattr(T, "_sync_background", lambda s: started.append(s.key))
+    monkeypatch.setattr(store, "lexical", lambda *args: [])
+    T._cache.clear(); T.calls.clear()                 # 재기동 — 메모리 캐시는 비고 디스크 색인은 남았다
+    restored = T.search(store, "벽화", wait=False, background_index=True, min_sim=0.1)
+    assert restored["status"] == "ok" and T.calls == [1] and not started
+    # 변경분이 즉석 상한을 넘으면 배경으로 넘기되, 디스크에 남은 옛 벡터로는 지금 찾는다.
+    store._i = old + [T.Item(f"n{k}", (), f"새 기록 {k}") for k in range(T.INLINE_SYNC_MAX + 1)]
+    T._cache.clear(); T.calls.clear()
+    partial = T.search(store, "벽화", wait=False, background_index=True, min_sim=0.1)
+    assert partial["status"] == "indexing" and started == [store.key]
+    assert set(partial["similarities"]) == {o.id for o in old} and T.calls == [1]
+
+
+def test_search_never_loads_the_encoder_on_the_question_path(TR, monkeypatch):
+    T = TR
+    store = _Store(T, [T.Item("a", (), "벽화 복원")], [])
+    monkeypatch.setattr(T, "_model_state", "loading")
+    monkeypatch.setattr(T, "_sync_background", lambda s: None)
+    T.calls.clear()
+    assert T.search(store, "벽화", wait=False, background_index=True)["status"] == "indexing" and not T.calls
 
 
 def test_waiting_for_ready_model_never_starts_idle_encoder(monkeypatch):

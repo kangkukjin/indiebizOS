@@ -97,8 +97,9 @@ def run(factory, message, history, agent_id, task_id, handoff=None, cancel_check
                 steer_inbox.complete(agent_id, task_id)
                 success = True
                 if not limit:
-                    from clue_learning import learn_from_reading
+                    from clue_learning import learn_from_path, learn_from_reading
                     learn_from_reading(final, query, observations, background=True)
+                    learn_from_path(final, query, background=True)
                 yield final
                 return
             history += [{"role": "user", "content": prompt}]

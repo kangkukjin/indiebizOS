@@ -122,3 +122,30 @@ def test_codex_reasoning_receipt_reaches_consciousness_log(supervisor, monkeypat
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__]))
+
+
+@pytest.mark.parametrize("reads", [False, True])
+def test_reflection_gets_the_workbench_only_for_the_judgment_call(supervisor, monkeypatch, reads):
+    """되돌아보기의 다시 생각하기는 도구가 없고, 판정 호출만 감독 도구를 받는다(2026-12-16)."""
+    made = {}
+
+    class Agent:
+        def __init__(self, config, role_prompt, **kwargs):
+            made.update(kwargs, role_prompt=role_prompt)
+            self._provider = SimpleNamespace(metrics=ProviderMetrics())
+            made["provider"] = self._provider
+            self.model, self.provider_name = "test", "test"
+
+        def process_message_stream(self, prompt, **kwargs):
+            made["prompt"] = prompt
+            yield {"type": "final", "content": "판정"}
+
+    monkeypatch.setattr("ai_agent.AIAgent", Agent)
+    monkeypatch.setattr("model_resolver.resolve", lambda *a: {})
+    assert invoke(supervisor, "지문", planning_prompt="머리", phase="reflect", reads=reads) == "판정"
+    assert supervisor.phase == "reflect" and made["prompt"] == "지문"       # 어느 쪽에도 tool_context 를 붙이지 않는다
+    if reads:
+        assert [tool["name"] for tool in made["tools"]] == ["supervision"] and made["role"] == "consciousness"
+        assert not getattr(made["provider"], "no_tools", False)
+    else:
+        assert made["tools"] == [] and made["role"] == "oneshot:reflect" and made["provider"].no_tools is True

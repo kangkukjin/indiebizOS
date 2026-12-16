@@ -169,7 +169,7 @@ def tool_index_at(directory, limit=40):
                 if not result.get("id"):
                     continue
                 rows.append({"seq": event["seq"], "name": start.get("name", event.get("operation", "")),
-                             "input": {"id": inp.get("id"), "excerpt": inp.get("excerpt", "")[:240]},
+                             "input": {"id": inp.get("id"), "chars": inp.get("chars"), "excerpt": inp.get("excerpt", "")[:240]},
                              "result": {"id": result["id"], "chars": result.get("chars")},
                              "is_error": bool(event.get("is_error")),
                              "elapsed_s": event.get("elapsed_s", 0), "source_failures": event.get("source_failures", 0),

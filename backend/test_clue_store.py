@@ -229,3 +229,37 @@ def test_long_context_needs_more_than_two_short_background_words(graph):
     found = graph.call(dict(op="search", query=query))["items"]
     assert [item["id"] for item in found] == [exact["id"], useful["id"]]
     assert graph.call(dict(op="search", query="사용 조건"))["items"]
+
+
+def test_single_syllable_words_alone_do_not_admit_a_candidate(graph):
+    save(graph, "order", dict(title="중복 실행 방지", source="report", text="완료 번호가 없을 때 기존 내역부터 본다."))
+    wanted = save(graph, "law", dict(title="일본 판매 법규", source="copy", text="화장품은 품목별 규정을 확인한다."))
+    found = graph.call(dict(op="search", query="일본에 화장품을 팔 때 주의할 점"))["items"]
+    assert [item["id"] for item in found] == [wanted["id"]]
+    assert not graph.call(dict(op="search", query="물건을 살 때"))["items"]
+    # 한 글자뿐인 질의는 막지 않는다.
+    assert graph.call(dict(op="search", query="때"))["items"]
+
+
+def test_judgment_matched_only_by_background_words_is_not_the_subject(graph):
+    class Semantic:
+        calls = 0
+
+        def lookup(self, *_):
+            self.calls += 1
+            return (), "ok"
+
+    graph.semantic = Semantic()
+    sources = [save(graph, f"case{i}", note(f"민원 사례{i}")) for i in range(2)]
+    weak = save(graph, "guess", dict(title="민원 분담 가능성", basis="hypothesis", scope="공공 서비스",
+                                    text="AI 화면을 직접 다루기보다 넘기는 편이 나을 수 있다고 부를 만하다.",
+                                    premises=list(map(ref, sources)), check="같은 민원을 두 경로로 처리해 비교"))
+    query = "국산 AI 모델을 API로 부를 수 있나"
+    answer = graph.call(dict(op="search", query=query), automatic=True)
+    assert graph.semantic.calls == 1 and answer["semantic_status"] == "ok"
+    assert [item["id"] for item in answer["items"]] == [weak["id"]]
+    assert "evidence" not in answer["items"][0]
+    # 제목이 가리키는 주제를 물으면 전제를 묶어 바로 돌려준다.
+    answer = graph.call(dict(op="search", query="민원 분담 가능성을 따져 보자"), automatic=True)
+    assert graph.semantic.calls == 1 and answer["semantic_status"] == "off"
+    assert len(answer["items"][0]["evidence"]) == 2 and len(answer["items"]) == 3

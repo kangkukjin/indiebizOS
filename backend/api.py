@@ -387,6 +387,14 @@ async def lifespan(app: FastAPI):
             boot_status.record("파생물신선도", False, e)
     threading.Thread(target=runtime_work.bind_boot(_deferred_derived_freshness), daemon=True).start()
 
+    # 회상 인코더 예열 — 적재(약 4초)는 배경 스레드가 한다. 재기동 뒤 첫 턴의 일화·기억 회상이 적재를 못 기다려
+    # 글자 검색으로만 도는 일을 줄인다(2026-12-16 실측: 재기동 5분 뒤 첫 턴 7628 이 글자 검색만).
+    try:
+        from tree_recall import warm_encoder
+        warm_encoder()  # eventloop-ok: block=False 로 적재 스레드만 띄우고 즉시 돌아온다(sleep 은 block=True 경로뿐)
+    except Exception as e:
+        print(f"[boot] 회상 인코더 예열 실패 (무시): {e}")
+
     # 부팅 완료 신고 — 이 줄 이후 uvicorn 이 요청을 받기 시작한다. 느리면 원장을 보라.
     _boot_total = _boot_time.monotonic() - _PROC_T0
     boot_status.record("lifespan", True, detail=f"부팅 총 {_boot_total:.1f}s")

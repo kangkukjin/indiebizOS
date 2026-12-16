@@ -244,6 +244,35 @@ def _build(store: Store, items: List[Item], branches: List[Branch], allow: int) 
     return out
 
 
+def _inline_sync(store: Store, items: List[Item], branches: List[Branch]) -> Optional[Dict[str, Any]]:
+    """변경분이 INLINE_SYNC_MAX 이하이면 그 자리에서 색인을 맞춘다. 배경 동기화가 도는 중이면 겹치지 않고 None."""
+    with _lock:
+        if store.key in _syncing:
+            return None
+        _syncing.add(store.key)
+    try:
+        return _build(store, items, branches, allow=INLINE_SYNC_MAX)
+    except Exception as e:                                  # noqa: BLE001
+        print(f"[tree_recall] 즉석 색인 실패({store.key}): {e}")
+        return None
+    finally:
+        with _lock:
+            _syncing.discard(store.key)
+
+
+def _disk_vectors(key: str) -> Optional[Dict[str, Any]]:
+    """디스크 색인을 부분 캐시 모양으로 — 해시가 같은 항목만 그 벡터를 쓴다(search 의 부분 경로가 대조한다)."""
+    disk = _load_disk(key)
+    if not disk:
+        return None
+    return {"sig": None, "item_hashes": list(disk["hashes"]), "item_vecs": disk["vecs"]}
+
+
+def warm_encoder() -> None:
+    """부팅 때 인코더 적재만 배경에서 시작한다(기다리지 않는다). 첫 턴이 적재 중이라 글자 검색으로만 도는 일을 줄인다."""
+    ensure_model(block=False)
+
+
 def _sync_background(store: Store) -> None:
     def run():
         try:
@@ -363,10 +392,20 @@ def search(store: Store, query: str, *, limit: int = 10, min_sim: float = 0.0,
         hashes = [_sha(item_text(i)) for i in items]
         sig = _sha("|".join(hashes + [_sha(branch_text(b)) for b in branches]))
         idx = _cache.get(store.key)
+        if (not idx or idx["sig"] != sig) and _model_state == "ready":
+            # 색인은 검색이 낡은 캐시를 볼 때만 배경에서 맞춰졌다 — 턴 사이에 일화가 하나라도 끝나면 다음 턴은
+            # 늘 한 박자 늦은 색인으로 돌았고, 가장 최근에 끝난 것일수록 벡터가 없었다(2026-12-15~16 72턴 중
+            # 온전한 의미 검색 10턴). 인코더가 이미 올라 있으면 작은 변경분은 여기서 맞추고, 비어 있는 캐시는
+            # 디스크 색인에서 되살린다(실측: 5,129건 복원 0.2초, 새 항목 12건 0.13초). 모델 적재는 여전히 하지 않는다.
+            fresh = _inline_sync(store, items, branches)
+            if fresh is not None and fresh["sig"] == sig:
+                idx = fresh
         if not idx or idx["sig"] != sig:
             if _model_state == "failed":
                 return {"status": "partial", "ids": []}
             _sync_background(store)
+            if not idx and _model_state == "ready":
+                idx = _disk_vectors(store.key)   # 변경분이 커서 즉석으로 못 맞춰도 디스크의 옛 벡터는 쓴다
             if not idx:
                 return {"status": "indexing", "ids": []}
             # 새 턴이 하나 끝날 때마다 지난 벡터까지 버리면 실제 요청은 늘 글자로만 찾게 된다.

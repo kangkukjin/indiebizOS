@@ -364,36 +364,71 @@ EPISODES_NOTE = ("닮은 요청의 기록이다. 이전 작업의 식별자·결
                  "닿은 곳, 닫은 길과 가지 않은 길, 지나온 걸음이 실린다. 관련 없으면 무시한다.")
 
 
+# 최근 조사 줄이 있을 때만 붙인다(episode_recall._recent_inquiry). 같은 대상을 다시 평가할 때 지난 판단과 뒤이은
+# 사용자 지적을 이번 근거와 나란히 보라는 것이지, 옛 값을 지금의 사실로 쓰라는 것이 아니다.
+RECENT_NOTE = (" '최근 조사' 줄은 같은 대화 상대와 최근에 한 조사다. 같은 대상을 다시 평가하면 그 번호와 같은 대화 후속 번호를 "
+               "열어 그때의 미확인 조건과 사용자가 겪은 문제를 이번 근거와 비교한다. 그때의 값은 비교 기준이고 현황은 다시 확인한다.")
+
+
+def _episode_agent(runner) -> str:
+    """실행 신원 표(execution_identity.record_current)가 쓰는 에이전트 열쇠의 앞부분."""
+    from thread_context import get_current_agent_id
+    config = getattr(runner, "config", {}) or {}
+    agent = get_current_agent_id() or config.get("id")
+    if agent and config.get("_is_system_ai"):
+        return "system_ai:" + str(agent)
+    return str(agent) if agent else ""
+
+
 def _episodes(req: RecallRequest, recall: Recall) -> Block:
     from xml.sax.saxutils import escape, quoteattr
     from episode_logger import current_trajectory_identity
     from episode_recall import QUERY_CHARS, search
     from runtime_utils import get_base_path
     budget = BUDGET["episodes"]
-    result = search(get_base_path(), req.message[:QUERY_CHARS], limit=budget["limit"], history=req.history)
-    rows = []
-    ids = []
+    result = search(get_base_path(), req.message[:QUERY_CHARS], limit=budget["limit"], history=req.history,
+                    agent=_episode_agent(req.runner))
+    items = result.get("items", [])
+    lines = {}
     opening, closing = "<episodic_memory>\n", "\n</episodic_memory>"
     remaining = budget["chars"] - len(opening + closing)   # 줄에 쓰는 예산. 안내문은 여기서 빼지 않는다
-    opening = f"<episodic_memory note={quoteattr(EPISODES_NOTE)}>\n"
-    for item in result.get("items", []):
+    note = EPISODES_NOTE + (RECENT_NOTE if any(it.get("recent") for it in items) else "")
+    opening = f"<episodic_memory note={quoteattr(note)}>\n"
+    # 최근 조사 줄에 먼저 예산을 준다 — 마지막 자리에 놓여도 잘려 사라지지 않게. 보이는 순서는 그대로다.
+    for index in sorted(range(len(items)), key=lambda i: not items[i].get("recent")):
+        item = items[index]
         who = escape((item["agent"] or "")[:32])
         label = "당시 요청" if item.get("trace_args") else "당시 요청(요약만 남음)"
         if item.get("path_record"):
             label = "길 기록 있음 · " + label
+        if item.get("recent"):
+            label = "최근 조사 · " + label
         prefix = f'{item["started_at"][:10]} · {who} · #{item["episode_id"]} · {label} “'
+        suffix = ""
+        if item.get("followups"):
+            numbers = "·".join(f"#{k}" for k in item["followups"])
+            suffix = f" · 같은 대화 후속 {numbers} “{escape(item['followup_excerpt'])}”"
         excerpt = item["excerpt"]
-        while excerpt and len(prefix + escape(excerpt) + "…”\n") > remaining:
+        while excerpt and len(prefix + escape(excerpt) + "…”" + suffix + "\n") > remaining:
             excerpt = excerpt[:-1]
+        if not excerpt and suffix:
+            suffix, excerpt = "", item["excerpt"]
+            while excerpt and len(prefix + escape(excerpt) + "…”\n") > remaining:
+                excerpt = excerpt[:-1]
         if not excerpt:
             break
-        line = prefix + escape(excerpt) + ("…" if excerpt != item["excerpt"] else "") + "”"
-        rows.append(line)
+        line = prefix + escape(excerpt) + ("…" if excerpt != item["excerpt"] else "") + "”" + suffix
+        lines[index] = line
         remaining -= len(line) + 1
-        ids.append(str(item["episode_id"]))
+    shown = sorted(lines)
+    rows = [lines[i] for i in shown]
+    ids = [str(items[i]["episode_id"]) for i in shown]
+    meta = {"coverage": result.get("coverage"), "query_chars": min(len(req.message), QUERY_CHARS)}
+    if result.get("recent") is not None:
+        meta["recent"] = result["recent"]
     return Block("episodes", "episodic_memory", opening + "\n".join(rows) + closing if rows else "",
                  status=result["status"], ids=ids, join={"episode_id": current_trajectory_identity()["episode_id"]},
-                 meta={"coverage": result.get("coverage"), "query_chars": min(len(req.message), QUERY_CHARS)})
+                 meta=meta)
 
 
 def _guide_map(req: RecallRequest, recall: Recall) -> Optional[Block]:

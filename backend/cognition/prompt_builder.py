@@ -723,7 +723,7 @@ def compile_user_command(user_message: str, consciousness_output: dict, *,
     task_framing = (co.get("task_framing") or "").strip()
     if task_framing:
         aug.append("현재 수행할 요청:\n" + internal_plan_field("task_framing", task_framing))
-        # 문제공간차트 안내. 연구 자료실이 붙은 턴은 판단을 연구 질문에 적으므로 차트를 읽는 법만 알린다.
+        # 문제공간차트 안내. 연구 자료실이 붙은 턴은 질문의 판단을 연구 질문에, 방법의 갈림을 차트에 적는다.
         from problem_chart import executor_guide
         aug.append(executor_guide(bool(attached)))
 

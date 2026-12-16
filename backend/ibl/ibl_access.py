@@ -749,6 +749,7 @@ def build_environment(
 IDIOMS_MAP_CHARS = 7000     # 이름 지도 예산(자) — 시스템 프롬프트 한 자리, 캐시되므로 왕복마다 새로 물지 않는다(2026-09-06)
 IDIOMS_MAP_ROWS = 400        # 지도 후보 상한(행)
 _idioms_cache = {"t": 0.0, "text": "", "key": None, "anchors": {}, "names": frozenset()}
+_declared_cache: dict = {}
 
 
 def _stored_signature(raw):
@@ -852,9 +853,10 @@ def idioms_map(allowed: Optional[Set[str]]) -> str:
                 kept.append(r)
             # 예산 안에서 고른다: 쓰인 것 먼저, 남은 자리는 가지별 하나씩 — 그 뒤 가지별로 모아 그린다.
             chosen, budget = [], IDIOMS_MAP_CHARS
+            declared = _declared_idiom_shapes([r[5] for r in kept])
             for r in _spread_by_topic(kept, len(kept)):
                 lesson = _current_lesson(current_teaching.get(r[5]), r[1])
-                entry = _idiom_lines(r, lesson, authoring=True)
+                entry = _idiom_lines(r, lesson, authoring=True, declared=declared.get(r[5]))
                 cost = sum(len(x) + 1 for x in entry)
                 if cost > budget:
                     continue
@@ -874,7 +876,8 @@ def idioms_map(allowed: Optional[Set[str]]) -> str:
             if lines:
                 text = ('<ibl_idioms note="[fn:이름]{인자:값}으로 호출한다. 용도·입력·반환이 맞을 때 쓴다. '
                         '연결에 적힌 인자는 >>의 앞 값으로 전달할 수 있으며 같은 인자를 중복 명시하지 않는다. '
-                        'List는 값 자체, Record는 필요한 필드를 선택한다. 관측은 실행 흔적이며 보장 계약이 아니다. '
+                        'List는 값 자체, Record는 필요한 필드를 선택한다. ⟨키⟩와 행의 ⟨열⟩은 정의가 정한 이름이고 '
+                        '끝의 …는 더 있다는 뜻이다. ⟨관측⟩은 실행 흔적이며 보장 계약이 아니다. '
                         '부족한 계약과 현재 정의는 describe:[&quot;fn:이름&quot;]으로 조회한다.">\n'
                         + "\n".join(lines) + "\n</ibl_idioms>")
 
@@ -936,6 +939,69 @@ def _current_lesson(lesson, source):
     return {}
 
 
+def result_shape(contract) -> tuple:
+    """함수의 결과 계약(describe_type 꼴) → (최상위 키, {목록 필드: 행의 열}, 더 있을 수 있는 자리).
+
+    본문이 글자로 정한 것만 읽는다(2026-12-16). 12-11~12-15 실행에서 [fn:검색묶음추리기]의 queries 행에 없는
+    열(source)을 고른 실패가 있었고, 교재 산문은 그 행의 query 열과 items 의 meta 열을 빠뜨리고 있었다 —
+    컴파일러는 둘 다 알고 있었다. 스크립트·도구가 만든 행처럼 본문이 모르는 자리는 싣지 않는다(교재가 말한다).
+    갈래(Union)는 등장 순으로 합친다. 목록 필드 이름 '' 은 결과 자체가 목록인 경우다."""
+    def branches(typ):
+        if not isinstance(typ, dict):
+            return []
+        return typ.get('alternatives') or [] if typ.get('type') == 'Union' else [typ]
+
+    keys, rows, partial = [], {}, set()
+    for alt in branches(contract):
+        if alt.get('type') == 'Record':
+            fields = alt.get('fields') or {}
+            keys.extend(k for k in fields if k not in keys)
+            if alt.get('open') or alt.get('details_omitted'):
+                partial.add(None)
+        elif alt.get('type') == 'List':
+            fields = {'': alt}
+        else:
+            continue
+        for name, typ in fields.items():
+            for item in (branches(typ.get('item')) if isinstance(typ, dict) and typ.get('type') == 'List' else []):
+                if item.get('type') != 'Record' or not item.get('fields'):
+                    continue
+                seen = rows.setdefault(name, [])
+                seen.extend(k for k in item['fields'] if k not in seen)
+                if item.get('open') or item.get('details_omitted'):
+                    partial.add(name)
+    return keys, rows, partial
+
+
+def _declared_idiom_shapes(names) -> dict:
+    """소개할 관용구 이름 → result_shape. 정의를 인자 없이 검사해 얻는다 — 실패하면 그 이름은 싣지 않는다.
+
+    검사는 다섯 이름에 0.6초쯤 든다. 값은 정의와 어휘가 바뀔 때만 달라지므로 지도의 5분 캐시와 따로 붙든다."""
+    out = {}
+    try:
+        import function_store
+        from ibl_v2_store import describe_in_view
+        from vocabulary_state import revision
+        key = (tuple(names), revision(), function_store.catalog()["generation"], str(function_store.storage_root()))
+        if _declared_cache.get("key") == key:
+            return _declared_cache["value"]
+        with function_store.using(function_store.snapshot()):
+            describe = describe_in_view()
+            for name in names:
+                try:
+                    contract = (describe(name).get('callable_contract') or {}).get('result_contract')
+                except Exception as exc:
+                    logger.debug("[ibl_access] 관용구 결과 계약 생략 %s: %s", name, exc)
+                    continue
+                keys, rows, partial = result_shape(contract)
+                if keys or rows:
+                    out[name] = (keys, rows, partial)
+        _declared_cache.update(key=key, value=out)
+    except Exception as exc:
+        logger.debug("[ibl_access] 관용구 결과 계약 생략: %s", exc)
+    return out
+
+
 def _idiom_anchors(allowed: Optional[Set[str]]) -> dict:
     """어휘 목록 병기용 — `node:action` → 그 잎 액션 줄 아래 설 관용구 한 줄들. 상시 블록과 같은 행·같은 캐시."""
     idioms_map(allowed)
@@ -976,15 +1042,22 @@ def _authoring_pipe_note(code, *, compact=False):
         return ''
 
 
-def _idiom_lines(r, lesson=None, authoring=False) -> List[str]:
-    """호출·용도·파이프 자리와 현재 입력 교재만 소개한다. 상세 교재는 조회로 남긴다."""
+def _idiom_lines(r, lesson=None, authoring=False, declared=None) -> List[str]:
+    """호출·용도·파이프 자리와 현재 입력 교재만 소개한다. 상세 교재는 조회로 남긴다.
+
+    declared = result_shape 의 값. 본문이 정한 결과 키와 목록 필드의 행 열은 관측 표지 대신 그대로 싣는다."""
     import re
 
     intent, code, _sc, _fc, _topic, alias, returns, signature = r
     names, known = _stored_signature(signature)
+    keys, rows, partial = declared or ([], {}, set())
     if known:
         # 관측 필드 전체는 describe에 남긴다. List/Record 모양과 관측임은 보존한다.
         shape = re.sub(r"⟨관측: [^⟩]*⟩", "⟨관측⟩", returns or "")
+        if keys:
+            shape = "Record⟨키: " + _shown_keys(keys, None in partial) + "⟩"
+        elif '' in rows:
+            shape = "List<Record⟨열: " + _shown_keys(rows[''], '' in partial) + "⟩>"
         args = ", ".join(f'{name}: "…"' for name in names)
         call = f"- [fn:{alias}]{{{args}}}" + (f" → {shape}" if shape else "")
     else:
@@ -993,6 +1066,9 @@ def _idiom_lines(r, lesson=None, authoring=False) -> List[str]:
     pipe = _authoring_pipe_note(code, compact=True)
     if pipe:
         out.append(f"  연결: {pipe}")
+    listed = [f"{name}⟨열: {_shown_keys(cols, name in partial)}⟩" for name, cols in rows.items() if name][:4]
+    if known and listed:
+        out.append("  행: " + " · ".join(listed))
     if lesson:
         out.append(f"  입력: {lesson['inputs']}")
     return out

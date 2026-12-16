@@ -225,3 +225,165 @@ def test_a_recalled_run_says_whether_its_path_record_is_still_kept(catalog, monk
     lines = {line.split(" · ")[2]: line for line in ElementTree.fromstring(text).text.strip().splitlines()}
     marked = [key for key, line in lines.items() if "길 기록 있음 · 당시 요청" in line]
     assert marked and set(marked) <= {"#2", "#3"} and "길 기록 있음" not in lines["#126"]
+
+
+# ── 반복 조사: 같은 대화 소유자·에이전트의 최근 조사와 그 산출물을 이어 쓴 후속 턴 (2026-12-16) ──
+
+REPORT = "/x/부동산/outputs/오송 보고서.html"
+
+
+@pytest.fixture
+def inquiry(tmp_path, monkeypatch):
+    """옛 대화 A: #300 조사(답변이 보고서를 링크) → #301 보고서 등록(IBL) → #302 다른 일. 지금 대화 B 의 턴이 묻는다."""
+    from conversation_db import ConversationDB
+    import execution_identity
+    data = tmp_path / "data"
+    data.mkdir()
+    pulse = data / "world_pulse.db"
+    requests = {300: "오송 주인세대 월세 조사해서 보고서로", 301: "그 보고서를 공유창고에 올려줘",
+                302: "다음 주 일정 알려줘", 303: "솔미초 근처 주인세대 사진 다시 보여줘"}
+    with sqlite3.connect(pulse) as conn:
+        conn.executescript("""
+            CREATE TABLE episode_log (id INTEGER PRIMARY KEY, started_at TEXT, agent TEXT,
+                user_message TEXT, ended_at TEXT, source TEXT, run_id TEXT);
+            CREATE TABLE episode_summary (episode_id INTEGER, started_at TEXT, agent TEXT,
+                user_message TEXT, source TEXT, run_id TEXT);
+            CREATE TABLE trajectory_event (run_id TEXT, event_seq INTEGER, episode_id INTEGER, task_id TEXT,
+                parent_run_id TEXT, ts TEXT, kind TEXT, data TEXT, source TEXT);
+        """)
+        for i in range(1000, 1400):   # 흔한 낱말: 전세·월세·보고서
+            conn.execute("INSERT INTO episode_log VALUES (?,?,?,?,?,NULL,NULL)",
+                         (i, f"2026-11-01T00:{i:03}", "부동산", f"일상 요청 {i} 전세 월세 보고서", "done"))
+        for i in range(401, 404):  # 같은 지역의 옛 요청 — 의미가 가까워 자동 제시 자리를 차지한다
+            conn.execute("INSERT INTO episode_log VALUES (?,?,?,?,?,NULL,NULL)",
+                         (i, f"2026-10-0{i - 400}T00:00", "부동산", f"오송 주인세대 아파트 시세 {i}", "done"))
+        for i, text in requests.items():
+            conn.execute("INSERT INTO episode_log VALUES (?,?,?,?,?,NULL,NULL)",
+                         (i, f"2026-12-11T0{i - 300}:00", "부동산", text, "done"))
+
+    def ibl(episode, seq, code, *, ok=True, cut=False):
+        excerpt = json.dumps({"code": code, "edition": 2}, ensure_ascii=False)
+        started = {"id": f"c{episode}{seq}", "name": "execute_ibl",
+                   "input": {"chars": len(excerpt) + (5 if cut else 0), "excerpt": excerpt}}
+        finished = {"id": f"c{episode}{seq}", "name": "execute_ibl", "is_error": not ok, "check_rejected": False,
+                    "operation_failures": []}
+        with sqlite3.connect(pulse) as conn:
+            conn.executemany("INSERT INTO trajectory_event VALUES ('r',?,?,NULL,NULL,'t',?,?,NULL)", [
+                (seq, episode, "supervision.tool.started", json.dumps(started, ensure_ascii=False)),
+                (seq + 1, episode, "supervision.tool.finished", json.dumps(finished))])
+
+    db = ConversationDB(str(tmp_path / "conversations.db"))
+    user = db.get_or_create_agent("user", "human")
+    agent = db.get_or_create_agent("부동산")
+    store = sessions.SessionStore(db.db_path, "messages", sessions.pair_owner(user, agent))
+    old = store.create("옛 대화")["id"]
+    answers = {300: f"[보고서]({REPORT.replace(' ', '%20')})", 301: "올렸습니다", 302: "일정입니다"}
+    for episode in (300, 301, 302):
+        binding = store.begin(old)
+        with sessions.scope(binding):
+            sessions.bind_task(f"task{episode}")
+            db.save_message(user, agent, requests[episode])
+            db.save_message(agent, user, answers[episode])
+            execution_identity.record(db.db_path, "agent_001@session:" + old, f"task{episode}", episode)
+        store.finish(binding)
+    now = store.begin(store.create("새 대화")["id"])
+    ibl(301, 1, f'[self:warehouse]{{op:"add",level:4,paths:["{REPORT}"]}}')
+    monkeypatch.setenv("INDIEBIZ_BASE_PATH", str(tmp_path))
+    monkeypatch.setattr(principal, "recall_allowed", lambda *a: True)
+    monkeypatch.setattr(episode_recall, "current_trajectory_identity", lambda: {"episode_id": 999})
+    monkeypatch.setattr(sessions, "current", lambda: now)
+    similarities = ({str(i): 0.30 for i in range(1000, 1400)} | {"401": 0.77, "402": 0.76, "403": 0.75}
+                    | {"300": 0.61, "301": 0.10, "302": 0.05, "303": 0.20})
+
+    def semantic(store_, query, **kw):
+        near = [k for k, s in similarities.items() if s >= kw["min_sim"] and k in store_.rows]
+        return {"status": "ok", "semantic_searched": True, "similarities": similarities,
+                "ids": list(dict.fromkeys(near + store_.lexical(query, store_.items())))}
+    monkeypatch.setattr(episode_recall.tree_recall, "search", semantic)
+    return {"root": tmp_path, "pulse": pulse, "ibl": ibl, "similarities": similarities, "db": db,
+            "store": store, "old": old}
+
+
+QUESTION = "이사 가야 해서 오송에서 주인세대 전세를 다시 찾아줘"
+
+
+def test_recent_inquiry_joins_automatic_recall_with_its_followup(inquiry):
+    found = episode_recall.search(inquiry["root"], QUESTION, limit=3, history=[], agent="agent_001")
+    assert found["recent"]["action"] == "inserted" and found["recent"]["replaced"] == 403
+    assert [it["episode_id"] for it in found["items"]] == [401, 402, 300]
+    (item,) = [it for it in found["items"] if it.get("recent")]
+    assert item["episode_id"] == 300 and item["followups"] == [301]   # #302 는 보고서를 쓰지 않았다 — 거기서 멈춘다
+    # 직접 검색·에이전트 열쇠 없는 호출은 그대로다.
+    assert "recent" not in episode_recall.search(inquiry["root"], QUESTION, limit=3)
+    assert "recent" not in episode_recall.search(inquiry["root"], QUESTION, limit=3, history=[])
+    # 다른 에이전트의 대화는 후보가 아니다.
+    other = episode_recall.search(inquiry["root"], QUESTION, limit=3, history=[], agent="agent_002")
+    assert other["recent"] == {"pool": 0, "action": "none"}
+
+
+def test_recent_inquiry_needs_a_rare_shared_word_and_some_meaning(inquiry, monkeypatch):
+    inquiry["similarities"]["300"] = 0.54
+    assert episode_recall.search(inquiry["root"], QUESTION, history=[], agent="agent_001")["recent"]["action"] == "none"
+    inquiry["similarities"]["300"] = 0.61
+    # 흔한 낱말끼리만 겹치면 같은 대상이 아니다.
+    common = episode_recall.search(inquiry["root"], "월세 보고서 정리해줘", history=[], agent="agent_001")
+    assert common["recent"]["action"] == "none"
+    # 드문 낱말 하나만 겹쳐도 아니다.
+    single = episode_recall.search(inquiry["root"], "오송 날씨 알려줘", history=[], agent="agent_001")
+    assert single["recent"]["action"] == "none"
+    # 지금 대화에 이미 보인 실행은 다시 싣지 않는다.
+    shown = sessions.HistoryMessage({"role": "user", "content": "x"}, ["300"])
+    seen = episode_recall.search(inquiry["root"], QUESTION, history=[shown], agent="agent_001")
+    assert seen["recent"]["action"] == "none"
+
+
+def test_followup_link_needs_a_successful_parsed_ibl_literal(inquiry):
+    import recent_inquiry
+    pulse = inquiry["pulse"]
+    with sqlite3.connect(pulse) as conn:
+        conn.execute("DELETE FROM trajectory_event")
+    origin = recent_inquiry.recent_turns(sessions.current(), "agent_001")[-1]
+    assert origin["episode_id"] == "300"
+    assert recent_inquiry.followups(sessions.current(), origin, pulse) == []
+    inquiry["ibl"](301, 1, f'[self:warehouse]{{op:"add",paths:["{REPORT}"]}}', ok=False)    # 실패한 호출
+    inquiry["ibl"](301, 3, f'[self:warehouse]{{op:"add",paths:["{REPORT}"]}}', cut=True)    # 잘린 입력 발췌
+    inquiry["ibl"](301, 5, '[self:warehouse]{op:"add",paths:["/x/부동산/outputs/다른 보고서.html"]}')
+    inquiry["ibl"](301, 7, f'$p="오송 보고서.html"\nreturn $p')                               # 같은 파일명만
+    assert recent_inquiry.followups(sessions.current(), origin, pulse) == []
+    inquiry["ibl"](301, 9, f'$p="{REPORT}"\nreturn [self:warehouse]{{op:"add",paths:[$p]}}')
+    assert recent_inquiry.followups(sessions.current(), origin, pulse) == ["301"]
+
+
+def test_recent_inquiry_ignores_rewound_turns_and_other_owners(inquiry, monkeypatch):
+    import recent_inquiry
+    import turn_checkpoints
+    binding = sessions.current()
+    assert [c["episode_id"] for c in recent_inquiry.recent_turns(binding, "agent_001")] == ["302", "301", "300"]
+    other = sessions.Binding(binding.db_path, binding.session_id, "pair:7:8", binding.turn_id)
+    assert recent_inquiry.recent_turns(other, "agent_001") == []
+    with sessions.connection(binding.db_path) as conn:   # 옛 대화를 #300 의 요청 앞으로 되감았다
+        first = conn.execute("SELECT min(id) FROM messages WHERE session_id=?", (inquiry["old"],)).fetchone()[0]
+        conn.execute("INSERT INTO conversation_hidden_messages SELECT session_id,id FROM messages "
+                     "WHERE session_id=? AND id>=?", (inquiry["old"], first))
+    assert recent_inquiry.recent_turns(binding, "agent_001") == []
+
+
+def test_first_repeat_without_older_requests_still_finds_the_recent_inquiry(inquiry):
+    # 같은 대상의 옛 요청이 없을 때(가장 흔한 반복 조사) — 자동 제시가 비어도 최근 조사는 들어간다.
+    with sqlite3.connect(inquiry["pulse"]) as conn:
+        conn.execute("DELETE FROM episode_log WHERE id BETWEEN 401 AND 403")
+    found = episode_recall.search(inquiry["root"], QUESTION, limit=3, history=[], agent="agent_001")
+    (item,) = [it for it in found["items"] if it.get("recent")]
+    assert item["episode_id"] == 300 and item["followups"] == [301]
+
+
+def test_recent_line_keeps_its_budget_and_the_note(inquiry, monkeypatch):
+    class Runner:
+        config = {"id": "agent_001"}
+    monkeypatch.setattr("thread_context.get_current_agent_id", lambda: None)
+    monkeypatch.setattr(associative_recall, "BUDGET", {**associative_recall.BUDGET,
+                                                       "episodes": {"limit": 3, "chars": 300}})
+    block = associative_recall._episodes(associative_recall.RecallRequest(Runner(), QUESTION, []), None)
+    assert "300" in block.ids and "최근 조사" in block.text and "같은 대화 후속 #301" in block.text
+    assert block.meta["recent"]["episode_id"] == 300
+    assert "'최근 조사' 줄은" in block.text

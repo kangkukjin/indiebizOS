@@ -975,14 +975,20 @@ class Supervisor:
             if is_manager:
                 if getattr(self, "_citation_review", False) and (op not in {"evidence", "response"} or self.call_tools >= 2):
                     raise ValueError("출처 재확인은 evidence/response 읽기만 가능합니다. 내용 수정은 실행자에게 넘기세요")
+                # 되돌아보기의 판정 호출은 원문 읽기만 한다. 사람이 주문한 횟수라 턴 전체의 감독 도구 몫에서 빼지 않고
+                # (model_admitted 와 같은 까닭), 한 호출의 상한만 둔다.
+                reading = self.phase == "reflect"
+                if reading and op != "evidence":
+                    raise ValueError("되돌아보기에서는 원문 읽기(op=evidence)만 가능합니다")
                 reserve = 0 if self.finalizing else self.config["final_tool_reserve"]
                 if (self.call_cancelled() or self.call_tools >= self.config["max_tools_per_call"]
-                        or self.tools_used >= self.config["max_tools_total"] - reserve):
-                    raise ValueError("감독 도구 예산 소진. 가능한 근거만으로 UNKNOWN/실행 위임을 판정하세요")
+                        or (not reading and self.tools_used >= self.config["max_tools_total"] - reserve)):
+                    raise ValueError("이번 판정에서 읽을 수 있는 횟수를 다 썼습니다. 읽은 것으로 판정을 마치세요" if reading
+                                     else "감독 도구 예산 소진. 가능한 근거만으로 UNKNOWN/실행 위임을 판정하세요")
                 if self.phase not in {"final", "receipt"} and op in {"execute", "evidence"} and not self.model_admitted(self.phase):
                     raise ValueError("이번 단계의 추가 탐색 배분을 소진했습니다. 현재 근거로 판정을 마치고 미해결은 실행자에게 위임하세요")
                 self.call_tools += 1
-                self.tools_used += 1
+                self.tools_used += 0 if reading else 1
             elif op not in {"state", "response", "evidence", "patch", "keep", "calculate"}:
                 raise ValueError("실행자는 자신의 기존 도구를 직접 사용하세요")
             offset, limit = int(payload.get("offset", 0)), int(payload.get("limit", 12000))

@@ -73,6 +73,94 @@ def test_candidate_detection(text):
     assert cg.CANDIDATE.search(text)
 
 
+@pytest.mark.parametrize("text", [
+    "이것을 \"진행 중인 다른 작업\"으로 잘못 보고 활성화를 멈췄습니다.",
+    "**기억을 검색하는 시점을 사용자의 질문이 들어오는 순간에 한정하지 않는 것입니다.**",
+    "별도 '읽기' 사건이 남지 않아 셀 수 없었습니다.",
+    "한동안 사용자가 말하지 않으면 같은 대화창에서 다시 기다립니다.",
+    "실사용 턴의 1/3이 쓰고, 닫은 길과 가지 않은 길도 실제로 적힙니다.",
+    "제시→사용 계측도 Codex에 있어서 고유하지 않습니다.",
+    "각자의 AI가 공동의 문제에 필요한 정보만 공유하는 방식입니다.",
+    "이 표의 횟수가 없는 칸은 비워 두었습니다.",
+])
+def test_candidate_starts_at_a_word_and_binds_to_its_own_predicate(text):
+    # 2026-12-16 운영 감사: 낱말 속 어구('잘못'·'사용자'·'실사용'·'공동의')와 멀리 떨어진 '지 않'이
+    # 후보가 돼 설계 제안·자료 부재 설명이 능력 부정으로 판정되고 답이 바뀌었다(7472·7568·7617).
+    assert not cg.candidate_matches(text)
+
+
+@pytest.mark.parametrize("text", [
+    "회원대화앱은 현재 `self:script` 자체를 지원하지 않습니다.",
+    "다만 저장된 토큰은 Gmail 권한뿐이라 유튜브 업로드 권한이 없습니다.",
+    "운송사업이나 별도의 결제 기능이 없어 지방정부의 예산 편성이나 법률 개정을 전제로 하지 않습니다.",
+    "이 도구는 실행이 안 됩니다.", "현재 이미지 기능 사용 불가입니다.", "PDF는 읽지 못합니다.",
+    "이 파일에 접근하지 않으면 알 수 없습니다.",
+])
+def test_bound_denials_stay_candidates(text):
+    assert cg.candidate_matches(text)
+
+
+@pytest.mark.parametrize("text", [
+    "이 형식은 지원하고 있지 않습니다.", "이 환경에서는 실행이 현재 불가능합니다.",
+    "이 계정으로는 사용이 제한되어 불가능합니다.", "실행은 현재 환경에서 되지 않습니다.",
+    "접근 자체가 되지 않습니다.", "그래서 맥12에서는 데스크탑 창 실행과 `vite build`가 불가능합니다.",
+    "저에게는 검색기능이 없습니다.", "쓰기권한이 없습니다.", "파일을 열수없습니다.",
+    "이미지는 볼수 없습니다.", "저는 그 파일을 읽지못합니다.",
+])
+def test_spaced_out_and_run_together_denials_are_candidates(text):
+    # 낱말 경계 수리가 놓치던 모양: 서술어 사이에 낀 말, 붙여 쓴 '수없'·'지못'·합성어.
+    assert cg.candidate_matches(text)
+
+
+@pytest.mark.parametrize("text", [
+    "위기가 오고 나서 마지못해 현실을 받아들이는 패턴입니다.", "그래서 아직 점수는 없습니다.",
+    "이번 계산에는 실수가 없도록 두 번 셌습니다.", "다만 자재별 포함·제외를 한눈에 보는 표는 없습니다.",
+    "판단 어휘 사용률 자체를 목표로 삼아서는 안 됩니다.", "따라서 0.9를 그렇게 사용해서는 안 됩니다.",
+    "실행은 확인 없이 하면 안 됩니다.", "실행 코드를 등록하지 않는다.",
+    "라이브러리 관리자는 지원이 보장되지 않는다고 밝히고 있습니다.",
+])
+def test_widened_candidates_keep_the_word_and_predicate_boundary(text):
+    assert not cg.candidate_matches(text)
+
+
+def test_resume_keeps_the_flagged_sentence_when_the_executor_rechecks(monkeypatch):
+    # 7631: 시제품 범위 설명을 판정 모델이 능력 부정으로 오판 — 원문 문장이 '확정하지 못했다'로 바뀌고
+    # 보충은 반대로 말했다. 이제 앞 본문은 그대로 두고 실행자의 확인을 붙인다.
+    claim_text = "운송사업이나 별도의 결제 기능이 없어 지방정부의 예산 편성이나 법률 개정을 전제로 하지 않습니다."
+    original = "## 4. 운영\n\n주민 두 명이 운영합니다. " + claim_text + "\n\n## 5. 검증"
+    install_judge(monkeypatch, [[{**claim(claim_text), "target": "운송사업 및 결제 기능"}]])
+    install_lookup(monkeypatch)
+    seen = []
+
+    def execute(**kwargs):
+        seen.append(kwargs["message_content"])
+        yield {"type": "final", "content": "시제품 코드를 확인했고 앞 4절 설명은 그대로 유지됩니다."}
+
+    runner = NS(ai=NS(process_message_stream=execute))
+    _, result = drain(cg.adopt_response(cg.CapabilityGuard(limits=dict(cg.DEFAULTS)), runner,
+                                        "오송 문제를 풀 시제품", original, [], [], collect=lambda e: None))
+    assert result.startswith(original) and "가능 여부를 확정하지 못했습니다" not in result
+    assert result.endswith("앞 4절 설명은 그대로 유지됩니다.")
+    assert "이 판정은 틀릴 수 있습니다" in seen[0] and "확인된 근거가 없었습니다" not in seen[0]
+
+
+def test_without_recheck_the_judged_sentence_is_marked_not_rewritten(monkeypatch):
+    # 재개할 수단이 없으면 아무도 문장을 다시 확인하지 않는다. 판정 모델이 맞는 문장(7631의 범위
+    # 설명)을 잘못 짚어도 본문은 글자 그대로 남고, 판정은 미확인 표시로만 붙는다.
+    claim_text = "운송사업이나 별도의 결제 기능이 없어 지방정부의 예산 편성이나 법률 개정을 전제로 하지 않습니다."
+    original = "## 4. 운영\n\n주민 두 명이 운영합니다. " + claim_text + "\n\n## 5. 검증"
+    inputs = install_judge(monkeypatch, [[{**claim(claim_text), "target": "운송사업 및 결제 기능"}]])
+    install_lookup(monkeypatch, routes=False)
+    guard = cg.CapabilityGuard(limits=dict(cg.DEFAULTS))
+    _, result = drain(guard.adopt(NS(ai=NS()), "오송 문제를 풀 시제품", original, [],
+                                  resume=lambda *a: pytest.fail("재개할 수단이 없다")))
+    assert result.startswith(original) and result.count(claim_text) == 2
+    assert result.endswith("- 운송사업 및 결제 기능: 「" + claim_text + "」")
+    assert "확정하지 못했습니다" not in result and "틀렸다는 뜻이 아니라" in result
+    assert (len(inputs), guard.lookups, guard.resumes) == (1, 1, 0)
+    assert drain(guard.adopt(NS(), "오송 문제를 풀 시제품", result, []))[1] == result
+
+
 @pytest.mark.parametrize("scope", [None, "external", "meta", "uncertain", "invalid"])
 def test_external_or_unconfirmed_scope_cannot_rewrite_answer(monkeypatch, scope):
     # #5122의 실제 오판. 틀린 사실 판정만으로 실행자 재개를 허용하지 않는다.
@@ -99,7 +187,8 @@ def test_scope_filters_only_external_claim_in_mixed_answer(monkeypatch):
     lookups = install_lookup(monkeypatch, routes=False)
     guard = cg.CapabilityGuard(limits=dict(cg.DEFAULTS))
     result = drain(guard.adopt(NS(ai=NS()), "기사를 설명하고 이미지를 읽어줘", response, []))[1]
-    assert external in result and EYES not in result
+    # 표시가 붙는 것은 자기 수단 부정뿐이다. 외부 설명은 표시에도 오르지 않는다.
+    assert result.startswith(response) and result.count(EYES) == 2 and result.count(external) == 1
     assert len(lookups) == 1
 
 
@@ -224,9 +313,9 @@ def test_resume_preserves_report_around_corrected_claim(monkeypatch, supplement)
         return supplement
 
     _, result = drain(guard.adopt(NS(ai=NS()), "분석해줘", original, calls, resume=resume))
-    assert result.startswith(report) and sources in result
+    # 앞 본문은 글자 그대로 남는다 — 지적된 문장을 다시 확인한 것은 실행자의 보충이다.
+    assert result.startswith(original) and sources in result
     assert result.endswith(supplement) and result.count("**보충·정정**") == 1
-    assert EYES not in result
     # 보존 본문 때문에 재판정 입력·호출을 늘리지 않고, 다시 채택해도 중복하지 않는다.
     assert len(inputs) == (2 if supplement == LIMITED else 1)
     assert drain(guard.adopt(NS(), "분석해줘", result, calls))[1] == result
@@ -255,7 +344,7 @@ def test_resume_keeps_nonempty_final_before_empty_tail(monkeypatch, tail):
 @pytest.mark.parametrize("outcome", [None, "", "   ", "same", "error"])
 def test_empty_or_failed_resume_keeps_report_without_duplicate(monkeypatch, outcome):
     original = "완료한 분석과 출처입니다.\n" + EYES
-    install_judge(monkeypatch, [[claim(EYES)], [claim(EYES)]])
+    inputs = install_judge(monkeypatch, [[claim(EYES)], [claim(EYES)]])
     install_lookup(monkeypatch)
 
     def resume(*args):
@@ -266,9 +355,11 @@ def test_empty_or_failed_resume_keeps_report_without_duplicate(monkeypatch, outc
 
     _, result = drain(cg.CapabilityGuard(limits=dict(cg.DEFAULTS)).adopt(
         NS(ai=NS()), "분석", original, [], resume=resume))
-    assert result.startswith("완료한 분석과 출처입니다.")
-    assert result.count("완료한 분석과 출처입니다.") == 1
-    assert "보충·정정" not in result and EYES not in result
+    # 아무도 다시 확인하지 않았다 — 지적된 문장을 고쳐 쓰지 않고 미확인 표시만 붙인다.
+    assert result.startswith(original) and result.count("완료한 분석과 출처입니다.") == 1
+    assert result.count("**보충·정정**") == 1 and "확인되지 않았다는 표시" in result
+    assert "확정하지 못했습니다" not in result
+    assert len(inputs) == 1     # 같은 원문을 다시 판정하지 않는다
 
 
 def test_second_unsupported_response_ends_without_third_model_call(monkeypatch):
@@ -281,8 +372,8 @@ def test_second_unsupported_response_ends_without_third_model_call(monkeypatch):
         return "완료한 부분은 보존합니다.\n" + EYES
 
     _, result = drain(guard.adopt(NS(ai=NS()), "질문", EYES, [], resume=resume))
-    assert EYES not in result and result.startswith("완료한 부분은 보존합니다.")
-    assert "확정하지 못했습니다" in result
+    assert result.startswith("완료한 부분은 보존합니다.\n" + EYES)
+    assert "확인되지 않았다는 표시" in result and "확정하지 못했습니다" not in result
     assert (guard.judgments, guard.lookups, guard.resumes) == (2, 1, 1)
     assert drain(guard.adopt(NS(), "질문", result, []))[1] == result
     assert guard.judgments == 2
@@ -300,8 +391,8 @@ def test_lookup_failure_does_not_prove_inability(monkeypatch):
     monkeypatch.setattr(cg, "body_snapshot", lambda *a: (_ for _ in ()).throw(OSError()))
     guard = cg.CapabilityGuard(limits=dict(cg.DEFAULTS))
     result = drain(guard.adopt(NS(ai=NS()), "질문", EYES, []))[1]
-    assert EYES not in result and "확정하지 못했습니다" in result
-    assert guard.evidence[0]["is_error"] and guard.resumes == 0
+    assert result.startswith(EYES) and "확인되지 않았다는 표시" in result
+    assert guard.evidence[0]["is_error"] and guard.resumes == 0 and guard.judgments == 1
 
 
 def test_cancelled_turn_never_calls_model():
@@ -426,8 +517,8 @@ def test_candidate_selection_does_not_replace_adjacent_normal_sentence():
                                           'scope': 'executor_means'}]}),
                     response, [], data['candidates'])
     assert rows[0]['quote'] == '**이미지를 볼 수 없습니다.**'
-    result = cg.replace_unknown(response, rows)
-    assert result.startswith('첫 작업은 완료했습니다.') and result.endswith('다음 작업은 보존합니다.')
+    note = cg.unverified_note([{**rows[0], 'target': '이미지 열람'}] * 2)
+    assert note.count('「**이미지를 볼 수 없습니다.**」') == 1 and '첫 작업' not in note
 
 
 def test_bounded_read_times_out_and_releases_capacity_after_completion():
@@ -505,8 +596,8 @@ def test_pipeline_adopts_one_final_and_saves_same_body(supervisor, monkeypatch, 
     finals = [e["content"] for e in events if e["type"] == "final"]
     assert len(finals) == 1 and finals == saved
     if route != "legacy":
-        assert EYES not in finals[0]
-        assert finals[0].startswith("기존 분석과 출처는 유지됩니다.")
+        assert finals[0].startswith(original)     # 앞 본문은 그대로, 정정은 실행자의 보충이 밝힌다
+        assert finals[0].count("**보충·정정**") == 1
         assert finals[0].endswith(corrected)
         assert sum("current_capabilities" in r["message_content"] for r in requests) == 1
         meta = next(e for e in events if e["type"] == "_turn_meta")
@@ -616,7 +707,7 @@ def test_websocket_saves_and_sends_the_adopted_body(monkeypatch):
         monkeypatch.setattr(streams, "executor", pool)
         asyncio.run(streams.handle_system_ai_chat_stream("fixture", {"message": "이미지 설명"}))
     adopted = next(m["content"] for m in sent if m["type"] == "response")
-    assert EYES not in adopted and "확정하지 못했습니다" in adopted
+    assert adopted.startswith(EYES) and "확인되지 않았다는 표시" in adopted
     assert ("assistant", adopted) in saved
     assert sent[-1]["type"] == "end"
 

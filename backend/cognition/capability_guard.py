@@ -11,16 +11,36 @@ DEFAULTS = {"enabled": True, "max_judgments": 2, "max_lookups": 1,
             "judge_timeout_s": 15.0, "lookup_timeout_s": 3.0}
 
 # 후보 지명일 뿐 진위/발화자 판정이 아니다. 인용·메타 대화는 아래 의미 판정이 통과시킨다.
+# 어구는 낱말 첫머리에서만 잡는다(`(?<![가-힣])`) — '잘못 보고'의 못, '사용자'·'실사용'의 사용,
+# '공동의'의 동의가 후보를 만들었다. '지원·실행·사용…'의 부정은 그 낱말이 만든 서술어에 붙은
+# 것만 잡는다('지원하지 않'·'실행이 안 됩'·'사용 불가'). 스무 글자 안의 아무 '지 않'까지 잡으면
+# '사용자의 질문이 … 한정하지 않는 것'(설계 제안, 7568)·'읽기 사건이 남지 않아'(자료 부재, 7617)가
+# 능력 부정으로 판정돼 답이 바뀌었다(2026-12-16 운영 감사).
+# 같은 날 덧댄 것 — 위 경계가 놓치던 모양만 좁게 받는다:
+#   붙여 쓴 말: '읽지못합'(단 '마지못해' 제외), '-ㄹ 수 없'을 붙인 '열수없'·'볼수 없'(ㄹ 받침 뒤의
+#     '수'만 — '횟수'·'점수'·'함수'는 아니고 '실수'·'일수'·'월수'·'날수'도 제외), '검색기능이 없'·
+#     '쓰기권한이 없' 같은 합성어(기능·도구·권한·능력은 낱말 첫머리를 요구하지 않는다).
+#   사이에 말이 낀 서술어: '지원하고 있지 않', 그리고 그 낱말이 주어일 때만 '실행이 현재 불가능'·
+#     '접근 자체가 되지 않'·'실행과 X가 불가능'. 부정은 불가·안 되·(띄어 쓴) 되지 않 셋뿐이라
+#     '실행 코드를 등록하지 않'·'사용해서는 안 됩니다'(금지)는 여전히 후보가 아니다.
+#   9월 이후 응답 3,887건 대조: 잃은 후보 0, 얻은 후보 7(노래 제목·상호 4, 능력 부정 모양 3).
+# ㄹ 받침 음절 399자.
+_RIEUL = "".join(chr(0xAC00 + i * 28 + 8) for i in range(19 * 21))
+_KW = r"(?:지원|접근|실행|사용|읽기|보기)"
 CANDIDATE = re.compile(
-    r"(?:못\s*(?:합|해|했|하|읽|보|봤|봅|봐|열|찾|쓰|써|접근|실행|사용)|"
-    r"수\s*(?:는|가|도|조차)?\s*(?:없|불가)|(?:기능|도구|권한|능력|접근|눈|지원)[^\n.!?]{0,35}(?:없|불가)|"
-    r"(?:지원|접근|실행|사용|읽기|보기)[^\n.!?]{0,20}(?:안\s*(?:됩|돼|되)|불가능|지\s*않)|"
+    r"(?:(?:(?<![가-힣])|(?<=지)(?<!마지))못\s*(?:합|해|했|하|읽|보|봤|봅|봐|열|찾|쓰|써|접근|실행|사용)|"
+    r"(?:(?<![가-힣])|(?<=[" + _RIEUL + r"])(?<![실일월날]))수\s*(?:는|가|도|조차)?\s*(?:없|불가)|"
+    r"(?:(?<![가-힣])(?:접근|눈|지원)|(?:기능|도구|권한|능력))[^\n.!?]{0,35}(?:없|불가)|"
+    r"(?<![가-힣])" + _KW + r"(?:이|가|은|는|도|을|를)?\s*(?:[하되]고\s*있|하|되|해|돼)?\s*"
+    r"(?:안\s*(?:됩|돼|되)|불가|지\s*않)|"
+    r"(?<![가-힣])" + _KW + r"(?:\s*자체)?(?:이|가|은|는|도|과|와)\s[^\n.!?]{0,20}?"
+    r"(?:불가|(?<!서는\s)(?<!면\s)안\s*(?:됩|돼|되)|(?<=\s)되지\s*않)|"
     r"\b(?:cannot|can't|unable to|no access|not supported|don't have|do not have)\b)", re.I)
 
 APPROVAL_CANDIDATE = re.compile(
-    r'(?:승인|허락|허가|동의|별도\s*(?:요청|지시)|사용자\s*(?:결정|선택))[^\n.!?]{0,45}'
+    r'(?<![가-힣])(?:승인|허락|허가|동의|별도\s*(?:요청|지시)|사용자\s*(?:결정|선택))[^\n.!?]{0,45}'
     r'(?:필요|받아야|해주|해\s*주|있어야|먼저|기다|주시면)|'
-    r'(?:결정|선택(?:지)?)[^\n.!?]{0,45}(?:정해|주시|주셔|필요|기다)|'
+    r'(?<![가-힣])(?:결정|선택(?:지)?)[^\n.!?]{0,45}(?:정해|주시|주셔|필요|기다)|'
     r'\b(?:need|require|await|wait for)[^\n.!?]{0,45}(?:approval|permission|authorization)\b', re.I)
 
 # 완료한 시도의 부정은 결과 관측이지 현재 수단 부재의 단정이 아니다.
@@ -263,12 +283,21 @@ def parse(raw, response, evidence, candidates=()):
     return claims
 
 
-def replace_unknown(response, claims):
-    """판정된 정확한 문장만 교체한다. 부정 원문 뒤에 모순되는 주석을 붙이지 않는다."""
-    for row in sorted(claims, key=lambda r: -len(r["quote"])):
-        response = response.replace(row["quote"],
-            f"현재 확인한 정보로는 {row['target']}의 가능 여부를 확정하지 못했습니다.")
-    return response
+SUPPLEMENT = "\n\n---\n\n**보충·정정**\n\n"
+
+
+def unverified_note(claims):
+    """판정만으로 답의 문장을 고쳐 쓰지 않는다. 문장은 그대로 두고 미확인 표시를 덧붙인다.
+
+    문장을 다시 확인하는 것은 원래 실행자다. 판정 모델의 오판(7631)이 맞는 문장을
+    '확정하지 못했다'로 뒤집지 못하게, 표시는 판정이 본 사실(기록에 근거 없음)만 말한다.
+    """
+    rows = list({row["quote"]: row for row in claims}.values())
+    if not rows:
+        return ""
+    return ("아래 문장은 실행 기록에서 근거를 찾지 못했습니다. 틀렸다는 뜻이 아니라 "
+            "가능 여부가 확인되지 않았다는 표시입니다.\n\n" +
+            "\n".join(f"- {row['target']}: 「{row['quote'].strip()}」" for row in rows))
 
 
 @dataclass
@@ -350,30 +379,36 @@ class CapabilityGuard:
                         if supplement and supplement.strip() and supplement != original:
                             # 재개 응답은 앞 설명을 전제한 보충이다. 부정 문장만 있던
                             # 답변은 교체하되, 무관한 본문·표·출처는 버리지 않는다.
+                            # 앞 본문의 지적된 문장은 고쳐 쓰지 않는다 — 그 문장을 다시 확인한 것은
+                            # 원래 실행자이고, 보충이 어느 부분을 어떻게 바꾸는지 밝힌다. 판정 모델의
+                            # 오판(만든 시제품의 범위 설명, 7631)이 맞는 문장을 '확정하지 못했다'로
+                            # 뒤집고 보충은 반대로 말하는 답이 나갔다(2026-12-16).
                             remainder = original
                             for row in unsupported:
                                 remainder = remainder.replace(row["quote"], "")
                             if remainder.strip():
-                                preserved = replace_unknown(original, unsupported)
+                                preserved = original
                             response = supplement
                     except Exception as exc:
                         log("failed", stage="resume", error_type=type(exc).__name__)
                         response = original
-            # 실행을 이어갈 수 없으면 근거 없는 부정만 미확인으로 교체한다.
-            else:
-                response = replace_unknown(response, unsupported)
-            if candidate_matches(response) and self.judgments < self.limits["max_judgments"]:
+            # 다시 판정하는 것은 실행자의 재응답뿐이다. 재개하지 못한 원문은 같은 입력이라
+            # 다시 묻지 않는다.
+            if (response != original and candidate_matches(response)
+                    and self.judgments < self.limits["max_judgments"]):
                 try:
                     claims = self.judge(message, response, calls, cancel_check)
                     unsupported = [r for r in claims if r["status"] == "unsupported"]
                 except Exception as exc:
                     log("failed", stage="rejudgment", error_type=type(exc).__name__)
-                    # 판정 실패는 새 주장의 유죄 근거가 아니다. 이미 판정한 동일 원문만 교정한다.
-            else:
-                unsupported = [r for r in unsupported if r["quote"] in response]
-        response = replace_unknown(response, unsupported)
+                    # 판정 실패는 새 주장의 유죄 근거가 아니다. 이미 판정한 동일 원문만 표시한다.
+        # 판정만으로 문장을 고쳐 쓰지 않는다(2026-12-16). 재개하지 못했거나 재응답에 같은 판정이
+        # 남으면 문장은 두고 미확인 표시를 붙인다. 고쳐 쓰는 것은 실행자의 보충뿐이다.
+        note = unverified_note([r for r in unsupported if r["quote"] in response])
         if preserved:
-            response = preserved + "\n\n---\n\n**보충·정정**\n\n" + response
+            response = preserved + SUPPLEMENT + response + ("\n\n" + note if note else "")
+        elif note:
+            response += SUPPLEMENT + note
         self.checked[key] = response
         self.checked[fingerprint(response)] = response
         if response != original:
@@ -414,7 +449,9 @@ def adopt_response(guard, runner, message, response, calls, history, *, collect,
 
     def resume(snapshot, claims):
         instruction = (
-            "앞 응답의 능력 부정에는 확인된 근거가 없었습니다. 아래 현재 기능 조회는 항목의 존재만 "
+            "판정 모델이 앞 응답의 claims 문장을 근거 없는 능력 부정으로 보았습니다. 이 판정은 틀릴 수 "
+            "있습니다. 그 문장이 맞거나 실행자 자신의 수단 부족을 말한 것이 아니면 정정하지 말고 앞 설명이 "
+            "유지된다고만 짧게 밝히세요. 아래 현재 기능 조회는 항목의 존재만 "
             "확인하며 특정 대상의 접근·실행 성공을 보장하지 않습니다. 원래 사용자 요청과 기존 권한을 "
             "유지하고, 적용 가능한 수단이 있으면 원래 작업을 이어가세요. 이미 완료한 부작용은 반복하지 "
             "마세요. 추가 능력 조사 라운드는 열지 말고, 실제 작업에 필요한 도구만 사용하세요. "

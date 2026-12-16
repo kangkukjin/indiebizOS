@@ -109,7 +109,9 @@ def test_depth_comes_only_from_route_default_and_user_order():
     assert de.depth_of({"task_framing": "x", "deep_execution": 0}, cfg) == 0  # 하지 말라는 주문
     assert de.depth_of({"task_framing": "x", "deep_execution": None}, cfg) == 1
     assert de.depth_of({"task_framing": "x", "deep_execution": True}, cfg) == 1  # 참/거짓은 주문이 아니다
-    assert de.depth_of({"task_framing": "x", "deep_research": True}, cfg) == 0   # 심층연구는 그대로
+    # 심층연구도 말이 없으면 1단계다(2026-12-16 — 그 전에는 0이어서 어려운 문제 다섯 건이 되돌아보기 없이 돌았다)
+    assert de.depth_of({"task_framing": "x", "deep_research": True}, cfg) == 1
+    assert de.depth_of({"task_framing": "x", "deep_research": True, "deep_execution": 0}, cfg) == 0  # 하지 말라는 주문은 그대로
     assert de.depth_of({"task_framing": "x", "deep_research": True, "deep_execution": 2}, cfg) == 2
     assert de.depth_of({"task_framing": "x", "needs_clarification": True}, cfg) == 0
     assert de.depth_of({}, cfg) == 0                                          # 의식 규정이 없으면(EXECUTE) 없다
@@ -138,8 +140,24 @@ def test_executor_is_told_the_first_step_and_how_to_come_back():
     assert "준비만 마친 때는 아직 돌아갈 때가 아니다" in block and "알아 오기로 한 것을 얻은 때" in block
     assert "첫 표본" not in block
     assert "마지막 답에도 다음 지점이 적혀 있으면" in block and "한 번 더 돌아가" in block   # 닫는 점검(2026-12-06)
-    assert de.execution_block({"task_framing": "x", "deep_research": True}) == ""
+    research = de.execution_block({"task_framing": "x", "deep_research": True, "first_step": "후보를 넓게 본다"})
+    assert "심층실행 1단계" in research and "후보를 넓게 본다" in research and 'kind="checkpoint"' in research
     assert de.execution_block({}) == ""
+
+
+def test_deep_research_turn_gets_its_look_back(tmp_path, monkeypatch, scope):
+    """에피소드 7624: 심층연구 턴의 실행자가 스스로 돌아왔는데 "이 턴에는 되돌아보기가 없다"를 받았다(2026-12-16)."""
+    runner, controller = make(tmp_path, monkeypatch, scope,
+                              framing={"task_framing": "새 지식을 낼 연구 주제를 찾는다", "deep_research": True,
+                                       "first_step": "성격이 다른 세 질문을 살핀다"})
+    seen = script(monkeypatch, {"reflect": ["1. 아직 없음\n2. 없음\n3. 세 후보 밖의 분야 / 지금 후보 다듬기", SWITCH]})
+    work(controller, 1, 1)
+    told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "세 후보 가운데 하나에서 작은 반례를 얻었다",
+                                          "progress": "그 후보의 문헌을 더 본다",
+                                          "chart": {"subject": "셋째 후보", "judgment": "계산이 바로 돼 먼저 택함"}}))
+    assert [phase for phase, _ in seen] == ["reflect", "reflect"]
+    assert "성격이 다른 세 질문을 살핀다" in seen[0][1] and "서로 다른 길" in seen[0][1]
+    assert told["checkpoint"] is True and told["round"] == "1/1" and told["verdict"] == "SWITCH"
 
 
 def test_executor_comes_back_and_gets_direction_before_continuing(tmp_path, monkeypatch, scope):
@@ -887,3 +905,134 @@ def test_ending_lines_name_calls_that_acted_on_the_outside():
               "terminal": True}
     assert "도구 호출 44회(그 가운데 바깥을 본 호출 2회·바깥에 작용한 호출 2회, 13분 2초) 뒤에 닫는 점검으로" in de._footer(fields)
     assert "도구 호출 44회(그 가운데 바깥을 본 호출 2회, 13분 2초) 뒤에 닫는 점검으로" in de._footer({**fields, "closing_acted": 0})
+
+
+# ── 되돌아보기가 기록을 읽는다 (2026-12-16, docs/REFLECTION_READS_THE_RECORD_DESIGN_2026_12_16.md) ──────────
+
+def test_rethink_gets_the_framing_as_a_reading_with_its_sources(tmp_path, monkeypatch, scope):
+    """규정을 주어진 문제가 아니라 착수 때의 읽기로 놓고, 앞 대화에서 온 것을 따로 보인다."""
+    runner, controller = make(tmp_path, monkeypatch, scope, framing={
+        "task_framing": "문제", "first_step": "먼저 현황을 본다", "criteria": [{"text": "기준 하나"}],
+        "history_summary": "사용자는 일본에서 10년 살았다고 밝혔다."})
+    seen = script(monkeypatch, {"reflect": ["길", KEEP]})
+    work(controller, 1, 2)
+    controller.reframe({"kind": "checkpoint", "evidence": "알게 된 것", "unchanged_reason": "예정한 확인을 이어간다"})
+    first = seen[0][1]
+    assert "[문제 규정]" not in first
+    order = [first.index(mark) for mark in ("[사용자 요청 원문]", "[앞 대화에서 가져온 것 — 착수 때 요약함]",
+                                           "[착수 때 이 요청을 이렇게 읽었다 — 규정]", "[착수 때 정한 완료 기준]")]
+    assert order == sorted(order)
+    assert "일본에서 10년" in first.split("[앞 대화에서 가져온 것")[1].split("[착수 때 이 요청을")[0]
+    assert "\n0. 요청 원문에는 없는데" in first and "누가 더했는지" in first
+
+
+def test_rethink_says_so_when_nothing_came_from_earlier_talk(tmp_path, monkeypatch, scope):
+    runner, controller = make(tmp_path, monkeypatch, scope)
+    seen = script(monkeypatch, {"reflect": ["길", KEEP]})
+    work(controller, 1, 2)
+    controller.reframe({"kind": "checkpoint", "evidence": "알게 된 것", "unchanged_reason": "예정한 확인을 이어간다"})
+    assert "(없음)" in seen[0][1].split("[앞 대화에서 가져온 것")[1].split("[착수 때 이 요청을")[0]
+
+
+def reads_of(monkeypatch, replies):
+    """script 와 같되, 호출마다 원문을 읽을 수 있는 호출이었는지도 적는다."""
+    seen = []
+
+    def fake(controller, prompt, **kw):
+        seen.append((bool(kw.get("reads")), kw.get("planning_prompt"), prompt))
+        return replies.pop(0) if replies else ""
+    monkeypatch.setattr("supervisor_runtime.invoke", fake)
+    return seen
+
+
+def test_only_the_judgment_call_can_read_and_each_line_names_its_record(tmp_path, monkeypatch, scope):
+    runner, controller = make(tmp_path, monkeypatch, scope)
+    seen = reads_of(monkeypatch, ["길", KEEP])
+    work(controller, 1, 3)
+    controller.reframe({"kind": "checkpoint", "evidence": "알게 된 것 한 줄", "unchanged_reason": "예정한 확인을 이어간다"})
+    (first_reads, first_system, _), (second_reads, second_system, second) = seen
+    assert first_reads is False and "도구를 쓰지 않고" in first_system          # 다시 생각하기는 그대로 도구가 없다
+    assert second_reads is True and 'op="evidence"' in second_system
+    assert "\n0. [다시 생각한 것]이 닫았거나" in second and "닫는 길 없음" in second
+    block = second.split("[메모와 원문]")[1].split("[지금까지 한 일")[0]
+    rows = controller.store.tool_index(limit=400)
+    total = sum(row["result"]["chars"] for row in rows)
+    memo = block.split("메모:\n")[1].strip()
+    assert memo.startswith("알게 된 것 한 줄")
+    assert f"실행자가 적어 온 메모는 {len(memo):,}자" in block and f"원문은 {total:,}자다" in block
+    listed = second.split("[지금까지 한 일")[1].split("[실행자가 다음에 하려는 것]")[0]
+    for index, row in enumerate(rows, 1):
+        line = next(text for text in listed.splitlines() if text.startswith(f"[{index}] "))
+        assert f"→ 원문 {row['result']['chars']}자 {row['result']['id']}" in line   # 판정 호출이 이 ID 로 연다
+        assert controller.store.read_evidence(row["result"]["id"])["text"]
+
+
+def test_span_counts_only_the_record_since_the_last_reflection(tmp_path, monkeypatch, scope):
+    runner, controller = make(tmp_path, monkeypatch, scope,
+                              framing={"task_framing": "문제", "first_step": "본다", "deep_execution": 2})
+    seen = reads_of(monkeypatch, ["길", KEEP, "길", KEEP_LAST])
+    work(controller, 1, 3)
+    controller.reframe({"kind": "checkpoint", "evidence": "첫 구간", "unchanged_reason": "예정한 확인을 이어간다"})
+    work(controller, 4, 2)
+    controller.reframe({"kind": "checkpoint", "evidence": "둘째 구간", "unchanged_reason": "예정한 확인을 이어간다"})
+    rows = controller.store.tool_index(limit=400)
+    later = sum(row["result"]["chars"] for row in rows[3:])
+    assert f"원문은 {later:,}자다" in seen[3][2].split("[메모와 원문]")[1].split("[지금까지 한 일")[0]
+
+
+def test_long_input_shows_its_end_and_where_the_whole_is(tmp_path, monkeypatch, scope):
+    """이어 붙인 명령에서 정작 한 일은 끝에 있다(e6a00704 의 호출 19 — 앞 110자만 보여 '돌리지 않았다'로 읽혔다)."""
+    runner, controller = make(tmp_path, monkeypatch, scope)
+    seen = reads_of(monkeypatch, ["길", KEEP])
+    execute = wrap(controller._execute)
+    execute("inspect", {"command": "cd projects && python3 - <<'PY'\n" + "print(1)\n" * 60 + "PY\ncd .. && python3 -B finite.py"})
+    execute("inspect", {"n": 2})
+    controller.reframe({"kind": "checkpoint", "evidence": "알게 된 것", "unchanged_reason": "예정한 확인을 이어간다"})
+    listed = seen[1][2].split("[지금까지 한 일")[1].split("[실행자가 다음에 하려는 것]")[0]
+    long_line, short_line = [text for text in listed.splitlines() if text.startswith("[")]
+    row = controller.store.tool_index(limit=400)[0]
+    assert "cd projects" in long_line and "finite.py" in long_line and " … " in long_line
+    assert f"전문 {row['input']['id']})" in long_line
+    assert "finite.py" in controller.store.read_evidence(row["input"]["id"], 0, None)["text"]
+    assert len(long_line) < 420                                       # 전문이 아니라 앞과 끝이다
+    assert " … " not in short_line and "전문" not in short_line        # 짧은 입력은 그대로
+
+
+def test_checked_closure_reaches_the_executor_even_on_keep(tmp_path, monkeypatch, scope):
+    """닫는 길을 원문과 맞춰 본 글은 '계속'이고 갈래·질문이 없어도 실행자에게 간다."""
+    checked = ("0. 길2 — 14번 원문에 체결가 $33 이 있다. 메모의 $25.40 은 표시가다. 이 길은 닫지 않는다.\n"
+               "1. 같은 길이다\n2. 없음\n3. 없음\nNEXT: 초안이 나오면 돌아온다\nVERDICT: KEEP — 그대로 간다")
+    none = "### 0. 닫은 길의 근거\n닫는 길 없음\n\n### 1. 현재 길\n같은 길이다\n" + KEEP.split("\n", 1)[1]
+    assert de._closures_checked(checked) and not de._closures_checked(none) and not de._closures_checked(KEEP)
+    runner, controller = make(tmp_path, monkeypatch, scope,
+                              framing={"task_framing": "문제", "first_step": "본다", "deep_execution": 2})
+    script(monkeypatch, {"reflect": ["길", checked]})
+    work(controller, 1, 2)
+    reply = controller.reframe({"kind": "checkpoint", "evidence": "알게 된 것", "unchanged_reason": "예정한 확인을 이어간다"})
+    assert "체결가 $33" in json.dumps(reply, ensure_ascii=False)
+
+
+def test_reflection_reads_only_and_does_not_spend_the_turn_share(tmp_path, monkeypatch, scope):
+    """판정 호출이 받는 작업은 원문 읽기뿐이고, 사람이 주문한 횟수라 턴 전체의 감독 도구 몫에서 빼지 않는다."""
+    runner, controller = make(tmp_path, monkeypatch, scope)
+    work(controller, 1, 1)
+    key = controller.store.tool_index(limit=400)[0]["result"]["id"]
+
+    def manager(payload):
+        with tc.actor_context(agent_id=controller.supervisor_id):
+            controller.call_deadline = time.monotonic() + 60
+            return json.loads(controller.tool(payload))
+
+    controller.phase, controller.call_tools = "reflect", 0
+    controller.tools_used = controller.config["max_tools_total"]          # 다른 단계가 턴의 몫을 다 썼어도
+    page = manager({"op": "evidence", "id": key})
+    assert page["success"] and page["result"]["id"] == key
+    assert controller.tools_used == controller.config["max_tools_total"] and controller.call_tools == 1
+    for op in ("state", "execute", "response", "patch", "calculate"):
+        refused = manager({"op": op, "name": "inspect", "input": {}})
+        assert not refused["success"] and "원문 읽기" in refused["error"]
+    assert not controller.calls[1:]                                       # 대신 실행한 것이 없다
+    controller.call_tools = controller.config["max_tools_per_call"]
+    assert "읽은 것으로 판정을 마치세요" in manager({"op": "evidence", "id": key})["error"]
+    controller.phase, controller.call_tools = "review", 0                 # 다른 단계의 몫은 그대로 센다
+    assert not manager({"op": "evidence", "id": key})["success"]

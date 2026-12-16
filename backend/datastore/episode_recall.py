@@ -59,6 +59,12 @@ def _ledger(path):
 _WORD = re.compile(r"[^\W_]+(?:[-_.][^\W_]+)*", re.UNICODE)
 
 
+def _request_words(sequence):
+    """어절에서 조사를 뗀 두 글자 이상의 낱말(순서 유지, 중복 없음)."""
+    words = list(dict.fromkeys(strip_particle(w) or w for w in sequence if len(w) >= 2))
+    return [w for w in words if len(w) >= 2]
+
+
 class EpisodeStore(tree_recall.Store):
     def __init__(self, path, rows):
         self.key = "episodes_" + hashlib.sha256(str(path.resolve()).encode()).hexdigest()[:20]
@@ -72,6 +78,9 @@ class EpisodeStore(tree_recall.Store):
         self.phrases = set()
         self.coverage = {}
         self.anchors = {}
+        self.words = set()       # 질의의 낱말(조사 뗀 두 글자 이상)
+        self.frequencies = {}    # 그 낱말이 나온 요청 수
+        self.rare = 0            # 드문 낱말의 빈도 상한
 
     def items(self):
         return self.entries
@@ -84,8 +93,7 @@ class EpisodeStore(tree_recall.Store):
 
     def rank_words(self, query):
         sequence = _WORD.findall(normalized(query))
-        words = list(dict.fromkeys(strip_particle(w) or w for w in sequence if len(w) >= 2))
-        words = [w for w in words if len(w) >= 2]
+        words = _request_words(sequence)
         if not words:
             return
         phrase = compact(query)
@@ -109,6 +117,7 @@ class EpisodeStore(tree_recall.Store):
         weights = {w: math.log1p(len(self.rows) / max(1, n)) for w, n in frequencies.items()}
         information = sum(weights[w] for w in words)
         rare, named = max(2, len(self.rows) // 100), max(2, len(self.rows) // 1000)
+        self.words, self.frequencies, self.rare = set(words), frequencies, rare
         scores = {}
         for key, matched in hits.items():
             tokens = None
@@ -213,7 +222,78 @@ def path_records(root, episode_ids):
     return found
 
 
-def search(root, query, *, limit=5, history=None):
+def _item(row, excerpt):
+    item = {"episode_id": row["id"], "started_at": row["started_at"], "agent": row["agent"],
+            "excerpt": excerpt, "source": "당시 요청",
+            "availability": "상세 열람 가능" if row["detail"] else "요청 요약만 남음"}
+    if row["detail"]:
+        item["trace_args"] = {"op": "trajectory", "view": "trace", "episode_id": row["id"]}
+    return item
+
+
+def _recent_inquiry(root, store, rows, similar, items, visible, current, limit, agent):
+    """같은 대화 소유자·에이전트의 최근 조사 한 건을 자동 제시에 보탠다(없으면 그대로). 보고 dict 를 돌려준다.
+
+    요청문 순위는 최근성을 모른다. 같은 대상을 며칠 전에 조사했는데 옛 요청들이 자리를 차지하면 그 조사와
+    뒤이은 사용자 지적이 빠진다(2026-12-16 에피소드 7623). 후보는 현재 결속과 같은 소유자·에이전트의 최근 완료 턴
+    (recent_inquiry.POOL)으로 좁힌 뒤, 현재 요청과 낱말 둘 이상이 겹치고 그중 하나는 드물며(rank_words 의 rare)
+    요청문 의미 유사도가 CUE_SIMILARITY 이상인 가장 최근 것 하나다. 벡터가 아직 없으면 기다리지 않고 뺀다.
+    기존 후보보다 최근일 때만 마지막 자리를 바꾸고(빈 자리면 보탠다), 이미 있으면 그 줄을 보강한다.
+    """
+    import conversation_sessions as sessions
+    import recent_inquiry
+    report = {"pool": 0, "action": "none"}
+    binding = sessions.current()
+    pool = [c for c in recent_inquiry.recent_turns(binding, agent) if c["episode_id"] in rows]
+    pool.sort(key=lambda c: (rows[c["episode_id"]]["started_at"], int(c["episode_id"])), reverse=True)
+    report["pool"] = len(pool)
+    picked = matched = None
+    for candidate in pool:
+        key = candidate["episode_id"]
+        if rows[key]["id"] == current or key in visible:
+            continue
+        overlap = store.words & set(_request_words(_WORD.findall(normalized(rows[key]["user_message"]))))
+        if len(overlap) < 2 or min(store.frequencies.get(w, 0) for w in overlap) > store.rare:
+            continue
+        if similar.get(key, 0.0) < CUE_SIMILARITY:
+            continue
+        picked, matched = candidate, overlap
+        break
+    if not picked:
+        return report
+    key = picked["episode_id"]
+    report["episode_id"] = int(key)
+    target = next((it for it in items if str(it["episode_id"]) == key), None)
+    if target is None:
+        request = compact(rows[key]["user_message"])
+        if any(compact(rows[str(it["episode_id"])]["user_message"]) == request
+               for it in items if str(it["episode_id"]) in rows):
+            report["action"] = "duplicate"
+            return report
+        if items and rows[key]["started_at"] <= max(it["started_at"] for it in items):
+            report["action"] = "not_newer"
+            return report
+        anchor = min(matched, key=lambda w: (store.frequencies.get(w, 0), -len(w), w))
+        target = _item(rows[key], _excerpt(rows[key]["user_message"], anchor))
+        if len(items) >= limit:
+            report["replaced"] = items[-1]["episode_id"]
+            items[-1] = target
+        else:
+            items.append(target)
+        report["action"] = "inserted"
+    else:
+        report["action"] = "enriched"
+    target["recent"] = True
+    follow = [k for k in recent_inquiry.followups(binding, picked, Path(root) / "data" / "world_pulse.db")
+              if k in rows]
+    if follow:
+        target["followups"] = [int(k) for k in follow]
+        target["followup_excerpt"] = _excerpt(rows[follow[-1]]["user_message"], None, width=48)
+        report["followups"] = target["followups"]
+    return report
+
+
+def search(root, query, *, limit=5, history=None, agent=None):
     if not principal.recall_allowed("associative"):
         return {"success": False, "status": "forbidden", "message": "몸의 실행 이력 열람 권한이 없습니다."}
     if not isinstance(query, str) or not query.strip() or type(limit) is not int or not 1 <= limit <= 100:
@@ -262,14 +342,16 @@ def search(root, query, *, limit=5, history=None):
             if compact(request) in seen or any(excerpt.strip("…") in text for text in visible.get(key, ())):
                 continue
             seen.add(compact(request))
-        item = {"episode_id": row["id"], "started_at": row["started_at"], "agent": row["agent"],
-                "excerpt": excerpt, "source": "당시 요청",
-                "availability": "상세 열람 가능" if row["detail"] else "요청 요약만 남음"}
-        if row["detail"]:
-            item["trace_args"] = {"op": "trajectory", "view": "trace", "episode_id": row["id"]}
-        items.append(item)
+        items.append(_item(row, excerpt))
         if len(items) == limit:
             break
+    recent = None
+    if automatic and agent:
+        try:
+            recent = _recent_inquiry(root, store, rows, found.get("similarities") or {}, items, visible,
+                                     current, limit, agent)
+        except Exception as exc:   # 보완은 기존 제시를 막지 않는다
+            recent = {"action": "error", "error": type(exc).__name__}
     charted = path_records(root, [item["episode_id"] for item in items])
     for item in items:
         if item["episode_id"] in charted:
@@ -279,7 +361,10 @@ def search(root, query, *, limit=5, history=None):
     coverage = "lexical+semantic"
     if status in ("indexing", "partial"):
         coverage = "lexical+partial_semantic" if found.get("semantic_searched") else "lexical"
-    return {"success": True, "items": items, "count": len(items), "status": status, "coverage": coverage}
+    out = {"success": True, "items": items, "count": len(items), "status": status, "coverage": coverage}
+    if recent is not None:
+        out["recent"] = recent
+    return out
 
 
 def opened_candidates(root, reading_episode, candidates):

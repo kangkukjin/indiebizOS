@@ -110,6 +110,7 @@ def _labels(query, title, e, identifiers):
 def _lexical(db, query, exclude):
     words, pairs = terms(query)
     groups = {word: set.union(*terms(word)) for word in words if len(word) >= 2}
+    singles = {word for word in words if len(word) == 1}
     identifiers = set(re.findall(r"(?<![\w-])[A-Za-z0-9_-]{11}(?![\w-])", query))
     for word in groups:
         parts = {part for part in word.split("_") if re.fullmatch(r"(?=.*[a-z])(?=.*[0-9])[a-z0-9]+", part)}
@@ -162,13 +163,16 @@ def _lexical(db, query, exclude):
                 if (len(groups) >= 8 and len(support) < 3 and not named
                         and not any(len(w) >= 3 and w in found for w in support)):
                     continue
-                if len(groups) >= 2 and not support and not (found & words):
+                # '때'·'수' 같은 한 글자 낱말만 겹친 사건은 올리지 않는다. 한 글자뿐인 질의는 그대로 찾는다.
+                if groups and not support and (len(groups) >= 2 or not (found - singles)):
                     continue
             score = (not exact, not identified, not (identified and e.get("basis") == "synthesis"),
                      -len(support), -len(found & words), -len(topical), -len(found & pairs),
                      min(count.get(t, 0) for t in found), node, -row["seq"])
             if node not in ranked or score < ranked[node][0]:
-                ranked[node] = (score, e["key"], sorted(found), exact or identified)
+                # 본문의 배경어만 겹친 판단은 질문의 주제로 보지 않는다. 제목·찾는 말에 닿아야 한다.
+                subject = bool(topical) and len(support) >= min(2, len(groups))
+                ranked[node] = (score, e["key"], sorted(found), exact or identified, subject)
     return sorted(ranked, key=lambda n: ranked[n][0]), ranked, omitted
 
 
@@ -285,8 +289,8 @@ def search(db, query, *, exclude="", limit=4, semantic_rows=(), status="off", re
     lexical, details, omitted = _lexical(db, query, exclude)
     ranks = {}
     for i, node in enumerate(lexical[:RANK_LIMIT], 1):
-        _, key, matched, protected = details[node]
-        ranks[node] = dict(lexical_rank=i, lexical_key=key, matched=matched, protected=protected)
+        _, key, matched, protected, subject = details[node]
+        ranks[node] = dict(lexical_rank=i, lexical_key=key, matched=matched, protected=protected, subject=subject)
     for node, key, revision in semantic_rows:
         if node == exclude:
             continue
@@ -317,7 +321,10 @@ def search(db, query, *, exclude="", limit=4, semantic_rows=(), status="off", re
     partial = status not in ("ok", "off")
     warnings = ["semantic_" + status] if partial else []
     more = False
-    if cards and relations:
+    # 첫 판단이 질문의 주제일 때만 전제를 앞세운다: 정확 일치, 제목·찾는 말에 닿은 글자 일치, 의미 후보.
+    # 약한 글자 일치로 오른 판단은 전제를 끌어오지 않고, 빠른 반환도 하지 않아 의미 후보를 보충받는다.
+    root = ranks[cards[0]["id"]] if cards else {}
+    if relations and (root.get("protected") or root.get("subject") or "semantic_rank" in root):
         try:
             more = _attach(db, cards, limit)
         except sqlite3.Error:

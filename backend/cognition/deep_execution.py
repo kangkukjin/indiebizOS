@@ -24,6 +24,11 @@
   확인했다. 14번 불려 입력 211만 토큰을 쓰고 보완 요구는 1번이었으며, 하는 일은 평가와 겹쳤다.
   평가는 목표와 최종 결과만 받는다.)
 
+- 심층연구 턴도 말이 없으면 1단계다. (2026-11-15~12-16 에는 심층연구를 "지금의 방식 그대로" 두어 주문이 없으면
+  0단계였다. 12-16 의 어려운 문제 다섯 건(에피소드 7624·7627·7628·7630·7631)이 모두 심층연구로 규정돼 되돌아보기
+  없이 돌았다. 의식이 계획에 예로 든 후보·분야가 그대로 실행자의 첫 조회와 최종 답이 됐고, 7624 의 실행자는 스스로
+  돌아왔다가 "이 턴에는 되돌아보기가 없다"를 받았다. 다른 길을 다시 꼽고 탐색을 정리해도 되는지 묻는 자리는
+  되돌아보기뿐인데, 가장 어려운 일에 그 자리가 없었다.)
 - 몸의 프로그램을 고치는 턴도 평소 턴이다 — 따로 가르지 않는다. (2026-11-17~12-03 에는 수리 턴이 따로 있어
   사본 단계·인계 기록에 따라 횟수를 이어 썼다. 수리 경로를 없애면서 그 갈래도 없앴다.)
 - 이 턴에 몇 번 도는지는 turn_plan 하나가 정한다. 감독도 실행자 안내도 그 값을 쓴다.
@@ -94,8 +99,7 @@ def depth_of(framing, cfg):
     ordered = ordered_depth(framing)
     if ordered is not None:
         return ordered
-    if framing.get("deep_research"):
-        return 0  # 심층연구는 지금의 방식 그대로 둔다
+    # 심층연구도 다른 THINK 턴과 같은 단계로 돈다(파일 머리말의 2026-12-16 항목).
     return int(cfg["default_depth"])
 
 
@@ -182,6 +186,9 @@ def execution_block(framing, *, plan=None, research=None):
 
 SYSTEM = ("당신은 진행 중인 일의 방향을 잡는 담당자다. 주어진 자료만으로 답한다. "
           "도구를 쓰지 않고 파일도 열지 않는다. 한국어로 간결하게 쓴다.")
+# 판정 호출만 원문을 읽는다(2026-12-16, docs/REFLECTION_READS_THE_RECORD_DESIGN_2026_12_16.md). 다시 생각하기는 위 그대로다.
+SYSTEM_READ = ("당신은 진행 중인 일의 방향을 잡는 담당자다. 주어진 자료와, supervision 도구의 op=\"evidence\" 로 읽은 "
+               "원문만으로 답한다. 다른 도구는 쓰지 않고 파일도 열지 않는다. 한국어로 간결하게 쓴다.")
 
 NOTE = """실행자가 정해진 지점에서 돌아오지 않았다. 아래 실행 기록(도구 호출과 결과 앞부분)을 읽고, 방향을 다시 보기 위한 자료로 **지금까지 알게 된 것**을 대신 적는다.
 - 결과에서 실제로 확인된 사실·수치·상태만 적는다. 짐작은 '추정'이라고 표시한다.
@@ -204,10 +211,13 @@ R1 = """실행자가 한 구간을 마쳤다. 아래는 그때까지 알게 된 
 [사용자 요청 원문]
 {message}
 
-[문제 규정]
+[앞 대화에서 가져온 것 — 착수 때 요약함]
+{history}
+
+[착수 때 이 요청을 이렇게 읽었다 — 규정]
 {framing}
 
-[완료 기준]
+[착수 때 정한 완료 기준]
 {criteria}
 
 [문제공간차트 — 착수할 때 적어 둔 것, 실행자가 적은 걸음과 닫은 길·가지 않은 길, 지난 되돌아보기]
@@ -216,7 +226,8 @@ R1 = """실행자가 한 구간을 마쳤다. 아래는 그때까지 알게 된 
 [지금까지 알게 된 것 — {by}]
 {note}
 
-다음을 쓴다(전체 1000자 안팎).
+다음을 쓴다(전체 1200자 안팎).
+0. 요청 원문에는 없는데 착수 때의 읽기(규정·완료 기준·첫 걸음)나 지금까지의 걸음이 범위로 삼은 것 — 대상·출처·조건. 항목마다 누가 더했는지(사용자의 앞말 / 착수 때의 읽기 / 실행자)를 붙인다. 요청이 든 예가 범위가 된 것도 여기에 적는다. 그것이 사용자가 얻으려던 것을 줄이면 3번의 길에 그 밖으로 나가는 길을 넣는다. 없으면 '없음'.
 1. 사용자가 이 요청으로 얻으려던 것이 지금 손에 있는가. 요청 원문과 완료 기준에서 읽는다. 산출물(보고서·파일)을 만드는 것과 그 산출물에 담으려던 것을 구분해서 답한다. 아직 없으면 무엇이 없는지 한 문장으로 적는다.
 2. 알게 된 것으로 지금까지의 생각과 달라진 점(깨진 가정, 새로 드러난 사실). 없으면 '없음'.
 3. 이 문제를 지금 처음 받았다면 갈 수 있는 서로 다른 길(2~4개). 길마다 얻는 것과 드는 것을 한 줄씩. 길의 상태는 셋뿐이다 — 가 봐서 안 된 길(닫음, 본 것을 근거로 적는다), 막혀서 못 간 길(닫음, 무엇이 확인되면 다시 열 수 있는지 붙인다), 아직 안 간 길. 드는 것이 크다는 것은 길을 닫는 이유가 아니다. 1번의 것이 아직 없으면 아직 안 간 길은 갈 순서를 붙여 남기고, 그것을 낼 수 있는데 차트에 없는 방법이 있으면 길에 넣는다. 차트에 '길N'으로 적힌 길을 가리킬 때는 그 번호와 이름을 그대로 쓰고, 여기서 새로 꼽는 길에는 번호를 붙이지 않고 이름으로 적는다.
@@ -233,7 +244,7 @@ R2 = """방금 알게 된 것만 놓고 문제를 다시 생각했다([다시 �
 
 [다시 생각한 것]
 {r1}
-
+{reading}
 [지금까지 한 일 — 도구 호출 {k}회, 그중 실패 {errors}회{source_failures}]
 '실패'는 그 호출이 오류로 끝났다는 표시다. 결과의 일부는 돌아왔을 수 있어, 실패한 호출에는 실제로 돌아온 결과의 앞과 끝을 붙였다.
 {actions}
@@ -242,6 +253,7 @@ R2 = """방금 알게 된 것만 놓고 문제를 다시 생각했다([다시 �
 {stated}
 
 다음을 쓴다.
+0. [다시 생각한 것]이 닫았거나 '없다'·'안 된다'고 본 길, 그리고 이 판정이 정리(WRAP)로 가려 한다면 그 근거를 꼽는다. 그런 길마다 근거가 된 호출의 원문만 열어, 원문이 그 닫음을 받치는지 적는다(연 것과 본 것 한 줄씩). 원문이 받치지 않으면 그 길은 닫지 않는다. 닫는 길이 없으면 열지 않고 '닫는 길 없음'이라고 적는다.
 1. 실행자가 가고 있는 길은 다시 생각한 길 가운데 어디에 해당하는가. 한두 문장.
 2. 옮기거나 새로 열 갈래: 있으면 항목마다 얻는 것 / 추가로 드는 것(도구 호출 수·시간의 대략) / 이 판단을 뒤집을 관측. 실행자가 어차피 하게 될 일은 적지 않는다. 없으면 '없음'.
 3. 실행자에게 물을 것: 값이 의심되는 일이 있으면 "이 일은 무엇에 쓰이는가" 꼴의 질문으로 적는다. [다시 생각한 것]이 얻으려던 것이 아직 없다고 했으면, 아직 안 간 길로 들어가는 일은 여기에 적지 않는다. 없으면 '없음'.
@@ -250,6 +262,15 @@ NEXT: {next_rule}
 VERDICT: KEEP 또는 SWITCH 또는 WRAP — 이유 한 문장
 KEEP=지금 길로 계속한다. SWITCH=다른 길로 옮기거나 새 갈래를 연다. WRAP=현재 탐색을 정리할 때다 — 얻으려던 것이 손에 있거나, 아직 안 간 길이 남지 않았거나, 남은 길이 그것을 내지 못한다는 근거를 보았을 때. 그렇지 않은데 실행자가 정리하려 하면 KEEP 이나 SWITCH 로 판정하고 이어서 갈 길을 NEXT 에 적는다. WRAP 이면 요청 결과를 점검하고, 실행 가능한 잔여 작업이 있으면 다음 행동을 NEXT에 적는다.
 """
+
+# R1 의 구획과 0번, R2 의 [메모와 원문] 구획과 0번(2026-12-16, docs/REFLECTION_READS_THE_RECORD_DESIGN_2026_12_16.md).
+# - 의식은 실행자의 메모(중앙값 424자)만 보고 길을 닫았다. 그 구간의 결과 원문은 중앙값 4만 자였다. 에피소드의 한 턴
+#   (35e9d90f)은 표시가로 계산해 길을 "선 아래"로 닫았는데 같은 구간의 원문에 그보다 높은 체결가가 있었다. 닫은 길은
+#   아무도 다시 보지 않고 차트와 기억으로 옮겨 가므로, 닫는 근거만 원문으로 본다. "메모를 원문과 맞춰 보라"고 넓게
+#   시킨 판은 매번 전부 읽었고(입력 10만~34만 토큰) 문제없던 지점의 판정까지 뒤집었다.
+# - 규정은 [문제 규정]이라는 주어진 것으로 놓여 있었고, 규정이 요청을 좁힌 다섯 턴에서 되돌아보기가 그것을 짚은 적이
+#   없었다. 앞 대화 요약을 따로 보이지 않은 판은 "사용자 강점이라는 근거가 없다"고 출처를 틀리게 적었다(7bd9a9e0).
+# 넣은 것과 뺀 것을 기록된 지점의 입력으로 견준 자료: data/_backups/2026-12-16_reflection_reads_record_test/
 
 # R1 의 2번에 붙인 두 문장(2026-11-27, 넣은 것과 뺀 것을 실제 턴의 입력으로 견줘 정했다 — 설계 14절).
 # - 막혀서 가지 못한 길: 에피소드 6701 의 실행자가 "eBay는 접근 제한"이라고 적어 왔는데 다섯 번의 지도 어디에도 그 길이
@@ -427,10 +448,43 @@ def _failures_returned(controller, cfg, rows):
     return returned
 
 
+def _given(controller, inp, limit=110, tail=50):
+    """목록 한 줄에 보이는 입력. 길면 앞과 끝을 함께 보이고 전문의 ID 를 붙인다.
+
+    (2026-12-16: 한 줄 명령 400자의 끝에 정작 한 일이 있었는데 목록에는 앞 110자만 보였다. 끝난 턴을 읽은 독자가
+    그 목록을 보고 "그 코드를 돌리지 않았다"고 잘못 적었다 — e6a00704 의 호출 19.)
+    """
+    excerpt = re.sub(r"\s+", " ", str(inp.get("excerpt") or "")).strip()
+    if len(excerpt) <= limit and not (inp.get("chars") or 0) > len(str(inp.get("excerpt") or "")):
+        return excerpt
+    try:
+        text = re.sub(r"\s+", " ", controller.store.read_evidence(inp["id"], 0, None)["text"]).strip()
+    except Exception:
+        return _clip(excerpt, limit)
+    if len(text) <= limit:
+        return text
+    return f"{text[:limit - tail]} … {text[-tail:]} (입력 {len(text)}자, 전문 {inp['id']})"
+
+
+def _raw_mark(row):
+    """목록 한 줄 끝에 붙는 결과 원문의 크기와 ID. 판정 호출이 닫는 길의 근거를 이것으로 연다."""
+    ref = row.get("result") or {}
+    return f"  → 원문 {ref.get('chars', '?')}자 {ref['id']}" if ref.get("id") else ""
+
+
+def span_chars(controller, since):
+    """since 번째 호출 뒤에 돌아온 결과 원문의 글자 수 합. 세지 못하면 None."""
+    try:
+        return sum(int((row.get("result") or {}).get("chars") or 0) for row in controller.store.tool_index(limit=400)[since:])
+    except Exception:
+        return None
+
+
 def trace_of(controller, cfg, *, per_result=None):
     """(호출 수, 실패 수, 결과를 담은 기록, 한 줄씩의 목록).
 
-    per_result=0 이면 기록에 결과를 싣지 않는다. 한 줄씩의 목록에는 실패한 호출의 결과 앞·끝만 붙는다.
+    per_result=0 이면 기록에 결과를 싣지 않는다. 한 줄씩의 목록에는 줄마다 결과 원문의 크기와 ID 가, 실패한 호출에는
+    결과 앞·끝이 붙는다.
     """
     rows = controller.store.tool_index(limit=400)
     k = len(rows)
@@ -444,19 +498,21 @@ def trace_of(controller, cfg, *, per_result=None):
         if per:
             full.append(f"[{index}] {name}{failed}\n  입력: {given}\n"
                         f"  결과(앞 {per}자): {_clip(_result_text(controller, row.get('result') or {}, per + 200), per)}")
-        brief.append(f"[{index}] {name}{failed} — {_clip(given, 110)}"
+        brief.append(f"[{index}] {name}{failed} — {_given(controller, row.get('input') or {})}{_raw_mark(row)}"
                      + (f"\n    {returned[index]}" if index in returned else ""))
     return k, sum(bool(r.get("is_error")) for r in rows), "\n".join(full), "\n".join(brief)
 
 
-def _ask(controller, prompt):
+def _ask(controller, prompt, *, reads=False):
     """의식에게 묻는다. 빈 답은 판정이 아니다 — '계속'으로 읽지 않고 실패로 올린다.
 
     (2026-11-16, 에피소드 6119: 예산 심사에서 불리지 않은 되돌아보기가 빈 답을 냈고, 그것이 KEEP 으로
     읽혀 실행자에게 "지금 길로 계속한다"로 전달됐다. 최종 보고에도 점검을 마쳤다고 적혔다.)
     """
     from supervisor_runtime import invoke
-    text = invoke(controller, prompt, planning_prompt=SYSTEM, phase="reflect") or ""
+    # reads=판정 호출 — 닫는 길의 근거가 된 호출의 원문을 감독 도구로 읽을 수 있다. 그 밖의 호출은 도구가 없다.
+    text = (invoke(controller, prompt, planning_prompt=SYSTEM_READ, phase="reflect", reads=True) if reads
+            else invoke(controller, prompt, planning_prompt=SYSTEM, phase="reflect")) or ""
     if not text.strip():
         why = (getattr(controller, "call_stop", None) or {}).get("reason") or "빈 응답"
         raise RuntimeError("의식이 답하지 못했다 — " + str(why))
@@ -507,6 +563,18 @@ def _observed(controller, state, since):
         return ""
 
 
+def _reading(controller, note, by, since):
+    """R2 의 [메모와 원문] 구획 — 메모가 얼마나 줄인 글인지와 원문을 여는 법. 사실만 적는다."""
+    raw = span_chars(controller, since)
+    size = f"그 구간의 도구 결과 원문은 {raw:,}자다. " if raw is not None else ""
+    who = "실행자가 적어 온" if by == "executor" else "하네스가 실행 기록에서 적은"
+    return ("\n[메모와 원문]\n"
+            f"이번 구간에 알게 된 것으로 {who} 메모는 {len(note.strip()):,}자이고, {size}[다시 생각한 것]은 그 메모만 보고 쓴 것이다. "
+            "아래 목록의 줄마다 결과 원문의 크기와 ID 가 붙어 있다(입력이 길면 입력 전문의 ID 도). supervision 도구에 "
+            'op="evidence", id=그 ID 를 주면 읽는다 — 한 번에 12,000자까지이고, 이어 읽으려면 offset 을 준다.\n'
+            "메모:\n" + note.strip() + "\n")
+
+
 def _source_failures(controller):
     """R2 머리의 실패 수에 붙이는 원천 실패 수. 호출이 오류 없이 끝나도 그 안의 조회는 실패했을 수 있다."""
     try:
@@ -535,15 +603,18 @@ def _round(controller, state, *, note, by, stated="", records=None):
         observed = _observed(controller, state, since)
         # 이번 구간에 저장한 연구 질문 판본의 영수증은 차트의 걸음 자리에 실려 온다(_decision_memo 가 잇는다).
         rethink = _ask(controller, R1.format(message=controller.message, framing=task, criteria=_criteria_text(framing),
+                                             history=str(framing.get("history_summary") or "").strip() or "(없음)",
                                              memo=_decision_memo(controller, state, pending_round=state["done"]),
                                              note=note + observed,
                                              by="실행자가 적음" if by == "executor" else "하네스가 실행 기록에서 적음"))
         judgment = _ask(controller, R2.format(message=controller.message, r1=rethink, k=k, errors=errors,
+                                              reading=_reading(controller, note, by, since),
                                               source_failures=_source_failures(controller),
                                               actions=actions or "(아직 없음)", stated=stated or "(적지 않음)",
                                               round=state["done"], depth=state["depth"],
                                               last_note=LAST_NOTE if state["done"] >= state["depth"] else "",
-                                              next_rule=NEXT_CLOSING if state["done"] >= state["depth"] else NEXT_RETURN))
+                                              next_rule=NEXT_CLOSING if state["done"] >= state["depth"] else NEXT_RETURN),
+                        reads=True)
     except Exception as exc:
         # 이루어지지 않은 차례를 메모에 남긴다. 다음 되돌아보기가 이 사실을 읽는다. 적어 온 것은 버리지 않는다.
         failed = {"round": state["done"], "by": by, "calls": k, "failed": str(exc)}
@@ -580,11 +651,22 @@ def _nothing(text):
     return re.sub(r"[\s*.:·\-—'\"]", "", str(text or "")) in ("", "없음", "없다")
 
 
+def _closures_checked(judgment):
+    """판단 본문의 0번에 닫는 길을 원문과 맞춰 본 글이 있는가. '닫는 길 없음'이거나 0번이 없으면 없다고 본다."""
+    found = re.search(r"^[\s#*]*0\s*[.)](.*?)(?=^[\s#*]*1\s*[.)]|\Z)", judgment or "", flags=re.M | re.S)
+    if not found:
+        return False
+    body = found.group(1)
+    return not (_nothing(body) or re.search(r"닫(는|은) 길\s*(이\s*)?없", body))
+
+
 def _has_points(judgment):
     """판단 본문에 실행자에게 전할 갈래나 질문이 있는가. 둘 다 '없음'이라고 읽힐 때만 없다고 본다.
 
     읽지 못하면 있다고 본다 — 전할 것을 버리는 쪽보다 한 번 더 전하는 쪽이 싸다.
     """
+    if _closures_checked(judgment):
+        return True
     found = dict(re.findall(r"^\s*\**\s*([23])\s*[.)]\s*\**\s*(.*)$", judgment or "", flags=re.M))
     if set(found) != {"2", "3"}:
         return bool((judgment or "").strip())

@@ -127,6 +127,49 @@ def test_read_then_recall_across_turns(tmp_path, env, monkeypatch):
         assert text.encode() not in graph.path.read_bytes()
 
 
+def test_control_documents_stay_with_driver_across_readers(tmp_path, env, monkeypatch):
+    import guide_registry as guides
+
+    data = tmp_path / "data"
+    guide = data / "guides" / "robot.md"
+    memo = data / "task_memory" / "로봇기록" / "기기" / "휠.md"
+    for path in (guide, memo):
+        path.parent.mkdir(parents=True)
+        path.write_text(A)
+    (data / "guide_db.json").write_text(json.dumps({"guides": [
+        {"file": guide.name, "driver": {"id": "robot"}, "memory": "로봇기록"}]}))
+    monkeypatch.setattr(guides, "DATA_PATH", data)
+    monkeypatch.setattr(guides, "GUIDES_DIR", guide.parent)
+    monkeypatch.setattr(guides, "TASK_MEMORY_PATH", data / "task_memory")
+    native = [dict(type="tool_start", name="Read", id="r", input=dict(file_path=str(guide))),
+              dict(type="tool_result", id="r", result=A)]
+    with turn(tmp_path, principal.OWNER, "driver"):
+        for path in (str(memo), str(memo.relative_to(tmp_path)),
+                     "~workspace/" + memo.relative_to(tmp_path).as_posix()):
+            clue_experience.observe("sense", "read", {"text": A}, {"path": path}, project_path=tmp_path)
+        assert not clue_learning.learn_from_reading(dict(content=ANSWER), "", native)
+        env.assert_not_called()
+        assert execution_turn.current().clue_private
+
+    with turn(tmp_path, principal.OWNER, "mixed") as ai:
+        ai.project_path = data
+        native[0]["input"]["file_path"] = str(guide.relative_to(data))
+        observe()
+        rows = clue_learning.learn_from_reading(dict(content=ANSWER), "", native)
+        assert len(rows) == 4
+        assert len(json.loads(env.call_args_list[0].args[1])["passages"]) == 2
+    with turn(tmp_path, principal.member("a", 4, "d"), "member"):
+        assert clue_memory.lookup(dict(op="read", id=rows[0]["id"]))["status"] == "unavailable"
+
+    with turn(tmp_path, principal.OWNER, "other"):
+        # 같은 파일 이름과 비슷한 가지는 서로 다른 자료다.
+        other = data / "task_memory" / "로봇기록2" / guide.name
+        other.parent.mkdir()
+        other.write_text(B)
+        clue_experience.observe("sense", "read", {"text": B}, {"path": str(other)})
+        assert [p.text for p in clue_reading.take(execution_turn.current())] == [B]
+
+
 def test_private_book_and_mixed_inference(tmp_path, env):
     with turn(tmp_path, principal.OWNER, "book"):
         clue_experience.observe("sense", "read", {"value": {"text": A}}, {"path": "private-canary.pdf"})

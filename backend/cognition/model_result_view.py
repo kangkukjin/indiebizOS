@@ -1139,6 +1139,13 @@ def project_v2_result(result):
     if effects:
         out['operation_observations'] = effects
         out['operation_observations_omitted'] = omitted
+        # 표시 사본에만 안내한다. 드라이버의 관측은 목표 판정이나 재실행 허가가 아니다.
+        if omitted or any(row['status'] != 'confirmed' for row in effects):
+            out['operation_guidance'] = (
+                "원래 작업의 영수증과 현재 상태를 확인한다. 미확인·진행 중인 변경을 다시 보내지 않는다. "
+                "대상이 바뀌거나 권한이 거절되면 멈춘다. 완료한 부분은 보존하고 실패가 확인된 부분만 기기 기록·과거 경험을 참고해 "
+                "같은 대상·권한·효과 범위의 다른 방법으로 수행한다. 막힌 지점·대안·확인한 결과를 보고한다."
+            )
     out["result_ref"] = _read_reference(ref, result)
     if result.get("success") is False:
         fatal = {}

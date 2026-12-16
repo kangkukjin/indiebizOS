@@ -441,6 +441,11 @@ TASK_MEMORY_REF = "~workspace/data/task_memory"
 DEVICE_BRANCH, SURFACE_BRANCHES = "기기", {"app": "앱"}   # 지도.md 의 가지 이름
 
 
+def _is_control(entry):
+    return any(entry.get(k) for k in (
+        "driver", "control_platforms", "control_callables", "control_surfaces"))
+
+
 def driver_memories() -> List[str]:
     """제어 가이드(기기·앱 드라이버)가 memory 칸에 적은 기억 폴더 이름. 선언만 본다 — 폴더는 일하는 쪽이 만든다."""
     try:
@@ -450,11 +455,29 @@ def driver_memories() -> List[str]:
     names = []
     for _filename, entry in _control_entries(catalog):
         memory = entry.get("memory")
-        controls = any(entry.get(k) for k in ("driver", "control_platforms", "control_callables", "control_surfaces"))
-        if controls and isinstance(memory, str) and memory.strip() and Path(memory).name == memory:
+        if _is_control(entry) and isinstance(memory, str) and memory.strip() and Path(memory).name == memory:
             if memory not in names:
                 names.append(memory)
     return names
+
+
+def is_driver_document(path: Path) -> bool:
+    """이미 제어 가이드나 그 기억 트리가 소유한 원문. 파일 이름이나 본문으로 추측하지 않는다."""
+    if not path.is_absolute():
+        return False
+    source = path.resolve()
+    root = TASK_MEMORY_PATH.resolve()
+    if source.is_relative_to(root) and source != root:
+        # macOS에서 같은 폴더의 한글 경로가 조합형·분해형으로 들어올 수 있다.
+        branch = root / source.relative_to(root).parts[0]
+        return any(branch == folder or (branch.is_dir() and folder.is_dir() and branch.samefile(folder))
+                   for folder in (root / name for name in driver_memories()))
+    if source.parent == GUIDES_DIR.resolve():
+        catalog = read_guide_catalog(DATA_PATH / "guide_db.json")
+        return any((_is_control(entry) or entry.get("driver_owned"))
+                   and (GUIDES_DIR / filename).samefile(source)
+                   for filename, entry in _control_entries(catalog))
+    return False
 
 
 def guide_memory(filename) -> str:

@@ -158,7 +158,7 @@ def _research(context, answer, *, sealed_hash=None):
     return passages
 
 
-def _native(observations):
+def _native(observations, project_path):
     starts = {}
     for event in observations:
         key = event.get("id")
@@ -173,7 +173,7 @@ def _native(observations):
             continue
         path = (start.get("input") or {}).get("file_path")
         if isinstance(path, str) and Path(path).suffix.lower() in DOCUMENTS:
-            collect("document", {"path": path}, event.get("result"))
+            collect("document", {"path": path}, event.get("result"), project_path=project_path)
 
 
 def _index(value, size):
@@ -497,7 +497,7 @@ def learn_from_reading(final, query, observations, *, background=False):
         if context:
             passages = _research(context, clean)
         else:
-            _native(observations)
+            _native(observations, getattr(getattr(binding.runner, "ai", None), "project_path", None))
             passages = take(binding)
             if origin.work_kind:
                 passages, delivery = split_delivery(passages, answer)

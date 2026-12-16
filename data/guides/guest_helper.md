@@ -14,6 +14,6 @@
 | 설치 전 준비·등록·권한·교체·제거 | `remote_pc_installation.md`의 빠른 호출과 해당 절 |
 | IndieBiz OS 본체 설치·빌드·remote_steps | `remote_pc_installation.md`의 IndieBiz OS 본체 설치 → 원격 PC 설정 검증 문서 |
 
-현재 제공된 빠른 호출 범위는 바로 사용한다. 부족한 동작·인자만 `read_guide(query="remote_pc_execution.md",section="빠른 호출")` 또는 `execute_ibl(code="",describe=["fn:외부PC작업실행"])`으로 확인한다. 가이드 전문이나 무관한 설치 절을 반복해서 읽지 않는다.
+대상·권한·필수 조건을 지키고 제어 가이드가 안내한 빠른 호출부터 시도한다. 효과를 확인하고, 실패가 확정되면 기기 낱장과 과거 경험을 참고해 같은 범위의 다른 방법으로 진행한다. 이미 끝난 부분은 보존하고 첫 실패·대안·최종 결과를 보고한다. 부족한 동작·인자만 `read_guide(query="remote_pc_execution.md",section="빠른 호출")` 또는 `execute_ibl(code="",describe=["fn:외부PC작업실행"])`으로 확인한다. 가이드 전문이나 무관한 설치 절을 반복해서 읽지 않는다.
 
 원격 실행의 접수와 완료는 다르다. 원 반환값·task_ref·요청ID를 보존하고 `외부PC작업확인` 또는 `self:task`로 이어본다. 대기 종료·통신 단절 뒤 변경을 다시 보내지 않는다. 상주 작업의 마무리는 등록 해제가 아니며, remove는 명시 요청 때만 한다. UAC 보안 화면 승인은 현지 사람이 한다.

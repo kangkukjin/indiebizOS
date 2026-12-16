@@ -265,6 +265,15 @@ def test_driver_memory_names_come_from_control_guides_and_leaves_are_found_by_na
     (memory / "하드웨어" / "앱" / "브라우저.md").write_text(
         "# 브라우저\n> 대상 `app:com.example.browser`. 새 탭이 활성 탭이 된다\n\n본문의 app:com.other.app 은 대상이 아니다",
         encoding="utf-8")
+    import unicodedata
+    leaf = memory / "하드웨어" / "기기" / "거실PC.md"
+    assert guides.is_driver_document(leaf)
+    decomposed = memory / unicodedata.normalize("NFD", "하드웨어") / "기기" / leaf.name
+    if decomposed.exists():
+        assert guides.is_driver_document(decomposed)
+    assert guides.is_driver_document(guides.GUIDES_DIR / "app.md")
+    assert not guides.is_driver_document(guides.GUIDES_DIR / "survey.md")
+    assert not guides.is_driver_document(memory / "매물찾기" / leaf.name)
     assert guides.device_memory_leaf("거실PC") == "하드웨어/기기/거실PC.md"
     assert guides.device_memory_leaf("없는기기") == "" and guides.device_memory_leaf("../거실PC") == ""
     assert guides.surface_memory_leaf("app", "com.example.Browser") == "하드웨어/앱/브라우저.md"   # 대소문자 무시

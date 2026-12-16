@@ -359,8 +359,7 @@ def note_outside_hit(store_key: str, user_message: str, r: dict) -> None:
 # 일화 기억 구획이 스스로 무엇인지와 여는 법을 말한다. (2026-11-27 실측: 11-19 뒤 이 구획이 실린 260턴 가운데 지난 실행을
 # 연 턴은 2건이었다. 구획에는 요청문과 번호만 있었고 번호가 무엇을 여는지는 어디에도 적혀 있지 않았다. 에피소드 6701은
 # 같은 날 오전 6694가 보류한 길을 다시 걸었다 — 6694의 줄이 구획에 있었다.)
-EPISODES_NOTE = ("이 몸이 전에 받은 닮은 요청이다. 번호는 그 실행의 기록을 여는 열쇠다. 지금 요청이 그 일을 잇거나 다시 하는 "
-                 "것이면 방향을 정하기 전에 그 실행이 어디까지 갔는지 읽는다 — "
+EPISODES_NOTE = ("닮은 요청의 기록이다. 이전 작업의 식별자·결정·진행 지점이나 실패 경위가 필요할 때 해당 번호만 연다. "
                  '[self:body]{op:"trajectory", view:"trace", episode_id:번호}. 길 기록이 있는 실행은 응답의 path 에 '
                  "닿은 곳, 닫은 길과 가지 않은 길, 지나온 걸음이 실린다. 관련 없으면 무시한다.")
 
@@ -407,10 +406,9 @@ def _guide_map(req: RecallRequest, recall: Recall) -> Optional[Block]:
         revision = catalog_revision()
         xml = (
             f'<guide_map catalog_revision="{revision}" note="가이드 목차 — 주제 가지: 가이드 파일명. '
-            '이어지는 대화에서도 현재 목차를 기준으로 한다. 과거 가이드 전문은 같은 catalog_revision이 '
-            '표시된 경우에만 재사용하고, 지문이 없거나 다르면 작업에 필요한 가이드를 read_guide로 다시 읽는다. '
-            '가이드의 유일한 목차이니 일이 속한 가지의 파일명을 '
-            'read_guide 에 그대로 넣어 연다(의식은 guide_files 로 지목).">\n'
+            '필요한 파일명 그대로 read_guide로 연다(의식은 guide_files로 지목). 과거 전문은 catalog_revision이 같을 때만 재사용하며 '
+            '지문이 없거나 다르면 필요한 가이드를 다시 읽는다. 적용되는 가이드를 신뢰해 그 조건과 절차대로 먼저 시도한다. '
+            '실패가 확인되면 과거 경험을 활용해 허용 범위 안에서 다른 방법을 실행하고 막힌 지점·대안·결과를 보고한다.">\n'
             + text + "\n</guide_map>"
         )
         print(f"[연상:가이드목차] {text.count(chr(10)) + 1}가지")
@@ -546,20 +544,18 @@ def _connected_limbs(req: RecallRequest, recall: Recall) -> Optional[Block]:
                     item += "→" + driver["file"]
                 items.append(item)
             rows.append('  <drivers guide="이름.md">' + escape(", ".join(items)) + "</drivers>")
-        note = ("등록 대상 소개이며 실시간 접속·실행 가능을 보증하지 않는다. 본문은 사용자의 배치·용도 설명이다. "
-                "class 는 같은 부류의 기기를 묶은 것이고 그 꼬리표는 안의 모든 기기에 해당한다. "
-                "body 가 있는 기기는 같은 IBL 을 쓰는 IndieBiz OS 몸이다 — 그 기기에서 할 일은 "
-                "[limbs:guestpc]{op:\"ibl\",limb,code} 로 문장을 보내면 그 몸이 자기 어휘로 실행한다. "
-                "own·drivers 는 헬퍼로 직접 조작하는 수단이다 — body 가 없는 기기의 길이고, body 가 있는 기기에서는 "
-                "그 몸이 못 하는 일(중앙과의 파일 전송, 그 몸의 설치·기동)에 쓴다. "
-                "드라이버 자료는 read_guide(query=드라이버 이름.md — drivers 줄의 괄호는 그 드라이버가 맡는 조작면), "
-                "등록 대상 상세는 [self:limb]{op:list,limb:이름/ID}로 조회한다.")
+        note = ("등록 정보는 실시간 접속·실행을 보장하지 않는다. 본문은 배치·용도, class 속성은 소속 기기 공통이다. "
+                'body 가 있으면 [limbs:guestpc]{op:"ibl",limb,code} 로 보내 그 몸의 어휘로 실행한다. '
+                "헬퍼 직접 조작(own·drivers)은 body 가 없는 기기의 길이며, 있는 기기에서는 그 몸이 못 하는 전송·설치·기동 등에 쓴다. "
+                "대상·권한·알려진 제약을 지키고 제어 가이드에 따라 먼저 시도한 뒤 효과를 확인한다. "
+                "진행 중·미확인은 원래 작업부터 확인하고 변경을 중복하지 않는다. 실패가 확인된 부분만 같은 범위에서 복구한다. "
+                "drivers의 괄호는 조작 범위다. 가이드는 read_guide(query=이름.md), 등록 상세는 [self:limb]{op:list,limb:이름/ID}로 본다.")
         # 기기별 사실의 자리(2026-11-30): 드라이버는 어느 기기에나 통하는 부르는 법이고, 이 집의 이 기기가 실제로
         # 어떻게 움직였는지는 기억 트리의 낱장에 있다. 낱장이 있는 기기에만 memo 를 붙여 헛읽기를 만들지 않는다.
         if memories:
-            note += (f" memo 는 그 기기를 움직이며 알게 된 사실의 낱장이다({TASK_MEMORY_REF}/ 아래) — 그 기기를 움직이기 전에 읽는다. "
-                     f"기기·앱을 움직이다 새로 알게 된 것(안 되는 것, 통한 우회, 걸린 시간)은 그 턴에 "
-                     f"{TASK_MEMORY_REF}/{memories[0]}/ 의 낱장에 적는다(적는 법은 그 폴더의 지도.md).")
+            note += (f" memo 는 {TASK_MEMORY_REF}/ 아래 낱장이다. 기기별 조건 확인이나 실패 복구에 필요할 때 읽는다. "
+                     f"새로 확인한 기기·앱 제약·우회·소요 시간은 그 턴에 {TASK_MEMORY_REF}/{memories[0]}/ "
+                     "지도.md에 따라 해당 낱장에 적는다.")
         return Block("connected_limbs", "connected_limbs",
                      f"<connected_limbs note={quoteattr(note)}>\n" + "\n".join(rows) + "\n</connected_limbs>", ids=names)
     return _step("limb_presence", run)

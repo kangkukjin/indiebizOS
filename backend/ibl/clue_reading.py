@@ -142,12 +142,31 @@ def _transcript(params, envelope):
         return video, body
 
 
-def collect(kind, params, result):
+def _driver_document(path, project_path):
+    from guide_registry import is_driver_document
+    from runtime_utils import expand_body_path
+    try:
+        source = Path(expand_body_path(path))
+        if not source.is_absolute() and project_path:
+            source = Path(project_path) / source
+        return is_driver_document(source)
+    except (OSError, ValueError, RuntimeError):
+        # 원문 소유를 판별하지 못한 자료는 독서 학습에 섞지 않는다.
+        return True
+
+
+def collect(kind, params, result, *, project_path=None):
     binding = execution_turn.current()
     if not binding or research_context.current():
         return  # 자료실이 있으면 읽기 영수증만 인정한다.
     shape, obj, items, _ = classify_currency(result)
     if shape == "error":
+        return
+    if kind == "document" and _driver_document(params.get("path"), project_path):
+        # 네이티브 Read와 IBL 모두 이곳을 지난다. 혼합 답변의 공개 범위는 좁게 유지한다.
+        with binding.chart_lock:
+            if not binding.chart_closed:
+                binding.clue_private = True
         return
     envelope = obj if isinstance(obj, dict) else {}
     direct = _body(obj)

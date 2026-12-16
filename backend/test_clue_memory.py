@@ -71,6 +71,16 @@ def test_actual_two_turns_one_lesson(tmp_path, monkeypatch):
 
 
 
+def test_mcp_and_direct_clue_tools_share_guide_priority():
+    import asyncio
+    import mcp_server
+
+    tools = asyncio.run(mcp_server.mcp.list_tools())
+    description = next(t.description for t in tools if t.name == "clue_memory")
+    assert description == clue_memory.schema()["description"]
+    assert "가이드를 신뢰해 그 절차부터" in description and "실패 복구" in description
+
+
 def test_mcp_reentry_uses_live_task_and_exposes_no_origin(tmp_path, monkeypatch):
     import asyncio
     from fastapi import FastAPI

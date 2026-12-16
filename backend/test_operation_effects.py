@@ -84,6 +84,26 @@ def test_effect_survives_large_result_preview_with_exact_reference(tmp_path, mon
     assert original['diagnostic']['details']['execution_result']['observation'] == obs
 
 
+@pytest.mark.parametrize("status", ["confirmed", "pending", "mismatch", "unknown", "unsupported"])
+def test_model_recovery_uses_actual_effects_without_changing_receipt(status, tmp_path, monkeypatch):
+    from supervision_store import TurnStore
+    import model_result_view as view
+    store = TurnStore(tmp_path / "evidence")
+    monkeypatch.setattr(view, "evidence_store", lambda: store)
+    effect = observation(status=status, checks=[{"name": "volume", "matched": status == "confirmed"}])
+    raw = bind({"edition": 2, "success": True, "value": {"observation": effect}},
+               device="phone", generation="gen", job_id="job", request_id="r", received_at=123)
+    shown = view.project_result(raw)
+    assert shown["operation_observations"][0]["transport_ref"]["job_id"] == "job"
+    assert "operation_guidance" not in raw
+    if status == "confirmed":
+        assert "operation_guidance" not in shown
+    else:
+        guidance = shown["operation_guidance"]
+        assert "다시 보내지 않는다" in guidance and "실패가 확인된 부분만" in guidance
+        assert "대안·확인한 결과를 보고" in guidance
+
+
 def test_failure_conversion_preserves_local_and_nested_remote_observation():
     import pytest
     from ibl_v2_adapters import decode_envelope

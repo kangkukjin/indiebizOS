@@ -234,6 +234,9 @@ def test_devices_with_a_memory_leaf_carry_a_pointer_and_the_note_names_the_place
     assert "자체 업데이트" not in block.text               # 낱장의 내용은 싣지 않는다 — 가리키기만 한다
     note = ET.fromstring(block.text).attrib["note"]
     assert "~workspace/data/task_memory/하드웨어/" in note and "지도.md" in note and "그 턴에" in note
+    assert note.index("제어 가이드에 따라 먼저 시도") < note.index("효과를 확인") < note.index("실패가 확인된 부분만")
+    assert "변경을 중복하지 않는다" in note and "기기별 조건 확인이나 실패 복구" in note
+    assert "그 기기를 움직이기 전에 읽는다" not in note
     # 같은 부류로 묶여도 memo 는 기기마다 따로 붙는다.
     assert len(ET.fromstring(block.text).findall("class")) == 1
     # 기억을 선언한 드라이버가 없으면(다른 몸) 안내문에 자리를 지어내지 않는다.
@@ -391,5 +394,8 @@ def test_guide_map_note_does_not_point_at_a_block_that_is_not_there(monkeypatch)
     monkeypatch.setattr(guide_registry, "catalog_revision", lambda: "r1")
     text = recall._guide_map(recall.RecallRequest(None, "m", []), None).text
     assert "- 가지: a.md" in text and 'catalog_revision="r1"' in text
+    note = ET.fromstring(text).attrib["note"]
+    assert note.index("가이드를 신뢰해") < note.index("실패가 확인되면") < note.index("대안·결과를 보고")
+    assert "과거 경험" in note and "허용 범위" in note
     assert "execution_memory" not in text and 'store:"실행"' not in text
 

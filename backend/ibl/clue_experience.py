@@ -96,7 +96,7 @@ def findings(result):
                ["전체 목록", "잘림", "누락", "페이지", "분모 확인"])
 
 
-def observe(node, action, result, params=None):
+def observe(node, action, result, params=None, *, project_path=None):
     """실행 중 발견한 차이만 기록한다. 부가 기억의 장애는 본업의 결과를 바꾸지 않는다."""
     try:
         if (not execution_turn.current() or runtime_utils.in_test_process()
@@ -126,7 +126,7 @@ def observe(node, action, result, params=None):
                 if isinstance(text, str) and text.strip():
                     collect("document", {"path": f"episode/{params['episode_id']}/chart"}, {"text": text})
         elif kind:
-            collect(kind, params, result)
+            collect(kind, params, result, project_path=project_path)
         if not facts:
             return
         from clue_events import digest

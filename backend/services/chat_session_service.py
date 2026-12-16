@@ -1,5 +1,7 @@
 """세션 대상 해소·실행 수명. HTTP와 기존 WebSocket이 같은 저장/실행 계약을 쓴다."""
 from pathlib import Path
+import threading
+import time
 import conversation_sessions as sessions
 
 project_manager = None
@@ -69,6 +71,114 @@ def cancel(store, sid, turn_id=None):
         return False
     run.cancelled.set()
     return True
+
+
+# 음성 정정 — 허브·폰의 주인 대화가 회원 대화창과 같은 계약을 쓴다(2026-12-16).
+# 세션에는 실행 중인 턴이 하나뿐이라 세션마다 하나씩 둔다. 재기동은 실행 중인 턴을 끊으므로 메모리로 충분하다.
+REPLACE_WAIT = 300   # 앞 턴이 협조적으로 멈추길 기다리는 상한(초)
+_voice_requests = {}  # (db, sid) → (실행 중인 턴, 음성으로 맡긴 원문)
+_replacing = {}       # (db, sid) → 앞 턴이 멈추면 시작할 정정 요청
+_voice_lock = threading.Lock()
+
+
+def _session_key(store, sid):
+    return str(Path(store.path).resolve()), sid
+
+
+def _turn_state(store, sid, turn_id):
+    with sessions.connection(store.path) as conn:
+        row = conn.execute("SELECT state FROM conversation_turns WHERE id=? AND session_id=?",
+                           (turn_id, sid)).fetchone()
+    return row["state"] if row else ""
+
+
+def note_voice_request(store, sid, turn_id, request_id, message, attachments=0):
+    """음성으로 맡긴 요청이면 원문을 남긴다. 첨부가 함께 온 질문은 정정 대조 대상이 아니다(회원 대화창과 같다)."""
+    with _voice_lock:
+        if str(request_id or "").startswith("voice-") and not attachments:
+            _voice_requests[_session_key(store, sid)] = (turn_id, message)
+        else:
+            _voice_requests.pop(_session_key(store, sid), None)
+
+
+def voice_request(store, sid, turn_id):
+    """turn_id 가 지금 이 세션에서 실행 중(또는 교체 대기 중)인 음성 요청이면 그 원문, 아니면 ''."""
+    k = _session_key(store, sid)
+    with _voice_lock:
+        pending = _replacing.get(k)
+        if pending and pending["turn_id"] == turn_id and not pending["error"]:
+            return pending["message"]
+        noted = _voice_requests.get(k)
+    if not noted or noted[0] != turn_id or _turn_state(store, sid, turn_id) != "running":
+        return ""
+    return noted[1]
+
+
+def pending_replacement(store, sid, turn_id=""):
+    """아직 턴 원장에 없는 정정 요청의 상태. 실패는 그 턴을 지목해 물을 때만 답한다."""
+    with _voice_lock:
+        pending = dict(_replacing.get(_session_key(store, sid)) or {})
+    if not pending or (turn_id and pending["turn_id"] != turn_id) or (pending["error"] and not turn_id):
+        return None
+    if pending["error"]:
+        return {"turn_id": pending["turn_id"], "state": "failed", "detail": pending["error"]}
+    return {"turn_id": pending["turn_id"], "state": "running", "detail": "이전 작업을 중단하고 있습니다.",
+            "voice_request": True}
+
+
+def plan_replacement(store, sid, old, request_id, message, cancel_old):
+    """음성 정정: 앞 턴이 실행 중이면 중단을 요청하고 새 턴 번호를 잡는다.
+    None 이면 앞 턴이 이미 끝났으니 보통 요청으로 접수한다. 같은 요청 키의 재전송은 같은 접수증이다."""
+    import uuid
+    k = _session_key(store, sid)
+    with _voice_lock:
+        pending = _replacing.get(k)
+        if pending and not pending["error"]:
+            if pending["request_id"] == request_id:
+                return {"turn_id": pending["turn_id"], "session_id": sid, "replaced_turn_id": pending["old"]}
+            if pending["turn_id"] != old:
+                raise ValueError("앞 정정을 처리하고 있습니다. 잠시 뒤 다시 말씀해 주세요.")
+            # 시작 전인 정정을 다시 고쳤다 — 새 번호로 바꿔 화면이 새 접수를 따라가게 한다.
+            pending.update(turn_id=uuid.uuid4().hex, request_id=request_id, message=message)
+            return {"turn_id": pending["turn_id"], "session_id": sid, "replaced_turn_id": old}
+    with sessions.connection(store.path) as conn:
+        store.require(conn, sid)
+    if _turn_state(store, sid, old) != "running":
+        return None
+    if not cancel_old():
+        raise ValueError("앞 작업을 멈추지 못했습니다. 상태를 확인한 뒤 다시 말씀해 주세요.")
+    with _voice_lock:
+        _replacing[k] = {"turn_id": uuid.uuid4().hex, "old": old, "request_id": request_id,
+                         "message": message, "error": "", "deadline": time.monotonic() + REPLACE_WAIT}
+        return {"turn_id": _replacing[k]["turn_id"], "session_id": sid, "replaced_turn_id": old}
+
+
+def replacement_ready(store, sid, old):
+    """앞 턴이 멈췄으면 시작할 정정 요청을, 아직이면 None 을 돌려준다. 기다림이 상한을 넘으면 실패로 남기고 {}."""
+    k = _session_key(store, sid)
+    stopped = _turn_state(store, sid, old) != "running"
+    with _voice_lock:
+        pending = _replacing.get(k)
+        if not pending or pending["old"] != old or pending["error"]:
+            return {}
+        if stopped:
+            return dict(pending)
+        if time.monotonic() > pending["deadline"]:
+            pending["error"] = "앞 작업이 멈추지 않아 정정한 요청을 시작하지 못했습니다."
+            return {}
+    return None
+
+
+def replacement_finished(store, sid, old, error=""):
+    """정정 요청을 턴으로 열었으면 대기 기록을 지우고, 열지 못했으면 그 사유를 상태 조회에 남긴다."""
+    k = _session_key(store, sid)
+    with _voice_lock:
+        pending = _replacing.get(k)
+        if pending and pending["old"] == old:
+            if error:
+                pending["error"] = error
+            else:
+                _replacing.pop(k, None)
 
 
 def steering_history(store, sid):

@@ -2,7 +2,7 @@
 title: 기술 참조
 scope: API 엔드포인트, 설정 파일 위치, AI 프로바이더, 프롬프트 XML 구조, 감각 전처리
 owner_code: api_*.py, providers/, ibl_engine.py
-last_updated: 2026-12-05
+last_updated: 2026-12-16
 see_also: [architecture.md, ibl.md]
 ---
 
@@ -608,6 +608,10 @@ member_policy.json의 일일·레벨별·전역 한도와 턴 토큰/모델 호�
 배포와 별도로 사용자가 발급/선택한다. 가입 UI·공개 Worker 라우팅은 이번 변경에 추가하지 않았다.
 회원 대화창 `/m/talk`(2026-12-10)는 base/member_web_enrollment(기기 서명 열쇠 등록 요청·허락), surface/{api_member_talk,member_talk_page,member_device_auth},
 services/member_talk(턴 접수·상태, RAM)와 frontend/surfaces/member/talk.*다. 등록 요청은 limb 원장의 `web_requests`, 허락된 기기는 `member_pc`+`web.public_key`다.
+대화창 회원의 스크립트·Python 실행(2026-12-14)은 ibl/member_script(`script_ops.member_script` 에서만 진입 — `member_home.execute` 에 직접 보낸 script·shell 봉투는 거절)와
+base/member_sandbox(호출마다 새 Linux 컨테이너, 이 Mac 은 `colima-indiebiz-office` 엔진 재사용)다. 공용 검토본 등록부는
+`data/packages/installed/tools/system_essentials/member_scripts.json`(ID·파일명·본문/계약 SHA-256·허용 인자), 이미지 빌드는
+`.venv/bin/python scripts/build_member_python.py`. 계약·한도·신뢰 경계의 정본은 `docs/MEMBER_TALK_SCRIPT.md`.
 
 패키지·사전 파일의 변경도 같은 쓰기 관문과 턴 기록을 따른다(도구 패키지·어휘 원천은 봉인 세대의 원천이다).
 재시작 대기 중 감독 작업대와 프로젝트 취소·중단은 유지한다.

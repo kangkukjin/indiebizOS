@@ -33,6 +33,7 @@ class Intent(Target):
     utterance: str = Field(min_length=1, max_length=2400)
     context: str = Field(default="", max_length=2400)
     turn_id: str = Field(default="", max_length=128)
+    voice_correction: bool = False
 
 
 class Transcript(Target):
@@ -208,14 +209,26 @@ def register(router, store_for, hub_post, project_manager=None):
     @router.post("/{sid}/voice-intent")
     async def intent(sid: str, req: Intent):
         import launcher_chat_voice
-        await asyncio.to_thread(checked, sid, req)
-        return await launcher_chat_voice.classify(req.utterance, req.context, req.turn_id)
+        store, _ = await asyncio.to_thread(checked, sid, req)
+        options = {}
+        if req.voice_correction and req.turn_id:
+            # 허브·회원과 같다 — 이 세션에서 실행 중인 그 턴의 원문과 이번 발화를 대조한다.
+            import chat_session_service as service
+            from voice_message import user_evidence
+            active = await asyncio.to_thread(service.voice_request, store, sid, req.turn_id)
+            if active:
+                options["active_request"] = user_evidence(active)[0].strip()
+        return await launcher_chat_voice.classify(req.utterance, req.context, req.turn_id, **options)
 
     @router.get("/{sid}/voice-state")
     def state(sid: str, target: str = "system_ai", project_id: str = "", agent_id: str = "", turn_id: str = "", continuity: bool = False, revision: int | None = None):
         from conversation_sessions import connection
         from chat_session_service import visible_turn
+        import chat_session_service as service
         store, _ = checked(sid, Target(target=target, project_id=project_id, agent_id=agent_id))
+        pending = service.pending_replacement(store, sid, turn_id)
+        if pending:   # 정정한 요청이 앞 턴이 멈추길 기다린다 — 아직 턴 원장에 없다
+            return pending
         with connection(store.path) as conn:
             row = conn.execute("""SELECT * FROM conversation_turns WHERE session_id=?
                 AND (?='' OR id=?) ORDER BY started_at DESC,id DESC LIMIT 1""", (sid, turn_id, turn_id)).fetchone()
@@ -235,7 +248,9 @@ def register(router, store_for, hub_post, project_manager=None):
                 detail = detail[:480] + " …(중간 생략)… " + detail[-330:]
             if continuity and row["state"] == "failed":
                 detail = "요청을 처리하지 못했습니다."
-            return {**extra, "turn_id": row["id"], "state": row["state"], "detail": detail}
+        voice = row["state"] == "running" and service.voice_request(store, sid, row["id"])
+        return {**extra, "turn_id": row["id"], "state": row["state"], "detail": detail,
+                **({"voice_request": True} if voice else {})}
 
     @router.post("/{sid}/voice-transcript")
     def transcript(sid: str, req: Transcript):

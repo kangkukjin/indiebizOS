@@ -56,6 +56,7 @@ class VoiceRequest(Target):
     utterance: str = Field(min_length=1, max_length=2400)
     context: str = Field(default="", max_length=2400)
     turn_id: str = Field(default="", max_length=128)
+    voice_correction: bool = False
 
 
 def check_owner(sid, req):
@@ -191,8 +192,16 @@ def voice_ready(sid: str, req: Ready):
 @router.post("/{sid}/voice-intent")
 async def voice_intent(sid: str, req: VoiceRequest):
     """위임된 발화만 분류한다. 이 경로는 작업을 실행하지 않는다."""
-    await asyncio.to_thread(check_owner, sid, req)
-    decision = await launcher_chat_voice.classify(req.utterance, req.context, req.turn_id)
+    store = await asyncio.to_thread(check_owner, sid, req)
+    options = {}
+    if req.voice_correction and req.turn_id:
+        # 화면 전사에는 다른 주제가 섞이거나 앞 질문이 잘릴 수 있다 — 이 세션에서 실행 중인 그 턴의 원문만 대조한다.
+        import chat_session_service as service
+        from voice_message import user_evidence
+        active = await asyncio.to_thread(service.voice_request, store, sid, req.turn_id)
+        if active:
+            options["active_request"] = user_evidence(active)[0].strip()
+    decision = await launcher_chat_voice.classify(req.utterance, req.context, req.turn_id, **options)
     _trace(sid, req, f"음성 분류 {decision['kind']} (진행 중 턴={req.turn_id or '-'}) — "
                      f"말={req.utterance[:80]!r} 요청={decision['message'][:80]!r}")
     return decision
@@ -203,9 +212,14 @@ def voice_state(sid: str, target: str = "system_ai", project_id: str = "",
                 agent_id: str = "", turn_id: str = "", continuity: bool = False, revision: int | None = None):
     """음성으로 돌려줄 상태와 최종 응답만 읽는다. 이전 턴의 답을 대신 읽지 않는다."""
     store, _ = get_store(target, project_id, agent_id)
+    import chat_session_service as service
     try:
         with connection(store.path) as conn:
             store.require(conn, sid)
+        pending = service.pending_replacement(store, sid, turn_id)
+        if pending:   # 정정한 요청이 앞 턴이 멈추길 기다린다 — 아직 턴 원장에 없다
+            return pending
+        with connection(store.path) as conn:
             query = "SELECT id,state,progress,error,started_at FROM conversation_turns WHERE session_id=?"
             params = [sid]
             if turn_id:
@@ -245,4 +259,6 @@ def voice_state(sid: str, target: str = "system_ai", project_id: str = "",
         text = text[:480] + " …(중간 생략)… " + text[-330:]
     if continuity and row["state"] == "failed":
         text = "요청을 처리하지 못했습니다."
-    return {**extra, "turn_id": row["id"], "state": row["state"], "detail": text}
+    voice = row["state"] == "running" and service.voice_request(store, sid, row["id"])
+    return {**extra, "turn_id": row["id"], "state": row["state"], "detail": text,
+            **({"voice_request": True} if voice else {})}

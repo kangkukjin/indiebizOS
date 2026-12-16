@@ -598,7 +598,8 @@ const chatTasks = (() => {
       } else if (path === '/cancel' || path === '/steer' || path === '/voice-intent') {
         dest = body.session_id || source;
       } else if (path === '/messages') {
-        if (body.after_turn_id || body.followup) dest = body.session_id || source;
+        // 정정은 상태 조회가 찾은 그 작업의 세션에서 앞 턴을 대신한다.
+        if (body.after_turn_id || body.followup || body.replace_turn_id) dest = body.session_id || source;
         body = {...body};
         delete body.followup;
       }

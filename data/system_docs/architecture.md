@@ -2,7 +2,7 @@
 title: 시스템 아키텍처
 scope: 설계 의도, 신체 구조 비유, 인지 파이프라인 큰 그림, 핵심 컴포넌트 개요
 owner_code: 전체 backend/ (개념 수준)
-last_updated: 2026-12-14
+last_updated: 2026-12-16
 see_also: [system_structure.md, memory.md, ibl.md, packages.md, technical.md]
 ---
 
@@ -467,9 +467,10 @@ PC는 헬퍼가 그 PC의 로컬 IndieBiz OS 응답을 `ibl:true`로 신고하�
 | 대상 | 공용 진입점 | 실행·관측 범위 |
 | --- | --- | --- |
 | 본체·등록 macOS/Windows PC | `PC제어`·`PC제어확인` | 음량·화면·전원·앱·클립보드·네트워크 등. 본체는 `__local__` 명시 |
-| 등록 Android | `Android제어`·`Android제어확인` | OS 설정·센서·접근성 UI. UI는 `ui_contract:1` APK와 접근성 권한 필요 |
+| 등록 Android | `Android제어`·`Android제어확인`·`Android연속제어` | OS 설정·센서·접근성 UI. 앱 화면 요소 찾기·조건 대기·목록 수집·알림 답장 검토, 한 앱 1~8단계 묶음(2026-12-15). UI는 `ui_contract:1` APK·접근성 권한과 폰 **AI 제어 관리**의 앱 허용 필요, 새 자동 탭 경로는 폰에서 사용자 승인 |
 | 본체 macOS Safari·Chrome | `Safari제어`·`Chrome제어` 등록 스크립트 | AppleScript로 창·탭 조회/열기/전환/닫기, 변경 전 판본 대조 |
 | 등록 Windows Chrome | `PC제어`의 `chrome_*` | CDP 전용 프로필의 창·탭. 사용자의 일반 Chrome 프로필과 별도 |
+| 웹 대화형 외부 AI | `에이닷올`·`이음큐브` 등록 스크립트(공통부 `web_ai_chat.py`) | 검증된 사이트에 질문·후속 질문별 응답 회수. 외부 AI 연락처(`AI에이전트목록`)의 `transport: browser`가 이 드라이버만 연결 — [communication.md](communication.md#외부-ai-연락처--업무별-비교와-a2a-의뢰-2026-12-14) |
 
 `verified`는 결과의 `verification_scope` 안에서 확인했다는 뜻이다. 요청 접수만으로
 재생·화면 표시·업무 완료를 주장하지 않는다. PC·Android의 실패 레코드와 Safari·Chrome의

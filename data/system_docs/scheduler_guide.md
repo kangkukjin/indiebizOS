@@ -2,7 +2,7 @@
 title: 스케줄러 가이드
 scope: 정기 작업 스케줄, 트리거 엔진, 워크플로우, 캘린더 연동
 owner_code: scheduler.py, trigger_engine.py, workflow_engine.py, workflow_contract.py, calendar_actions.py, calendar_manager.py
-last_updated: 2026-12-05
+last_updated: 2026-12-16
 see_also: [architecture.md, communication.md, memory.md]
 ---
 
@@ -308,6 +308,8 @@ monthly 타입은 date 필드의 day 값을 매월 반복일로 사용합니다.
 - run_switch 등록 전에 해당 스위치가 존재하는지 확인 필수
 - 사용자가 명시적으로 요청하지 않은 스케줄은 등록하지 마세요
 - 스케줄 삭제/수정 시에는 먼저 list로 task_id를 확인하세요
+- 꺼진(`enabled:false`) 반복 일정은 달력에 그리지 않는다. 실행이 끝나 꺼진 1회 일정은 그 날짜에 남는다(2026-12-10). 원격 런처의 스케줄 목록에서 **📅 달력으로 보기**로 일정 앱을 연다
+- 정기·위임 실행이 읽는 [단서기억](memory.md#업무-사이에-이어지는-단서기억)은 공유 단서와, 모든 사건의 생성자·실행자·작업 종류·작업 번호·위임 사슬이 이 작업과 일치하는 낱장뿐이다(2026-12-16). 같은 일을 새 작업 번호로 다시 등록하면 앞 작업에서 배운 비공개 단서는 이어지지 않는다
 
 ## "N분 후에 실행" 패턴
 

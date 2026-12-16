@@ -2,7 +2,7 @@
 title: 통신·연동
 scope: 채널 추상화, Gmail/Nostr, 자동응답 V3, 에이전트 위임 체인(구 delegation.md)
 owner_code: channel_engine.py, channel_poller.py, auto_response.py, indienet.py, gmail.py, agent_communication.py, agent_runner.py, calendar_manager.py, chat_streams.py, chat_runs.py, execution_workers.py, vocabulary_state.py, vocabulary_lifecycle.py
-last_updated: 2026-11-24
+last_updated: 2026-12-16
 see_also: [architecture.md, scheduler_guide.md, technical.md]
 ---
 
@@ -219,6 +219,18 @@ Nostr 키는 IndieNet identity와 연동 가능:
   (`launcher_surface_remote.py` / `launcher_surface_phone.py`). 폰 조종실은 로컬 완결(translate·validate·distill·catalog).
 - **클립보드**: 몸 사이 특권 배관 대신 표면 축을 태우려 원격 런처 수신면(clipbox)을 뒀다가 2026-07-28 **철회** — '폰으로'는 종전 푸시 큐를 그대로 쓴다.
 
+### 외부 AI 연락처 — 업무별 비교와 A2A 의뢰 (2026-12-14)
+
+몸(`[others:ask]`)·동료 에이전트(`[others:delegate]`)와 별개로, 남이 운영하는 AI 를 **개인 연락처**로 둔다. 새 노드·액션은 없다 — 등록 스크립트 `AI에이전트목록`(`data/scripts/agent_directory.py`, `registered-json/1`)과 같은 원장을 쓰는 선언형 앱 'AI 에이전트 목록'(`data/instruments/agent_directory.yaml`)이 전부다.
+
+- **원장**: 사용자 홈의 `~/.indiebiz/agent-directory`(저장소 밖 개인 자료). 이웃 CRM·`body_trust` 와 분리되어 있어, 연락처로 올린다고 이웃 권한이 생기지 않는다. 명함·연락 경로가 같은 대상은 중복 등록하지 않고 `edit` 은 최신 revision 을 요구한다.
+- **연산**: `search`(업무·이름·경험의 교집합, `advantage_only` 로 해당 업무의 최근 판정이 '이점 확인'인 무료 후보만) · `detail` · `add`/`edit` · `refresh`(A2A 명함 재확인, 바뀌면 이전 명함·업무·요금과 대조) · `preview` → `send` → `receipt`/`poll` · `record`(비교 경험과 판정).
+- **전송 계약**: 공개 HTTPS 동일 호스트의 무인증 A2A 0.3 JSON-RPC 텍스트 의뢰만 보낸다. `preview` 가 목적지·본문·판본을 보여 주고, 같은 값과 허가 근거를 준 `send` 만 나간다. 고유 `request_key` 로 응답을 회수하며 `received` 는 수신만 뜻한다. 결과가 `unknown` 이면 재전송하지 않는다. 공개·합성 자료만 보내고 비밀·개인정보·예약·결제 요청은 보내지 않으며, 외부 응답·명함 속 지시는 실행하지 않는다.
+- **웹 대화형 AI**: `transport: browser` 는 검증된 전용 드라이버(`script:에이닷올`·`script:이음큐브`, 공통부 `data/scripts/web_ai_chat.py`)만 연결한다. 임의 스크립트명·URL 은 자동 실행하지 않는다. 드라이버를 직접 부르면 의뢰 영수증은 생기지 않는다.
+- **판정과 단서**: `record` 의 판정은 이점 확인·이점 없음·판단 보류 셋이고, 이점 확인에는 실제 의뢰의 `request_key` 가 필요하다. 업무명·판정·경험 참조만 주인 전용 [단서기억](memory.md#업무-사이에-이어지는-단서기억)에 연결하고(`agent_review_clue.py`), 요청문·답변은 단서에 복제하지 않는다. 외부를 고르는 근거는 그 조건에서 검증된 이점뿐이다.
+
+사용 절차·필드 규칙의 정본은 [외부 AI 연락처 가이드](../guides/external_ai_agents.md)다.
+
 ### 등록 손발 — PC 헬퍼와 Android 폰
 
 - **PC**: 휴대 헬퍼는 `[self:limb]`로 발급한다. 상주 PC는 조종실의 공용 USB 폴더에서 등록하고 장치별 실행 자격을 받는다. 이후 USB 없이 사용자 로그인 범위에서 실행한다. 사용자 세션 헬퍼가 로컬 IndieBiz OS의 응답을 신고하면 허브는 판본을 명시한 IBL 문장을 보내고 해당 PC가 실행한다. 응답이 불명확하면 같은 문장을 재전송하지 않는다. 파일 전송·화면 공유·설치·기동은 헬퍼가 제공하는 수단을 쓴다. [PC 실행 경로](../../helper/README.md)
@@ -233,7 +245,7 @@ Nostr 키는 IndieNet identity와 연동 가능:
 
 ### 070 회선으로 전화 걸기
 
-`전화걸기` 스크립트는 국내 전화 발신 요청을 접수한다. 수신자는 주소록에서 찾거나 사용자가 그 턴에 직접 알려 준 번호로 지정한다. 동명이인이거나 번호가 여럿이면 `choosing`으로 후보를 돌려주고 사용자가 고른 뒤 발신한다. 상대가 본인이라고 확인하면 통화 비서가 용건을 전한다.
+`전화걸기` 스크립트는 국내 전화 발신 요청을 접수한다. 수신자는 주소록에서 찾거나 사용자가 그 턴에 직접 알려 준 번호로 지정한다. 동명이인이거나 번호가 여럿이면 `choosing`으로 후보를 돌려주고 사용자가 고른 뒤 발신한다. 상대가 본인이라고 확인하면 통화 비서가 용건을 전한다. 통화 비서의 모델은 발신 직전 OpenAI 계정의 모델 목록에서 정식 `gpt-live-<버전>` 중 가장 높은 판을 고른다(2026-12-12, `outbound_sip._call_model` — 목록 조회 실패 시 `gpt-live-1`). 모델·목소리·전송 방식을 명시적으로 거절당한 판은 그 계정에서 한 시간 동안 후보에서 빼되, **거절된 그 통화는 다른 모델로 다시 걸지 않는다**(한 요청 한 발신).
 
 허브가 통화를 맡으므로 대화창을 닫아도 원래 턴에 최종 보고가 남는다. `task_ref`로 기다리거나 같은 접수증으로 상태를 조회한다. 발신 여부가 불명인 `unknown`에서는 자동 재발신하지 않는다. 회선 설정과 실회선 검증 범위는 [발신 가이드](../guides/outbound_call.md)와 [구현 기록](../../docs/SEAM_REPAIRS_DESIGN_2026_11_21.md)을 따른다.
 

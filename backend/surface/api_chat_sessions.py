@@ -42,6 +42,8 @@ class Message(Target):
     panel_action: Literal["answer", "approve", "reject"] | None = None
     # 응답을 잃은 클라이언트의 재전송이 새 턴(과 그 턴의 외부 효과)을 만들지 않게 하는 요청 키.
     request_id: str | None = Field(default=None, min_length=1, max_length=128)
+    # 음성 정정: 실행 중인 이 턴을 멈추고 고친 요청으로 대신한다(회원 대화창과 같은 계약).
+    replace_turn_id: str = Field(default="", max_length=128)
 
 
 def get_store(target="system_ai", project_id="", agent_id=""):
@@ -79,16 +81,60 @@ def get_session(sid: str, target: str = "system_ai", project_id: str = "", agent
 
 @router.post("/{sid}/messages", status_code=202)
 async def send(sid: str, req: Message):
+    if req.replace_turn_id:
+        return await _replace(sid, req)
     return _start(sid, req)
 
 
-def _start(sid, req, *, claim=False):
+_replacements = set()   # 앞 턴이 멈추길 기다리는 정정 접수(태스크가 수거되지 않게 쥔다)
+
+
+async def _replace(sid, req):
+    """음성 정정 — 앞 턴에 중단을 요청하고 새 턴 번호를 바로 돌려준다. 한 세션에 실행 중인 턴은 하나뿐이라
+    고친 요청은 앞 턴이 실제로 멈춘 뒤 그 번호로 연다. 그사이 상태 조회는 '이전 작업을 중단하고 있습니다'다."""
+    import asyncio
+    if (not (req.request_id or "").startswith("voice-") or req.after_turn_id or req.images or req.documents
+            or req.memory or req.panel_action or not req.message.strip()):
+        raise HTTPException(422, "음성 정정 요청이 올바르지 않습니다.")
+    store, _ = get_store(req.target, req.project_id, req.agent_id)
+    old = req.replace_turn_id
+    try:
+        receipt = service.plan_replacement(store, sid, old, req.request_id, req.message,
+                                           lambda: service.cancel(store, sid, old))
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if receipt is None:   # 앞 작업이 이미 끝났다 — 고친 요청을 보통 요청으로 접수한다
+        return _start(sid, req.model_copy(update={"replace_turn_id": ""}))
+
+    async def start_when_stopped():
+        while (pending := service.replacement_ready(store, sid, old)) is None:
+            await asyncio.sleep(.25)
+        if not pending:
+            return
+        try:
+            _start(sid, req.model_copy(update={"replace_turn_id": "", "request_id": pending["request_id"],
+                                               "message": pending["message"]}), turn_id=pending["turn_id"])
+        except HTTPException as exc:
+            service.replacement_finished(store, sid, old, str(exc.detail))
+        except Exception as exc:
+            service.replacement_finished(store, sid, old, str(exc) or "정정한 요청을 시작하지 못했습니다.")
+        else:
+            service.replacement_finished(store, sid, old)
+
+    if not any(not task.done() and task.get_name() == f"voice-replace:{sid}:{old}" for task in _replacements):
+        task = asyncio.get_running_loop().create_task(start_when_stopped(), name=f"voice-replace:{sid}:{old}")
+        _replacements.add(task)
+        task.add_done_callback(_replacements.discard)
+    return receipt
+
+
+def _start(sid, req, *, claim=False, turn_id=None):
     from chat_runs import registry
     import chat_streams
     from websocket_manager import manager
     store, config = get_store(req.target, req.project_id, req.agent_id)
     try:
-        omit = set() if req.desktop_voice else {"desktop_voice"}
+        omit = (set() if req.desktop_voice else {"desktop_voice"}) | {"replace_turn_id"}
         body = req.model_dump(exclude={"after_turn_id", "revision"} | omit)
         digest = None
         if req.request_id:
@@ -101,7 +147,8 @@ def _start(sid, req, *, claim=False):
             raise ValueError("확인 응답은 대기시킬 수 없습니다.")
         binding, fresh = store.begin_request(
             sid, req.request_id, digest, after=req.after_turn_id, payload=req.model_dump(),
-            claim=claim, expected=req.revision, attachments=len(req.images) + len(req.documents))
+            claim=claim, expected=req.revision, attachments=len(req.images) + len(req.documents),
+            turn_id=turn_id)
         if binding is None:
             return fresh
     except ValueError as exc:
@@ -109,6 +156,8 @@ def _start(sid, req, *, claim=False):
     if not fresh:
         # 같은 소유자·세션·키·내용 — 최초 턴의 영수증을 돌려주고 다시 실행하지 않는다.
         return {"turn_id": binding.turn_id, "session_id": sid, "replayed": True}
+    service.note_voice_request(store, sid, binding.turn_id, req.request_id, req.message,
+                               len(req.images) + len(req.documents))
     data = body
     data.pop("request_id")
     data.update(session_id=sid, _session_binding=binding)

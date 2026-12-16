@@ -334,3 +334,114 @@ def test_correction_while_original_finishes_with_question(turns, monkeypatch):
     assert code == 200 and 'replaced_turn_id' not in receipt and not manager.closed
     _until(post, receipt['turn_id'], 'completed')
     assert calls == ['a', 'b']
+
+
+def _hub(tmp_path, monkeypatch, handle):
+    from fastapi import FastAPI
+    import api_chat_sessions as chat
+    import api_voice_chat as live
+    import chat_session_service as service
+    import conversation_sessions as sessions
+    import chat_streams
+
+    path = tmp_path / 'chat.db'
+    with sessions.connection(path) as conn:
+        conn.execute('CREATE TABLE conversations(id INTEGER PRIMARY KEY, role TEXT, content TEXT, source TEXT, timestamp TEXT)')
+    store = sessions.SessionStore(path, 'conversations', 'system_ai')
+    monkeypatch.setattr(service, 'store_for', lambda *args: (store, {}))
+    monkeypatch.setattr(chat_streams, 'handle_system_ai_chat_stream', handle)
+    app = FastAPI()
+    app.include_router(chat.router)
+    app.include_router(live.router)
+    return store, app
+
+
+def test_hub_voice_correction_replaces_the_running_turn(tmp_path, monkeypatch):
+    """주인 대화(원격런처·데스크톱)도 회원 대화창처럼, 실행 중인 음성 질문의 이름을 고쳐 말하면
+    앞 작업을 멈추고 고친 요청을 맡는다 — 정정이 틀린 이름의 조사 뒤에 줄 서지 않는다(2026-12-16)."""
+    import asyncio
+    import json
+    import consciousness_agent
+    import chat_streams
+    import conversation_sessions as sessions
+    from fastapi.testclient import TestClient
+    from voice_message import delegated_message
+
+    seen = []
+
+    async def handle(client_id, data):
+        seen.append(data['message'])
+        if len(seen) == 1:
+            while not chat_streams.is_cancelled(client_id):
+                await asyncio.sleep(.02)
+            return
+        sessions.record_event({'type':'response','content':'답 ' + data['message']})
+
+    store, app = _hub(tmp_path, monkeypatch, handle)
+    question = '해솔역 2번 출구 근처 약국 찾아줘'
+    original = delegated_message(question, '사용자 오늘 날씨 어때?\nAI 맑아요.')
+    root = '/chat-sessions/' + store.create()['id']
+    with TestClient(app) as client:
+        send = lambda **body: client.post(root+'/messages', json=body)
+        first = send(message=original, request_id='voice-1').json()['turn_id']
+        for _ in range(100):
+            if seen:
+                break
+            time.sleep(.02)
+        state = client.get(root+'/voice-state').json()
+        assert state['turn_id'] == first and state['voice_request'] is True
+
+        asked = []
+
+        def classify(payload, **kwargs):
+            asked.append(json.loads(payload))
+            return '{"kind":"replace","before":"해솔","after":"해송"}'
+
+        monkeypatch.setattr(consciousness_agent, 'oneshot_ai_call', classify)
+        decision = client.post(root+'/voice-intent', json={'utterance':'? 약국 해송역', 'turn_id':first,
+                                                            'voice_correction':True}).json()
+        assert asked[0]['active_request'] == question         # 앞 대화가 아니라 실행 중인 그 질문만 대조한다
+        assert decision == {'kind':'replace', 'message':'해송역 2번 출구 근처 약국 찾아줘'}
+
+        assert send(message='x', request_id='typed-1', replace_turn_id=first).status_code == 422
+        receipt = send(message=decision['message'], request_id='voice-2', replace_turn_id=first).json()
+        assert receipt['replaced_turn_id'] == first and receipt['turn_id'] != first
+        second = receipt['turn_id']
+        assert send(message=decision['message'], request_id='voice-2', replace_turn_id=first).json()['turn_id'] == second
+        for _ in range(200):
+            result = client.get(root+'/voice-state', params={'turn_id':second}).json()
+            if result['state'] == 'completed':
+                break
+            assert result['state'] == 'running'                # 앞 턴이 멈추는 동안에도 끝난 것으로 읽히지 않는다
+            time.sleep(.02)
+        assert result['detail'] == '답 해송역 2번 출구 근처 약국 찾아줘'
+        assert client.get(root+'/voice-state', params={'turn_id':first}).json()['state'] == 'cancelled'
+        assert seen == [original, '해송역 2번 출구 근처 약국 찾아줘']
+        # 앞 작업이 이미 끝났으면 고친 요청은 보통 요청으로 접수된다.
+        late = send(message='다시 찾아줘', request_id='voice-3', replace_turn_id=first).json()
+        assert late['turn_id'] and 'replaced_turn_id' not in late
+
+
+def test_phone_voice_correction_replaces_the_running_turn(phone, monkeypatch):
+    import consciousness_agent
+    client, seen, started, release = phone
+    root = '/chat-sessions/' + client.post('/chat-sessions', json={}).json()['id']
+    send = lambda **body: client.post(root+'/messages', json=body)
+    first = send(message='wait', request_id='voice-1').json()['turn_id']
+    assert started.wait(2)
+    assert client.get(root+'/voice-state').json()['voice_request'] is True
+    monkeypatch.setattr(consciousness_agent, 'oneshot_ai_call',
+                        lambda payload, **kwargs: '{"kind":"replace","message":"next"}' if 'active_request' in payload
+                        else '{"kind":"new"}')
+    decision = client.post(root+'/voice-intent', json={'utterance':'아니 next', 'turn_id':first,
+                                                        'voice_correction':True}).json()
+    assert decision == {'kind':'replace', 'message':'next'}
+    receipt = send(message='next', request_id='voice-2', replace_turn_id=first).json()
+    assert receipt['replaced_turn_id'] == first
+    for _ in range(200):
+        result = client.get(root+'/voice-state', params={'turn_id':receipt['turn_id']}).json()
+        if result['state'] == 'completed':
+            break
+        time.sleep(.02)
+    assert result['detail'] == 'reply next' and not release.is_set()   # 앞 작업은 풀어 주지 않아도 멈췄다
+    assert [m for m, _ in seen] == ['wait', 'next']

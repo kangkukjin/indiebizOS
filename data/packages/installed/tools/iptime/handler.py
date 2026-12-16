@@ -1,4 +1,4 @@
-"""키체인에 등록된 ipTIME 한 대를 관리한다. 원본 응답·비밀값은 IBL에 전달하지 않는다."""
+""".env 또는 키체인에 등록된 ipTIME 한 대를 관리한다. 원본 응답·비밀값은 IBL에 전달하지 않는다."""
 import re
 
 from common.pkg_utils import load_singleton
@@ -23,7 +23,7 @@ _FIELDS = {
                 "name": "name hostname alias devicename host", "interface": "interface ifname type band",
                 "online": "online connected active"},
     "leases": {"ip": "ip ipaddr ipaddress address ipv4", "mac": "mac macaddr macaddress hwaddr",
-               "name": "name hostname host alias", "expires": "expire expires leasetime remaining"},
+               "name": "name hostname host alias desc", "expires": "expire expires leasetime remaining"},
     "wifi": {"ssid": "ssid essid name", "band": "band radio ifname", "channel": "channel chan",
              "enabled": "enabled enable active", "clients": "clients count"},
     "forwards": {"name": "name rulename desc", "protocol": "protocol proto",
@@ -41,6 +41,22 @@ def _project(record, fields):
             for key, aliases in fields.items()}
 
 
+def _row(op, item):
+    row = _project(item, _FIELDS[op])
+    if op == "devices":
+        info, connection = item.get("info"), item.get("connection")
+        if isinstance(info, dict):
+            nested = _project(info, _FIELDS[op])
+            for key in ("ip", "name"):
+                row[key] = row[key] or nested[key]
+        if isinstance(connection, dict) and isinstance(connection.get("type"), str):
+            row["interface"] = connection["type"]
+    if op == "wifi" and isinstance(item.get("band"), list):
+        bands = [b for b in item["band"] if isinstance(b, str)]
+        row["band"] = ", ".join(bands) or None
+    return row
+
+
 def _read(router, op, args):
     value = router.call(_METHODS[op])
     if op == "status":
@@ -52,11 +68,14 @@ def _read(router, op, args):
                 product = None
             if isinstance(product, dict):
                 extra = _project(product, _FIELDS[op])
-                for key in ("model", "firmware"):
-                    row[key] = row[key] or extra[key]
+                row["model"] = row["model"] or extra["model"] or extra["name"]
+                row["firmware"] = row["firmware"] or extra["firmware"]
         if not any(v is not None for v in row.values()):
             raise RouterError("상태 필드를 해석할 수 없습니다. 펌웨어 호환성을 확인하세요.")
         return [dict(row, address=router.address)]
+    if op == "forwards" and isinstance(value, dict) and "user" in value:
+        # 16.01.6 분리 응답에서 자동 UPnP 매핑은 사용자 지정 규칙과 구분한다.
+        value = value["user"]
     if isinstance(value, dict):
         for key in (op, "items", "list", "stations", "clients", "lease", "bss", "rules", "data"):
             if isinstance(value.get(key), list):
@@ -64,7 +83,7 @@ def _read(router, op, args):
                 break
     if not isinstance(value, list):
         raise RouterError("목록 형식을 확인할 수 없습니다. 빈 목록으로 간주하지 않습니다.")
-    rows = [_project(item, _FIELDS[op]) for item in value]
+    rows = [_row(op, item) for item in value]
     if any(all(v is None for v in row.values()) for row in rows):
         raise RouterError("이 펌웨어의 목록 필드를 해석할 수 없습니다.")
     return rows
@@ -73,7 +92,7 @@ def _read(router, op, args):
 def _setting(value, kind):
     # 모르는 필드나 예약 설정이 섞인 복합 객체는 덮어쓰지 않는다.
     if kind == "name":
-        if isinstance(value, str) and value:
+        if isinstance(value, str):
             return value, str
         if isinstance(value, dict) and set(value) == {"name"} and isinstance(value["name"], str):
             return value["name"], lambda name: {"name": name}
@@ -82,6 +101,8 @@ def _setting(value, kind):
             return value, bool
         if isinstance(value, dict) and len(value) == 1:
             key, state = next(iter(value.items()))
+            if key == "mode" and state in ("on", "off"):
+                return state == "on", lambda enabled: {"mode": "on" if enabled else "off"}
             if key in ("active", "enabled", "enable") and type(state) in (int, bool) and state in (0, 1):
                 return bool(state), lambda enabled: {key: type(state)(enabled)}
     raise RouterError("설정 구조가 지원 범위와 다릅니다. 설정을 변경하지 않습니다.")

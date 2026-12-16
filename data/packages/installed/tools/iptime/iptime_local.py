@@ -1,4 +1,4 @@
-"""macOS 사용자 키체인에 공유기 주소와 계정을 한 항목으로 보관한다."""
+"""현재 몸의 .env에서 공유기 설정을 읽는다. 미설정이면 macOS 키체인을 쓴다."""
 import ctypes as ct
 import ipaddress
 import json
@@ -32,7 +32,36 @@ _SERVICE = b"IndieBizOS.ipTIME"
 _ACCOUNT = b"router"
 
 
+def env_profile():
+    """실행 중 파일 교체도 반영한다. 다른 몸의 환경 변수나 키체인 값과 섞지 않는다."""
+    from dotenv import dotenv_values
+    from runtime_utils import get_base_path
+
+    try:
+        with (get_base_path() / ".env").open(encoding="utf-8-sig") as stream:
+            config = dotenv_values(stream=stream, interpolate=False)
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeError):
+        raise RouterError("공유기 설정 파일 .env를 읽을 수 없습니다.") from None
+    fields = ("IPTIME_URL", "IPTIME_USERNAME", "IPTIME_PASSWORD")
+    if not any(key in config for key in fields):
+        return None
+    address, user, password = (config.get(key) for key in fields)
+    if not address or not user or not user.strip() or not password:
+        raise RouterError(".env에 IPTIME_URL, IPTIME_USERNAME, IPTIME_PASSWORD를 모두 지정하세요.")
+    return {"address": origin(address), "user": user.strip(), "password": password}
+
+
 def profile(save=None):
+    if save is None:
+        settings = env_profile()
+        if settings is not None:
+            return settings
+    return _keychain(save)
+
+
+def _keychain(save=None):
     """Security.framework를 직접 호출한다. 비밀번호가 argv나 환경 변수에 남지 않는다."""
     if sys.platform != "darwin":
         raise RouterError("이 패키지는 macOS 키체인이 필요합니다.")
@@ -55,7 +84,7 @@ def profile(save=None):
                 raise RouterError("키체인 저장에 실패했습니다. 키체인 잠금을 확인하세요.")
             return
         if status == -25300:
-            raise RouterError("공유기 미등록. 맥에서 iptime 패키지의 setup.command를 실행하세요.")
+            raise RouterError("공유기 미등록. .env에 접속 정보를 지정하거나 맥에서 setup.command를 실행하세요.")
         try:
             saved = json.loads(ct.string_at(data, size.value))
             if (not isinstance(saved, dict)

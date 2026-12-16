@@ -1490,7 +1490,7 @@
     {
       "id": "iptime",
       "name": "ipTIME 공유기 관리",
-      "description": "맥 키체인에 공유기 한 대를 등록하고 iUX3 상태와 LAN 기기, DHCP, Wi-Fi, 포트포워딩을 조회한다. 이름과 LED 설정 변경, 재부팅 전후 확인 절차를 안내한다.",
+      "description": ".env 또는 맥 키체인에 공유기 한 대를 등록하고 iUX3 상태와 LAN 기기, DHCP, Wi-Fi, 포트포워딩을 조회한다. 이름과 LED 설정 변경, 재부팅 전후 확인 절차를 안내한다.",
       "keywords": [
         "ipTIME",
         "공유기",

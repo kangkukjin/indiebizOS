@@ -309,7 +309,7 @@ python3 scripts/build_ibl_nodes.py --check  # 삼각 검증 + 파생물 신선�
 | health-record | Health Record Manager | 건강 정보 기록/관리 (혈압, 혈당, 체중, 증상, 투약) |
 | ibl-core | IBL Core | IBL 핵심 도구 |
 | investment | Investment | 한국/미국 주가, 재무제표, 공시, 뉴스, 암호화폐 분석 |
-| iptime | ipTIME 공유기 | macOS 키체인에 등록한 내부망 공유기의 상태 조회 및 승인 후 관리 |
+| iptime | ipTIME 공유기 | 로컬 .env 또는 macOS 키체인에 등록한 내부망 공유기의 상태 조회 및 승인 후 관리 |
 | kosis | KOSIS | 통계청 KOSIS API 국가통계 조회 |
 | lecture_workspace | Lecture Workspace | 강의 워크스페이스 (강의/슬라이드/재료/데크 op 분기) |
 | legal | Legal | 대한민국 법률 정보 검색 (법령, 판례, 행정규칙, 자치법규 등) |

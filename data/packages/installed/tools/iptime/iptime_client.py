@@ -76,7 +76,7 @@ class Router:
             code = str(error.get("code")) if isinstance(error, dict) else ""
             raise Rejected({
                 "-31997": "보안문자가 필요합니다. 자동 로그인을 중단했습니다.",
-                "-31996": "인증 실패. 맥에서 setup.command로 계정을 다시 등록하세요.",
+                "-31996": "인증 실패. .env의 공유기 계정 또는 맥 키체인 등록을 확인하세요.",
                 "-31998": "로그인이 필요하거나 세션이 만료됐습니다.",
             }.get(code, f"공유기가 {method} 요청을 거부했습니다. 기능 지원 여부를 확인하세요."))
         return result["result"]

@@ -240,3 +240,60 @@ def test_ibl_changes_require_confirmation(registry, device):
     result = Runtime(plan).run()
     assert result["success"], result
     assert len(device.approvals) == 1 and device.responses["led/config"] == {"active": 0}
+
+
+def test_env_priority_literal_and_refresh(monkeypatch, tmp_path):
+    monkeypatch.setenv("INDIEBIZ_BASE_PATH", str(tmp_path))
+    monkeypatch.setenv("IPTIME_PASSWORD", "stale")
+    monkeypatch.setattr(h.local, "_keychain", lambda _: pytest.fail("키체인을 읽으면 안 됨"))
+    file = tmp_path / ".env"
+    config = "IPTIME_URL=http://192.168.0.1/\nIPTIME_USERNAME=test\n"
+    file.write_text(config + "IPTIME_PASSWORD='a#b${not_a_variable}'\n")
+    assert h.local.profile() == {"address": "http://192.168.0.1", "user": "test",
+                                 "password": "a#b${not_a_variable}"}
+    file.write_text(config + "IPTIME_PASSWORD=updated\n")
+    assert h.local.profile()["password"] == "updated"
+    file.write_text(config)
+    with pytest.raises(h.RouterError, match="IPTIME_PASSWORD"):
+        h.local.profile()
+    file.write_text(config.replace("192.168.0.1", "example.org") + "IPTIME_PASSWORD=PRIVATE")
+    with pytest.raises(h.RouterError) as e:
+        h.local.profile()
+    assert "PRIVATE" not in str(e.value)
+
+
+def test_absent_env_uses_keychain(tmp_path, monkeypatch):
+    monkeypatch.setenv("INDIEBIZ_BASE_PATH", str(tmp_path))
+    monkeypatch.setattr(h.local, "_keychain", lambda _: "fallback")
+    assert h.local.profile() == "fallback"
+    (tmp_path / ".env").write_text("UNRELATED=1\n")
+    assert h.local.profile() == "fallback"
+
+
+def test_a604g_mu_read_shapes(device):
+    device.responses.update({
+        "system/info": {"version": "16.01.6", "uptime": 400},
+        "product/info": {"name": "A604G-MU"},
+        "network/interface/lan/stations": [{"mac": "test", "info": {"ip": "192.168.0.3",
+            "name": "desktop"}, "connection": {"type": "wired"}}],
+        "dhcpd/lease/show": [{"ip": "192.168.0.3", "desc": "desktop", "remaining": 600}],
+        "portforward/get": {"user": [], "upnp": [{"name": "automatic"}]},
+        "wireless/bss/show": [{"ssid": "wifi", "band": ["2g", "5g"], "password": "PRIVATE"}],
+        "led/config": {"mode": "on"}, "system/name": "",
+    })
+
+    def read(op):
+        return h.execute({"op": op}, ctx)["items"]
+
+    assert read("status")[0]["model"] == "A604G-MU"
+    actual = read("devices")[0]
+    assert (actual["ip"], actual["name"], actual["interface"]) == ("192.168.0.3", "desktop", "wired")
+    assert read("leases")[0]["name"] == "desktop"
+    assert read("forwards") == []
+    wifi = read("wifi")
+    assert wifi[0]["band"] == "2g, 5g" and "PRIVATE" not in str(wifi)
+    assert read("name") == [{"name": ""}]
+    assert read("led") == [{"enabled": True}]
+    assert not device.approvals
+    assert h.execute({"op": "set_led", "enabled": False}, ctx)["verified"]
+    assert device.responses["led/config"] == {"mode": "off"}

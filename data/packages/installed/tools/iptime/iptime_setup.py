@@ -10,7 +10,7 @@ from iptime_local import RouterError, origin, profile
 def main():
     if not sys.stdin.isatty():
         raise RouterError("이 맥의 터미널에서 setup.command를 직접 실행하세요.")
-    print("IndieBiz OS · ipTIME 연결\n로그인과 상태 조회에 성공하면 키체인 등록값을 교체합니다.")
+    print("IndieBiz OS · ipTIME 연결\n.env에 IPTIME 설정이 있으면 키체인보다 우선합니다. 로그인과 상태 조회에 성공하면 키체인 등록값을 교체합니다.")
     address = origin(input("관리 주소 [http://192.168.0.1]  ").strip() or "http://192.168.0.1")
     if address.startswith("http:"):
         print("HTTP는 암호를 평문으로 보냅니다. 신뢰하는 내부망에서만 사용하세요.")

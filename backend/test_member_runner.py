@@ -76,10 +76,29 @@ def test_member_memory_candidates_preserve_user_speech_and_exclude_voice_replies
     runner = MemberRunner.__new__(MemberRunner)
     monkeypatch.setattr(runner, "_role_provider", lambda role: None)
     def select(provider, payload, **kwargs):
-        candidates = json.loads(payload)
+        candidates = json.loads(payload)["units"]
         assert [(c["scope"], c["text"]) for c in candidates] == [
             ("prior", "모임 창립일은 3월 20일이야."), ("current", "그 날짜를 다음에도 알려줘.")]
         return '{"request_ids":[2],"source_ids":[1,2]}'
     monkeypatch.setattr(consciousness_agent, "call_oneshot_provider", select)
     message = delegated_message("그 날짜를 다음에도 알려줘.", "사용자 모임 창립일은 3월 20일이야.\nAI 5월일 수도 있어요.")
     assert runner.select_local_memory(message) == ["모임 창립일은 3월 20일이야."]
+
+
+def test_member_memory_selection_is_given_what_is_already_kept(monkeypatch):
+    """2026-12-12: 앞 턴이 저장한 사실을 다음 턴이 다시 골라 쌓았다 — 선별은 보관된 기억을 입력으로 받는다."""
+    import consciousness_agent
+    from voice_message import delegated_message
+    runner = MemberRunner.__new__(MemberRunner)
+    monkeypatch.setattr(runner, "_role_provider", lambda role: None)
+    seen = {}
+    def select(provider, payload, **kwargs):
+        seen.update(json.loads(payload), prompt=kwargs["system_prompt"])
+        return '{"request_ids":[],"source_ids":[2]}'
+    monkeypatch.setattr(consciousness_agent, "call_oneshot_provider", select)
+    message = delegated_message("내 생일은 6월 29일이야.", "사용자 아내의 이름은 김희정이야.\nAI 네, 기억해 둘게요.")
+    kept = ["아내 김희정의 생일은 11월 18일이다.", "", None]
+    assert runner.select_local_memory(message, kept) == ["내 생일은 6월 29일이야."]
+    assert seen["known"] == ["아내 김희정의 생일은 11월 18일이다."]
+    assert [u["text"] for u in seen["units"]] == ["아내의 이름은 김희정이야.", "내 생일은 6월 29일이야."]
+    assert "known" in seen["prompt"]

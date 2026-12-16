@@ -174,14 +174,16 @@ def test_talk_turn_recalls_and_saves_in_the_hub_home(tmp_path, monkeypatch):
     monkeypatch.setattr(member_session, "_base", lambda: tmp_path)
     monkeypatch.setattr(limb_keys, "get_by_device", lambda device: dict(TALK))
     monkeypatch.setattr(member_bridge, "connected", lambda device: False)
-    seen = []
+    seen, kept = [], []
 
     def runner_for(session):
         def stream(message, history, **kwargs):
             seen.append({"memory": session.runner.config.get("_member_memory", ""), "history": list(history)})
             yield {"type": "final", "content": "답: " + message}
-        session.runner = SimpleNamespace(config={}, cognitive_stream=stream,
-                                         select_local_memory=lambda message: ["나는 청주에 산다"] if "청주" in message else [])
+        def select(message, known=()):
+            kept.append(list(known))
+            return ["나는 청주에 산다"] if "청주" in message else []
+        session.runner = SimpleNamespace(config={}, cognitive_stream=stream, select_local_memory=select)
     monkeypatch.setattr(member_session.MemberSession, "_ensure_runner", runner_for)
     manager = member_session.MemberSessionManager(tmp_path)
     first = manager.turn("mem-1", "talk-dev", 4, "회원", "나는 청주에 산다", local_task_id="talk-1")
@@ -189,6 +191,7 @@ def test_talk_turn_recalls_and_saves_in_the_hub_home(tmp_path, monkeypatch):
     manager.sessions.clear()                                        # 세션이 닫히고 허브가 다시 떠도
     second = manager.turn("mem-1", "talk-dev", 4, "회원", "맛집 추천해 줘", local_task_id="talk-2")
     assert second["success"]
+    assert kept == [[], ["나는 청주에 산다"]]                        # 선별은 이미 보관된 기억을 받아 대조한다
     assert "나는 청주에 산다" in seen[1]["memory"] and "earlier_conversations" in seen[1]["memory"]
     assert "회원 작업 폴더" in seen[1]["memory"] and "files_in_member_folder" not in seen[1]["memory"]
     MH.execute("mem-1", {"op": "write", "path": "일정/가족행사.md", "content": "12-19 아버지 제사"}, tmp_path)

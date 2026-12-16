@@ -259,8 +259,9 @@ class MemberRunner(AgentRunner):
         from associative_recall import stub
         return stub(self.config.get("_member_memory", ""))(self, message, **kwargs)
 
-    def select_local_memory(self, message):
-        """회원 원문만 선별한다. 주인 기억을 검색하거나 허브 증류 큐에 적재하지 않는다."""
+    def select_local_memory(self, message, known=()):
+        """회원 원문만 선별한다. 주인 기억을 검색하거나 허브 증류 큐에 적재하지 않는다.
+        known = 이 회원에게 이미 보관된 기억의 본문. 같은 사실을 턴마다 다시 쌓지 않게 선별의 입력으로 준다."""
         from memory_evidence import durable_source_units, select_units
         from consciousness_agent import call_oneshot_provider
         from voice_message import user_evidence
@@ -274,13 +275,19 @@ class MemberRunner(AgentRunner):
                     units.append({"id": len(units) + 1, "scope": scope, "text": unit["text"]})
         if not units:
             return []
-        raw = call_oneshot_provider(self._role_provider("background"), json.dumps(units, ensure_ascii=False),
+        # 2026-12-12: 앞 턴이 저장한 말을 다음 턴이 다시 골라 같은 사실이 여러 행으로 쌓였다. 저장 단계의 중복 검사는
+        # 글자가 같은 문장만 걸러, 묶어 저장한 기억이나 메모로 정리된 기억과는 대조하지 못한다.
+        known = [text for text in known if isinstance(text, str) and text.strip()]
+        raw = call_oneshot_provider(self._role_provider("background"),
+            json.dumps({"known": known, "units": units}, ensure_ascii=False),
             system_prompt='각 발화에서 다음 대화에도 보존할 사용자 자신의 사실·지속 선호·확정 결정을 선별한다. '
             'JSON {"request_ids":[], "source_ids":[]}로 답한다. 먼저 질문·지시만 하는 문장 번호를 request_ids에 넣는다. '
             'source_ids에는 나중에 그 질문에 답할 값이나 사실 자체를 담은 문장 번호만 넣는다. '
             'current가 이미 맡긴 사실의 조회만 요청하면 source_ids는 비운다. prior의 사실은 current가 그 사실을 '
             '보관해 달라고 할 때만 고른다. 날짜가 붙은 일회성 사실도 명시적으로 보관을 요청하면 고른다. '
             '질문·부탁과 같은 문장에 새 사실이 함께 있으면 사실의 출처가 될 수 있다. '
+            'known은 이미 보관된 기억이다. 같은 대상의 같은 값을 말하는 문장은 표현이 달라도 source_ids에 넣지 않는다. '
+            '값이 달라졌거나 known에 없는 내용을 담은 문장은 넣는다. '
             '인용·타인의 의견이나 추측은 제외한다. 각 목록은 번호 오름차순이며 겹칠 수 없다.', role="member_memory")
         try:
             decision = json.loads(raw or "{}")
@@ -290,5 +297,6 @@ class MemberRunner(AgentRunner):
         except (ValueError, TypeError, AttributeError):
             chosen = []
         # 무엇이 장기 기억으로 갔는지 허브 로그에서 보이게 한다(고른 것이 없으면 답 원문의 앞머리).
-        print(f"[회원기억] 선별 {len(chosen)}/{len(units)}문장" + ("" if chosen else f" — 답={str(raw or '')[:120]!r}"))
+        print(f"[회원기억] 선별 {len(chosen)}/{len(units)}문장 (보관된 기억 {len(known)}건과 대조)"
+              + ("" if chosen else f" — 답={str(raw or '')[:120]!r}"))
         return chosen

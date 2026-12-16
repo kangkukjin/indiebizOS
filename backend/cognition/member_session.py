@@ -392,7 +392,8 @@ class MemberSessionManager:
                         remaining = max(1, int(limit) - int(tokens or 0)) if limit is not None else None
                         try:
                             with turn_token_scope(p.key(), task_id, (), hard_token_limit=remaining):
-                                for index, content in enumerate(s.runner.select_local_memory(message)):
+                                known = [m.get("content") for m in recalled.get("memories", []) if isinstance(m, dict)]
+                                for index, content in enumerate(s.runner.select_local_memory(message, known)):
                                     request({"op": "memory_save", "record": {"id": f"{task_id}:memory:{index}", "content": content}})
                                 tokens = int(tokens or 0) + int(read_turn_tokens() or 0)
                         except Exception:

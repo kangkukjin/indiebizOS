@@ -23,6 +23,7 @@ def journal(member):
             attachments INTEGER, image_read INTEGER DEFAULT 0, notice TEXT DEFAULT '',
             UNIQUE(device,chat,request))""")
         db.execute("CREATE INDEX IF NOT EXISTS talk_recent ON talk_receipts(device,chat,seq)")
+        db.execute("CREATE INDEX IF NOT EXISTS talk_execution ON talk_receipts(chat,task)")
         db.execute("BEGIN IMMEDIATE")
         for row in db.execute("SELECT * FROM talk_receipts WHERE state='running' AND process!=?", (_PROCESS,)):
             done = answer(db, row)
@@ -119,6 +120,23 @@ def finish(row, result, allowed):
             return turn, item['request'], json.loads(item['payload'])
 
 
+def history(member, chat, limit=200):
+    """회원 앱의 지난 대화. 같은 회원·대화·실행 ID의 공개 발화만 답변과 함께 읽는다."""
+    from conversation_sessions import interim_texts
+    with journal(member) as db:
+        rows = db.execute("""SELECT a.user, a.assistant, a.created, r.turn
+            FROM talk_answers a LEFT JOIN talk_receipts r ON r.chat=a.task_id AND r.task=a.id
+            WHERE a.task_id=? ORDER BY a.created, a.rowid LIMIT ?""", (chat, limit)).fetchall()
+        interim = interim_texts(db, {tid: answer for _, answer, _, tid in rows if tid})
+    turns = []
+    for user, answer, created, tid in rows:
+        item = {"user": user, "assistant": answer, "created": int(created or 0)}
+        if tid in interim:
+            item["interim"] = interim[tid]
+        turns.append(item)
+    return {"id": chat, "turns": turns}
+
+
 def status(rec, turn, chat, restore=False):
     with journal(rec['member_id']) as db:
         device = rec['device_id']
@@ -135,7 +153,10 @@ def status(rec, turn, chat, restore=False):
         following = db.execute(
             "SELECT turn FROM talk_receipts WHERE device=? AND chat=? AND seq>? AND turn IS NOT NULL "
             "ORDER BY seq LIMIT 1", (device, row['chat'], row['seq'])).fetchone() if turn else None
+        from conversation_sessions import interim_texts
+        interim = interim_texts(db, {row['turn']: full})
         return {"conversation": row['chat'], "turn_id": row['turn'], "state": row['state'],
+                "interim": interim.get(row['turn'], []),
                 "next_turn_id": following[0] if following else "",
                 "response": full, "attachments": row['attachments'], "image_read": bool(row['image_read']),
                 "pending": pending(db, device, row['chat']), "continuity": 1,

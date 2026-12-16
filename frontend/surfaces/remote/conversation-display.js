@@ -39,10 +39,11 @@ function apRenderSessionMessages(s,prepend=false){
  const follow=!s.rendered||height-top-box.clientHeight<100;
  const signature=JSON.stringify([s.messages,s.snapshot?.turn,s.snapshot?.events]);if(signature===s.signature)return;s.signature=signature;
  box.replaceChildren();let day=null;
- for(const row of s.messages){
+ for(const row of getConversation().withInterim(s.messages,s.snapshot)){
   const next=apSessionDay(row.timestamp);
   if(next!==day){day=next;const sep=document.createElement('div');sep.className='ap-hist-sep';sep.textContent=day||'날짜 미상';box.append(sep)}
-  apAddMsg(row.role,row.content,apImgObjs(row.images));
+  const bubble=apAddMsg(row.role,row.content,apImgObjs(row.images));
+  if(row.isInterim)bubble.parentElement.classList.add('interim');
  }
  const turn=s.snapshot?.turn;
  if(s.running)apAddMsg('assistant',turn.stream_content||'작업 중…',[],{pending:true});

@@ -273,6 +273,7 @@ def messages(req: Message):
 
 class TurnRef(Keyed):
     wait: bool = False
+    interim_count: int | None = Field(default=None, ge=0)
     restore: bool = False
     observe: bool = False
     pending_id: str = Field(default="", max_length=80)
@@ -289,7 +290,8 @@ async def turn_state(req: TurnRef, request: Request):
     rec, _, _ = await asyncio.to_thread(_member, req.key)
     with member_player.listen(rec["device_id"], req.turn_id) as changed:
         result = await asyncio.to_thread(_read_state, req)
-        if result.get("state") == "running" and not (result.get("media") or result.get("location_request")):
+        if (result.get("state") == "running" and not (result.get("media") or result.get("location_request"))
+                and (req.interim_count is None or len(result.get("interim", [])) <= req.interim_count)):
             try:
                 await asyncio.wait_for(changed.wait(), timeout=15)
             except asyncio.TimeoutError:
@@ -463,9 +465,9 @@ def history(req: Keyed):
 
 @router.post("/m/talk/history/open")
 def history_open(req: ConversationRef):
-    import member_home
+    import member_receipts
     rec, member_id, _ = _member(req.key)
-    result = member_home.conversation(member_id, req.conversation)
+    result = member_receipts.history(member_id, req.conversation)
     _trace(rec, f"지난 대화 열기 {req.conversation} 질문 {len(result['turns'])}개")
     return result
 

@@ -5,6 +5,35 @@ import conversationHeader from './conversation.json';
     header:header,
     pageSize:50,
     day:function(value){var d=value instanceof Date?value:new Date(value||'');function pad(n){return n<10?'0'+n:String(n)}return isNaN(d.getTime())?'':d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())},
+    // 화면에서만 펼친다. 페이지 경계와 원문 ID, 다음 요청의 문맥은 원래대로 둔다.
+    withInterim:function(rows,snapshot){
+      var turn=snapshot && snapshot.turn, live=[], out=[], placed=false;
+      if(turn)(snapshot.events||[]).forEach(function(e){
+        if(e.type==='interim_text' && typeof e.content==='string')live.push(e.content);
+      });
+      function add(parts,id,time,final){
+        var seen=[];
+        (parts||[]).forEach(function(part){
+          var text=typeof part==='string' ? part.trim() : '';
+          if(!text || seen.indexOf(text)>=0 || (final||'').indexOf(text)>=0)return;
+          seen.push(text);
+          out.push({id:id+'-interim-'+seen.length,role:'assistant',content:text,timestamp:time,isInterim:true});
+        });
+      }
+      rows.forEach(function(row){
+        if(row.role==='assistant'){
+          var current=turn && turn.id && row.turn_id===turn.id;
+          if(current)placed=true;
+          add(row.interim || (current && live),row.id,row.timestamp,row.content);
+        }
+        out.push(row);
+      });
+      if(turn && !placed && live.length){
+        var time=turn.started_at || (rows.length && rows[rows.length-1].timestamp);
+        add(live,turn.id,time ? new Date(time) : new Date(),'');
+      }
+      return out;
+    },
     visibleStart:function(length,start,older){
       var size=this.pageSize;
       return Math.max(0,Math.min(length,start==null?length-size:start-(older?size:0)));

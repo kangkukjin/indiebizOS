@@ -263,6 +263,7 @@ def test_chat_tools_are_persistent_paired_and_thread_scoped(tmp_path, monkeypatc
     a, b = (store.create_thread(title)['id'] for title in ('교육', '경제'))
     run, _ = store.begin_run(a, '검색', 'first')
     events = [
+        {'type': 'text', 'content': '먼저 비교합니다.'},
         {'type': 'tool_start', 'id': 'one', 'name': 'search', 'input': {'query': '교육'}},
         {'type': 'tool_start', 'id': 'two', 'name': 'search', 'input': {'query': '교육2'}},
         {'type': 'tool_result', 'id': 'two', 'name': 'search', 'result': '두 번째'},
@@ -285,6 +286,8 @@ def test_chat_tools_are_persistent_paired_and_thread_scoped(tmp_path, monkeypatc
     activity = service.chat_activity(reopened, a, run)
     assert [t['result'] for t in activity['tool_activities'][:2]] == ['첫 번째', '두 번째']
     assert activity['cognition']['decision'] == 'execute'
+    assert activity['interim'] == ['먼저 비교합니다.']
+    assert 'interim' not in service.chat_activity(reopened, b, run)
     assert activity['questions'][0]['header'] == '범위'
     assert activity['plan_mode']['plan_content'] == '교육 조사 계획'
     assert service.chat_activity(reopened, b, run)['tool_activities'] == []

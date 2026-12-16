@@ -1147,7 +1147,8 @@ def _run_local_harness(message: str, images: list, cancel_check=None, *, voice=F
             if reply:
                 save_conversation("assistant", reply, source="phone-self")
                 return {"response": reply, "provider": "phone-self", "ts": "local"}
-        response_text, _tool_images = process_system_ai_message(
+        from phone_chat_sessions import chat_event
+        response_text, _tool_images = process_system_ai_message(on_event=chat_event,
             message=message, history=history, images=images_data, cancel_check=cancel_check,
             extra_role=("폰 대화모드입니다. 최종 답변의 첫 문단에는 사용자가 들어야 할 핵심 결과와 "
                         "중요한 실패·미확인을 짧은 한국어 문장으로 적으세요. 자세한 자료는 다음 문단에 적으세요."
@@ -1256,17 +1257,9 @@ def _run_phone_agent(project_id: str, agent_id: str, command: str, history=None,
             _phone_agent_runners[key] = {"runner": runner}
         if not getattr(runner, "ai", None):
             return {"response": "에이전트 AI 초기화 실패 — 폰에 해당 제공자 키가 없을 수 있습니다."}
-        from conversation_sessions import record_event
-        resp = ""
-        for event in runner.ai.process_message_stream(message_content=command, history=history or [], images=images, cancel_check=cancel_check):
-            kind = event.get("type")
-            if kind == "error":
-                raise RuntimeError(event.get("content", "AI 응답 실패"))
-            if kind == "text":
-                record_event({"type": "stream_chunk", "content": event.get("content", "")})
-            if kind == "final":
-                resp = event.get("content", "")
-        return {"response": resp}
+        from phone_chat_sessions import agent_response
+        return agent_response(runner.ai.process_message_stream(
+            message_content=command, history=history or [], images=images, cancel_check=cancel_check))
     finally:
         if "binding" in locals() and binding and "runner" in locals() and runner:
             runner.stop()

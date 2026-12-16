@@ -34,6 +34,8 @@ input:focus,textarea:focus,button:focus-visible{outline:2px solid #5f9c82;outlin
 .bubble.voice{align-self:flex-start;background:#e7eee8;border-bottom-left-radius:4px}
 .bubble.agent{align-self:flex-start;background:#fff;border:1px solid #d4ded7;border-bottom-left-radius:4px;max-width:96%}
 .bubble.agent::before{content:'에이전트의 답';display:block;font-size:14px;font-weight:600;color:#62716d;margin-bottom:4px}
+.bubble.agent.interim{border-inline-start:3px solid #76a799}
+.bubble.agent.interim::before{content:'중간 답변'}
 .bubble.agent.question{border-color:#538b74;background:#eef8ef}
 .bubble.agent.question::before{content:'에이전트의 질문 · 답변 대기 중';color:#245644}
 .bubble.note{align-self:center;background:transparent;color:#62716d;font-size:15px;padding:2px 8px;display:flex;align-items:center;gap:8px}

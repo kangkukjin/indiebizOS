@@ -249,6 +249,29 @@ def test_events_survive_without_a_connected_window(project):
     assert result['turn']['progress'] is None
 
 
+def test_interim_display_stays_with_its_answer_across_turns_and_pages(project):
+    from chat_session_service import snapshot
+    db, user, agent, store = project
+    sid = store.create()['id']
+    for text in ('첫째', '둘째'):
+        binding = store.begin(sid)
+        with sessions.scope(binding):
+            db.save_message(user, agent, text)
+            sessions.record_event({'type': 'thinking', 'content': '비공개'})
+            for piece in (text + ' 준비', text + ' 준비', '진행 중', '완료'):
+                sessions.record_event({'type': 'stream_chunk', 'content': piece})
+                sessions.record_event({'type': 'tool_start', 'name': 'read'})
+            db.save_message(agent, user, text + ' 완료')
+        store.finish(binding)
+    rows = snapshot(store, sid)['messages']
+    assert len(rows) == 4 and 'interim' not in rows[0]
+    assert rows[1]['interim'] == ['첫째 준비', '진행 중']
+    assert rows[3]['interim'] == ['둘째 준비', '진행 중']
+    assert snapshot(store, sid, before=rows[2]['id'])['messages'] == rows[:2]
+    with sessions.scope(sessions.Binding(store.path, sid, store.owner)):
+        assert '준비' not in str(db.get_history_for_ai(agent, user))
+
+
 def test_cli_keys_separate_sessions_and_return_to_original(project):
     from providers.cli_provider import CliSubprocessProvider
     provider=object.__new__(CliSubprocessProvider)

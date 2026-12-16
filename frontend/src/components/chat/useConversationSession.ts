@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {chatTasks, routeTaskText} from '../../../surfaces/shared/chat-voice.js';
+import { getConversation } from '../../../surfaces/shared/conversation.js';
 import { api } from '../../lib/api';
 import { BACKEND_ORIGIN } from '../../lib/backend-origin';
 import type { ChatSession } from './ChatSession';
@@ -76,13 +77,11 @@ export function useConversationSession(id: string, target: SessionTarget, active
   void poll(); return () => { disposed = true; clearTimeout(timer); };
  }, [id,query,active]);
  const tools: ToolActivity[] = []; let thinking = '', todos: TodoItem[] = [], questions: QuestionItem[] = [];
- const interim: ChatMessage[] = [];   // 도구 호출 앞의 중간 서술(interim_text) — 최종 응답이 와도 남긴다
  for (const e of snapshot?.events || []) {
   if (e.type === 'tool_start') tools.push({ id:e.id, name:e.name || '도구', input:e.input, status:'running' });
   if (e.type === 'tool_result') { const tool = [...tools].reverse().find(t => e.id ? t.id === e.id : t.name === e.name && t.status === 'running');
    if (tool) Object.assign(tool, { result:e.result, isError:e.is_error, status:'done', progress:undefined }); if (e.todos) todos = e.todos; }
   if (e.type === 'thinking') thinking = e.content || '';
-  if (e.type === 'interim_text' && e.content && snapshot?.turn) interim.push({ id:`${snapshot.turn.id}-interim-${interim.length}`, role:'assistant', content:e.content, timestamp:new Date() });
   if (e.questions) questions = e.questions;
  }
  const todoPanel = snapshot?.panels?.todo;
@@ -106,14 +105,8 @@ export function useConversationSession(id: string, target: SessionTarget, active
   .sort((a,b) => a.timestamp.getTime() - b.timestamp.getTime());
  const lastAssistant = history.map(m => m.role).lastIndexOf('assistant');
  const shown = history.map((m,i) => i === lastAssistant && snapshot?.turn?.state === 'completed' && tools.length ? {...m,toolActivities:tools} : m);
- if (interim.length) {
-  // 실행 중이면 끝에, 끝났으면 마지막 답 앞에 — 최종 본문이 초안을 그대로 품으면(누적 텍스트가 최종이 된 경우) 그 초안은 거둔다.
-  const final = lastAssistant >= 0 && !running ? shown[lastAssistant] : undefined;
-  const kept = interim.filter(m => !(final?.content && final.content.includes(m.content)));
-  if (running || lastAssistant < 0) shown.push(...kept); else shown.splice(lastAssistant, 0, ...kept);
- }
  const ref = chatTasks.get(id);
- return { messages:shown, contextTokens:snapshot?.context?.tokens,
+ return { messages:getConversation().withInterim(shown,snapshot), contextTokens:snapshot?.context?.tokens,
   origin:ref && ref.sid!==id ? ref.sid : undefined, statusNote:statusNote || originNote, waiting:snapshot?.pending,
   dropPending:async requestId=>{
    try {await sessionCall(`/${id}/cancel`,targetRef.current,'POST',{pending_id:requestId});await load();}

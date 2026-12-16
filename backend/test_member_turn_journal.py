@@ -230,9 +230,17 @@ def test_the_talk_receipt_and_the_turn_journal_are_one_turn_in_one_store(hub, mo
     member_talk.TURNS.clear()
     rec = {"device_id": "talk-dev", "member_id": "mem-1", "alias": "회원", "key": "none"}
     seen = []
+    def reporting(message, history):
+        yield {"type": "text", "content": "먼저 "}
+        yield {"type": "text", "content": "살펴볼게요."}
+        yield {"type": "tool_start", "name": "read", "input": {"secret": "private"}}
+        yield {"type": "tool_result", "name": "read", "result": "private"}
+        yield {"type": "text", "content": "확인했어요."}
+        yield from look(seen)(message, history)
+
     try:
         for index, text in enumerate(("안녕", "하나 더")):
-            hub.bodies.append(look(seen))
+            hub.bodies.append(look(seen) if index else reporting)
             receipt = member_talk.submit(rec, "mem-1", 4, "chat-1", "req-%d" % index, "digest-%d" % index, "",
                                          lambda: {"message": text, "files": [], "count": 0})
             row = member_talk.TURNS[receipt["turn_id"]]
@@ -241,9 +249,13 @@ def test_the_talk_receipt_and_the_turn_journal_are_one_turn_in_one_store(hub, mo
             status = member_talk.state(rec, receipt["turn_id"], "chat-1")
             assert status["state"] == "completed" and status["response"] == "확인했어요.", status
             assert seen[index]["binding"].turn_id == receipt["turn_id"]
+            assert status["interim"] == ([] if index else ["먼저 살펴볼게요."])
     finally:
         member_talk.TURNS.clear()
     path = member_home.database("mem-1", hub.tmp)
+    import member_receipts
+    history = member_receipts.history("mem-1", "chat-1")["turns"]
+    assert history[0]["interim"] == ["먼저 살펴볼게요."] and "interim" not in history[1]
     assert rows(path, "SELECT state FROM talk_receipts ORDER BY seq") == [("completed",), ("completed",)]
     assert rows(path, "SELECT t.state FROM conversation_turns t JOIN talk_receipts r ON r.turn=t.id ORDER BY r.seq") == [
         ("completed",), ("completed",)]

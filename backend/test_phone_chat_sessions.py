@@ -56,7 +56,11 @@ def phone(tmp_path, monkeypatch, request):
 
     def agent(project, aid, message, history, images, cancel_check):
         seen.append((message, history))
-        return {'response': 'reply ' + message}
+        return module.agent_response([
+            {'type': 'text', 'content': '준비 ' + message},
+            {'type': 'tool_start', 'name': 'read'},
+            {'type': 'tool_result', 'name': 'read'},
+            {'type': 'final', 'content': 'reply ' + message}])
 
     class PM:
         def get_project_path(self, pid):
@@ -99,10 +103,37 @@ def test_phone_sessions_are_resumable_and_context_isolated(phone, target):
     assert all('separate' not in row['content'] for row in seen[2][1])
     rows = client.get('/chat-sessions/' + a, params=target).json()['messages']
     assert [r['content'] for r in rows] == ['first', 'reply first', 'resume', 'reply resume']
+    if target['target'] == 'agent':
+        assert rows[1]['interim'] == ['준비 first']
+        assert rows[3]['interim'] == ['준비 resume']
     assert rows[0]['turn_id'] == rows[1]['turn_id']
     assert rows[2]['turn_id'] == rows[3]['turn_id']
     assert rows[0]['turn_id'] and rows[0]['turn_id'] != rows[2]['turn_id']
     assert client.get('/chat-sessions/' + a, params={'target': 'appmaker'}).status_code == 404
+
+
+def test_phone_system_stream_keeps_only_public_interim(phone, monkeypatch):
+    from types import SimpleNamespace
+    import system_ai_core
+    import phone_chat_sessions
+    import chat_session_service
+    import conversation_sessions
+    store, _ = chat_session_service.store_for()
+    sid = store.create()['id']
+    turn = store.begin(sid)
+    events = [{'type': 'text', 'content': '찾아볼게요.'},
+              {'type': 'thinking', 'content': 'private'},
+              {'type': 'tool_start', 'name': 'read', 'input': 'private'},
+              {'type': 'final', 'content': '확인했어요.'}]
+    runner = SimpleNamespace(cognitive_stream=lambda *a, **kw: iter(events),
+                             ai=SimpleNamespace(get_last_tool_images=lambda: []))
+    monkeypatch.setattr(system_ai_core, 'get_system_ai_runner', lambda: runner)
+    with conversation_sessions.scope(turn):
+        assert system_ai_core.process_system_ai_message('확인', on_event=phone_chat_sessions.chat_event)[0] == '확인했어요.'
+    store.finish(turn)
+    saved = chat_session_service.snapshot(store, sid)['events']
+    assert saved[0]['type'] == 'interim_text' and saved[0]['content'] == '찾아볼게요.'
+    assert 'private' not in str(saved)
 
 
 def test_phone_cancel_does_not_cancel_other_session(phone):
@@ -177,6 +208,7 @@ def test_phone_agent_adapter_uses_isolated_stream_runner(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from conversation_sessions import Binding, scope
     path = Path(__file__).resolve().parents[1] / 'phone-companion/app/src/main/python/phone_api.py'
+    monkeypatch.syspath_prepend(str(path.parent))
     tree = ast.parse(path.read_text())
     fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == '_run_phone_agent')
     observed = {}

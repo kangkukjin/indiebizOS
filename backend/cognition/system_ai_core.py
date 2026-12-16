@@ -243,7 +243,7 @@ class SystemAITurnFailed(RuntimeError):
 def process_system_ai_message(message: str, history: List[Dict] = None, images: List[Dict] = None,
                               action_hint: str = None, extra_role: str = "", force_role: str = "",
                               allowed_set=None, utterance_author: str = None, cancel_check=None,
-                              raise_on_failure: bool = False):
+                              raise_on_failure: bool = False, on_event=None):
     """시스템 AI 메시지 처리 (동기 모드) — cognitive_stream을 drain하는 블로킹 어댑터.
 
     인지 오케스트레이션(연상→분류→의식→실행→평가→반성→증류)은 전부
@@ -260,13 +260,20 @@ def process_system_ai_message(message: str, history: List[Dict] = None, images: 
     """
     from agent_pipeline import drain_stream
     runner = get_system_ai_runner()
-    result = drain_stream(runner.cognitive_stream(
+    stream = runner.cognitive_stream(
         message, history or [],
         images=images, action_hint=action_hint,
         extra_role=extra_role, force_role=force_role, allowed_set=allowed_set,
         utterance_author=utterance_author,
         cancel_check=cancel_check,
-    ))
+    )
+
+    def observed():
+        for event in stream:
+            on_event(event)
+            yield event
+
+    result = drain_stream(observed() if on_event else stream)
     response = result["final"]
     if not response and result.get("error"):
         if raise_on_failure:

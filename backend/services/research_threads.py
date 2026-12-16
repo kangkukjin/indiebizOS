@@ -96,6 +96,7 @@ def _work(store, tid, run, message, cancel, lease, snapshot):
     context = {'project_uid': store.uid, 'thread_id': tid, 'run_id': run,
                'path': str(store.path), 'epoch': store.epoch, 'mode': store.thread(tid)['mode']}
     text, final, failure = '', None, None
+    draft_start = 0
     partials = {}
     try:
         with lease.activate(), scope(context):
@@ -115,6 +116,12 @@ def _work(store, tid, run, message, cancel, lease, snapshot):
                     from research_capture import sanitize
                     with store.connect(True) as db:
                         store.check_epoch(db)
+                        if kind == 'tool_start':
+                            # 실행 중에는 누적 본문이 보인다. 완료 시 최종 본문으로 교체될 부분만 보존한다.
+                            draft = text[draft_start:].strip()
+                            draft_start = len(text)
+                            if draft:
+                                store.event(db, 'interim_text', {'content': sanitize(draft)}, tid, run)
                         store.event(db, kind, sanitize(event), tid, run)
                     if kind == 'tool_result' and not cancel.is_set():
                         from research_partial_results import collect
@@ -354,10 +361,12 @@ def chat_activity(store, tid, run):
     tools, out = [], {}
     with store.connect() as db:
         events = db.execute("SELECT kind,payload FROM research_events WHERE thread_id=? AND run_id=? "
-                            "AND kind IN ('tool_start','tool_result','cognition','thinking','partial_result') ORDER BY sequence", (tid, run))
+                            "AND kind IN ('tool_start','tool_result','cognition','thinking','partial_result','interim_text') ORDER BY sequence", (tid, run))
         for row in events:
             event = json.loads(row['payload'])
-            if row['kind'] == 'partial_result':
+            if row['kind'] == 'interim_text':
+                out.setdefault('interim', []).append(event['content'])
+            elif row['kind'] == 'partial_result':
                 tools[:] = [t for t in tools if t.get('id') != event['id']]
                 tools.append({'id': event['id'], 'name': '확인된 부분 결과', 'status': 'done',
                               'partialResult': event})

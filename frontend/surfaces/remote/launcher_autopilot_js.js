@@ -126,7 +126,7 @@ function apPickThread(i){
 /* 연구 대화 기록 — 실행 중이면 진행 중 답(running)도 함께 온다. */
 async function apResearchMsgs(){
   const d=await apResearch(apChat.projectId,'thread_messages',{thread_ref:apChat.threadRef,limit:40});
-  return {items:(d.items||[]).map(m=>({id:m.id,role:m.role==='user'?'user':'assistant',status:m.status,questions:m.questions,
+  return {items:(d.items||[]).map(m=>({id:m.id,role:m.role==='user'?'user':'assistant',status:m.status,questions:m.questions,interim:m.interim,
     content:m.content||'',statusLabel:m.status!=='running'?m.status_label:''})), active:!!d.active_run};
 }
 /* 에이전트 생성/삭제 — POST/DELETE /projects/{id}/agents 는 catch-all 로 맥 (패리티) */
@@ -345,12 +345,15 @@ async function apLoadHistory(){
       const chat=apChat;
       const history=await apResearchMsgs();
       if(chat!==apChat||apSessionContext)return;
-      convs=history.items;
+      convs=getConversation().withInterim(history.items);
       if(!history.active)apResearchQuestion(chat,convs[convs.length-1]);
     }else return;
     if(!convs.length) return;  // 이력 없으면 안내문 유지
     const c=document.getElementById('apMsgs'); c.innerHTML='';
-    convs.forEach(m=>{ apAddMsg(m.role, m.content, apImgObjs(m.images), {statusLabel:m.statusLabel}); });
+    convs.forEach(m=>{
+      const bubble=apAddMsg(m.role,m.content,apImgObjs(m.images),{statusLabel:m.statusLabel});
+      if(m.isInterim)bubble.parentElement.classList.add('interim');
+    });
     const sep=document.createElement('div'); sep.className='ap-hist-sep'; sep.textContent='― 여기부터 새 대화 ―';
     c.appendChild(sep); c.scrollTop=c.scrollHeight;
   }catch(e){}
@@ -453,7 +456,17 @@ async function apResearchSend(message,bub,questionId){
     if(chat!==apChat)return;
     const fresh=v.items.filter(m=>m.role==='assistant'&&m.id>before);
     const last=fresh[fresh.length-1];
-    if(!v.active&&last){ apResearchQuestion(chat,last); apRenderBubble(bub,'assistant',last.content,[],{statusLabel:last.statusLabel}); const mc=document.getElementById('apMsgs'); mc.scrollTop=mc.scrollHeight; return; }
+    if(!v.active&&last){
+      apResearchQuestion(chat,last);
+      for(const row of getConversation().withInterim([last])){
+        if(!row.isInterim)continue;
+        const element=apAddMsg('assistant',row.content,[]).parentElement;
+        element.classList.add('interim');
+        bub.parentElement.before(element);
+      }
+      apRenderBubble(bub,'assistant',last.content,[],{statusLabel:last.statusLabel});
+      const mc=document.getElementById('apMsgs'); mc.scrollTop=mc.scrollHeight; return;
+    }
     bub.textContent=(last&&last.content)?last.content:dots[i%dots.length];
   }
   bub.textContent='⏳ 아직 조사 중입니다. 잠시 후 이 주제를 다시 열어 확인해 주세요.';

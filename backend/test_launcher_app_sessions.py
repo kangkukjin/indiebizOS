@@ -20,6 +20,12 @@ def test_pending_question_restores_and_answers(surface):
         {'header': '기간', 'question': '언제인가요?', 'options': [{'label': '오늘'}, {'label': '내일'}]}]}
     sent, errors = [], []
     row = {'id': 'one', 'title': '최근 대화', 'updated_at': '2026-12-01T00:00:00Z'}
+    rows = [dict(id='1', role='user', content='자료 조사', turn_id='first', timestamp=row['updated_at']),
+            dict(id='2', role='assistant', content='기간 선택', turn_id='first', timestamp=row['updated_at'],
+                 interim=['먼저 자료를 읽겠습니다.'])]
+    state = {'messages': rows, 'revision': 2, 'panels': {'question': panel},
+             'events': [{'type': 'interim_text', 'content': '먼저 자료를 읽겠습니다.'}],
+             'turn': {'id': 'first', 'state': 'completed'}}
     lite = surface == 'lite'
     phone = surface == 'phone'
 
@@ -35,13 +41,16 @@ def test_pending_question_restores_and_answers(surface):
         elif path == '/chat-sessions':
             data = {'sessions': [row]}
         elif path == '/chat-sessions/one':
-            data = {'messages': [], 'revision': 2, 'panels': {'question': panel}, 'events': [],
-                    'turn': {'id': 'first', 'state': 'completed'}}
+            data = state
         elif path == '/chat-sessions/one/messages':
             sent.append(route.request.post_data_json)
             if len(sent) == 1:
                 return route.fulfill(status=503, json={'detail': '다시 시도'})
             panel['status'] = 'answered'
+            rows.append(dict(id='3', role='user', content='다음 주', turn_id='next', timestamp=row['updated_at']))
+            state.update(turn={'id': 'next', 'state': 'running', 'stream_content': '계산 중'},
+                         events=[{'type': 'thinking', 'content': '비공개'},
+                                 {'type': 'interim_text', 'content': '자료를 모았습니다.'}])
             data = {'turn_id': 'next'}
         route.fulfill(json=data)
 
@@ -84,5 +93,20 @@ def test_pending_question_restores_and_answers(surface):
         assert body['question_created_at'] == panel['created_at'] and body['revision'] == 2
         assert body['panel_action'] == 'answer' and body['request_id']
         assert 'A, B' in body['message'] and '다음 주' in body['message'] and '오늘' not in body['message']
+        log = page.locator('#chatlog' if lite else '#apMsgs')
+        expect(log.locator('.interim')).to_have_count(2)
+        expect(log).to_contain_text('계산 중')
+        expect(log).not_to_contain_text('비공개')
+        rows.append(dict(id='4', role='assistant', content='완료', turn_id='next',
+                         interim=['자료를 모았습니다.'], timestamp=row['updated_at']))
+        state.update(turn={'id': 'next', 'state': 'completed'}, events=[])
+        page.reload()
+        if surface == 'remote':
+            expect(page.locator('#apBrowse')).to_contain_text('시스템 AI')
+            page.evaluate('apPickSystem()')
+        expect(log).to_contain_text('완료')
+        expect(log.locator('.interim')).to_have_count(2)
+        contents = log.inner_text()
+        assert contents.index('먼저 자료를') < contents.index('기간 선택') < contents.index('자료를 모았습니다.') < contents.index('완료')
         assert not errors
         browser.close()

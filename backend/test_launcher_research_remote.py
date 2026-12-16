@@ -45,7 +45,7 @@ def test_research_project_shows_topics_and_chats_by_topic():
                 items = messages.get(inputs['thread_ref'], [])
                 if state['running']:  # 접수 다음 조회에서 실행을 끝낸다
                     state['running'] = False
-                    items.append({'id': 4, 'role': 'assistant', 'content': '새 답변', 'status': 'complete', 'status_label': ''})
+                    items.append({'id': 4, 'role': 'assistant', 'content': '새 답변', 'interim': ['자료 비교 중', '새 답변'], 'status': 'complete', 'status_label': ''})
                 data = {'success': True, 'items': items, 'next_cursor': None, 'active_run': None}
             elif op == 'thread_send':
                 messages['t1'].append({'id': 3, 'role': 'user', 'content': inputs['message'], 'status': 'complete', 'status_label': ''})
@@ -78,6 +78,8 @@ def test_research_project_shows_topics_and_chats_by_topic():
         page.locator('#apSend').click()
         expect(page.locator('#apMsgs')).to_contain_text('새 답변', timeout=15000)
         expect(page.locator('#apQuestions')).to_be_empty()
+        expect(page.locator('#apMsgs .interim')).to_have_count(1)
+        expect(page.locator('#apMsgs .interim')).to_contain_text('자료 비교 중')
         sent = [c for c in calls if c['op'] == 'thread_send']
         assert len(sent) == 1 and sent[0]['thread_ref'] == 't1' and sent[0]['message'] == '다음 질문'
         # 뒤로 가면 같은 프로젝트의 주제 목록으로 돌아오고 새 주제를 만들 수 있다

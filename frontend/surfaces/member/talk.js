@@ -157,6 +157,24 @@ function said(role, text) {
   spoken.element.textContent = spoken.entry.text;
   scrollDown();
 }
+function interimBubbles(status) {
+  // 중간 답변은 읽을 수 있게만 남긴다. 음성의 최근 대화(log)에는 최종 답만 들어간다.
+  const note = notes.get(status.turn_id);
+  const parts = status.interim || [];
+  const previous = note?.interim || [];
+  if (previous.length === parts.length && previous.every((el,i)=>el.textContent === parts[i])) return;
+  for (const element of previous) element.remove();
+  const elements = parts.map(text=>bubble('agent interim',text));
+  if (note) {
+    note.before(...elements);
+    note.interim = elements;
+  }
+}
+function writeHistory(turn) {
+  wrote('user','me',turn.user);
+  interimBubbles(turn);
+  wrote('assistant','agent',turn.assistant);
+}
 function wrote(role, kind, text) {
   spoken = null;
   log.push({role, text});
@@ -222,13 +240,14 @@ async function recover(id, initial) {
     const data = await call('/m/talk/history/open',{key:device.key,conversation:target});
     if (ticket !== epoch) return;
     pick(target);
-    for (const turn of data.turns) { wrote('user','me',turn.user); wrote('assistant','agent',turn.assistant); }
+    for (const turn of data.turns) writeHistory(turn);
   }
   if (!task.turn_id) return;
   lastTask = task.turn_id;
   if (task.state === 'running') {
     if (task.question) wrote('user','me',task.question);
     working(task.turn_id);
+    interimBubbles(task);
     void follow(task.turn_id);
   } else if (task.state === 'completed' || task.state === 'waiting_input') {
     if (task.state === 'waiting_input') showQuestion(task,true);
@@ -360,7 +379,7 @@ async function openPast(id, row) {
     if (modern) void recover(id,false).catch(e=>{if(!lost(e)) bubble('note error',e.message);});     // 이어서 물으면 같은 대화로 간다 — 에이전트도 앞의 질문과 답을 기억한다
     spoken = null;
     if (data.turns.length) bubble('note', when(data.turns[0].created) + '에 시작한 대화');
-    for (const turn of data.turns) { wrote('user', 'me', turn.user); wrote('assistant', 'agent', turn.assistant); }
+    for (const turn of data.turns) writeHistory(turn);
     $('past').close();
   } catch (error) { if (!lost(error)) $('pastNote').textContent = error.message; }
   row.disabled = false;
@@ -388,6 +407,7 @@ function working(turn) {
 function settle(status) {
   if (!status.turn_id || status.state === 'running' || status.state === 'idle' || shown.has(status.turn_id)) return;
   shown.add(status.turn_id);
+  interimBubbles(status);
   notes.get(status.turn_id)?.remove();
   notes.delete(status.turn_id);
   if (status.state === 'waiting_input') showQuestion(status);
@@ -441,7 +461,7 @@ async function follow(turn) {
     let status;
     // 서버가 명령·상태 변경 즉시 응답한다. 옛 서버와 연결 오류 때만 주기 조회한다.
     delay = 1200;
-    try { status = await call('/m/talk/state', {key:device.key, turn_id:turn, conversation, ...(push ? {wait:true} : {})}); }
+    try { status = await call('/m/talk/state', {key:device.key, turn_id:turn, conversation, ...(push ? {wait:true,interim_count:notes.get(turn)?.interim?.length || 0} : {})}); }
     catch (error) {
       if (push && error.status === 422) { push = false; delay = 0; continue; }
       if (lost(error)) return;
@@ -456,6 +476,7 @@ async function follow(turn) {
     void reportLocation(status.location_request);
     waiting(status.pending);
     if (status.state === 'running') {
+      interimBubbles(status);
       const note = notes.get(turn);
       if (note?.firstChild && (status.attachments || status.detail)) note.firstChild.textContent = taskNotice(status) + ' ';
       continue;

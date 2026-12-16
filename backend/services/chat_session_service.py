@@ -257,6 +257,11 @@ def snapshot(store, sid, before=None):
         result["turn"] = dict(turn) if turn else None
         if result["turn"] is not None:
             result["turn"]["progress"] = _progress_view(result["turn"].get("progress"))
+        answers = {m["turn_id"]: m for m in result["messages"]
+                   if m["role"] == "assistant" and m.get("turn_id")}
+        finals = {tid: m["content"] for tid, m in answers.items()}
+        for tid, texts in sessions.interim_texts(conn, finals, sid).items():
+            answers[tid]["interim"] = texts
         result["events"] = []
         if turn:
             import json

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { getConversation } from '../../../surfaces/shared/conversation.js';
 import type { ChatSession } from '../chat/ChatSession';
 import type { ChatMessage, ToolActivity } from '../chat/types';
 import { imageUrl } from '../generic/manifest';
@@ -80,7 +81,8 @@ export function useResearchSession(project: string, thread: string, visible: boo
   const streaming = data?.items.find(m => m.role === 'assistant' && m.status === 'running');
   const messages: ChatMessage[] = (data?.items || []).filter(m => m !== streaming).flatMap(m => {
     const message = toMessage(m);
-    return m.cognition ? [{ ...message, id: `cognition-${m.id}`, content: '', cognition: m.cognition }, message] : [message];
+    const rows = getConversation().withInterim([{ ...message, interim: m.interim }]);
+    return m.cognition ? [{ ...message, id: `cognition-${m.id}`, content: '', cognition: m.cognition }, ...rows] : rows;
   });
   if (streaming?.cognition) messages.push({ id: `cognition-${streaming.id}`, role: 'assistant', content: '', timestamp: new Date(), cognition: streaming.cognition });
   const latest = data?.items.at(-1);

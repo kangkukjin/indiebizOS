@@ -622,6 +622,25 @@ def record_event(payload):
                      (b.session_id, b.turn_id, now(), json.dumps(payload, ensure_ascii=False, default=str)))
 
 
+def interim_texts(conn, finals, sid=None):
+    """화면에 보일 턴의 중간 답변만 모은다. 모델 문맥과 원문 메시지 수는 바꾸지 않는다."""
+    if not finals or not conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='conversation_events'").fetchone():
+        return {}
+    marks = ",".join("?" for _ in finals)
+    scope_sql = " AND session_id=?" if sid is not None else ""
+    params = [*finals, sid] if sid is not None else list(finals)
+    rows = conn.execute(f"""SELECT turn_id, json_extract(payload,'$.content') FROM conversation_events
+        WHERE turn_id IN ({marks}){scope_sql} AND json_extract(payload,'$.type')='interim_text'
+        ORDER BY id""", params)
+    result = {}
+    for turn, content in rows:
+        text = content.strip() if isinstance(content, str) else ""
+        if text and text not in (finals[turn] or "") and text not in result.get(turn, ()):
+            result.setdefault(turn, []).append(text)
+    return result
+
+
 class HistoryMessage(dict):
     """공급자에는 role/content만 직렬화하고 조립된 메시지의 출처는 내부에 둔다."""
 

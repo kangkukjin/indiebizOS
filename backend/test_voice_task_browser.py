@@ -29,6 +29,19 @@ async def _member_status_after_reload(hub, monkeypatch):
         def turn(self, *args, **kwargs):
             calls.append(args[4])
             images.append(kwargs.get('images', []))
+            if args[4] == '분석 요청':
+                import conversation_sessions as sessions
+                import member_home
+                event = kwargs['on_event']
+                store = sessions.SessionStore(member_home.database(args[0]), None, 'member')
+                binding = store.begin_request(store.create()['id'], turn_id=event.turn_id)[0]
+                with sessions.scope(binding):
+                    event({'type': 'text', 'content': '비용을 살펴봅니다.'})
+                    event({'type': 'tool_start', 'name': 'read'})
+                    event({'type': 'text', 'content': '기존 배송비 조건'})
+                    event({'type': 'tool_start', 'name': 'read'})
+                    release.wait(18)
+                store.finish(binding)
             if args[4] == '날짜 정하기':
                 return dict(success=True, input_required='언제가 좋을까요?', response='언제가 좋을까요?')
             release.wait(12)
@@ -94,17 +107,20 @@ async def _member_status_after_reload(hub, monkeypatch):
             await page.fill('#message','분석 요청')
             await page.click('#sendButton')
             await expect(page.locator('#log')).to_contain_text('중단')
+            interim = page.locator('.agent.interim')
+            await expect(interim).to_have_text(['비용을 살펴봅니다.', '기존 배송비 조건'])
             await page.reload()
             await expect(page.locator('#log')).to_contain_text('분석 요청')
+            await expect(interim).to_have_text(['비용을 살펴봅니다.', '기존 배송비 조건'])
             release.set()
-            await expect(page.locator('#log')).to_contain_text('기존 배송비 조건')
+            await expect(page.locator('.bubble.agent')).to_have_text(['비용을 살펴봅니다.', answer])
             member_talk.TURNS.clear()
             await page.reload()
             await expect(page.locator('#log')).to_contain_text('기존 배송비 조건')
             await page.fill('#message','하고 있어?')
             await page.click('#sendButton')
             await expect(page.locator('#log')).to_contain_text('작업이 끝났습니다')
-            await expect(page.locator('.bubble.agent')).to_have_count(1)
+            await expect(page.locator('.bubble.agent')).to_have_text(['비용을 살펴봅니다.', answer])
             await page.click('#newTalk')
             await page.reload()
             await expect(page.locator('#message')).to_be_visible()

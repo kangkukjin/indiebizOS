@@ -257,7 +257,7 @@
             getConversation().questionPanel($("chatQuestions"),null);readChat();
           });
         });
-      var signature=JSON.stringify([chatRows,chatRunning,d.turn,$("chatQuestions").questionKey]);if(signature===chatSignature)return;chatSignature=signature;
+      var signature=JSON.stringify([chatRows,chatRunning,d.turn,d.events,$("chatQuestions").questionKey]);if(signature===chatSignature)return;chatSignature=signature;
       var top=window.pageYOffset||0,height=document.body.scrollHeight,follow=height-top-window.innerHeight<160;
       renderLiteMessages({$:$,esc:esc,rows:chatRows,running:chatRunning,data:d});
       if(before)window.scrollTo(0,top+document.body.scrollHeight-height);else if(follow)window.scrollTo(0,document.body.scrollHeight);

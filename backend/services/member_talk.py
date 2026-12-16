@@ -85,7 +85,13 @@ def _registered(rec, member_id):
 def _run(row, rec, member_id, level, payload, previous):
     from member_session import MemberSessionManager
 
+    draft = ""
+
     def event(value):
+        nonlocal draft
+        if value.get("type") == "text":
+            draft = (draft + str(value.get("content") or ""))[-64000:]
+            return
         if value.get("type") == "task_started" and row["state"] == "cancelled":
             # 접수와 실제 세션 생성 사이에 취소된 경우에도 첫 도구 호출 전에 멈춘다.
             MemberSessionManager.instance().close(member_id, row["device"])
@@ -97,7 +103,12 @@ def _run(row, rec, member_id, level, payload, previous):
                     db.execute("UPDATE talk_receipts SET image_read=1 WHERE turn=?", (row["id"],))
         if value.get("type") == "request_location":
             return _request_location(row, value["deadline"])
-        if value.get("type") == "tool_start" and row["state"] == "running":
+        if value.get("type") in ("tool_start", "tool_call") and row["state"] == "running":
+            # 도구 앞의 공개 발화만 한 번 기록한다. 도구 입력·결과·사고 과정은 내보내지 않는다.
+            if draft.strip():
+                import conversation_sessions as sessions
+                sessions.record_event({"type": "interim_text", "content": draft.strip()})
+            draft = ""
             row["progress"] = str(value.get("name") or "")[:80]
             member_player.notify(row["device"], row["id"])
     event.track_receipt = True

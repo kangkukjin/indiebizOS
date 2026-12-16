@@ -240,3 +240,24 @@ def create_router(project_manager, system_runner, agent_runner, hub_post=None):
     outer.include_router(router)
     outer.include_router(settings_router())  # 조종실 '음성 대화 모델'(/voice-settings)
     return outer
+
+
+def chat_event(event):
+    """폰 자체 실행도 도구 앞까지 전송한 글을 대화 원장에 남긴다."""
+    from conversation_sessions import record_event
+    kind = event.get("type")
+    if kind == "text":
+        record_event({"type": "stream_chunk", "content": event.get("content", "")})
+    elif kind in ("tool_start", "tool_result"):
+        record_event({"type": kind, "id": event.get("id"), "name": event.get("name")})
+
+
+def agent_response(events):
+    response = ""
+    for event in events:
+        chat_event(event)
+        if event.get("type") == "error":
+            raise RuntimeError(event.get("content", "AI 응답 실패"))
+        if event.get("type") == "final":
+            response = event.get("content", "")
+    return {"response": response}

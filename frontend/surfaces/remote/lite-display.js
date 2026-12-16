@@ -13,11 +13,11 @@
   }
 
 function renderLiteMessages(host){
-var $=host.$,esc=host.esc,chatRows=host.rows,chatRunning=host.running,d=host.data,i;
+var $=host.$,esc=host.esc,chatRows=getConversation().withInterim(host.rows,host.data),chatRunning=host.running,d=host.data,i;
       var log=$("chatlog");log.innerHTML="";
       for(i=0;i<chatRows.length;i++){
-        var r=chatRows[i],div=document.createElement("div");div.className="msg "+(r.role==="user"?"user":"ai");
-        div.innerHTML='<div class="who">'+esc((r.role==="user"?"나":"시스템 AI")+" · "+String(r.timestamp||"").slice(0,16))+'</div><div class="bub">'+esc(r.content)+'</div>';log.appendChild(div);
+        var r=chatRows[i],div=document.createElement("div");div.className="msg "+(r.role==="user"?"user":"ai")+(r.isInterim?" interim":"");
+        div.innerHTML='<div class="who">'+esc((r.role==="user"?"나":"시스템 AI")+" · "+String(r.timestamp instanceof Date?r.timestamp.toISOString():r.timestamp||"").slice(0,16))+'</div><div class="bub">'+esc(r.content)+'</div>';log.appendChild(div);
       }
       if(chatRunning){var w=document.createElement("div");w.className="wait";w.textContent=(d.turn&&d.turn.stream_content)||"시스템 AI가 생각하는 중…";log.appendChild(w);}
       if(!chatRows.length&&!chatRunning)log.textContent="메시지를 입력해 시작하세요.";

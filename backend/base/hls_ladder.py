@@ -251,8 +251,8 @@ def _job_encode(dst: str, src: str, rung: str) -> None:
     dur = thumbnails.probe_video_duration(src)
     if rung == "orig":
         # 웹 코덱 원본만 온다(-c copy) — 오디오는 웹 코덱이면 copy, 아니면 AAC
-        _, a = thumbnails._probe_av_codecs(src)
-        acopy = a is not None and a.lower() in thumbnails._WEB_PLAYABLE_AUDIO_CODECS
+        # orig는 영상 복사 가능 판정 뒤에만 온다. 남은 변환 사유는 오디오다.
+        acopy = not thumbnails.needs_video_transcode(src)
         codec = ["-c:v", "copy"] + (["-c:a", "copy"] if acopy
                                     else ["-c:a", "aac", "-b:a", "128k", "-ac", "2"])
     else:

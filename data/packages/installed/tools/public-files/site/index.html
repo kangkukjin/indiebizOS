@@ -101,6 +101,7 @@
 // 파일을 옮기거나 지우면 즉시 반영된다. Worker(worker.js)가 slug 게이트 + 지연 캐시.
 const _sm = location.pathname.match(/^\/s\/([^/]+)/);
 const SLUG = _sm ? _sm[1] : "";
+const homeGallery = document.documentElement.dataset.homeGallery === "1";
 const SCOPE = SLUG ? "/s/" + SLUG + "/" : "/";
 const api = (u) => SCOPE + u;                         // 스코프 절대경로(<base href="/"> 우회)
 let TITLE = "공개파일", curItems = [], curTrail = [], lbIndex = -1;
@@ -173,7 +174,7 @@ function syncQBtn(show) {
   b.style.display = show ? "block" : "none";
   const m = qmode();
   if (m === "auto") {
-    b.textContent = "⚡ 자동 화질";
+    b.textContent = homeGallery ? "집 안 · 원본" : "⚡ 자동 화질";
     b.title = "회선에 맞춰 화질 자동 전환(HLS) — 누르면 저용량 고정";
   } else if (m === "low") {
     b.textContent = hevcok() ? "🐢 저용량 720p·HEVC" : "🐢 저용량 720p";
@@ -194,7 +195,7 @@ function mediaUrl(it) {
   let q = "";
   if (it.kind === "video") {
     const m = qmode();
-    if (m === "low" || (m === "auto" && lowq())) q = hevcok() ? "&q=lowh" : "&q=low";
+    if (m === "low" || (!homeGallery && m === "auto" && lowq())) q = hevcok() ? "&q=lowh" : "&q=low";
   }
   return api(`media/${encodeURIComponent(it.fid)}?rel=${encodeURIComponent(it.rel)}&v=${it.media_version || it.mtime}${q}`);
 }
@@ -383,6 +384,11 @@ function openVideo(body, it) {
     destroyHls(); v.pause();
     cap.textContent = `${it.title || ""} — 재생하지 못했습니다. 잠시 후 영상을 다시 열어 주세요.`;
   };
+  let lastPosition = 0;
+  const rememberPosition = () => {
+    if (!fell && v.readyState >= 2) lastPosition = v.currentTime;
+  };
+  if (homeGallery) v.addEventListener("timeupdate", rememberPosition);
   const onPlaying = () => {
     if (preparing) { preparing = false; cap.textContent = it.title || ""; }
   };
@@ -390,7 +396,11 @@ function openVideo(body, it) {
   function startHls() {
     if (!active) return;
     if (window.Hls && Hls.isSupported()) {
-      const h = new Hls();
+      const h = new Hls(homeGallery ? {
+        maxBufferLength: 90, maxMaxBufferLength: 105, backBufferLength: 25,
+        maxBufferSize: 48 * 1024 * 1024, manifestLoadingTimeOut: 30000,
+        manifestLoadingMaxRetry: 0
+      } : {});
       curHls = h;
       h.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) fallback(); });
       h.loadSource(hlsUrl(it)); h.attachMedia(v);
@@ -407,7 +417,14 @@ function openVideo(body, it) {
     if (fell) { if (preparedOnly && !stopPrepare) failed(); return; }
     fell = true;
     request.abort(); destroyHls();
-    if (preparedOnly) {
+    if (homeGallery) {
+      const resumeAt = lastPosition;
+      v.removeEventListener("error", fallback);
+      if (resumeAt > 0) v.addEventListener("loadedmetadata", () => {
+        if (active) v.currentTime = resumeAt;
+      }, { once: true });
+      progressiveVideo(v, it);
+    } else if (preparedOnly) {
       v.pause(); v.removeAttribute("src"); v.load();
       preparing = true;
       cap.textContent = `${it.title || ""} — 재생용 영상을 준비하고 있습니다…`;
@@ -427,12 +444,14 @@ function openVideo(body, it) {
     if (stopSubs) stopSubs();
     v.removeEventListener("error", fallback);
     v.removeEventListener("playing", onPlaying);
+    v.removeEventListener("timeupdate", rememberPosition);
   };
-  if (qmode() === "auto" && window.Hls && Hls.isSupported()) {
+  const useHls = homeGallery ? qmode() !== "low" : qmode() === "auto";
+  if (useHls && window.Hls && Hls.isSupported()) {
     startHls();
     return;
   }
-  if (qmode() === "auto" && v.canPlayType("application/vnd.apple.mpegurl")) {
+  if (useHls && v.canPlayType("application/vnd.apple.mpegurl")) {
     v.addEventListener("error", fallback);
     fetch(hlsUrl(it), { cache: "no-store", signal: request.signal })
       .then(r => {

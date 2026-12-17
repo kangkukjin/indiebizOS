@@ -708,3 +708,200 @@ def test_scoped_steering_excludes_same_part_but_allows_sibling(launch):
         choose(ref, pid, changes={'n': 20})
         assert resume(run)['value'] == [20, 10]
         assert sorted(run.reads) == [10, 10, 20, 20]
+
+
+def test_supplement_37_only_with_fresh_receipt_and_scope(launch):
+    inputs = [{'id': str(i), 'n': 20 if i == 37 else 10, 'amount': None if i == 37 else 10}
+              for i in range(1, 41)]
+    code = CODE.replace(ROWS, '$items').replace('revenue:$v', 'revenue:$it.amount')
+    with launch(code, inputs={'items': inputs}, completion=[{**DUTY, 'scope': ['rows', 36, 'revenue']}]) as run:
+        assert run.entered[10].wait(5)
+        ref = run.handles[0]
+        pid = pause(ref, select_part(ref, 'row', index=36))
+        assert finish(run)['suspended']
+        held = part(ref, pid)
+        assert held['original'] == {'id': '37', 'revenue': None}
+
+        def read(token):
+            return handle_request({'edition': 2, 'code': 'return [t:read]{n:40}',
+                                   'inputs': {'part_context': token}}, run.root)['task_ref']
+        def propose(rid, source):
+            return send(ref, rid, op='propose', part_id=pid, revision=held['revision'],
+                        source_ref=source, field=['revenue'])
+        assert 'part_context' in propose('stale', read('different'))['error']
+        with actor_context(agent_id='another-agent'):
+            foreign = read(held['part_context'])
+        assert not propose('denied', foreign).get('accepted')
+        source = read(held['part_context'])
+        proposed = propose('p', source)
+        assert proposed.get('value') == {'id': '37', 'revenue': 40}, proposed
+        assert proposed == propose('p', source)
+        assert not P.ready(_journal(run, ref))
+        seen = P.human(ref, {'op': 'view', 'part_id': pid})['part']
+        assert seen['candidates'][0]['source_ref']['task_ref'] == source
+        send(ref, 'd', op='resolve', part_id=pid, revision=proposed['part']['revision'],
+             choice='candidate', candidate_ref=proposed['candidate_ref'])
+        out = resume(run)
+        assert out['value']['total'] == 430 and out['completion']['status'] == 'satisfied'
+        assert [r['revenue'] for r in out['value']['rows']] == [10] * 36 + [40, 10, 10, 10]
+        assert run.reads.count(10) == 39 and run.reads.count(20) == 1 and run.reads.count(40) == 3
+        assert len([e for e in out['evidence'] if e['kind'] == 'part_source']) == 1
+
+
+def test_human_answer_only_changes_one_field_and_does_not_mint_read(launch, monkeypatch):
+    import ibl_questions as questions
+    import ibl_run_journal
+    monkeypatch.setattr(questions, 'runs_root', ibl_run_journal.runs_root)
+    monkeypatch.setattr(questions, '_notify', lambda _: None)
+    with launch(completion=[{**DUTY, 'scope': ['rows', 1, 'revenue']}]) as run:
+        assert run.entered[10].wait(5)
+        ref = run.handles[0]
+        pid = hold(ref, 'B')
+        finish(run)
+        held = part(ref, pid)
+        q = questions.ask({'title': 'B', 'context': [{'part_context': held['part_context']}],
+                           'fields': [{'key': 'amount', 'type': 'select', 'options': [{'value': 25, 'label': '25'}]}]},
+                          run.root)['task_ref']
+        edit = dict(source_ref=q, source_path=['amount'], field=['revenue'])
+        assert '응답' in send(ref, 'pending', op='propose', part_id=pid, revision=held['revision'], **edit)['error']
+        questions.answer(q, {'amount': 25}, channel='local')
+        choose(ref, pid, **edit)
+        out = resume(run)
+        assert out['success'] and out['value']['total'] == 65
+        assert out['completion']['status'] == 'undetermined'
+        seen = part(ref, pid)
+        assert seen['candidates'][0]['source_ref']['answered_by'] and seen['decided_at']
+
+
+def test_delegation_requires_authorized_completed_scoped_result(launch, monkeypatch):
+    with launch() as run:
+        assert run.entered[10].wait(5)
+        ref = run.handles[0]
+        pid = hold(ref, 'B')
+        finish(run)
+        held = part(ref, pid)
+        from dataclasses import asdict
+        from pathlib import Path
+        import conversation_sessions as sessions
+        import delegation_tasks
+        import principal
+        import task_worker_store as store
+        from conversation_db import ConversationDB
+        from test_task_worker_store import payload
+        path = Path(run.root) / 'conversations.db'
+        db = ConversationDB(str(path))
+        db.create_task('parent', 'user', 'gui', 'check', 'agent')
+        session = sessions.SessionStore(path, 'messages', 'pair:1:2')
+        binding = session.begin(session.create()['id'])
+        monkeypatch.setattr(delegation_tasks, '_owner_db_path', lambda _: path)
+        monkeypatch.setattr(delegation_tasks, 'get_task_row', lambda owner, task: db.get_task(task))
+        monkeypatch.setitem(T._STATUS, 'delegation', delegation_tasks.task_status)
+        meta = dict(payload(binding.session_id), project_path=run.root, principal=asdict(principal.current()))
+        row = store.accept(path, 'parent', 'one', held['part_context'], meta)
+        child = T.ref('delegation', row['task_id'], 'test')
+        edit = dict(source_ref=child, field=['revenue'])
+        assert '소유' in send(ref, 'not-owned', op='propose', part_id=pid, revision=held['revision'], **edit)['error']
+        with sessions.scope(binding):
+            store.claim(path, row['worker_session'])
+            assert 'wait' in send(ref, 'busy', op='propose', part_id=pid, revision=held['revision'], **edit)['error']
+            store.finish(path, row['task_id'], 'completed', json.dumps({'part_context': held['part_context'], 'value': 28}))
+            choose(ref, pid, **edit)
+        session.finish(binding, 'completed')
+        assert resume(run)['value']['total'] == 68
+
+
+WRITE_TAIL = CODE.split('return {rows')[0] + (
+    '[t:write]{path:"other",content:"fixed"};'
+    '[t:write]{path:"total",content:f"${sum(map($rows,($r)=>$r.revenue))}"};'
+    'return sum(map($rows,($r)=>$r.revenue))')
+
+
+def test_impact_and_repair_keep_decisions_without_repeating_calls(launch):
+    with launch(WRITE_TAIL) as run:
+        assert run.entered[10].wait(5)
+        ref = run.handles[0]
+        pid = hold(ref, 'B')
+        finish(run)
+        decide(ref, pid, PLUS_TWO)
+        assert resume(run)['value'] == 62
+        args = {'op': 'view', 'part_id': pid, 'field': ['revenue'], 'include': ['impact']}
+        detail = P.human(ref, args)['part']
+        impact = detail['impact']
+        assert impact['result_used'] and impact['computations'], impact
+        effect, = impact['effects']
+        assert effect['state'] == 'returned' and effect['targets']['path'] == 'total'
+        assert part(ref, pid, field=['id'], include=['impact'])['impact']['effects'] == []
+        handle = {'run_id': ref['task_id']}
+        def repair(code, **options):
+            return handle_request({**run.request, 'code': code, 'repair': handle, **options}, run.root)
+        edited = WRITE_TAIL + '+1'
+        assert 'REPAIR_UNSUPPORTED' in json.dumps(repair(edited.replace('n:20', 'n:30'), check=True))
+        checked = repair(edited, check=True)
+        assert checked.get('ok'), checked
+        assert checked['repair']['inherited_parts'][0]['candidate_ref'] == detail['candidate_ref']
+        handle['plan_hash'] = checked['repair']['plan_hash']
+        assert 'REPAIR_CHANGED' in json.dumps(repair(edited + '+1'))
+        fixed = repair(edited)
+        assert fixed.get('value') == 63, fixed
+        assert repair(edited)['value'] == 63
+        assert sorted(run.reads) == [10, 20, 30] and run.writes == ['fixed', '62']
+
+
+def test_post_join_unheld_row_and_uncertain_effect_are_visible(launch):
+    with launch(WRITE_TAIL) as run:
+        assert run.entered[10].wait(5)
+        ref = run.handles[0]
+        pid = rows(ref)['B']['part_id']
+        finish(run)
+        group, = T.status(ref, observe={'impact': True})['progress']['joined']
+        assert group['rows'] == 3
+        with sqlite3.connect(_journal(run, ref)) as db:
+            db.execute('UPDATE calls SET receipt=NULL WHERE rowid=(SELECT max(rowid) FROM calls)')
+        detail = part(ref, pid, impact=True)
+        assert detail['state'] == 'joined' and detail['options'] == []
+        assert detail['impact']['effects'][0]['state'] == 'EFFECT_UNCERTAIN'
+        assert P.human(ref, {'op': 'overview'})['uncertain']
+        failed = handle_request({**run.request, 'check': True, 'repair': {'run_id': ref['task_id']}}, run.root)
+        assert 'EFFECT_UNCERTAIN' in json.dumps(failed)
+        assert run.writes == ['fixed', '60']
+
+
+def test_early_original_and_history_cas_on_failed_tail(launch):
+    with launch(WRITE_TAIL + '/$divisor', inputs={'divisor': 0}) as run:
+        assert run.entered[10].wait(5)
+        ref = run.handles[0]
+        pid = hold(ref, 'B')
+        decide(ref, pid)
+        assert not finish(run)['success'] and run.writes == ['fixed', '60']
+        handle = {'run_id': ref['task_id']}
+        edited = {**run.request, 'code': WRITE_TAIL + '/($divisor+1)', 'repair': handle}
+        checked = handle_request({**edited, 'check': True}, run.root)
+        assert checked.get('ok'), checked
+        handle['plan_hash'] = checked['repair']['plan_hash']
+        with sqlite3.connect(_journal(run, ref)) as db:
+            db.execute("UPDATE part_events SET actor='changed' WHERE kind='resolved'")
+        assert 'REPAIR_CHANGED' in json.dumps(handle_request(edited, run.root))
+        assert sorted(run.reads) == [10, 20, 30] and run.writes == ['fixed', '60']
+
+
+def test_write_or_fabricated_result_cannot_supply_required_read(launch):
+    with launch(SHARED + ';' + PAIR) as run:
+        assert run.entered[10].wait(5)
+        ref = run.handles[0]
+        pid = pause(ref, select_part(ref, 'function', {'n': 10}))
+        finish(run)
+        held = part(ref, pid)
+        for i, code in enumerate(('return [t:write]{path:"file",content:"40"}', 'return 40')):
+            source = handle_request({'edition': 2, 'code': code,
+                                     'inputs': {'part_context': held['part_context']}}, run.root)
+            assert source['success']
+            proposal = send(ref, f'bad{i}', op='propose', part_id=pid, revision=held['revision'],
+                            source_ref={**source['task_ref'], 'success': True, 'result': 40})
+            assert '독립 읽기' in proposal['error']
+        assert not part(ref, pid)['candidates']
+        source = handle_request({'edition': 2, 'code': 'return [t:read]{n:20}',
+                                 'inputs': {'part_context': held['part_context']}}, run.root)
+        choose(ref, pid, source_ref=source['task_ref'])
+        done = resume(run)
+        assert done['value'] == [20, 40] and done['component_completion']['status'] == 'satisfied'
+        assert run.writes == ['40']

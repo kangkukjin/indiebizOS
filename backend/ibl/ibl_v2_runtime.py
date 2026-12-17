@@ -980,6 +980,9 @@ class Runtime(ExpressionEvaluator):
             return exc
 
         route, mapped_node, call_id = self.call_coordinate(node, advance=True)
+        if self.journal and external:
+            with self.lock:
+                self.trace[eid - 1].update(call_id=call_id, control=sorted(self.local.control))
         from ibl_run_control import bind_invocation
         bind_invocation(self, node, call_id)
         receipt, source = None, "journal"
@@ -1284,6 +1287,8 @@ class Runtime(ExpressionEvaluator):
             if wire_protocol(result.value) not in self.value_protocols:
                 raise Fault('VALUE_PROTOCOL_UNSUPPORTED', '소비자가 외부 참조 wire를 지원하지 않습니다. 실행 안에서 값/파일로 변환하세요.', kind='protocol', details={'value_preview': projection(result.value)})
             wire = pack(result.value)
+            if self.journal:
+                self.journal.result_roots = sorted(result.evidence)
             out = {"success": True, "value": projection(result.value),
                    "value_wire": {"protocol": wire_protocol(result.value), "data": wire}}
         except Fault as exc:

@@ -40,7 +40,7 @@ def validate(specs):
 
 
 def selected_events(trace, roots):
-    by_id = {e['id']: e for e in trace}
+    by_id = trace if isinstance(trace, dict) else {e['id']: e for e in trace}
     pending, selected = list(roots), set()
     while pending:
         eid = pending.pop()
@@ -160,7 +160,7 @@ def evaluate(runtime, result, success, *, specs=None):
                 events = selected_events(runtime.trace, roots)
                 selected.update(e['id'] for e in events)
                 failed = {p for e in events if e['kind'] == 'tool_failure' for p in e['parents']}
-                sources = [e['id'] for e in events if e['kind'] == 'invoke' and e['id'] not in failed
+                sources = [e['id'] for e in events if e['kind'] in ('invoke', 'part_source') and e['id'] not in failed
                            and any(e.get('action') == s['action'] and all(
                                e.get('targets', {}).get(k) == v for k, v in s['targets'].items()) for s in spec['sources'])]
                 inherited = []

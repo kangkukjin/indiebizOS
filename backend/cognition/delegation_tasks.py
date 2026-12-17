@@ -360,7 +360,8 @@ def task_status(ref: dict) -> dict:
     return T.view(ref, state, progress=progress, result=v.get("result"), error=v.get("error"),
                   accepted_at=_utc_epoch(v.get("created_at")), ended_at=_utc_epoch(v.get("completed_at")),
                   status_url=v["status_url"], run_id=v.get("run_id"),
-                  capabilities={"steer": bool(owned)})
+                  capabilities={"steer": bool(owned)},
+                  **({"worker_project": str(Path(owned[2]["project_path"]).resolve())} if owned else {}))
 
 
 def task_cancel(ref):

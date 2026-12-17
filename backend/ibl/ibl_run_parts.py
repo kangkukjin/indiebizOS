@@ -1,6 +1,6 @@
 """실행 중인 함수 호출·병렬 가지·반복 행의 결과 전달과 다음 호출을 제어한다.
 
-정본 설계 = docs/IBL_TASK_INTERVENTION_DESIGN_2026_12_17.md (구현 순서 1~3).
+정본 설계 = docs/IBL_TASK_INTERVENTION_DESIGN_2026_12_17.md (구현 순서 1~5).
 열린 묶음은 실행기 안에만 있다. 개입 이력과 재개에 필요한 자료만 원장에 쓴다.
 - 새 낱말·문법은 없다. `[self:task]` 의 status(view)와 steer(message 의 protocol:"ibl-part/1")가 통로다.
 """
@@ -32,8 +32,10 @@ class Owner:
     """한 실행기가 지금 열어 둔 묶음. 프로세스 안에서만 유효하다."""
     def __init__(self, runtime):
         self.runtime, self.lock = runtime, threading.RLock()
+        self.index, self.index_left = {}, 100000
         self.visited, self.failed = set(), set()
-        self.joins, self.settled, self.overflow, self.replay_all = {}, {}, False, False
+        self.joins, self.settled, self.overflow = {}, {}, False
+        self.replay_all = bool(runtime.journal.part_history)
         db = runtime.journal.db
         with runtime.journal.lock:
             self.dirty = _exists(db) and bool(db.execute('SELECT 1 FROM part_events LIMIT 1').fetchone())
@@ -124,7 +126,9 @@ class Join:
                 owner.settled[self.id] = 'joined'
             else:
                 owner.overflow = True
+            from ibl_v2_part_impact import remember
             if not owner.dirty:
+                remember(self)
                 return
             journal = runtime.journal
             with journal.lock:
@@ -138,6 +142,8 @@ class Join:
                     raise
             if pending:
                 owner.settled[self.id] = 'held'
+            else:
+                remember(self)
         if pending:
             raise Fault(PENDING, f'결과 전달을 보류한 부분이 {len(pending)}개 있습니다. '
                         '[self:task]{op:"status",ref:task_ref,view:{part_id}}로 원안을 보고 '
@@ -175,7 +181,7 @@ class Join:
                 continue
             fingerprint = digest(wire)
             if part['original_hash'] is None:
-                if state == 'accepted':
+                if state == 'accepted' or (state == 'selected' and part['choice'] == 'original'):
                     snapshot(db, part, self, index, binding, wire)
             elif part['original_hash'] != fingerprint:
                 raise Fault('PART_CHANGED', f'보류한 {index + 1}번째 행의 원안이 다시 계산했을 때 달라졌습니다. '
@@ -192,14 +198,15 @@ class Join:
             index = part['index']
             if binding is not None and part['choice'] == 'candidate':
                 chosen = _body(db, part['candidates'][part['candidate_ref']]['seq'])
-                # 직접 입력·상수는 감사 이력만 잇는다. 원안에 의존한 계산만 원천 검사에 포함한다.
-                parents = binding.evidence if chosen.get('uses_original') else ()
+                from ibl_v2_part_sources import rebuild
+                if digest(chosen['value']) != part['candidates'][part['candidate_ref']]['value_hash']:
+                    raise Fault('PART_CHANGED', '후보의 값이 달라졌습니다.', self.node, kind='protocol')
+                # 감사 부모와 새 원천을 분리한다. 원안 근거는 실제로 유지하거나 계산에 쓴 칸만 잇는다.
                 eid = runtime.event(self.node, 'part_resolved', binding.evidence, part_id=part['part_id'],
-                                    selected_parents=sorted(parents),
-                                    index=index, choice='candidate', candidate_ref=part['candidate_ref'],
+                                    selected_parents=[], index=index, choice='candidate', candidate_ref=part['candidate_ref'],
                                     original_hash=fingerprint, value_hash=digest(chosen['value']),
                                     decided_by=part.get('decided_by'))
-                inner = Binding(unpack(chosen['value']), frozenset({eid})).controlled(binding.control)
+                inner = rebuild(runtime, self.node, binding, unpack(chosen['value']), chosen, eid)
                 self.results[index] = (Binding(ResultValue(True, inner.value), inner.evidence, {'value': inner})
                                        if self.collect else inner)
             if part['state'] != 'joined':
@@ -262,6 +269,7 @@ def detach(runtime, result):
         _LIVE.pop(runtime.journal.run_id, None)
     result = result or {}
     journal = runtime.journal
+    journal.part_index = owner.index
     suspended = bool(result.get('suspended'))
     done = sorted(j for j, state in owner.settled.items() if state == 'joined')
     if not owner.dirty and not (suspended and (done or owner.overflow)):
@@ -406,6 +414,7 @@ def _parts(db, join_id=None):
             part['paused'] = False
         elif kind == 'held':
             part.update(original_hash=data['original_hash'], snapshot_seq=seq, label=data.get('label'),
+                        input_hash=part.get('input_hash') or data.get('input_hash'),
                         rows=data.get('rows'), held_at=at, target=data.get('target'))
             if part['state'] == 'accepted':
                 part['state'] = 'held'
@@ -478,18 +487,13 @@ def snapshot(db, part, join, index, binding, wire=None, target=None):
     item = _wire(join.items[index])
     if wire is None:
         raise ValueError('이 결과는 옮길 수 없는 값이라 보류할 수 없습니다')
-    sources = []
-    if join.specs and not target:
-        from ibl_v2_completion import selected_events
-        events = selected_events(join.owner.runtime.trace, binding.evidence)
-        failed = {p for e in events if e['kind'] == 'tool_failure' for p in e['parents']}
-        if not any(e.get('incomplete') for e in events):
-            sources = [{'action': e['action'], 'targets': e.get('targets', {})}
-                       for e in events if e['kind'] == 'invoke' and e['id'] not in failed]
-    seq = _event(db, part, 'held', {'original_hash': digest(wire), 'label': join.label(index),
+    from ibl_v2_part_sources import original_sources
+    origins = original_sources(join.owner.runtime, binding) if join.specs and not target else []
+    seq = _event(db, part, 'held', {'original_hash': digest(wire), 'input_hash': digest(item),
+                                      'label': join.label(index),
                                       'rows': join.count, 'target': target},
                  body={'original': wire, 'item': item, 'evidence': _trail(join.owner.runtime, binding),
-                       'specs': join.specs if not target else None, 'sources': sources, 'target': target}, actor='runtime')
+                       'specs': join.specs if not target else None, 'origins': origins, 'target': target}, actor='runtime')
     part.update(original_hash=digest(wire), snapshot_seq=seq, state='held' if part['state'] == 'accepted' else part['state'])
 
 
@@ -575,9 +579,12 @@ def _span(runtime, node):
 
 def view(ref, db, meta, request):
     """요청한 묶음의 행 목록 한 쪽, 또는 한 부분의 상세. 관측만으로 실행을 멈추거나 도구를 다시 부르지 않는다."""
+    from ibl_v2_part_impact import current, groups, impact
+    owner = _LIVE.get(ref['task_id'])
+    if isinstance(request, dict) and request.get('impact') is True and 'part_id' not in request:
+        return {'joined': groups(current(db, owner))}
     if not isinstance(request, dict) or not ({'part_id', 'join_id'} & set(request)):
         raise ValueError('view에는 part_id 또는 join_id를 지정하세요')
-    owner = _LIVE.get(ref['task_id'])
     parts = _parts(db)
     if 'part_id' not in request:
         join_id = request['join_id']
@@ -590,6 +597,13 @@ def view(ref, db, meta, request):
         join = owner.joins.get(join_id) if owner is not None else None
         known = {p['index']: p for p in parts.values() if p['join_id'] == join_id}
         if join is None:
+            entry = current(db, owner).get('_part_index', {}).get(join_id)
+            if entry:
+                total = entry['rows']
+                rows = [{'part_id': f'{join_id}.{i}', 'row': i + 1, 'label': known.get(i, {}).get('label'),
+                         'state': 'joined', 'execution': 'done' if entry['roots'][i] else 'unknown'}
+                        for i in range(offset, min(total, offset + limit))]
+                return {'rows': {**page, 'state': 'joined', 'total': total, 'items': rows}}
             if not known:
                 raise ValueError('열려 있지 않은 묶음입니다 — 이미 합류했거나 이 실행의 묶음이 아닙니다')
             # 멈춘 묶음: 원장에 남은 것은 보류한 행뿐이다. 나머지 행도 주소는 정해져 있으므로 자리만 내놓는다
@@ -621,11 +635,18 @@ def view(ref, db, meta, request):
     # 멈춘 묶음의 아직 보류하지 않은 행: 내용은 없지만 보류할 수 있다.
     paused = join is None and any(p['join_id'] == join_id and p['state'] in UNDECIDED and index < (p['rows'] or 0)
                                   for p in parts.values())
-    if part is None and not paused and (join is None or index >= join.count):
+    history = current(db, owner) if not join and not paused else {}
+    entry = history.get('_part_index', {}).get(join_id)
+    if entry and index >= entry['rows']:
+        raise ValueError('묶음의 행 범위를 벗어났습니다')
+    if part is None and not entry and not paused and (join is None or index >= join.count):
         raise ValueError('열려 있지 않은 부분입니다 — 이미 합류했거나 이 실행의 부분이 아닙니다')
     out = {'part_id': part_id, 'join_id': join_id, 'row': index + 1, 'state': part['state'] if part else None,
            'revision': _revision(meta, part_id, part['rev'] if part else 0),
            'execution': _execution(join, index, part)}
+    if entry:
+        out.update(kind=entry['kind'], parents=entry['parents'], state='joined',
+                   execution='done' if entry['roots'][index] else 'unknown')
     if join:
         out.update(kind=join.kind, parents=join.parents, label=join.label(index))
     if part:
@@ -633,6 +654,9 @@ def view(ref, db, meta, request):
         if part.get('target'):
             out['target'] = part['target']
     include = set(request.get('include') or ('inputs', 'original', 'evidence', 'candidates'))
+    if out['state'] == 'joined' and ('impact' in include or request.get('impact')):
+        from ibl_v2_part_sources import path
+        out['impact'] = impact(db, history, entry, index, path(request.get('field', [])))
     stored = _body(db, part['snapshot_seq']) if part and part['snapshot_seq'] else None
     binding = join.value(index) if join else None
     ready = stored is not None or binding is not None
@@ -641,6 +665,10 @@ def view(ref, db, meta, request):
             out['item'] = _bounded(unpack(stored['item'])) if stored['item'] is not None else None
         elif join:
             out['item'] = _bounded(join.items[index])
+    if (stored and not stored.get('target') and part['state'] in UNDECIDED and owner is None
+            and db.execute('SELECT status FROM lifecycle').fetchone()[0] == 'suspended'):
+        from ibl_v2_part_sources import context
+        out['part_context'] = context(ref, part, out['revision'])
     if stored and stored.get('specs'):
         out['completion'] = stored['specs']
     if 'original' in include:
@@ -655,16 +683,23 @@ def view(ref, db, meta, request):
         if 'sources' in include:
             # 그 행이 실제로 받은 원문 — 이미 남은 호출 영수증에서 읽는다. 같은 도구를 다시 부르지 않는다.
             for row in out['evidence']:
-                found = db.execute("SELECT receipt FROM calls WHERE request=? AND receipt IS NOT NULL LIMIT 1",
-                                   (row.get('request_hash'),)).fetchone() if row.get('request_hash') else None
+                if row.get('call_id') and row['kind'] == 'invoke':
+                    found = db.execute('SELECT receipt FROM calls WHERE id=? AND receipt IS NOT NULL',
+                                       (row['call_id'],)).fetchone()
+                elif row.get('request_hash'):
+                    found = db.execute('SELECT receipt FROM calls WHERE request=? AND receipt IS NOT NULL LIMIT 1',
+                                       (row['request_hash'],)).fetchone()
+                else:
+                    continue
                 receipt = json.loads(found[0]) if found else {}
                 if 'value' in receipt:
                     row['returned'] = _bounded(unpack(receipt['value']))
     if part:
-        out.update({k: part[k] for k in ('label', 'choice', 'candidate_ref', 'reason', 'applied_at') if part.get(k)})
+        out.update({k: part[k] for k in ('label', 'choice', 'candidate_ref', 'reason', 'applied_at', 'decided_by', 'decided_at', 'joined_at') if part.get(k)})
         if 'candidates' in include:
             out['candidates'] = [{'candidate_ref': c['candidate_ref'], 'value': _bounded(unpack(_body(db, c['seq'])['value'])),
-                                  'checks': c['checks'], 'proposed_by': c['proposed_by']} for c in part['candidates'].values()]
+                                  'checks': c['checks'], 'proposed_by': c['proposed_by'], 'proposed_at': c['at'],
+                                  'source_ref': c.get('source_ref')} for c in part['candidates'].values()]
     out['options'] = _options(out['state'], paused or (join is not None and join.open), ready, part and part['candidates'])
     if 'hold' in out['options'] and join and out['execution'] == 'in_progress':
         out['options'].append('hold:next_boundary')
@@ -711,70 +746,65 @@ def _identity_problem(item, original, candidate):
     return None
 
 
-def _candidate(body, stored, index, *, direct=None, given=False):
-    """후보를 만든다: 원안·입력만 쓰는 순수 본문(body)을 돌리거나, 사람이 원안을 고쳐 준 값(value)을 그대로 받는다."""
+def _candidate(body, stored, index, *, direct=None, given=False, source=None):
+    """실제 실행과 격리된 값 평가·완료 검사. 후보는 영수증·인증을 만들지 않는다."""
+    from ibl_function_control import replacement_plan
+    from ibl_v2_runtime import Runtime
+    from ibl_v2_completion import evaluate
+    from ibl_v2_part_sources import preview_original, rebuild, dependencies
     original, item = unpack(stored['original']), unpack(stored['item']) if stored['item'] is not None else None
-    uses_original = False
-    if given:
-        value = direct
-    else:
-        from ibl_function_control import replacement_plan
-        from ibl_v2_runtime import Runtime
-        plan = replacement_plan(body, {'params': {'original': 'Unknown', 'item': 'Unknown', 'index': 'Number'}})
-        runtime = Runtime(plan)
-        runtime.local.pure_required = True
-        try:
-            from ibl_v2_completion import selected_events
-            marker = runtime.event(plan.root, 'part_input')
-            result = runtime.frame(plan.root, {'original': Binding(original, frozenset({marker})),
-                                               'item': Binding(item), 'index': Binding(index)})
+    provenance = {'source_ref': source} if source else {}
+    plan = replacement_plan('return $original' if given else body,
+                            {'params': {'original': 'Unknown', 'item': 'Unknown', 'index': 'Number'}})
+    runtime = Runtime(plan)
+    runtime.local.pure_required = True
+    try:
+        before, markers = preview_original(runtime, stored)
+        if given:
+            value = direct
+        else:
+            result = runtime.frame(plan.root, {'original': before, 'item': Binding(item), 'index': Binding(index)})
             value = result.value
-            uses_original = any(e['id'] == marker for e in selected_events(runtime.trace, result.evidence))
-            for spec in stored.get('specs') or ():
-                if not spec.get('required', True):
-                    continue
-                from ibl_v2_completion import PredicateEvaluator
-                scoped = result
-                for key in spec.get('scope', []):
-                    scoped = scoped.select(key)
-                checked = PredicateEvaluator.run(runtime, spec['predicate'], scoped)
-                roots = scoped.evidence if 'scope' in spec else checked.evidence or scoped.evidence
-                if (checked.value is not True or not any(e['id'] == marker for e in selected_events(runtime.trace, roots))
-                        or not any(source['action'] == allowed['action'] and
-                                   all(source['targets'].get(k) == v for k, v in allowed['targets'].items())
-                                   for source in stored['sources'] for allowed in spec['sources'])):
-                    raise ValueError('함수의 필수 완료 조건이나 원천 근거를 확인할 수 없습니다: ' + spec['id'])
-        except Fault as exc:
-            raise ValueError('후보 본문 실행 실패: ' + str(exc)) from exc
-        finally:
-            runtime.resources.close()
-    if given and any(s.get('required', True) for s in stored.get('specs') or ()):
-        raise ValueError('필수 완료 조건이 있는 함수는 원안 근거를 사용하는 순수 본문이 필요합니다')
+            provenance['dependencies'] = dependencies(runtime, result, markers)
+        specs = [spec for spec in stored.get('specs') or () if spec.get('required', True)]
+        if specs:
+            candidate = rebuild(runtime, plan.root, before, value, provenance, runtime.event(plan.root, 'part_resolved'))
+            checked = evaluate(runtime, candidate, True, specs=specs)
+            for check in checked['obligations']:
+                if check['status'] != 'satisfied':
+                    raise ValueError('함수의 필수 완료 조건이나 원천 근거를 확인할 수 없습니다: ' + check['id'])
+    except Fault as exc:
+        raise ValueError('후보 본문 실행 실패: ' + str(exc)) from exc
+    finally:
+        runtime.resources.close()
     wire = _wire(value)
     if wire is None:
         raise ValueError('후보가 옮길 수 없는 값입니다')
     problem = _shape_problem(original, value) or _identity_problem(item, original, value)
     if problem:
         raise ValueError('후보가 원래 반환 형식을 지키지 않습니다 — ' + problem)
-    changed = (sorted(k for k in original if original[k] != value[k]) if isinstance(original, dict)
-               else [] if original == value else ['결과'])
+    changed = (sorted(k for k in original if digest(pack(original[k])) != digest(pack(value[k]))) if isinstance(original, dict)
+               else [] if digest(pack(original)) == digest(wire) else ['결과'])
     checks = [{'check': 'shape', 'status': 'passed'},
               {'check': 'identity', 'status': 'passed' if isinstance(original, dict) else 'unverified',
                'note': '입력 항목에서 온 칸이 그대로인지 확인했습니다. 대상·기준일의 동일성 자체는 확인한 만큼만 보증됩니다.'},
-              {'check': 'source', 'status': 'unverified',
-               'note': ('사람이 직접 준 값입니다.' if given else '원안과 입력에서 계산한 값입니다.') + ' 새 원천 자료의 근거는 붙지 않습니다.'},
+              {'check': 'source', 'status': 'verified' if source and source.get('call_id') else 'unverified',
+               'note': ('읽기 영수증에서 선택했습니다.' if source and source.get('call_id') else
+                        '응답 출처를 확인했습니다. 원문 근거는 없습니다.' if source else
+                        '직접 입력한 값입니다.' if given else '원안과 입력에서 계산한 값입니다.')},
               {'check': 'changed', 'fields': changed}]
-    return wire, checks, uses_original
+    return wire, checks, provenance
 
 
 def steer(ref, payload, request_id, *, actor=None, human=False):
     """hold · propose · resolve. 요청마다 새 request_id, 같은 요청의 재전송만 같은 id."""
     from ibl_run_control import connection
     op = payload.get('op')
-    fields = {'hold': {'part_id', 'revision', 'at'}, 'propose': {'part_id', 'revision', 'body', 'value', 'changes', 'definition'},
+    fields = {'hold': {'part_id', 'revision', 'at'}, 'propose': {'part_id', 'revision', 'body', 'value', 'changes', 'definition',
+                                                   'source_ref', 'source_path', 'field'},
               'resolve': {'part_id', 'revision', 'choice', 'candidate_ref'}}.get(op)
     if fields is None or set(payload) - fields - {'protocol', 'op'} or not {'part_id', 'revision'} <= set(payload):
-        raise ValueError('ibl-part/1 의 op는 hold(part_id,revision) · propose(part_id,revision,body·value·changes·definition 중 하나) · '
+        raise ValueError('ibl-part/1 의 op는 hold(part_id,revision) · propose(part_id,revision,body·value·changes·definition·source_ref 중 하나) · '
                          'resolve(part_id,revision,choice[,candidate_ref]) 입니다')
     if op == 'hold' and payload.get('at', 'join') not in ('join', 'next_boundary'):
         raise ValueError('보류 지점은 join 또는 next_boundary입니다')
@@ -787,8 +817,9 @@ def steer(ref, payload, request_id, *, actor=None, human=False):
     actor = actor or _actor()
     owner = _LIVE.get(ref['task_id'])
     stored = None
-    if op == 'propose' and len({'body', 'value', 'changes', 'definition'} & payload.keys()) != 1:
-        raise ValueError('propose에는 body·value·changes·definition 중 하나가 필요합니다')
+    if op == 'propose' and (len({'body', 'value', 'changes', 'definition', 'source_ref'} & payload.keys()) != 1
+                            or ('source_ref' not in payload and {'field', 'source_path'} & payload.keys())):
+        raise ValueError('propose에는 body·value·changes·definition·source_ref 중 하나가 필요합니다')
     if op == 'propose':
         # 후보 계산은 잠금 밖에서 한다 — 원안을 읽고(필요하면 지금 남기고), 계산하고, 판본을 다시 확인해 적는다.
         with _locked(owner), connection(ref, True, any_actor=human) as (db, meta, path):
@@ -803,12 +834,20 @@ def steer(ref, payload, request_id, *, actor=None, human=False):
                     raise ValueError('원안이 아직 준비되지 않았습니다 — 선택한 부분이 끝난 뒤 다시 제안하세요')
                 snapshot(db, part, join, index, binding)
             stored = _body(db, part['snapshot_seq'])
-        if stored.get('target'):
+            if 'source_ref' in payload and (owner or stored.get('target') or
+                    db.execute('SELECT status FROM lifecycle').fetchone()[0] != 'suspended' or
+                    db.execute('SELECT 1 FROM calls WHERE receipt IS NULL').fetchone()):
+                raise ValueError('외부 결과는 병렬 실행을 마치고 반환 보류로 멈춘 뒤에만 연결할 수 있습니다')
+        if 'source_ref' in payload:
+            from ibl_v2_part_sources import supplement
+            value, source = supplement(payload, meta, part, stored, human)
+            wire, checks, provenance = _candidate(None, stored, index, direct=value, given=True, source=source)
+        elif stored.get('target'):
             from ibl_v2_part_boundary import proposal
             wire, checks = proposal(payload, stored, meta)
-            uses_original = False
+            provenance = {}
         elif 'body' in payload or 'value' in payload:
-            wire, checks, uses_original = _candidate(payload.get('body'), stored, index, direct=payload.get('value'),
+            wire, checks, provenance = _candidate(payload.get('body'), stored, index, direct=payload.get('value'),
                                                     given='value' in payload)
         else:
             raise ValueError('반환 후보는 body 또는 value로 제안하세요')
@@ -858,10 +897,13 @@ def steer(ref, payload, request_id, *, actor=None, human=False):
         else:
             part = _checked(db, meta, part_id, payload['revision'], path)
             if op == 'propose':
-                candidate_ref = digest([part_id, part['original_hash'], payload.get('body'), wire])[:32]
+                if 'source_ref' in payload and db.execute('SELECT status FROM lifecycle').fetchone()[0] != 'suspended':
+                    raise ValueError('이 실행은 이미 재개되었습니다. 판본을 확인하세요')
+                candidate_ref = digest([part_id, part['original_hash'], request_hash, wire, provenance])[:32]
                 seq = _event(db, part, 'candidate', {'candidate_ref': candidate_ref, 'checks': checks, 'value_hash': digest(wire),
-                                                     'by': next(k for k in ('definition', 'changes', 'value', 'body') if k in payload)},
-                             body={'value': wire, 'source': payload.get('body'), 'uses_original': uses_original}, actor=actor,
+                                                     'source_ref': provenance.get('source_ref'),
+                                                     'by': next(k for k in ('definition', 'changes', 'value', 'body', 'source_ref') if k in payload)},
+                             body={'value': wire, 'source': payload.get('body'), **provenance}, actor=actor,
                              request_id=request_id, request_hash=request_hash)
                 response = {'success': True, 'accepted': True, 'delivery': 'candidate', 'candidate_ref': candidate_ref,
                             'value': _bounded(unpack(wire)), 'checks': checks, 'task_ref': ref}
@@ -934,19 +976,6 @@ def ready(path):
     return not any(p['state'] == 'held' for p in parts) or any(p['paused'] and p['state'] == 'accepted' for p in parts)
 
 
-def has_decisions(root, run_id):
-    import sqlite3
-    from pathlib import Path
-    path = Path(root) / (str(run_id) + '.sqlite')
-    if path.is_symlink() or not path.is_file():
-        return False
-    try:
-        with sqlite3.connect(path.absolute().as_uri() + '?mode=ro', uri=True, timeout=1) as db:
-            return _exists(db) and bool(db.execute("SELECT 1 FROM part_events WHERE kind!='consumed' LIMIT 1").fetchone())
-    except sqlite3.Error:
-        return False
-
-
 def human(ref, request, *, channel='local'):
     """사람 통로(주인 인증을 거친 화면). 실행한 에이전트가 아니어도 주인은 자기 실행을 보고 결정한다."""
     from ibl_continuations import task_status
@@ -957,17 +986,22 @@ def human(ref, request, *, channel='local'):
             saved = json.loads(row[0]) if row else {}
             life = db.execute('SELECT created,status FROM lifecycle').fetchone()
             parts = summary(ref, db, meta)
+            from ibl_v2_part_impact import current, groups, effects
+            joined = groups(current(db, _LIVE.get(ref['task_id'])))
+            uncertain = list(effects(db, uncertain_only=True))
         code = (unpack(saved['request']).get('code') or '') if saved.get('request') else ''
         return {'task_ref': ref, 'agent': saved.get('actor') or saved.get('agent_id'), 'started': life[0] if life else None,
-                'state': 'running' if ref['task_id'] in _LIVE else 'waiting', 'code': code[:400],
+                'state': 'running' if ref['task_id'] in _LIVE else 'waiting' if life[1] == 'suspended' else life[1],
+                'joined': joined, 'uncertain': uncertain, 'code': code[:400],
                 'parts': parts or {'protocol': PROTOCOL, 'live': False, 'joins': [], 'holds': [], 'undecided': 0}}
     if op == 'view':
-        observe = {k: request[k] for k in ('part_id', 'join_id', 'offset', 'limit', 'include') if request.get(k) is not None}
+        observe = {k: request[k] for k in ('part_id', 'join_id', 'offset', 'limit', 'include', 'impact', 'field') if request.get(k) is not None}
         progress = task_status({**ref, '_view': observe}, any_actor=True).get('progress') or {}
         if progress.get('view_error'):
             raise ValueError(progress['view_error'])
-        return {k: progress[k] for k in ('part', 'rows') if k in progress}
-    fields = ('op', 'part_id', 'revision', 'body', 'choice', 'candidate_ref', 'at', 'changes', 'definition')
+        return {k: progress[k] for k in ('part', 'rows', 'joined') if k in progress}
+    fields = ('op', 'part_id', 'revision', 'body', 'choice', 'candidate_ref', 'at', 'changes', 'definition',
+              'source_ref', 'source_path', 'field')
     payload = {'protocol': PROTOCOL, **{k: request[k] for k in fields if request.get(k) is not None}}
     if 'value' in request:
         payload['value'] = request['value']

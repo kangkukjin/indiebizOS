@@ -137,6 +137,40 @@ function partBlock(parent, title, value) {
     'white-space:pre-wrap;max-height:24vh;overflow:auto;background:#f5f2ed;padding:10px;margin:4px 0;border-radius:8px;font:13px/1.45 ui-monospace,monospace');
 }
 
+function partInput(parent, label, example) {
+  const wrap = questionElement(parent, 'label', label, 'display:block;margin:8px 0;font-size:13px');
+  const input = questionElement(wrap, 'input', null,
+    'display:block;width:100%;box-sizing:border-box;background:white;color:#302c28;border:1px solid #cbc4ba;border-radius:8px;padding:9px');
+  input.placeholder = example;
+  return input;
+}
+
+function partEffects(parent, effects) {
+  for (const effect of effects) {
+    const unknown = effect.state === 'EFFECT_UNCERTAIN';
+    const state = unknown ? '결과 미확인 · 재전송 금지' : effect.state === 'returned' ? '응답 기록됨'
+      : effect.state === 'not_started' ? '시작 전' : '실패';
+    questionElement(parent, 'div', effect.action + ' · ' + state, unknown ? 'color:#aa3925' : 'color:#255b4f');
+    partBlock(parent, '호출 기록', {call_id:effect.call_id, targets:effect.targets, dependency:effect.dependency});
+  }
+}
+
+function partSupplement(body, part, act, error) {
+  const group = questionElement(body, 'details', null, 'margin:14px 0');
+  questionElement(group, 'summary', '추가 조회·답변·위임 결과 연결', 'cursor:pointer;color:#255b4f');
+  partBlock(group, '이 부분의 판본 (part_context)', part.part_context);
+  questionElement(group, 'div', '이 판본으로 받은 결과를 선택합니다. 경로를 비우면 값 전체를 사용합니다.', 'font-size:13px');
+  const ref = partInput(group, '결과 접수증 (task_ref)', '{"kind":"ibl_run","owner":"…","task_id":"…"}');
+  const path = partInput(group, '가져올 경로', '["amount"]');
+  const field = partInput(group, '원안에서 채울 경로', '["revenue"]');
+  questionButton(group, '연결한 값 확인', () => {
+    try {
+      void act('propose', {revision:part.revision, source_ref:JSON.parse(ref.value),
+        source_path:JSON.parse(path.value || '[]'), field:JSON.parse(field.value || '[]')});
+    } catch { error.textContent = '접수증과 경로의 JSON 형식을 확인하세요.'; }
+  });
+}
+
 async function showProgramPart(post, run, partId) {
   const box = questionDialog('작업 살펴보기');
   const body = questionElement(box, 'div');
@@ -150,10 +184,10 @@ async function showProgramPart(post, run, partId) {
       await load(out);
     } catch (e) { error.textContent = e.message; }
   };
-  async function load(last) {
+  async function load(last, field = []) {
     let part;
     try {
-      part = (await post('part', {task_ref:run.task_ref, op:'view', part_id:partId, include:['inputs','original','sources','candidates']})).part;
+      part = (await post('part', {task_ref:run.task_ref, op:'view', part_id:partId, field, include:['inputs','original','sources','candidates','impact']})).part;
     } catch (e) { body.replaceChildren(); questionElement(body, 'p', e.message); return; }
     body.replaceChildren();
     box.querySelector('h2').textContent = (PART_KIND[part.kind] || '반복 행') + ' ' + part.row + (part.label ? ' · ' + part.label : '');
@@ -165,14 +199,38 @@ async function showProgramPart(post, run, partId) {
     if (part.target) partBlock(body, '다음 호출', part.target.action);
     if (part.completion?.length) partBlock(body, '완료 조건', part.completion);
     if (part.original_ready) partBlock(body, part.target ? '호출 인자' : '원안', part.original);
-    else questionElement(body, 'p', part.execution === 'unknown'
+    else if (part.state !== 'joined') questionElement(body, 'p', part.execution === 'unknown'
       ? '기록된 결과가 없습니다. 보류하면 재개 시 이 자리에서 기다립니다.'
       : '아직 실행 중입니다. 다음 호출 전 보류는 조향 가능한 호출이 없으면 반환할 때 적용됩니다.');
+    if (part.choice) {
+      const by = [part.decided_by, part.decided_at && new Date(part.decided_at * 1000).toLocaleString()].filter(Boolean);
+      questionElement(body, 'p', (part.choice === 'original' ? '원안 선택' : '수정본 선택') + ' · ' + by.join(' · '));
+    }
+    if (part.impact) {
+      const impact = part.impact;
+      questionElement(body, 'h3', '합류 후 영향', 'margin:14px 0 6px;font-size:16px');
+      if (impact.available_fields?.length) {
+        const label = questionElement(body, 'label', '영향을 확인할 칸', 'display:block;margin:8px 0;font-size:13px');
+        const filter = questionElement(label, 'select', null,
+          'display:block;max-width:100%;padding:7px;border:1px solid #cbc4ba;border-radius:8px;background:white;color:#302c28');
+        questionElement(filter, 'option', '전체 결과');
+        for (const key of impact.available_fields) questionElement(filter, 'option', key).selected = field[0] === key;
+        filter.onchange = () => load(null, filter.selectedIndex ? [impact.available_fields[filter.selectedIndex - 1]] : []);
+      }
+      if (impact.status === 'unknown') questionElement(body, 'div', '확인된 경로만 표시합니다. 전체 영향은 알 수 없습니다.', 'color:#aa3925');
+      if (impact.result_used) questionElement(body, 'div', '최종 결과에 사용됨');
+      else if (impact.result_used === false) questionElement(body, 'div', '최종 결과로 이어지는 경로가 없습니다.');
+      if (impact.computation_count) partBlock(body, '후속 계산 ' + impact.computation_count + '건',
+        impact.computations.map(c => (c.line ? c.line + '줄 · ' : '') + c.kind).join('\n'));
+      partEffects(body, impact.effects);
+      questionElement(body, 'div', '이전 호출을 다시 실행하지 않습니다. 정정은 별도 작업입니다.', 'font-size:13px;color:#776e62');
+    }
     const sources = (part.evidence || []).filter(e => 'returned' in e);
     if (sources.length) partBlock(body, '받은 자료 ' + sources.length + '건', sources.map(e =>
       (e.action || e.kind) + (e.line ? ' (' + e.line + '줄)' : '') + '\n' + partText(e.returned)).join('\n\n'));
     const options = part.options || [];
     if (options.includes('propose')) {
+      if (part.part_context) partSupplement(body, part, act, error);
       const help = method ? '함수 인자만 쓰는 순수 IBL 본문을 입력하세요.'
         : formula ? '$original을 사용하는 순수 IBL 본문을 입력하세요.'
         : part.target ? '바꿀 호출 인자를 JSON으로 입력하세요.' : '원안의 칸 이름과 종류를 유지해 JSON으로 수정하세요.';
@@ -196,6 +254,11 @@ async function showProgramPart(post, run, partId) {
     for (const c of part.candidates || []) {
       partBlock(body, part.target ? '호출 변경안' : '수정본' + ((c.checks.find(k => k.check === 'changed')?.fields || []).length ?
         ' — 바뀐 칸: ' + c.checks.find(k => k.check === 'changed').fields.join(', ') : ' — 원안과 같음'), c.value);
+      const selected = c.candidate_ref === part.candidate_ref;
+      const note = c.checks.find(k => k.check === 'source')?.note;
+      questionElement(body, 'div', [selected && '채택됨', c.proposed_by, c.proposed_at && new Date(c.proposed_at * 1000).toLocaleString(), note]
+        .filter(Boolean).join(' · '), 'font-size:13px;color:#255b4f');
+      if (c.source_ref) partBlock(body, '보완 근거', c.source_ref);
       if (options.includes('resolve:candidate')) questionButton(questionElement(body, 'div', null, 'display:flex;justify-content:flex-end'),
         '이 수정본 넣기', () => act('resolve', {revision:part.revision, choice:'candidate', candidate_ref:c.candidate_ref}), true);
     }
@@ -203,7 +266,7 @@ async function showProgramPart(post, run, partId) {
     if (options.includes('hold')) questionButton(actions, '결과 보류', () => act('hold', {revision:part.revision}), true);
     if (options.includes('hold:next_boundary')) questionButton(actions, '다음 호출 전 보류',
       () => act('hold', {revision:part.revision, at:'next_boundary'}));
-    if (part.state === 'accepted') questionButton(actions, '새로고침', () => load());
+    if (['accepted','held','selected'].includes(part.state)) questionButton(actions, '새로고침', () => load());
     if (options.includes('resolve:original')) questionButton(actions, '원안으로 계속', () => act('resolve', {revision:part.revision, choice:'original'}));
     questionButton(actions, '닫기', () => box.close());
   }
@@ -215,24 +278,39 @@ async function showProgramPart(post, run, partId) {
 async function showProgramRun(post, run) {
   const box = questionDialog('작업 부분 선택');
   questionElement(box, 'div', run.code, 'color:#776e62;font:12px/1.4 ui-monospace,monospace;max-height:4.4em;overflow:hidden');
+  const receipt = questionElement(box, 'details');
+  questionElement(receipt, 'summary', '실행 접수증', 'cursor:pointer;font-size:13px');
+  partBlock(receipt, 'task_ref', run.task_ref);
   const items = questionElement(box, 'div', null, 'display:grid;gap:6px;margin:12px 0 18px');
   questionButton(box, '닫기', () => box.close());
-  let open = false;
+  let open = false, stopped = false;
+  const offsets = new Map();
   async function load() {
-    if (open) return;
+    if (open || stopped) return;
     try {
-      const fresh = (await post('parts', {})).items.find(r => r.task_ref.task_id === run.task_ref.task_id);
+      const fresh = await post('part', {task_ref:run.task_ref, op:'overview'});
+      const joins = [...fresh.parts.joins, ...(fresh.joined || [])];
       const rows = [];
-      for (const join of fresh ? fresh.parts.joins : []) {
-        const page = (await post('part', {task_ref:run.task_ref, op:'view', join_id:join.join_id, limit:200})).rows;
+      for (const join of joins) {
+        const offset = offsets.get(join.join_id);
+        if (join.state === 'joined' && offset == null) { rows.push([join, null]); continue; }
+        const page = (await post('part', {task_ref:run.task_ref, op:'view', join_id:join.join_id, offset:offset || 0, limit:100})).rows;
         if (page) rows.push([join, page]);
       }
+      if (open) return;
       items.replaceChildren();
+      partEffects(items, fresh.uncertain || []);
       if (!rows.length) questionElement(items, 'p', '현재 선택할 수 있는 부분이 없습니다.');
+      stopped = !['running','waiting'].includes(fresh.state);
       for (const [join, page] of rows) {
         const parents = (join.parents || []).map(id => Number(id.split('.')[1]) + 1);
         const title = [parents.length ? parents.join(' › ') + ' ›' : '', PART_KIND[join.kind], join.name,
-          join.line ? '(' + join.line + '줄)' : '', join.done != null ? join.done + '/' + page.total : ''].filter(Boolean).join(' ');
+          join.line ? '(' + join.line + '줄)' : '', join.done != null ? join.done + '/' + join.rows : ''].filter(Boolean).join(' ');
+        const navigate = offset => { offsets.set(join.join_id, offset); stopped = false; void load(); };
+        if (join.state === 'joined') {
+          questionButton(items, title + ' · 합류 후 영향 ' + join.rows + '개', () => navigate(page ? null : 0));
+          if (!page) continue;
+        }
         questionElement(items, 'div', title + (join.failed ? ' · 실패 ' + join.failed : ''),
           'color:#776e62;font-size:13px');
         for (const r of page.items) questionButton(items, r.row + '. ' + (r.label || '') + '\n' +
@@ -241,7 +319,8 @@ async function showProgramRun(post, run) {
           try { await showProgramPart(post, run, r.part_id); } finally { open = false; }
           await load();
         }, r.state === 'accepted' || r.state === 'held');
-        if (page.total > page.offset + page.items.length) questionElement(items, 'div', '앞의 ' + page.items.length + '행만 보입니다.', 'color:#776e62;font-size:13px');
+        if (page.offset) questionButton(items, '이전 항목', () => navigate(Math.max(0, page.offset - 100)));
+        if (page.total > page.offset + page.items.length) questionButton(items, '다음 항목', () => navigate(page.offset + 100));
       }
     } catch (e) { items.textContent = e.message; }
   }
@@ -269,6 +348,17 @@ function programQuestions(base, recurrenceOptions, inputType) {
     const items = questionElement(box, 'div', null, 'display:grid;gap:10px;margin-bottom:18px');
     questionElement(box, 'h2', '실행 중인 작업', 'font-size:16px;line-height:1.4;margin:0 0 8px;font-weight:650');
     const runs = questionElement(box, 'div', null, 'display:grid;gap:10px;margin-bottom:18px');
+    const history = questionElement(box, 'details', null, 'margin-bottom:18px');
+    questionElement(history, 'summary', '접수증으로 지난 작업 보기', 'cursor:pointer;color:#255b4f');
+    const lookup = partInput(history, '실행 접수증 (task_ref)', '{"kind":"ibl_run","owner":"…","task_id":"…"}');
+    const notice = questionElement(history, 'div', '', 'color:#aa3925');
+    questionButton(history, '결정과 영향 보기', async () => {
+      try {
+        notice.textContent = '';
+        const parsed = JSON.parse(lookup.value);
+        await showProgramRun(post, await post('part', {task_ref:parsed.task_ref || parsed, op:'overview'}));
+      } catch (e) { notice.textContent = e.message; }
+    });
     questionButton(box, '닫기', () => box.close());
     async function load() {
       try {

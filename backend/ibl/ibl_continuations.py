@@ -43,7 +43,12 @@ def finished(journal, result, project_path):
     from ibl_v2_ir import projection
     import task_receipts as T
     result['task_ref'] = T.ref('ibl_run', journal.run_id, str(Path(project_path).resolve()))
-    journal.db.execute('UPDATE continuation SET result=?', (json.dumps(projection(result), ensure_ascii=False),))
+    stored = projection(result)
+    if hasattr(journal, 'result_roots'):
+        stored['_result_roots'] = journal.result_roots
+    if getattr(journal, 'part_index', None):
+        stored['_part_index'] = journal.part_index
+    journal.db.execute('UPDATE continuation SET result=?', (json.dumps(stored, ensure_ascii=False),))
     journal.db.commit()
     wake = journal.root / (journal.run_id + '.wake')
     if result.get('suspended') and (result.get('diagnostic') or {}).get('code') == 'TASK_PENDING':

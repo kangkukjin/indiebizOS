@@ -200,7 +200,7 @@ def list_questions(request: Request):
 
 
 class PartRequest(BaseModel):
-    """실행 중인 함수·가지·행을 보고·보류하고·고쳐 넣는 사람 통로(ibl_run_parts). op=view|hold|propose|resolve."""
+    """실행 중인 함수·가지·행을 보고·보류하고·고쳐 넣는 사람 통로(ibl_run_parts). op=overview|view|hold|propose|resolve."""
     model_config = ConfigDict(extra="forbid")
     task_ref: dict[str, str]
     op: str
@@ -217,6 +217,10 @@ class PartRequest(BaseModel):
     value: Optional[object] = None     # 사람이 원안을 고쳐 준 값(body 대신) — null 도 값이라 보냈는지로 가른다
     choice: Optional[str] = None
     candidate_ref: Optional[str] = None
+    impact: Optional[bool] = None
+    source_ref: Optional[dict] = None
+    source_path: Optional[list] = None
+    field: Optional[list] = None
     request_id: Optional[str] = None
 
 
@@ -241,9 +245,9 @@ def part_ibl(req: PartRequest, request: Request):
     from api_launcher_web import is_external_request
     from ibl_run_parts import human
     _question_authority(request)
-    if req.op not in ('view', 'hold', 'propose', 'resolve'):
-        raise HTTPException(422, 'op는 view·hold·propose·resolve 입니다.')
-    if req.op != 'view' and not (req.request_id or '').strip():
+    if req.op not in ('overview', 'view', 'hold', 'propose', 'resolve'):
+        raise HTTPException(422, 'op는 overview·view·hold·propose·resolve 입니다.')
+    if req.op not in ('overview', 'view') and not (req.request_id or '').strip():
         raise HTTPException(422, 'request_id가 필요합니다.')
     try:
         return human(req.task_ref, req.model_dump(exclude={'task_ref'}, exclude_unset=True),

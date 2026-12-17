@@ -389,6 +389,8 @@
     "ibl/ibl_v2_narrow",
     "ibl/ibl_v2_parser",
     "ibl/ibl_v2_part_boundary",
+    "ibl/ibl_v2_part_impact",
+    "ibl/ibl_v2_part_sources",
     "ibl/ibl_v2_preflight",
     "ibl/ibl_v2_recovery",
     "ibl/ibl_v2_repair",
@@ -675,8 +677,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 664,
-    "engine": 638,
+    "total": 666,
+    "engine": 640,
     "blocklist": 26
   }
 }

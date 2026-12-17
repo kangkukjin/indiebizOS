@@ -85,10 +85,12 @@ def propose(db, record, handle):
     old = json.loads(db.execute('SELECT record FROM repair_snapshot').fetchone()[0])
     if old['context'] != record['context']:
         raise Fault('REPAIR_CHANGED', '입력·주체·권한·부품·계약·구현·완료 의무가 달라졌습니다.', kind='permission')
-    from ibl_v2_repair_graph import mapping as frontier_mapping
-    mapping = frontier_mapping(old.get('frontier'), record.get('frontier'))
     if db.execute('SELECT 1 FROM calls WHERE receipt IS NULL').fetchone():
         raise Fault('EFFECT_UNCERTAIN', '완료 불명 효과는 자동 계승하거나 재실행하지 않습니다.', kind='protocol')
+    from ibl_v2_part_impact import inheritance
+    from ibl_v2_repair_graph import mapping as frontier_mapping
+    parts, history = inheritance(db, old, record)
+    mapping = frontier_mapping(old.get('frontier'), record.get('frontier'))
     rows = db.execute('SELECT id,request,receipt,state_change FROM calls ORDER BY rowid').fetchall()
     # A completed read failure is an observation of this execution. The fixed
     # prefix replays its original Fault through the same recovery branch.
@@ -106,12 +108,14 @@ def propose(db, record, handle):
     original_identity = db.execute('SELECT identity FROM meta').fetchone()[0]
     from ibl_run_control import repair_applications
     controls = repair_applications(db, replacement=record, mapping=mapping)
-    fingerprint = digest([original_identity, record, rows, mapping, *([controls] if controls else [])])
+    fingerprint = digest([original_identity, record, rows, mapping, *([controls] if controls else []), *([history] if parts else [])])
     plan = {'protocol': 'ibl-repair/1', 'run_id': handle['run_id'], 'plan_hash': fingerprint,
             'status': 'ready', 'steps': [{'call_id': r[0], 'kind': 'inherit_completed_effect' if r[3] else 'inherit_completed_read'} for r in rows],
             'new_computation': 'effect_independent_results', 'external_state': 'not_revalidated',
             'new_effects': ('certified_iteration_continuations_only'
                             if record['frontier'].get('iteration_effects') else 'none')}
+    if parts:
+        plan.update(inherited_parts=parts, part_history=history, new_effects='none')
     if controls:
         plan['inherited_controls'] = [{'request_id': rid, 'call_id': call_id,
                                       'mode': 'recompute_pure' if binding else 'reuse_receipt'}
@@ -147,7 +151,7 @@ def activate(journal, handle, record, expected_identity):
     journal.db.execute('CREATE TABLE IF NOT EXISTS repair_lineage(plan TEXT PRIMARY KEY, record TEXT)')
     journal.db.execute('INSERT INTO repair_lineage VALUES(?,?)', (plan['plan_hash'], json.dumps(plan)))
     journal.db.execute('UPDATE meta SET identity=?', (expected_identity,))
-    journal.db.execute('UPDATE repair_snapshot SET record=?', (json.dumps({**record, 'node_map': mapping}),))
+    journal.db.execute('UPDATE repair_snapshot SET record=?', (json.dumps({**record, 'node_map': mapping, 'part_history': plan.get('part_history')}),))
     if journal.db.execute("SELECT 1 FROM sqlite_master WHERE name='function_snapshot'").fetchone():
         journal.db.execute('UPDATE function_snapshot SET refs=?', (json.dumps(record.get('function_refs', [])),))
     journal.db.commit()

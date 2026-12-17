@@ -201,7 +201,7 @@ def request_fingerprints(request):
 class Journal:
     def __init__(self, root, identity, resume=None, *, repair=None, repair_record=None):
         self.repair, self.repair_record = repair, repair_record
-        self.repair_plan, self.node_map = None, {}
+        self.repair_plan, self.node_map, self.part_history = None, {}, None
         self.continuation_sites = set()
         if resume is not None and (not isinstance(resume, dict) or set(resume) != {"run_id"}):
             raise Fault("RESUME_ARGUMENT", "resume에는 반환된 run_id만 지정하세요.", kind="compile")
@@ -263,6 +263,10 @@ class Journal:
                 self.node_map = record.get('node_map', {})
                 from ibl_v2_repair import continuation_sites
                 self.continuation_sites = continuation_sites(record)
+                self.part_history = record.get('part_history')
+                if self.part_history:
+                    from ibl_v2_part_impact import inheritance
+                    inheritance(self.db, record, record)
             now = time.time()
             if not self.db.execute('SELECT 1 FROM lifecycle').fetchone():
                 self.db.execute('INSERT INTO lifecycle(created,updated,ended,status,reason) VALUES(?,?,NULL,?,NULL)',
@@ -343,7 +347,8 @@ class Journal:
                     self.db.commit()
                     return None
                 return receipt
-            if self.node_map and not any((loop, source_node) in self.continuation_sites for loop in iteration_sites):
+            if self.part_history or (self.node_map and not any(
+                    (loop, source_node) in self.continuation_sites for loop in iteration_sites)):
                 raise Fault('REPAIR_DIVERGED', '수정 계승 중 원 실행에 없는 외부 호출을 만났습니다. 새 효과를 시작하지 않습니다.', kind='protocol')
             if cleanup:
                 self.db.execute("UPDATE meta SET blocked=?", ("취소·예산 중단 후 finally가 외부 정리를 시작했습니다. 같은 실행의 재개는 허용하지 않습니다.",))

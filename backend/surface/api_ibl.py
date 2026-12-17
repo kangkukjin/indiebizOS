@@ -200,10 +200,13 @@ def list_questions(request: Request):
 
 
 class PartRequest(BaseModel):
-    """돌고 있는 반복의 한 행을 보고·보류하고·고쳐 넣는 사람 통로(ibl_run_parts). op=view|hold|propose|resolve."""
+    """실행 중인 함수·가지·행을 보고·보류하고·고쳐 넣는 사람 통로(ibl_run_parts). op=view|hold|propose|resolve."""
     model_config = ConfigDict(extra="forbid")
     task_ref: dict[str, str]
     op: str
+    at: Optional[str] = None
+    changes: Optional[dict] = None
+    definition: Optional[str] = None
     part_id: Optional[str] = None
     join_id: Optional[str] = None
     offset: Optional[int] = None

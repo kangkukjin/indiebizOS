@@ -34,28 +34,38 @@ def execute(runtime, key, node, args, operation, *, contract=None):
     try:
         result = operation()
         success = True
+    except Fault as exc:
+        if exc.kind == 'suspended':
+            # No return value, certificate or failed obligation until this frame resumes.
+            raise
+        finish(runtime, key, node, definition, instance, specs, None, False)
+        raise
     finally:
         runtime.local.obligations = parents
-        from ibl_v2_completion import evaluate, undetermined
-        try:
-            outcome = evaluate(runtime, result, success, specs=specs)
-        except Exception as exc:
-            outcome = undetermined(specs, exc)
-        outcome.update(component=key, identity=definition['identity'], instance=instance)
-        with runtime.lock:
-            runtime.component_outcomes.append(outcome)
-        runtime.event(node, 'component_outcome', result.evidence if result else (),
-                      component=key, instance=instance, status=outcome['status'])
-        with runtime.commit_scope.lock:
-            for duty in outcome['obligations']:
-                if duty['status'] == 'satisfied':
-                    name = instance + duty['id']
-                    runtime.commit_scope.certified.add(name)
-                    runtime.commit_scope.certified_evidence[name] = duty['evidence_refs']
-        if success:
-            from dataclasses import replace
-            certificates = tuple(dict(d) for d in outcome['obligations'] if d['status'] == 'satisfied')
-            result = replace(result, certificates=result.certificates + certificates)
+    return finish(runtime, key, node, definition, instance, specs, result, success)
+
+
+def finish(runtime, key, node, definition, instance, specs, result, success):
+    from ibl_v2_completion import evaluate, undetermined
+    try:
+        outcome = evaluate(runtime, result, success, specs=specs)
+    except Exception as exc:
+        outcome = undetermined(specs, exc)
+    outcome.update(component=key, identity=definition['identity'], instance=instance)
+    with runtime.lock:
+        runtime.component_outcomes.append(outcome)
+    runtime.event(node, 'component_outcome', result.evidence if result else (),
+                  component=key, instance=instance, status=outcome['status'])
+    with runtime.commit_scope.lock:
+        for duty in outcome['obligations']:
+            if duty['status'] == 'satisfied':
+                name = instance + duty['id']
+                runtime.commit_scope.certified.add(name)
+                runtime.commit_scope.certified_evidence[name] = duty['evidence_refs']
+    if success:
+        from dataclasses import replace
+        certificates = tuple(dict(d) for d in outcome['obligations'] if d['status'] == 'satisfied')
+        result = replace(result, certificates=result.certificates + certificates)
     return result
 
 

@@ -74,7 +74,8 @@ def publish(journal, plan, project_path):
                             'resource_policy': ('admitted' if parallel or each else 'declared') if 'write_external' in effects else
                                                'admitted' if writes and (each or parallel) else 'read_only'}
         targets[node.id]['controls'] = ['definition'] if function else ['arguments']
-    metadata = {'scoped': scoped, 'root_task': get_current_task_id() or '', 'plan_hash': plan.fingerprint,
+    from uuid import uuid4
+    metadata = {'part_epoch': uuid4().hex, 'scoped': scoped, 'root_task': get_current_task_id() or '', 'plan_hash': plan.fingerprint,
                 'access_scope': receipt_access_scope(), 'targets': targets,
                 'task_ref': ref(KIND, journal.run_id, str(Path(project_path).resolve()))}
     journal.db.executescript('CREATE TABLE IF NOT EXISTS control_meta(data TEXT);'
@@ -174,6 +175,8 @@ def scope(runtime, body):
             entry = runtime.ordinal('control_scope:' + body.id)
             context = {'route': route, 'body_id': body.id, 'entry_ordinal': entry}
             scope_id = digest(context)
+            # Keep the existing scope identity across resume.
+            context['parts'] = [f'{j.id}.{i}' for j, i in getattr(runtime.local, 'part_chain', ())]
             with journal.lock:
                 journal.db.execute('INSERT OR REPLACE INTO control_scopes VALUES(?,?,?,1)',
                                    (scope_id, json.dumps(context), json.dumps(targets)))
@@ -258,7 +261,7 @@ def enrich(ref, base, observe=None, *, any_actor=False):
     from task_receipts import view
     import ibl_run_parts
     try:
-        with connection(ref, any_actor=any_actor) as (db, meta, path):
+        with ibl_run_parts.observing(ref, any_actor=any_actor) as (db, meta, path):
             targets = boundaries(db, meta)
             parts = ibl_run_parts.summary(ref, db, meta)
             try:
@@ -320,6 +323,8 @@ def steer(ref, message, request_id):
                 if previous[0] != encoded:
                     raise ValueError('같은 request_id로 다른 변경을 보낼 수 없습니다')
                 return {'success': True, 'accepted': True, 'delivery': previous[1], 'reason': previous[2], 'task_ref': ref}
+            from ibl_v2_part_boundary import check_control
+            check_control(db, payload, request_id)
             target = meta['targets'].get(payload['node_id'])
             if (payload['root_task'] != meta['root_task'] or payload['plan_hash'] != meta['plan_hash']
                     or not target or payload['revision'] != target['revision']):
@@ -507,6 +512,9 @@ def boundary(runtime, node, args, spec):
             return args
         scope_id = current_scope[0]
     from ibl_callable_contract import checked_values
+    from ibl_v2_part_boundary import before, applied
+    from ibl_v2_ir import Fault
+    decision = before(runtime, node, args, scope_id)
     with journal.lock:
         key = (scope_id, node.id)
         ordinal = journal.control_counts.get(key, 0) + 1
@@ -521,8 +529,16 @@ def boundary(runtime, node, args, spec):
             else:
                 db.execute('INSERT OR REPLACE INTO control_scope_boundaries VALUES(?,?,?)', (scope_id, node.id, ordinal))
             rows = db.execute("SELECT request_id,payload,state FROM control_requests WHERE state IN ('accepted','applied') ORDER BY rowid").fetchall()
+            if decision:
+                part, edit = decision
+                # Do not reopen a closed scope or enqueue a second control request. Use
+                # the same contract, resource and effect checks in the re-entered frame.
+                request = dict(**edit, scope=scope_id, node_id=node.id, ordinal=ordinal,
+                               plan_hash=runtime.plan.fingerprint, revision=part['target']['revision'],
+                               expected_args_hash=digest(args.value))
+                rows.append((part['candidate_ref'], request, 'part'))
             for rid, encoded, state in rows:
-                request = json.loads(encoded)
+                request = encoded if state == 'part' else json.loads(encoded)
                 if state == 'applied' and request['plan_hash'] != runtime.plan.fingerprint:
                     continue  # Historical applications use the certified call lineage above.
                 if request['node_id'] != node.id or request['ordinal'] != ordinal or request.get('scope') != scope_id:
@@ -551,14 +567,15 @@ def boundary(runtime, node, args, spec):
                             retargeted = check_write_resources(spec, original, args.value, effective, values,
                                                               retain_identity=policy not in {'declared', 'admitted'})
                         from ibl_v2_access import ensure_admitted
-                        from ibl_v2_ir import Fault
                         try:
                             ensure_admitted(runtime, spec, effective, values, force=True, known=retargeted)
                         except Fault as exc:
                             raise ValueError(exc.code) from exc
-                    except (ValueError, TypeError) as exc:
+                    except (ValueError, TypeError, Fault) as exc:
                         reason = str(exc)
                 if reason:
+                    if state == 'part':
+                        raise Fault('PART_CHANGED', '보류한 호출을 변경할 수 없습니다: ' + reason, node, kind='protocol')
                     db.execute("UPDATE control_requests SET state='not_applied',reason=? WHERE request_id=?", (reason, rid))
                     continue
                 eid = runtime.event(node, 'steer_applied', args.evidence, request_id=rid,
@@ -569,7 +586,10 @@ def boundary(runtime, node, args, spec):
                 args = Binding.record(parts).controlled(args.control | {eid})
                 runtime.local.control_definition = request.get('definition')
                 runtime.control_resource_guard = True
-                db.execute("UPDATE control_requests SET state='applied',reason=NULL WHERE request_id=?", (rid,))
+                if state == 'part':
+                    applied(db, part)
+                else:
+                    db.execute("UPDATE control_requests SET state='applied',reason=NULL WHERE request_id=?", (rid,))
             db.commit()
         except BaseException:
             db.rollback()

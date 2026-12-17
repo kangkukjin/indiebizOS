@@ -131,34 +131,48 @@ Python 연결에서는 `ibl_v2_ir.digest(expected_args)`로 동일 값 지문을
 완료 효과는 같은 영수증으로 재사용하고 효과 불명 쓰기는 재전송하지 않는다.
 기존 호출 순번에 새 request_id를 붙여 이미 시작한 쓰기를 다시 조향할 수 없다.
 
-### 반복의 한 행을 보고·보류하고·고쳐 넣기
+### 실행 중인 함수·병렬 가지·반복 행을 보고 고치기
 
-여러 항목을 `[table:each]`로 처리하는 실행에서 **한 행만** 다시 보고 싶을 때 쓴다. 보류는 그 행의 실행을
-바꾸지 않는다. 그 행의 결과가 목록에 들어가는 것만 막고 나머지 행은 끝까지 돈다.
+주인의 IBL 실행 접수증 하나로 지역 함수·저장 관용구의 **호출 한 번**, `&`의 **가지 하나**,
+`[table:each]` map의 **행 하나**를 고른다. 같은 함수를 부른 두 가지나 중첩 반복도 따로 선택한다.
+사람은 조종실 물음함의 ‘실행 중인 작업’에서 같은 일을 할 수 있다.
 
-1. `[self:task]{op:"status",ref:$ref}`의 `progress.parts.joins`에서 열린 묶음을 찾고,
-   `view:{join_id:"…"}`로 행 목록(`progress.rows.items`: part_id·row·label·execution·revision)을 받는다.
-   화면의 "37번째"가 아니라 여기서 받은 `part_id`가 주소다.
-2. `view:{part_id:"…",include:["inputs","original","sources"]}`는 그 행의 입력, 원안(끝났으면), 그 행이
-   받은 자료(이미 남은 호출 영수증에서 읽는다 — 도구를 다시 부르지 않는다)를 `progress.part`로 준다.
-   `options`가 지금 할 수 있는 행동이다.
-3. `steer`의 message에 `{"protocol":"ibl-part/1","op":"hold","part_id":"…","revision":"…"}`를 보낸다.
-   끝난 행도 묶음이 열려 있으면 잡을 수 있다. 이미 목록으로 넘어갔으면 `delivery:"already_consumed"`다.
-4. 원안이 준비되면 `op:"propose"`로 후보를 만든다. `body`는 `$original`·`$item`·`$index`만 쓰는 순수 본문
-   (예: `return {id:$original.id, revenue:$original.consolidated}`), `value`는 고친 값 그대로다.
-   후보는 원안과 칸 이름·종류가 같아야 하고(원안이 null이던 칸은 채울 수 있다), 입력 항목에서 온 글자 칸은
-   바꿀 수 없다. 응답의 `checks`는 확인한 범위다 — `source: unverified`는 새 원천 근거가 없다는 뜻이다.
-5. `op:"resolve"`에 `choice:"candidate"`와 `candidate_ref`, 또는 `choice:"original"`(원안으로 계속)을 보낸다.
+1. `[self:task]{op:"status",ref:$ref}`의 `progress.parts.joins`에서 열린 묶음을 고른다.
+   `kind`는 function·branch·row, `parents`는 바깥에서 안쪽 순서의 부모 part_id 목록이다.
+   `view:{join_id:"…"}`의 `progress.rows.items`에서 part_id·revision·execution을 받는다.
+   같은 이름·입력이라도 주소가 다르다. 화면 순번을 주소로 쓰지 않는다.
+2. `view:{part_id:"…",include:["inputs","original","sources","candidates"]}`로 `progress.part`를 본다.
+   `item`은 함수 인자, 가지의 코드·위치 또는 반복 입력이다. 자료는 이미 기록된 호출 영수증에서 읽는다.
+   `options`에 지금 가능한 행동이 있다. `hold`는 결과 전달, `hold:next_boundary`는 다음 조향 가능 호출 전 보류다.
+3. `steer`의 message로 `{"protocol":"ibl-part/1","op":"hold","part_id":"…","revision":"…"}`를 보낸다.
+   기본값 `at:"join"`은 함수가 호출자에게 반환하거나 행·가지가 목록에 들어가는 지점에서 기다린다.
+   진행 중인 조회는 마치며, 이미 끝난 가지도 묶음이 열려 있으면 고를 수 있다.
+   결과가 넘어갔으면 `already_consumed`다. 부모와 자식, 같은 범위의 미적용 호출 조향은 겹쳐 받지 않는다.
+4. 원안이 준비되면 같은 protocol·part_id와 최신 revision으로 `op:"propose"`를 보낸다.
+   아래 표의 대상별 입력 중 하나를 사용한다. 응답의 `checks`는 확인한 범위다.
+   `source: unverified`는 새 원천 근거가 없다는 뜻이다.
+5. `op:"resolve"`에 `choice:"candidate"`와 `candidate_ref`, 또는 `choice:"original"`을 보낸다.
+   매 명령에 새 request_id와 최신 `part.revision`을 쓰며 같은 요청을 재전송할 때만 ID를 재사용한다.
 
-각 명령은 새 request_id, 응답의 `part.revision`을 다음 명령에 쓴다. 결정이 합류보다 먼저 나면 실행은 멈추지
-않는다. 결정 없이 합류에 닿으면 `PART_PENDING`으로 멈추고(`waiting.parts`), 주인 실행은 결정이 끝난 뒤 같은
-원장에서 자동 재개한다 — 읽기는 영수증에서 복원하고 뒤의 쓰기는 한 번만 일어난다. 멈춘 동안 같은 묶음의 다른
-행도 `hold`할 수 있다(다시 돌며 그 행의 원안을 남긴다). 사람은 조종실 물음함의 '돌고 있는 반복'에서 같은 일을 한다.
+| 보류한 지점 | 후보 입력 |
+|---|---|
+| 반환·합류 | `body`는 `$original`·`$item`·`$index`만 쓰는 순수 본문이다. 예를 들어 `return $original+2`로 계산한다. `value`는 고친 값이다. 원안의 칸 이름과 종류, 입력에서 온 글자 식별 칸을 지킨다. null 칸은 채울 수 있다. 필수 완료 조건이 있는 함수는 원안을 사용한 순수 본문과 원천 근거가 필요하다. |
+| `target.control:"arguments"` | `original`은 아직 시작하지 않은 호출의 실제 인자다. `changes:{n:20}`처럼 바꿀 인자를 준다. 재개 때 호출 좌표·계약·입력과 모든 상위 병렬 자원 범위를 다시 확인한다. |
+| `target.control:"definition"` | `definition:"return $n*3"`처럼 그 순수 함수의 인자만 쓰는 본문을 준다. 이 호출 한 번에만 적용하고 저장 정의는 유지한다. |
 
-내놓는 범위: 읽기·순수 계산·모델 호출로 된 `map` 본문, 병렬 가지 밖의 반복. 쓰기가 든 본문, `&` 가지,
-가지 안의 반복, `flat_map`·`effect`는 묶음으로 나타나지 않는다. 실패한 행은 보류가 붙잡지 않는다(기존 실패
-보고를 따른다). 한 번의 모델 호출 안에서 처리한 여러 항목은 나눌 수 없다 — 항목마다 `each`로 나눠 쓴다.
-부분 결정이 있는 실행은 소스를 고쳐 잇는 `repair`를 받지 않는다(같은 소스의 `resume`만).
+다음 호출을 바꾸려면 3에서 `at:"next_boundary"`를 지정한다. 진행 중인 호출이나 복원하는 영수증은
+건드리지 않는다. 선택한 부분의 순차 경로에서 기존 호출 조향이 지원하는 읽기·순수 호출 앞에서 양보한다.
+중첩 병렬 묶음 안의 호출을 바꾸려면 해당 가지·행을 직접 고른다. 해당 호출이 없으면 반환 지점에서 기다린다.
+`target`이 있을 때만 changes·definition을 쓴다. 지원하지 않는 호출이나 남은 절차 전체를 건너뛰지 않는다.
+
+독립된 병렬 가지는 계속 배정한다. 순차 실행에서 내부 호출이 양보하면 뒤 항목은 재개 뒤 시작한다.
+결정 없이 경계에 닿으면 `PART_PENDING`과 `waiting.parts`로 멈추고 결정 뒤 같은 원장에서 자동 재개한다.
+보류 중인 묶음의 다른 행·가지도 반환 보류할 수 있다. 완료한 외부 호출은 영수증으로 복원하며 순수 계산은 다시 할 수 있다.
+부품의 완료 조건은 채택한 반환값으로, 최종 조건은 원래 프로그램의 결과로 따로 검사한다.
+
+읽기·순수 계산·모델 호출로 이루어진 부분만 지원한다. 쓰기가 든 본문, 정리 구간, `flat_map`·`effect`의
+행은 내놓지 않는다. 한 번의 모델 호출 안에 든 여러 항목은 나눌 수 없다. 실패는 기존 보고를 따른다.
+부분 결정이 있는 실행은 같은 소스의 `resume`만 받으며 변경된 소스의 `repair` 계승은 아직 지원하지 않는다.
 
 ### 반복 항목·공유 함수의 실행 scope
 

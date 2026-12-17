@@ -120,11 +120,11 @@ function showProgramQuestion(q, submit, recurrenceOptions, inputType, refresh = 
   });
 }
 
-/* 돌고 있는 반복의 한 행을 보고, 그 결과가 목록에 들어가는 것을 보류하고, 고친 결과를 넣는다(ibl_run_parts).
-   나머지 행은 계속 돈다. 화면은 서버가 준 options 에 있는 행동만 내놓는다. */
+/* 서버의 부분 주소와 options로만 실행 중인 작업을 조향한다. */
+const PART_KIND = {row:'반복 행', branch:'병렬 가지', function:'함수 호출'};
 const PART_STATE = {accepted:'보류 요청됨', held:'보류 중', selected:'결정됨 · 합류 대기', joined:'합류함', released:'보류 풀림'};
-const PART_RUN = {in_progress:'도는 중', done:'끝남', failed:'실패', unknown:''};
-const PART_REASON = {original_failed:'그 행이 실패해 보류가 풀렸습니다', run_ended:'실행이 끝났습니다',
+const PART_RUN = {in_progress:'도는 중', waiting:'다음 호출 전 대기', done:'끝남', failed:'실패', unknown:''};
+const PART_REASON = {original_failed:'실패로 보류가 풀렸습니다', run_ended:'실행이 끝났습니다',
   boundary_not_reached:'그 자리에 닿지 못했습니다', value_not_transportable:'옮길 수 없는 값입니다'};
 
 function partText(value) {
@@ -138,7 +138,7 @@ function partBlock(parent, title, value) {
 }
 
 async function showProgramPart(post, run, partId) {
-  const box = questionDialog('행 살펴보기');
+  const box = questionDialog('작업 살펴보기');
   const body = questionElement(box, 'div');
   const error = questionElement(box, 'div', '', 'color:#aa3925;white-space:pre-wrap');
   error.setAttribute('role', 'alert');
@@ -156,38 +156,54 @@ async function showProgramPart(post, run, partId) {
       part = (await post('part', {task_ref:run.task_ref, op:'view', part_id:partId, include:['inputs','original','sources','candidates']})).part;
     } catch (e) { body.replaceChildren(); questionElement(body, 'p', e.message); return; }
     body.replaceChildren();
-    box.querySelector('h2').textContent = part.row + '번째 행' + (part.label ? ' · ' + part.label : '');
+    box.querySelector('h2').textContent = (PART_KIND[part.kind] || '반복 행') + ' ' + part.row + (part.label ? ' · ' + part.label : '');
     questionElement(body, 'div', [PART_RUN[part.execution], PART_STATE[part.state] || '보류하지 않음',
       part.reason && PART_REASON[part.reason]].filter(Boolean).join(' · '), 'color:#776e62;font-size:13px');
     if ('item' in part) partBlock(body, '입력', part.item);
-    if (part.original_ready) partBlock(body, '원안(이 행이 낸 결과)', part.original);
+    const method = part.target?.control === 'definition';
+    const formula = !part.target && part.completion?.some(s => s.required !== false);
+    if (part.target) partBlock(body, '다음 호출', part.target.action);
+    if (part.completion?.length) partBlock(body, '완료 조건', part.completion);
+    if (part.original_ready) partBlock(body, part.target ? '호출 인자' : '원안', part.original);
     else questionElement(body, 'p', part.execution === 'unknown'
-      ? '이 행의 내용은 기록에 남아 있지 않습니다. 보류하면 실행이 이 자리까지 다시 돌아 이 행의 결과를 남기고 기다립니다.'
-      : '이 행은 아직 끝나지 않았습니다. 지금 보류해 두면 끝난 뒤 결과가 목록에 들어가지 않고 기다립니다.');
+      ? '기록된 결과가 없습니다. 보류하면 재개 시 이 자리에서 기다립니다.'
+      : '아직 실행 중입니다. 다음 호출 전 보류는 조향 가능한 호출이 없으면 반환할 때 적용됩니다.');
     const sources = (part.evidence || []).filter(e => 'returned' in e);
-    if (sources.length) partBlock(body, '이 행이 받은 자료 ' + sources.length + '건', sources.map(e =>
+    if (sources.length) partBlock(body, '받은 자료 ' + sources.length + '건', sources.map(e =>
       (e.action || e.kind) + (e.line ? ' (' + e.line + '줄)' : '') + '\n' + partText(e.returned)).join('\n\n'));
     const options = part.options || [];
     if (options.includes('propose')) {
-      questionElement(body, 'div', '고쳐서 넣기 — 원안을 고친 뒤 확인을 누르세요. 칸의 종류와 이름은 그대로여야 합니다.', 'color:#776e62;font-size:13px;margin-top:14px');
+      const help = method ? '함수 인자만 쓰는 순수 IBL 본문을 입력하세요.'
+        : formula ? '$original을 사용하는 순수 IBL 본문을 입력하세요.'
+        : part.target ? '바꿀 호출 인자를 JSON으로 입력하세요.' : '원안의 칸 이름과 종류를 유지해 JSON으로 수정하세요.';
+      questionElement(body, 'div', help, 'color:#776e62;font-size:13px;margin-top:14px');
       const edit = questionElement(body, 'textarea', null,
         'display:block;box-sizing:border-box;width:100%;min-height:120px;background:white;color:#302c28;border:1px solid #cbc4ba;border-radius:8px;padding:9px;font:13px/1.45 ui-monospace,monospace');
-      edit.value = partText(last?.value ?? part.original);
+      edit.value = method ? (last?.value?.definition || '') : formula ? 'return $original'
+        : JSON.stringify(part.target ? (last?.value?.changes ?? part.original) : (last?.value ?? part.original), null, 2);
+      edit.setAttribute('aria-label', help);
       const row = questionElement(body, 'div', null, 'display:flex;justify-content:flex-end;gap:8px;margin-top:8px');
       questionButton(row, '고친 값 확인', () => {
+        if (method || formula) {
+          void act('propose', {revision:part.revision, [method ? 'definition' : 'body']:edit.value});
+          return;
+        }
         let value;
         try { value = JSON.parse(edit.value); } catch { error.textContent = '값의 형식(JSON)이 올바르지 않습니다.'; return; }
-        void act('propose', {revision:part.revision, value});
+        void act('propose', {revision:part.revision, [part.target ? 'changes' : 'value']:value});
       });
     }
     for (const c of part.candidates || []) {
-      partBlock(body, '수정본' + ((c.checks.find(k => k.check === 'changed')?.fields || []).length ?
+      partBlock(body, part.target ? '호출 변경안' : '수정본' + ((c.checks.find(k => k.check === 'changed')?.fields || []).length ?
         ' — 바뀐 칸: ' + c.checks.find(k => k.check === 'changed').fields.join(', ') : ' — 원안과 같음'), c.value);
       if (options.includes('resolve:candidate')) questionButton(questionElement(body, 'div', null, 'display:flex;justify-content:flex-end'),
         '이 수정본 넣기', () => act('resolve', {revision:part.revision, choice:'candidate', candidate_ref:c.candidate_ref}), true);
     }
     const actions = questionElement(body, 'div', null, 'display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px');
     if (options.includes('hold')) questionButton(actions, '결과 보류', () => act('hold', {revision:part.revision}), true);
+    if (options.includes('hold:next_boundary')) questionButton(actions, '다음 호출 전 보류',
+      () => act('hold', {revision:part.revision, at:'next_boundary'}));
+    if (part.state === 'accepted') questionButton(actions, '새로고침', () => load());
     if (options.includes('resolve:original')) questionButton(actions, '원안으로 계속', () => act('resolve', {revision:part.revision, choice:'original'}));
     questionButton(actions, '닫기', () => box.close());
   }
@@ -197,7 +213,7 @@ async function showProgramPart(post, run, partId) {
 }
 
 async function showProgramRun(post, run) {
-  const box = questionDialog('행 고르기');
+  const box = questionDialog('작업 부분 선택');
   questionElement(box, 'div', run.code, 'color:#776e62;font:12px/1.4 ui-monospace,monospace;max-height:4.4em;overflow:hidden');
   const items = questionElement(box, 'div', null, 'display:grid;gap:6px;margin:12px 0 18px');
   questionButton(box, '닫기', () => box.close());
@@ -209,15 +225,18 @@ async function showProgramRun(post, run) {
       const rows = [];
       for (const join of fresh ? fresh.parts.joins : []) {
         const page = (await post('part', {task_ref:run.task_ref, op:'view', join_id:join.join_id, limit:200})).rows;
-        rows.push([join, page]);
+        if (page) rows.push([join, page]);
       }
       items.replaceChildren();
-      if (!rows.length) questionElement(items, 'p', '지금 고를 수 있는 행이 없습니다. 결과가 이미 다음 계산으로 넘어갔거나 실행이 끝났습니다.');
+      if (!rows.length) questionElement(items, 'p', '현재 선택할 수 있는 부분이 없습니다.');
       for (const [join, page] of rows) {
-        questionElement(items, 'div', page.note || page.total + '행 중 ' + join.done + '행 끝' + (join.failed ? ' · 실패 ' + join.failed : ''),
+        const parents = (join.parents || []).map(id => Number(id.split('.')[1]) + 1);
+        const title = [parents.length ? parents.join(' › ') + ' ›' : '', PART_KIND[join.kind], join.name,
+          join.line ? '(' + join.line + '줄)' : '', join.done != null ? join.done + '/' + page.total : ''].filter(Boolean).join(' ');
+        questionElement(items, 'div', title + (join.failed ? ' · 실패 ' + join.failed : ''),
           'color:#776e62;font-size:13px');
         for (const r of page.items) questionButton(items, r.row + '. ' + (r.label || '') + '\n' +
-          ([PART_RUN[r.execution], PART_STATE[r.state]].filter(Boolean).join(' · ') || '보류하지 않은 행'), async () => {
+          ([PART_RUN[r.execution], PART_STATE[r.state]].filter(Boolean).join(' · ') || '보류하지 않음'), async () => {
           open = true;
           try { await showProgramPart(post, run, r.part_id); } finally { open = false; }
           await load();
@@ -248,7 +267,7 @@ function programQuestions(base, recurrenceOptions, inputType) {
   async function inbox() {
     const box = questionDialog('물음함');
     const items = questionElement(box, 'div', null, 'display:grid;gap:10px;margin-bottom:18px');
-    questionElement(box, 'h2', '돌고 있는 반복', 'font-size:16px;line-height:1.4;margin:0 0 8px;font-weight:650');
+    questionElement(box, 'h2', '실행 중인 작업', 'font-size:16px;line-height:1.4;margin:0 0 8px;font-weight:650');
     const runs = questionElement(box, 'div', null, 'display:grid;gap:10px;margin-bottom:18px');
     questionButton(box, '닫기', () => box.close());
     async function load() {
@@ -264,10 +283,10 @@ function programQuestions(base, recurrenceOptions, inputType) {
       try {
         const live = (await post('parts', {})).items;
         runs.replaceChildren();
-        if (!live.length) runs.textContent = '행을 고를 수 있는 실행이 없습니다. 여러 항목을 차례로 처리하는 실행이 도는 동안 여기에 나타납니다.';
+        if (!live.length) runs.textContent = '선택할 수 있는 함수·병렬 가지·반복 행이 없습니다.';
         for (const run of live) {
           const rows = run.parts.joins.reduce((n, j) => n + (j.rows || 0), 0);
-          questionButton(runs, (run.agent ? run.agent + ' · ' : '') + (run.state === 'running' ? '도는 중' : '보류 결정 대기') + ' · ' + rows + '행' +
+          questionButton(runs, (run.agent ? run.agent + ' · ' : '') + (run.state === 'running' ? '도는 중' : '보류 결정 대기') + ' · ' + rows + '개' +
             (run.parts.undecided ? ' · 보류 ' + run.parts.undecided : '') + '\n' + run.code.slice(0, 90), async () => {
             await showProgramRun(post, run);
             await load();

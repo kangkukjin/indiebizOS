@@ -383,10 +383,12 @@
     "ibl/ibl_v2_exits",
     "ibl/ibl_v2_expr",
     "ibl/ibl_v2_fallback",
+    "ibl/ibl_v2_fanout",
     "ibl/ibl_v2_ir",
     "ibl/ibl_v2_learning",
     "ibl/ibl_v2_narrow",
     "ibl/ibl_v2_parser",
+    "ibl/ibl_v2_part_boundary",
     "ibl/ibl_v2_preflight",
     "ibl/ibl_v2_recovery",
     "ibl/ibl_v2_repair",
@@ -673,8 +675,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 662,
-    "engine": 636,
+    "total": 664,
+    "engine": 638,
     "blocklist": 26
   }
 }

@@ -78,7 +78,7 @@ def _handle_request(request, project_path=".", agent_id=None, cancel_check=None,
             from ibl_run_parts import has_decisions
             if has_decisions(_root(project_path), repair.get('run_id')):
                 # 부분 결정의 좌표는 원래 계획에 묶여 있다 — 고친 소스로 옮기는 증명은 아직 없다.
-                raise Fault('REPAIR_UNSUPPORTED', '행 결과를 보류·결정한 실행은 소스를 고쳐 이어갈 수 없습니다. 같은 소스로 resume 하세요.', kind='protocol')
+                raise Fault('REPAIR_UNSUPPORTED', '부분을 보류·결정한 실행은 소스를 고쳐 이어갈 수 없습니다. 같은 소스로 resume 하세요.', kind='protocol')
         from ibl_v2_adapters import load_registry
         from ibl_v2_compile import compile_program
         from ibl_v2_runtime import Runtime, Budget

@@ -1,4 +1,4 @@
-"""실행 중인 반복의 한 행을 보고·보류하고·고쳐 넣기 — docs/IBL_TASK_INTERVENTION_DESIGN_2026_12_17.md §8 인수 시험."""
+"""실행 중인 함수·가지·행을 보고·보류하고·고쳐 넣기 — docs/IBL_TASK_INTERVENTION_DESIGN_2026_12_17.md §8 인수 시험."""
 import boot_paths  # noqa: F401
 import json
 import sqlite3
@@ -30,7 +30,7 @@ def isolate(tmp_path, monkeypatch):
 def launch(tmp_path, monkeypatch):
     """행마다 따로 풀어 주는 읽기 도구. 호출 횟수와 쓰기를 센다."""
     @contextmanager
-    def start(code=CODE, values=None, fail=()):
+    def start(code=CODE, values=None, fail=(), definitions=None, **options):
         numbers = (10, 20, 30, 40)
         entered = {n: threading.Event() for n in numbers}
         release = {n: threading.Event() for n in numbers}
@@ -51,9 +51,19 @@ def launch(tmp_path, monkeypatch):
                't:write': Adapter({'version': 1, 'params': {'path': 'Text', 'content': 'Text'}, 'result': 'Text',
                                    'effects': ['write_external'], 'write_resources': {'file': 'path'}}, write)}
         monkeypatch.setattr('ibl_v2_adapters.load_registry', lambda *a, **k: reg)
-        monkeypatch.setattr('ibl_v2_store.definitions', lambda: {})
+        if definitions:
+            import function_store
+            from function_library import register, validate_changes
+            for name in ('_root_provider', '_validator', '_registrar'):
+                monkeypatch.setattr(function_store, name, getattr(function_store, name))
+            monkeypatch.setattr('function_consumers.stored_programs', lambda: [])
+            function_store.wire(lambda **_: tmp_path / 'functions', validate_changes, None)
+            for name, source in definitions.items():
+                register(name, '#!ibl edition=2\n' + source, edition=2)
+        else:
+            monkeypatch.setattr('ibl_v2_store.definitions', lambda: {})
         monkeypatch.setattr('tool_batch.prepared_plan', lambda *a: None)
-        request = {'edition': 2, 'code': code}
+        request = {'edition': 2, 'code': code, **options}
         context = snapshot()
         def run():
             restore(context)
@@ -319,7 +329,7 @@ def _meta(run, ref):
 
 @pytest.mark.parametrize('code,reason', [
     (f'[table:each]{{items:{ROWS}}}{{[t:write]{{path:$it.id+".txt",content:"x"}}; [t:read]{{n:$it.n}}}}', '쓰기 본문'),
-    (f'[table:each]{{items:[1,2],parallel:2}}{{[table:each]{{items:{ROWS}}}{BODY}}}', '가지 안의 반복'),
+    ('[table:each]{items:[10,20,30],mode:"flat_map"}{return [[t:read]{n:$it}]}', '펼치는 반복'),
 ])
 def test_unsupported_bodies_offer_only_what_holds(launch, code, reason):
     with launch(code) as run:
@@ -450,3 +460,251 @@ def test_joined_bundle_is_not_offered_again_after_a_later_wait(launch):
         assert resume(run)['value'] == {'first': [40], 'rows': [{'id': 'A', 'revenue': 10}, {'id': 'B', 'revenue': 20},
                                                               {'id': 'C', 'revenue': 30}]}
     assert sorted(run.reads) == [10, 20, 30, 40]
+
+
+def select_part(ref, kind, item=None, index=0, parent=None):
+    for join in status(ref)['progress']['parts']['joins']:
+        if join['kind'] != kind or (parent and parent not in join['parents']):
+            continue
+        row = T.status(ref, observe={'join_id': join['join_id']})['progress']['rows']['items'][index]
+        detail = part(ref, row['part_id'])
+        if item is None or detail['item'] == item:
+            return detail
+    pytest.fail(f'{kind} {item} {parent} not found')
+
+
+def pause(ref, detail, rid='hold', at='join'):
+    out = send(ref, rid, op='hold', part_id=detail['part_id'], revision=detail['revision'], at=at)
+    assert out.get('accepted'), out
+    return detail['part_id']
+
+
+def finish(run):
+    for event in run.release.values():
+        event.set()
+    run.worker.join(8)
+    assert not run.worker.is_alive()
+    return run.output[0]
+
+
+def choose(ref, pid, **edit):
+    r = send(ref, 'p', op='propose', part_id=pid, revision=part(ref, pid)['revision'], **edit)
+    assert r.get('accepted'), r
+    assert send(ref, 'd', op='resolve', part_id=pid, revision=r['part']['revision'],
+                choice='candidate', candidate_ref=r['candidate_ref'])['accepted']
+
+
+DUTY = {'id': 'positive', 'predicate': '$value > 0', 'sources': [{'action': 't:read', 'targets': {}}]}
+SHARED = '[def:work]($n):' + json.dumps({'completion': [DUTY]}) + '{$x=[t:read]{n:$n};return [t:read]{n:$x+20}}'
+PAIR = '[fn:work]{n:10} & [fn:work]{n:20}'
+
+
+@pytest.mark.parametrize('stored', [False, True])
+def test_next_call_in_one_shared_invocation_preserves_sibling_and_completion(launch, stored):
+    code = PAIR if stored else SHARED + ';' + PAIR
+    with launch(code, definitions={'work': SHARED} if stored else {},
+                completion=[{**DUTY, 'scope': [0], 'predicate': '$value == 20'}]) as run:
+        assert run.entered[10].wait(4) and run.entered[20].wait(4), run.output
+        ref = run.handles[0]
+        branch = select_part(ref, 'branch')
+        fn = select_part(ref, 'function', {'n': 10}, parent=branch['part_id'])
+        pid = pause(ref, fn, at='next_boundary')
+        overlap = send(ref, 'conflict', op='hold', part_id=branch['part_id'], revision=branch['revision'])
+        assert '부모' in overlap['error']
+        first = finish(run)
+        assert first['diagnostic']['code'] == 'PART_PENDING', first
+        assert sorted(run.reads) == [10, 20, 40]
+        assert len(first['component_completion']['instances']) == 1
+        assert 'partial' not in first and first['waiting']['parts'][0]['part_id'] == pid
+        held = part(ref, pid)
+        assert held['target']['action'] == 't:read' and held['original'] == {'n': 30}
+        bad = send(ref, 'bad', op='propose', part_id=pid, revision=held['revision'], changes={'n': 'oops'})
+        assert not bad.get('accepted'), bad
+        choose(ref, pid, changes={'n': 20})
+        done = resume(run)
+        assert done['success'] and done['value'] == [20, 40], done
+        assert done['completion']['status'] == done['component_completion']['status'] == 'satisfied'
+        assert len(done['component_completion']['instances']) == 2
+        assert resume(run)['value'] == [20, 40]
+        assert sorted(run.reads) == [10, 20, 20, 40] and part(ref, pid)['state'] == 'joined'
+
+
+def test_function_return_checked_before_certification(launch):
+    with launch(SHARED + ';' + PAIR) as run:
+        assert run.entered[10].wait(4) and run.entered[20].wait(4), run.output
+        ref = run.handles[0]
+        pid = pause(ref, select_part(ref, 'function', {'n': 10}))
+        first = finish(run)
+        assert first['suspended'] and len(first['component_completion']['instances']) == 1
+        for i, bad in enumerate(({'value': 99}, {'body': 'return 42'}, {'body': 'return -$original'})):
+            r = send(ref, f'bad-{i}', op='propose', part_id=pid, revision=part(ref, pid)['revision'], **bad)
+            assert '완료 조건' in r['error'], r
+        choose(ref, pid, body='return $original+2')
+        done = resume(run)
+        assert done['success'] and done['value'] == [32, 40], done
+        assert done['component_completion']['status'] == 'satisfied'
+        from ibl_v2_ir import digest, pack
+        assert {c['value_hash'] for c in done['component_certificates']['obligations']} == {digest(pack(32)), digest(pack(40))}
+
+
+def test_nested_rows_have_distinct_parents_and_join_in_place(launch):
+    code = f'[table:each]{{items:[1,2],parallel:2}}{{[table:each]{{items:{ROWS}}}{BODY}}}'
+    with launch(code) as run:
+        assert run.entered[10].wait(4)
+        ref = run.handles[0]
+        outer = select_part(ref, 'row', 1)
+        inner = select_part(ref, 'row', {'id': 'B', 'n': 20}, index=1, parent=outer['part_id'])
+        pid = pause(ref, inner)
+        first = finish(run)
+        assert first['suspended'] and sorted(run.reads) == [10, 10, 20, 20, 30, 30]
+        decide(ref, pid, PLUS_TWO)
+        assert [group[1]['revenue'] for group in resume(run)['value']] == [22, 20]
+        assert len(run.reads) == 6
+
+
+def test_branch_return_and_next_pure_definition_are_isolated(launch):
+    code = ('[def:twice]($n){return $n*2}; [def:work]($n){$x=[t:read]{n:$n};return [fn:twice]{n:$x}};'
+            + PAIR)
+    with launch(code) as run:
+        assert run.entered[10].wait(4) and run.entered[20].wait(4), run.output
+        ref = run.handles[0]
+        a = pause(ref, select_part(ref, 'branch'), at='next_boundary')
+        b = pause(ref, select_part(ref, 'branch', index=1), rid='hold-b')
+        first = finish(run)
+        assert first['suspended'] and len(first['waiting']['parts']) == 2
+        assert part(ref, a)['target']['control'] == 'definition'
+        assert part(ref, b)['original'] == 40
+        bad = send(ref, 'bad', op='propose', part_id=a, revision=part(ref, a)['revision'],
+                   definition='return [t:read]{n:30}')
+        assert '순수' in bad['error']
+        choose(ref, a, definition='return $n*3')
+        decide(ref, b, 'return $original+1', request_id='b')
+        done = resume(run)
+        assert done['success'] and done['value'] == [30, 41], done
+        assert sorted(run.reads) == [10, 20]
+
+
+@pytest.mark.parametrize('workers', [1, 2])
+def test_nested_pending_preserves_sequential_order_or_starts_independent_rows(launch, workers):
+    code = ('[def:work]($n){return [t:read]{n:$n}};'
+            '[table:each]{items:[10,20,30],parallel:' + str(workers) + ',on_error:"collect"}'
+            '{return [fn:work]{n:$it} ?? 0}')
+    with launch(code) as run:
+        assert run.entered[10].wait(5), run.output
+        ref = run.handles[0]
+        pid = pause(ref, select_part(ref, 'function', {'n': 10}), at='next_boundary')
+        first = finish(run)
+        assert first['suspended'] and not any(e['kind'] in ('recovered', 'collected_error') for e in first['evidence'])
+        assert sorted(run.reads) == ([10] if workers == 1 else [10, 20, 30])
+        assert part(ref, pid)['original'] == 10  # no more calls, so hold at return
+        choose(ref, pid, body='return $original+1')
+        done = resume(run)
+        assert [row['value'] for row in done['value']] == [11, 20, 30]
+        assert sorted(run.reads) == [10, 20, 30]
+
+
+def test_sibling_failure_has_priority_over_a_part_wait(launch):
+    with launch(SHARED + ';' + PAIR, fail=(20,)) as run:
+        assert run.entered[10].wait(4) and run.entered[20].wait(4)
+        ref = run.handles[0]
+        pid = pause(ref, select_part(ref, 'function', {'n': 10}), at='next_boundary')
+        out = finish(run)
+        assert not out.get('suspended') and not out['success'] and out['diagnostic']['code'] != P.PENDING
+        assert part(ref, pid)['state'] == 'released'
+        assert sorted(run.reads) == [10, 20]
+
+
+def test_owner_http_holds_next_call_then_resumes_original(launch):
+    import api_ibl
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    app = FastAPI()
+    app.include_router(api_ibl.router)
+    headers = {'origin': 'http://localhost', 'sec-fetch-mode': 'cors'}
+    with TestClient(app, base_url='http://localhost') as client, launch(SHARED + ';' + PAIR) as run:
+        assert run.entered[10].wait(5) and run.entered[20].wait(5)
+        ref = run.handles[0]
+        detail = select_part(ref, 'function', {'n': 10})
+        payload = {'task_ref': ref, 'op': 'hold', 'part_id': detail['part_id'], 'revision': detail['revision'],
+                   'at': 'next_boundary', 'request_id': 'ui-hold'}
+        assert client.post('/ibl/part', json=payload).status_code == 403
+        assert client.post('/ibl/part', headers=headers, json=payload).json()['accepted']
+        assert finish(run)['suspended']
+        held = part(ref, detail['part_id'])
+        assert held['original'] == {'n': 30}
+        payload = {**payload, 'op': 'resolve', 'choice': 'original', 'revision': held['revision'], 'request_id': 'ui-original'}
+        del payload['at']
+        assert client.post('/ibl/part', headers=headers, json=payload).json()['accepted']
+        assert resume(run)['value'] == [30, 40]
+        assert sorted(run.reads) == [10, 20, 30, 40]
+
+
+def test_function_wait_is_not_caught_and_finally_runs_once_after_resume(launch):
+    code = ('[def:work]($n){$x=[t:read]{n:$n};return [t:read]{n:$x+10}};'
+            '[try]{return [fn:work]{n:10}}[catch]{return 0}[finally]{[t:read]{n:40}}')
+    with launch(code) as run:
+        assert run.entered[10].wait(5), run.output
+        ref = run.handles[0]
+        pid = pause(ref, select_part(ref, 'function'), at='next_boundary')
+        first = finish(run)
+        assert first.get('suspended') and run.reads == [10]
+        assert not any(e['kind'] in {'failure', 'recovered', 'function_result'} for e in first['evidence'])
+        choose(ref, pid, changes={'n': 30})
+        assert resume(run)['value'] == resume(run)['value'] == 30
+        assert run.reads == [10, 30, 40]
+
+
+def test_held_function_failure_keeps_existing_fallback(launch):
+    with launch('[def:f](){return [t:read]{n:10}}; [fn:f]{} ?? 99', fail=(10,)) as run:
+        assert run.entered[10].wait(5), run.output
+        ref = run.handles[0]
+        pid = pause(ref, select_part(ref, 'function'))
+        out = finish(run)
+        assert out.get('value') == 99, out.get('error')
+        assert part(ref, pid)['state'] == 'released'
+
+
+def test_two_parallel_next_calls_wait_independently_and_recheck_input(launch):
+    with launch(SHARED + ';' + PAIR) as run:
+        assert run.entered[10].wait(5) and run.entered[20].wait(5)
+        ref = run.handles[0]
+        ids = [pause(ref, select_part(ref, 'function', {'n': n}), str(n), 'next_boundary') for n in (10, 20)]
+        first = finish(run)
+        assert [p['part_id'] for p in first['waiting']['parts']] == ids
+        assert decide(ref, ids[0])['accepted']
+        assert not P.ready(_journal(run, ref))
+        choose(ref, ids[1], changes={'n': 10})
+        with sqlite3.connect(_journal(run, ref)) as db:
+            db.execute("UPDATE part_events SET meta=json_set(meta,'$.original_hash','stale') WHERE kind='held' AND part_id=?",
+                       (ids[1],))
+        assert resume(run)['diagnostic']['code'] == 'PART_CHANGED'
+        assert sorted(run.reads) == [10, 20, 30]
+
+
+def test_scoped_steering_excludes_same_part_but_allows_sibling(launch):
+    from ibl_run_control import steer
+    from ibl_v2_ir import digest
+    with launch(SHARED + ';' + PAIR) as run:
+        assert run.entered[10].wait(5) and run.entered[20].wait(5)
+        ref = run.handles[0]
+        a, b = [select_part(ref, 'function', {'n': n}) for n in (10, 20)]
+        progress = status(ref)['progress']
+
+        def change(detail, n):
+            target = next(t for t in progress['boundaries'] if detail['part_id'] in t['scope_context']['parts']
+                          and t['next_ordinal'] == 1)
+            return {'root_task': progress['root_task'], 'plan_hash': progress['plan_hash'],
+                    'scope': target['scope'], 'node_id': target['node_id'], 'ordinal': 1,
+                    'revision': target['revision'], 'expected_args_hash': digest({'n': n}), 'changes': {'n': 10}}
+
+        pid = pause(ref, a, at='next_boundary')
+        with pytest.raises(ValueError, match='보류'):
+            steer(ref, change(a, 30), 'conflicting')
+        with pytest.raises(ValueError, match='request_id'):
+            steer(ref, change(b, 40), 'hold')
+        assert steer(ref, change(b, 40), 'ordinary')['accepted']
+        assert not send(ref, 'overlap', op='hold', part_id=b['part_id'], revision=b['revision']).get('accepted')
+        assert finish(run)['suspended']
+        choose(ref, pid, changes={'n': 20})
+        assert resume(run)['value'] == [20, 10]
+        assert sorted(run.reads) == [10, 10, 20, 20]

@@ -7,13 +7,11 @@
 보안: X-Showcase-Secret(Worker 만 보유) + slug 일치 + 경로 이탈 방어. 로그인 없음(자유게시판).
 익명 글쓰기 방어: IP 간격 제한(429) + 이름/본문 캡 + 허니팟 + 이미지 EXIF 제거·다운스케일.
 
-상태·글 로직은 패키지의 bulletin_core(handler 와 sys.modules 공유 인스턴스 — flock·IP캐시 공유).
+상태·글 로직은 패키지의 bulletin_core(스크립트와 sys.modules 공유 인스턴스 — flock·IP캐시 공유).
 ★bulletin_core 수정 시 이 모듈이 캐시한 인스턴스는 백엔드 재시작으로만 갱신된다.
 """
 
 from runtime_utils import get_installed_packages_root
-import sys
-import importlib.util
 from pathlib import Path
 
 from face_gate import _check_secret
@@ -27,15 +25,8 @@ _PKG = get_installed_packages_root() / "tools" / "bulletin"
 
 
 def _load(name: str, key: str):
-    """패키지 모듈을 sys.modules 공유 키로 로드 (handler 와 같은 인스턴스)."""
-    if key in sys.modules:
-        return sys.modules[key]
-    p = _PKG / f"{name}.py"
-    spec = importlib.util.spec_from_file_location(key, str(p))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    sys.modules[key] = mod
-    return mod
+    from common.pkg_utils import load_singleton
+    return load_singleton(str(_PKG / f"{name}.py"), name, module_key=key)
 
 
 _CORE = None

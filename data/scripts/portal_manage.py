@@ -1,4 +1,4 @@
-"""community-portal/handler.py — 개인 포털(커뮤니티 홈) 운영자 어휘 [others:portal].
+"""portal_manage.py — 개인 포털(커뮤니티 홈) 운영자 스크립트 포털관리.
 
 "커뮤니티당 노드 하나" 전략의 홈. **포털은 여러 개** — 대상별 공개 주소(가족용·친구용…,
 showcase 바스켓 패턴)이고, 각 포털이 자기 회원 명부·진열 다이얼을 가진다. 이 핸들러는
@@ -8,30 +8,24 @@ showcase 바스켓 패턴)이고, 각 포털이 자기 회원 명부·진열 다
 대부분 op 는 `portal` 파라미터(slug/이름/id)로 대상 포털을 고른다 — 비우면 첫 포털.
 """
 
-import sys
 import json
+import os
+import sys
 from pathlib import Path
 
-_ROOT = Path(__file__).resolve().parents[5]
-_BACKEND = str(_ROOT / "backend")
-if _BACKEND not in sys.path:
-    sys.path.insert(0, _BACKEND)
+if __name__ == "__main__":
+    root = Path(os.environ.get("INDIEBIZ_CODE_ROOT") or Path(__file__).resolve().parents[2])
+    sys.path.insert(0, str(root / "backend"))
+import boot_paths  # noqa: E402,F401
+from runtime_utils import get_installed_packages_root
 from common.currency import items  # IBL 단일 통화 생성자
-
-import importlib.util as _ilu
 
 
 def _core():
-    """portal_core 공유 인스턴스 (api_portal 과 같은 sys.modules 키)."""
-    name = "indiebiz_portal_core"
-    mod = sys.modules.get(name)
-    if mod is None:
-        p = Path(__file__).with_name("portal_core.py")
-        spec = _ilu.spec_from_file_location(name, str(p))
-        mod = _ilu.module_from_spec(spec)
-        sys.modules[name] = mod
-        spec.loader.exec_module(mod)
-    return mod
+    """공개 API와 스캔·상태 잠금을 공유한다."""
+    from common.pkg_utils import load_singleton
+    anchor = get_installed_packages_root() / "tools/community-portal/portal_core.py"
+    return load_singleton(str(anchor), "portal_core", module_key="indiebiz_portal_core")
 
 
 def _ok(rows, **extra) -> str:
@@ -428,37 +422,32 @@ def _fn_config(params: dict) -> str:
                message=("저장: " + ", ".join(changed)) if changed else "변경 없음.")
 
 
-_OP_DISPATCHERS = {
-    "portal_op": {
-        "status": _fn_status,
-        "portals": _fn_portals,
-        "create": _fn_create,
-        "delete": _fn_remove,   # 엔티티 파기는 delete(정본, 2026-08-24 #repair B5)
-        "members": _fn_members,
-        "join": _fn_join,
-        "promote": _fn_promote,
-        "issue": _fn_issue,
-        "revoke": _fn_revoke,
-        "display": _fn_display,
-        "audit": _fn_audit,
-        "config": _fn_config,
-    },
-}
-_OP_DEFAULTS = {
-    "portal_op": "status",
+_OPERATIONS = {
+    "status": _fn_status,
+    "portals": _fn_portals,
+    "create": _fn_create,
+    "delete": _fn_remove,   # 엔티티 파기는 delete(정본, 2026-08-24 #repair B5)
+    "members": _fn_members,
+    "join": _fn_join,
+    "promote": _fn_promote,
+    "issue": _fn_issue,
+    "revoke": _fn_revoke,
+    "display": _fn_display,
+    "audit": _fn_audit,
+    "config": _fn_config,
 }
 
 
-def execute(tool_input: dict, context) -> str:
-    """포털 도구 실행 (ToolContext 시그니처)."""
-    tool_name = context.tool_name
+def run(args, *, project_path=None):
+    op = args.get("op") or "status"
     try:
-        if tool_name in _OP_DISPATCHERS:
-            op = tool_input.get("op") or _OP_DEFAULTS.get(tool_name)
-            fn = _OP_DISPATCHERS[tool_name].get(op)
-            if not fn:
-                return json.dumps({"success": False, "error": f"알 수 없는 op: {op}"}, ensure_ascii=False)
-            return fn(tool_input)
-        return json.dumps({"success": False, "error": f"Unknown tool: {tool_name}"}, ensure_ascii=False)
-    except Exception as e:
-        return json.dumps({"success": False, "error": f"오류: {e}"}, ensure_ascii=False)
+        value = json.loads(_OPERATIONS[op](args))
+        if value.get("success") is False:
+            value.setdefault("error", value.get("message") or "실행 실패")
+        return value
+    except Exception as exc:
+        return {"success": False, "error": str(exc)}
+
+
+if __name__ == "__main__":
+    print(json.dumps(run(json.load(sys.stdin)), ensure_ascii=False))

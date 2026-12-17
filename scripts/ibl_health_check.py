@@ -96,7 +96,7 @@ def _load_safety_map():
 def _load_op_safety_map():
     """(node, action, op) → safe(bool) — 감사 부채 ③ (2026-08-05).
 
-    액션 롤업만 쓰면 `[self:music]{op:"library"}` 처럼 **쓰기 액션 안의 읽기 op** 가
+    액션 롤업만 쓰면 `[limbs:youtube]{op:"queue"}` 처럼 **쓰기 액션 안의 읽기 op** 가
     통째로 생략된다(실측: fixture 82개 중 32개가 그렇게 게이트에 걸려 있었다 —
     무인 루프의 행동 커버리지가 그만큼 비어 있었다는 뜻)."""
     try:
@@ -314,7 +314,7 @@ def _run_checks(static_future):
     # build_ibl_nodes.py --check 가 items/scalar 액션의 fixture 완전성을 강제하므로(신규 액션이
     # 빠질 수 없음), 여기서 그 목록을 그대로 실행하면 행동 건강 커버리지가 구성에 의해 완전하다.
     # ★op 축(2026-08-05 감사 ⑤): 키가 `node:action#op` 인 항목은 **한 액션 안의 다른 읽기 op**다.
-    # 액션당 fixture 하나로는 op 하나만 증명된다 — `[self:music]` 의 fixture 가 sources 를 돌 때
+    # 액션당 fixture 하나로는 op 하나만 증명된다 — 이전 음악 어휘의 fixture 가 sources 를 돌 때
     # library·track·folders·playlists·playlist 는 한 번도 안 돌았다. 읽기 op 전수 커버리지도
     # --check 가 강제하므로(fixture 또는 사유 있는 exempt) 여기 실행 목록이 곧 op 축 커버리지다.
     # ★read-only 게이트(2026-08-05): 이 절은 일일 무인 루프(world_pulse self-check)에서 돌므로

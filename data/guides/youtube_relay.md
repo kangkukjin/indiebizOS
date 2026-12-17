@@ -5,7 +5,7 @@
 - 조회: info/transcript/languages(url 또는 video_id), summarize(자막 요약·HTML 보고서).
 - 재생·큐: play/add(query), skip/seek(position)/queue/stop.
 - 파일·전달: download(url, output_path), relay(query/url, media).
-조회·검색 결과의 반환 형식과 재생·저장의 효과는 op마다 다르다. 내 파일 음악 라이브러리는 `self:music`이다.
+조회·검색 결과의 반환 형식과 재생·저장의 효과는 op마다 다르다. 내 파일 음악 라이브러리는 `음악보관함`이다.
 
 ## 현재 곡 교체와 실행 후 관측
 
@@ -49,7 +49,7 @@ play/skip/stop의 `observation`은 `operation-effect/1` 계약이다. `status:co
 브라우저에 연다. `opened:true, playing:null, control:"external"`은 열기 결과이며
 영상 재생 확인이 아니다. 외부 영상 앱의 정지·건너뛰기는 해당 앱에서 한다.
 
-`self:music`는 폰이 접근 가능한 음악 폴더를 등록·스캔하고 폰의 `/music/stream`으로
+`음악보관함`은 폰이 접근 가능한 음악 폴더를 등록·스캔하고 폰의 `/music/stream`으로
 재생한다. 시스템 공유 음악 폴더 접근은 Android 파일 권한에 따른다. PC의 라이브러리를
 자동으로 가져오지 않는다. info/transcript/languages/channel/summarize/download/relay는 PC 전용이다.
 폰의 IBL 호출은 이 op들을 허브로 위임한다. 허브가 없으면 실패를 알리며 폰에서 실행한 것으로 가장하지 않는다.

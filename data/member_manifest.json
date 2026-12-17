@@ -58,7 +58,7 @@
       "side_effect": false,
       "path_audited": {
         "at": "2026-12-17",
-        "impl": "2c7bafba8524c650"
+        "impl": "ef114223a2496fb1"
       }
     },
     "self:ask_user": {
@@ -86,7 +86,7 @@
       },
       "path_audited": {
         "at": "2026-12-17",
-        "impl": "2c7bafba8524c650"
+        "impl": "ef114223a2496fb1"
       }
     },
     "self:list": {
@@ -129,7 +129,7 @@
       },
       "path_audited": {
         "at": "2026-12-17",
-        "impl": "2c7bafba8524c650"
+        "impl": "ef114223a2496fb1"
       }
     },
     "self:record": {
@@ -188,7 +188,7 @@
       },
       "path_audited": {
         "at": "2026-12-17",
-        "impl": "2c7bafba8524c650",
+        "impl": "ef114223a2496fb1",
         "dependencies": {
           "backend/base/member_sandbox.py": "1e0cee42814162dd8ecc448d6c599bf3563834ce4f827e97722aac7ec6187b69",
           "backend/ibl/member_script.py": "1012f45df052d2c57612c4b629c2c80e75dfcb645acb4dff03811387ec2630c2",
@@ -221,7 +221,7 @@
       "side_effect": false,
       "path_audited": {
         "at": "2026-12-17",
-        "impl": "2c7bafba8524c650"
+        "impl": "ef114223a2496fb1"
       }
     },
     "self:write": {
@@ -236,7 +236,7 @@
       },
       "path_audited": {
         "at": "2026-12-17",
-        "impl": "2c7bafba8524c650"
+        "impl": "ef114223a2496fb1"
       }
     },
     "sense:book": {
@@ -273,15 +273,6 @@
       "path_audited": {
         "at": "2026-12-10",
         "impl": "36ef6f11b61cd7d5"
-      }
-    },
-    "sense:contest": {
-      "lands_on": "hub",
-      "package": "contest",
-      "side_effect": false,
-      "path_audited": {
-        "at": "2026-12-10",
-        "impl": "41f87c0f213764ff"
       }
     },
     "sense:crawl": {

@@ -1,16 +1,18 @@
 # 공개파일 (Public Files)
 
+`[fn:공개폴더목록]`로 목록을 조회한다. 세부 작업은 `[self:script]{id:"공개파일관리",args:{op:"status"}}`의 `args`에 지정한다.
+
 선택한 폴더를 외부 공개 사이트(Cloudflare)로 **라이브 서빙**하는 노출 층. 개인용 NAS 와
 달리 **보여줄 것만 고른 창**이다. **인덱싱이 없다** — 맥이 요청 시 그 디렉토리를 즉석에서
 훑고 썸네일을 그 자리에서 생성하므로, 파일을 옮기거나 지우면 다음 조회에 즉시 반영된다.
 
-## 어휘
+## 공개파일관리 스크립트
 
 ```
-[others:showcase]{op: "status"}                              # 추가한 폴더 + 각 폴더가 담긴 주소
-[others:showcase]{op: "add", path: "/Users/.../여행", mode: "media"}   # 폴더 추가(공개는 바스켓에서)
-[others:showcase]{op: "remove", path: "/Users/.../여행"}     # 폴더 제거(모든 주소에서)
-[others:showcase]{op: "config", strip_exif: true, transcode_video: true}   # 전역 설정
+[self:script]{id:"공개파일관리",args:{op: "status"}}                              # 추가한 폴더 + 각 폴더가 담긴 주소
+[self:script]{id:"공개파일관리",args:{op: "add", path: "/Users/.../여행", mode: "media"}}   # 폴더 추가(공개는 바스켓에서)
+[self:script]{id:"공개파일관리",args:{op: "remove", path: "/Users/.../여행"}}     # 폴더 제거(모든 주소에서)
+[self:script]{id:"공개파일관리",args:{op: "config", strip_exif: true, transcode_video: true}}   # 전역 설정
 ```
 
 - `mode`: `media`(사진·동영상·음악 그리드 — 브라우저가 바로 열고 재생하는 것) / `files`(파일 전체).
@@ -24,13 +26,13 @@
 지워도(=bare 루트) 아무것도 안 보인다. 널리 공유하면 공개 갤러리, 아는 사람만 주면 비밀.
 
 ```
-[others:showcase]{op: "basket_list"}                                  # 주소 목록
-[others:showcase]{op: "basket_save", title: "가족에게"}                # 생성(5자 코드 발급)
-[others:showcase]{op: "basket_save", title: "전체 공개", all_folders: true}  # 전체 폴더 자동 포함
-[others:showcase]{op: "basket_save", basket_id: "bsk_…", title: "새 이름"}   # 개명
-[others:showcase]{op: "basket_detail", basket_id: "bsk_…"}            # 담긴 폴더 + 담기/빼기
-[others:showcase]{op: "basket_toggle", basket_id: "bsk_…", folder_id: "fld_…"}  # 담기/빼기
-[others:showcase]{op: "basket_delete", basket_id: "bsk_…"}            # 주소 삭제(폴더 보존)
+[self:script]{id:"공개파일관리",args:{op: "basket_list"}}                                  # 주소 목록
+[self:script]{id:"공개파일관리",args:{op: "basket_save", title: "가족에게"}}                # 생성(5자 코드 발급)
+[self:script]{id:"공개파일관리",args:{op: "basket_save", title: "전체 공개", all_folders: true}}  # 전체 폴더 자동 포함
+[self:script]{id:"공개파일관리",args:{op: "basket_save", basket_id: "bsk_…", title: "새 이름"}}   # 개명
+[self:script]{id:"공개파일관리",args:{op: "basket_detail", basket_id: "bsk_…"}}            # 담긴 폴더 + 담기/빼기
+[self:script]{id:"공개파일관리",args:{op: "basket_toggle", basket_id: "bsk_…", folder_id: "fld_…"}}  # 담기/빼기
+[self:script]{id:"공개파일관리",args:{op: "basket_delete", basket_id: "bsk_…"}}            # 주소 삭제(폴더 보존)
 ```
 
 - **전체 공개 갤러리** = `all_folders: true` 바스켓. 모든 폴더 자동 포함, 폴더 추가 시 자동
@@ -42,7 +44,7 @@
 ```
 맥 (superstructure, api_showcase.py)          Cloudflare (substrate = 멍청한 프록시 + 캐시)
 ────────────────────────────────             ──────────────────────────────────────────
-[others:showcase] handler                     Worker (worker.js)
+공개파일관리 handler                     Worker (worker.js)
   상태(폴더·바스켓)만 관리                        /s/<slug>/list?path=  → 맥에 프록시(캐시 안 함=항상 최신)
   showcase_state.json                          /s/<slug>/thumb/<fid>?rel=&v= → R2 캐시 or 맥 생성
                                                /s/<slug>/media/<fid>?rel=&v= → R2 캐시 or 맥 원본(Range)

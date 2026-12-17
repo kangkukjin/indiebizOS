@@ -1,6 +1,6 @@
 """bulletin_core.py — 자유게시판 상태·글 저장 단일 소스.
 
-handler.py(IBL 운영자 어휘: 게시판 CRUD·모더레이션)와 backend/api_bulletin.py(공개 서빙·
+data/scripts/bulletin_manage.py(게시판 관리·모더레이션)와 backend/api_bulletin.py(공개 서빙·
 익명 글쓰기)가 같은 데이터를 만지므로, 읽기-수정-쓰기를 여기 한 곳에 모으고 flock 으로
 직렬화한다(모듈 인스턴스가 둘이어도 파일락이 지켜줌 — showcase '동시 쓰기 금지' 교훈,
 portal_core 선례).

@@ -1,0 +1,136 @@
+edition: 2
+instrument: bulletin
+icon: 📋
+name: 게시판
+order: 17
+phone_render: false
+modes:
+- name: 게시판
+  auto_run: true
+  note: 게시판마다 공개 주소(…/b/코드)가 하나씩 있습니다. 주소를 아는 사람은 로그인 없이 글을 남길 수 있어요. 게시판을 눌러 설정·글 관리(삭제).
+  action: '[self:script]{id:"게시판관리",args:{op: "status"}}'
+  view:
+  - type: kv
+    title: 안내
+    rows:
+    - k: 🔓 자유게시판
+      v: 로그인이 없습니다. 주소(…/b/코드)를 아는 사람은 누구나 글·사진을 남깁니다. 주소를 공유하는 범위가 곧 공개 범위예요.
+    - k: ⚡ 라이브
+      v: 글은 바로 공개됩니다. 부적절한 글은 게시판을 눌러 들어가 삭제하세요.
+  - type: card_list
+    from: items
+    empty_from: message
+    card:
+      title: '{title}'
+      lines:
+      - '{meta}'
+      link:
+        href: '{url}'
+        label: 이 게시판 열기 →
+    item_click:
+      action: '[self:script]{id:"게시판관리",args:{op: "detail", board_id: $item.id}}'
+      view:
+      - type: kv
+        title: 이 게시판
+        rows:
+        - k: 🔗 주소
+          v: '{board.url}'
+        - k: 안내
+          v: '{note}'
+      - type: form
+        title: 게시판 설정
+        fields:
+        - key: title
+          label: 이름
+          type: text
+          value: '{board.title}'
+        - key: allow_images
+          label: 사진 첨부 허용
+          type: toggle
+          value: '{board.allow_images}'
+        action: '[self:script]{id:"게시판관리",args:{op: "config", board_id: $item.board.id, title: $title, allow_images: $allow_images}}'
+        button: 저장
+        actions:
+        - label: 이 게시판 삭제
+          action: '[self:script]{id:"게시판관리",args:{op: "delete", board_id: $item.board.id}}'
+          style: danger
+          confirm: 이 게시판과 주소, 모든 글·사진을 삭제할까요? (되돌릴 수 없습니다)
+          back: true
+      - type: list_action
+        from: posts
+        title: '{display_title}'
+        sub: '{meta}'
+        button:
+          label: 삭제
+          action: '[self:script]{id:"게시판관리",args:{op: "post_delete", board_id: $item.board_id, post_id: $item.id}}'
+          refresh: true
+- name: 게시판 만들기
+  auto_run: true
+  note: 새 게시판을 만들면 공개 주소가 생깁니다. 그 주소를 아는 사람은 로그인 없이 글을 쓸 수 있어요.
+  action: '[self:script]{id:"게시판관리",args:{op: "status"}}'
+  view:
+  - type: form
+    title: 새 게시판
+    fields:
+    - key: title
+      label: 게시판 이름
+      type: text
+      placeholder: 예) 우리 동네 자유게시판, 행사 방명록
+    - key: allow_images
+      label: 사진 첨부 허용
+      type: toggle
+      value: 'true'
+    action: '[self:script]{id:"게시판관리",args:{op: "create", title: $title, allow_images: $allow_images}}'
+    button: 게시판 만들기
+- name: 포털 연결
+  auto_run: true
+  note: 게시판을 포털 홈에 붙이면(가족신문·공개파일처럼) 그 포털에서 게시판으로 들어갈 수 있습니다. 게시판을 눌러 붙일 포털을 고르세요.
+  action: '[self:script]{id:"게시판관리",args:{op: "status"}}'
+  view:
+  - type: kv
+    title: 안내
+    rows:
+    - k: 🏘️ 포털에 붙이기
+      v: 붙임/떼기는 포털별로 따로 저장됩니다. 같은 게시판을 여러 포털에 붙일 수도, 한 곳에만 붙일 수도 있어요.
+  - type: card_list
+    from: items
+    empty_from: message
+    card:
+      title: '{title}'
+      lines:
+      - '{meta}'
+    item_click:
+      action: '[self:script]{id:"게시판관리",args:{op: "portals", board_id: $item.id}}'
+      view:
+      - type: kv
+        title: 이 게시판
+        rows:
+        - k: 📋 게시판
+          v: '{board.title}'
+        - k: 🔗 주소
+          v: '{board.url}'
+        - k: 안내
+          v: '{note}'
+      - type: list_action
+        from: items
+        title: '{title}'
+        sub: '{meta}'
+        button:
+          label: '{action}'
+          action: '[self:script]{id:"포털관리",args:{op: "display", portal: $item.portal_slug, key: $item.board_key, enabled: $item.enabled_next, min_level:
+            $item.min_level_next}}'
+          refresh: true
+- name: 설정
+  auto_run: true
+  note: 공개 사이트 base 주소. 보통 공개파일·가족신문과 같은 Worker 주소가 자동으로 채워집니다.
+  action: '[self:script]{id:"게시판관리",args:{op: "status"}}'
+  view:
+  - type: form
+    title: 공개 설정
+    fields:
+    - key: public_base
+      label: 공개 사이트 base URL
+      type: text
+      value: '{public_base}'
+    action: '[self:script]{id:"게시판관리",args:{op: "config", public_base: $public_base}}'
+    button: 저장

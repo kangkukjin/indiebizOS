@@ -22,13 +22,14 @@ import re
 import sqlite3
 import threading
 import unicodedata
-from runtime_utils import expand_body_path  # 경로 펼침 단일 해소점 (~workspace/·~)
+from runtime_utils import expand_body_path, detect_body, get_base_path  # 경로 펼침 단일 해소점 (~workspace/·~)
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
-_ROOT = Path(__file__).resolve().parents[5]
-MUSIC_DIR = _ROOT / "data" / "music"
+MUSIC_DIR = get_base_path() / "data" / "music"
+if os.environ.get("INDIEBIZ_USERDATA") and detect_body().get("kind") == "phone":
+    MUSIC_DIR = Path(os.environ["INDIEBIZ_USERDATA"]) / "music"
 SOURCES_JSON = MUSIC_DIR / "sources.json"
 PLAYLISTS_JSON = MUSIC_DIR / "playlists.json"
 DB_PATH = MUSIC_DIR / "library.db"

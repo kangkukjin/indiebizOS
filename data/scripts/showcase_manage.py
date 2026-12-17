@@ -1,5 +1,5 @@
 """
-public-files/handler.py — 공개파일 (라이브 서빙, 인덱싱 없음).
+showcase_manage.py — 공개파일 (라이브 서빙, 인덱싱 없음).
 
 폴더·바스켓은 상태 파일(showcase_state.json)만 관리한다. 실제 목록·썸네일·원본은
 맥이 요청 시 즉석에서 서빙(backend/api_showcase.py) — 사전 인덱싱·manifest·R2 push 가
@@ -9,23 +9,22 @@ public-files/handler.py — 공개파일 (라이브 서빙, 인덱싱 없음).
 바스켓→폴더 소속을 검증하고 디렉토리를 훑어 준다. R2 는 SPA 호스팅 + 썸네일/원본 캐시로만.
 """
 
-import sys
 import json
+import os
 import secrets
 import threading
-from pathlib import Path
 from contextlib import contextmanager
+import sys
+from pathlib import Path
 
-# 프로젝트 루트 = data/packages/installed/tools/public-files/handler.py 에서 5단계 위.
-_ROOT = Path(__file__).resolve().parents[5]
-
-_BACKEND = str(_ROOT / "backend")
-if _BACKEND not in sys.path:
-    sys.path.insert(0, _BACKEND)
+if __name__ == "__main__":
+    root = Path(os.environ.get("INDIEBIZ_CODE_ROOT") or Path(__file__).resolve().parents[2])
+    sys.path.insert(0, str(root / "backend"))
+import boot_paths  # noqa: E402,F401
 from common.currency import items  # IBL 단일 통화 생성자
-from runtime_utils import expand_body_path  # 경로 펼침 단일 해소점 (~workspace/·~)
+from runtime_utils import get_base_path, expand_body_path  # 경로 펼침 단일 해소점 (~workspace/·~)
 
-_DATA_DIR = _ROOT / "data"
+_DATA_DIR = get_base_path() / "data"
 _STATE_PATH = _DATA_DIR / "showcase_state.json"
 
 _DEFAULT_SETTINGS = {
@@ -379,35 +378,30 @@ def _sc_basket_delete(params: dict) -> str:
     return json.dumps(items([], success=True, message="주소 삭제 — 폴더 자체는 그대로입니다."), ensure_ascii=False)
 
 
-_OP_DISPATCHERS = {
-    "showcase_op": {
-        "status": _sc_status,
-        "add": _sc_add,
-        "remove": _sc_remove,
-        "config": _sc_config,
-        "detail": _sc_detail,
-        "basket_list": _sc_basket_list,
-        "basket_save": _sc_basket_save,
-        "basket_detail": _sc_basket_detail,
-        "basket_toggle": _sc_basket_toggle,
-        "basket_delete": _sc_basket_delete,
-    },
-}
-_OP_DEFAULTS = {
-    "showcase_op": "status",
+_OPERATIONS = {
+    "status": _sc_status,
+    "add": _sc_add,
+    "remove": _sc_remove,
+    "config": _sc_config,
+    "detail": _sc_detail,
+    "basket_list": _sc_basket_list,
+    "basket_save": _sc_basket_save,
+    "basket_detail": _sc_basket_detail,
+    "basket_toggle": _sc_basket_toggle,
+    "basket_delete": _sc_basket_delete,
 }
 
 
-def execute(tool_input: dict, context) -> str:
-    """공개파일 도구 실행 (ToolContext 시그니처)."""
-    tool_name = context.tool_name
+def run(args, *, project_path=None):
+    op = args.get("op") or "status"
     try:
-        if tool_name in _OP_DISPATCHERS:
-            op = tool_input.get("op") or _OP_DEFAULTS.get(tool_name)
-            fn = _OP_DISPATCHERS[tool_name].get(op)
-            if not fn:
-                return json.dumps({"success": False, "error": f"알 수 없는 op: {op}"}, ensure_ascii=False)
-            return fn(tool_input)
-        return json.dumps({"success": False, "error": f"Unknown tool: {tool_name}"}, ensure_ascii=False)
-    except Exception as e:
-        return json.dumps({"success": False, "error": f"오류: {e}"}, ensure_ascii=False)
+        value = json.loads(_OPERATIONS[op](args))
+        if value.get("success") is False:
+            value.setdefault("error", value.get("message") or "실행 실패")
+        return value
+    except Exception as exc:
+        return {"success": False, "error": str(exc)}
+
+
+if __name__ == "__main__":
+    print(json.dumps(run(json.load(sys.stdin)), ensure_ascii=False))

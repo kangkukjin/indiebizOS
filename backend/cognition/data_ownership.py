@@ -112,7 +112,7 @@ DECLARATIONS: List[tuple] = [
     ("data/business_images/**",     "비즈니스 이미지(business)",                 "state"),
     ("data/finance/**",             "[self:finance] 원장",                       "state"),
     ("data/health/**",              "건강 기록(health-record)",                  "state"),
-    ("data/music/**",               "내 음악 라이브러리([self:music])",          "state"),
+    ("data/music/**",               "내 음악 라이브러리(음악보관함)",          "state"),
     ("data/notebook/**",            "근거 고정 질의([self:notebook])",           "state"),
     ("data/voice/**",               "목소리 복제 자산(voice-narration)",         "state"),
     ("data/tokens/**",              "인증 토큰(auth_manager)",                   "state"),

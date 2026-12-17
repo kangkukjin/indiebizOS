@@ -1,4 +1,4 @@
-"""music-player/handler.py — 내 음악 라이브러리 ([self:music]).
+"""music_library.py — 내 음악 라이브러리 (음악보관함).
 
 소스 폴더 등록 → 백그라운드 스캔(mutagen 태그) → 라이브러리 질의 + 플레이리스트.
 재생은 핸들러가 하지 않는다 — 통화의 stream 필드(/music/stream)를 보는 표면의
@@ -9,35 +9,24 @@
 같은 인스턴스를 쓴다(bulletin_core 선례).
 """
 
+import json
+import os
 import sys
-import importlib.util
 from pathlib import Path
 
-_ROOT = Path(__file__).resolve().parents[5]
-_BACKEND = str(_ROOT / "backend")
-if _BACKEND not in sys.path:
-    sys.path.insert(0, _BACKEND)
+if __name__ == "__main__":
+    root = Path(os.environ.get("INDIEBIZ_CODE_ROOT") or Path(__file__).resolve().parents[2])
+    sys.path.insert(0, str(root / "backend"))
+import boot_paths  # noqa: E402,F401
+from runtime_utils import get_installed_packages_root
 from common.currency import items, bounded_selection  # IBL 단일 통화 생성자
-
-_CORE = None
 
 
 def _core():
-    """music_core 를 sys.modules 공유 키로 로드 — api_music 과 같은 인스턴스(락 공유)."""
-    global _CORE
-    if _CORE is not None:
-        return _CORE
-    key = "indiebiz_music_core"
-    if key in sys.modules:
-        _CORE = sys.modules[key]
-        return _CORE
-    p = Path(__file__).resolve().parent / "music_core.py"
-    spec = importlib.util.spec_from_file_location(key, str(p))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    sys.modules[key] = mod
-    _CORE = mod
-    return mod
+    """공개 API와 스캔·상태 잠금을 공유한다."""
+    from common.pkg_utils import load_singleton
+    anchor = get_installed_packages_root() / "tools/music-player/music_core.py"
+    return load_singleton(str(anchor), "music_core", module_key="indiebiz_music_core")
 
 
 _EMPTY_HINT = "라이브러리가 비어 있습니다. 보관함 탭에서 음악 폴더를 등록하고 스캔하세요."
@@ -251,39 +240,37 @@ def _scan(params: dict) -> dict:
                  message=f"전체 스캔을 시작했습니다 ({len(r['roots'])}개 폴더, 백그라운드). 보관함 탭에서 진행 상태를 확인하세요.")
 
 
-# ── 디스패치 (--check 가 AST 로 키 정확 비교) ────────────────────────────
-
-_OP_DISPATCHERS = {
-    "music_library_op": {
-        "library": _library,
-        "track": _track,
-        "folders": _folders,
-        "playlists": _playlists,
-        "playlist": _playlist,
-        "playlist_create": _playlist_create,
-        "playlist_delete": _playlist_delete,
-        "playlist_add": _playlist_add,
-        "playlist_remove": _playlist_remove,
-        "sources": _sources,
-        "add_source": _add_source,
-        "remove_source": _remove_source,
-        "scan": _scan,
-        "stop": _stop,
-    }
+_OPERATIONS = {
+    "library": _library,
+    "track": _track,
+    "folders": _folders,
+    "playlists": _playlists,
+    "playlist": _playlist,
+    "playlist_create": _playlist_create,
+    "playlist_delete": _playlist_delete,
+    "playlist_add": _playlist_add,
+    "playlist_remove": _playlist_remove,
+    "sources": _sources,
+    "add_source": _add_source,
+    "remove_source": _remove_source,
+    "scan": _scan,
+    "stop": _stop,
 }
-_OP_DEFAULTS = {"music_library_op": "library"}
 
 
-def execute(tool_input: dict, context):
-    tool_name = context.tool_name
+def run(args, *, project_path=None):
+    op = args.get("op") or "library"
     try:
-        if tool_name in _OP_DISPATCHERS:
-            op = tool_input.get("op") or _OP_DEFAULTS.get(tool_name)
-            fn = _OP_DISPATCHERS[tool_name].get(op)
-            if fn is None:
-                return items([], success=False,
-                             message=f"알 수 없는 op: {op} (가능: {', '.join(_OP_DISPATCHERS[tool_name])})")
-            return fn(tool_input)
-        return items([], success=False, message=f"알 수 없는 도구: {tool_name}")
-    except Exception as e:
-        return items([], success=False, message=f"music-player 오류: {e}")
+        value = _OPERATIONS[op](args)
+        if value.get("success") is False:
+            value.setdefault("error", value.get("message") or "실행 실패")
+        return value
+    except Exception as exc:
+        return {"success": False, "error": str(exc)}
+
+
+if __name__ == "__main__":
+    print(json.dumps(run(json.load(sys.stdin)), ensure_ascii=False))
+    # 독립 CLI 호출도 백그라운드 색인 완료까지 프로세스를 유지한다.
+    with _core()._scan_lock:
+        pass

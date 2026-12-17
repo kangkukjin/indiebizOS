@@ -2766,3 +2766,176 @@ web_component:
       effects: [read_external]
     - when: {op: config}
       effects: [write_external]
+음악보관함:
+  description: 내 음악 폴더 등록·스캔, 곡·앨범아트·스트림 검색과 재생목록 관리. music_player.md 참조.
+  file: music_library.py
+  interpreter: python
+  timeout: 60
+  phone_local: true
+  phone_idioms: [내음악찾기]
+  callable_contract:
+    version: 1
+    adapter: {protocol: registered-json/1}
+    params: {op: Text, query: Text, path: Text, folder: Text, name: Text, limit: "Number|Text"}
+    required: []
+    aliases: {q: query, keyword: query, artist: query, file: path}
+    defaults: {op: library}
+    enums: {op: [library, track, folders, playlists, playlist, playlist_create, playlist_delete, playlist_add, playlist_remove, sources, add_source, remove_source, scan, stop]}
+    effects: [unknown]
+    read_resources: {music: []}
+    write_resources: {music: []}
+    result: {items: List<Record>}
+    variants:
+    - when: {op: library}
+      effects: [read_external]
+    - when: {op: track}
+      effects: [read_external]
+    - when: {op: folders}
+      effects: [read_external]
+    - when: {op: playlists}
+      effects: [read_external]
+    - when: {op: playlist}
+      effects: [read_external]
+    - when: {op: playlist_create}
+      effects: [write_external]
+    - when: {op: playlist_delete}
+      effects: [write_external]
+    - when: {op: playlist_add}
+      effects: [write_external]
+    - when: {op: playlist_remove}
+      effects: [write_external]
+    - when: {op: sources}
+      effects: [read_external]
+    - when: {op: add_source}
+      effects: [write_external]
+    - when: {op: remove_source}
+      effects: [write_external]
+    - when: {op: scan}
+      effects: [write_external]
+    - when: {op: stop}
+      effects: [write_external]
+공모전검색:
+  description: Kaggle 국제 AI/데이터 경진대회 검색. 국내 공모전·대회는 [sense:search] 웹 검색이 정직한 경로. sort는 recentlyCreated/latestDeadline/prize/numberOfTeams, limit 최대 50.
+  file: contest_search.py
+  interpreter: python
+  timeout: 60
+  phone_local: true
+  phone_idioms: [캐글대회찾기]
+  callable_contract:
+    version: 1
+    adapter: {protocol: registered-json/1}
+    params: {query: Text, sort: Text, category: Text, limit: "Number|Text"}
+    required: []
+    aliases: {count: limit, keyword: query}
+    effects: [read_external]
+    read_resources: {contest: []}
+    result: {items: List<Record>, count: Number}
+공개파일관리:
+  description: 공개 폴더와 바스켓의 주소·구성·공개 설정 관리. 공개파일 앱과 같은 원장.
+  file: showcase_manage.py
+  interpreter: python
+  timeout: 60
+  callable_contract:
+    version: 1
+    adapter: {protocol: registered-json/1}
+    params: {op: Text, path: Text, basket_id: Text, folder_id: Text, all_folders: "Bool|Text", title: Text, mode: Text, strip_exif: "Bool|Text", transcode_video: "Bool|Text", public_base: Text}
+    required: []
+    defaults: {op: status}
+    enums: {op: [status, add, remove, config, detail, basket_list, basket_save, basket_detail, basket_toggle, basket_delete]}
+    effects: [unknown]
+    read_resources: {showcase: []}
+    write_resources: {showcase: []}
+    result: {items: List<Record>}
+    variants:
+    - when: {op: status}
+      effects: [read_external]
+    - when: {op: add}
+      effects: [write_external]
+    - when: {op: remove}
+      effects: [write_external]
+    - when: {op: config}
+      effects: [write_external]
+    - when: {op: detail}
+      effects: [read_external]
+    - when: {op: basket_list}
+      effects: [read_external]
+    - when: {op: basket_save}
+      effects: [write_external]
+    - when: {op: basket_detail}
+      effects: [read_external]
+    - when: {op: basket_toggle}
+      effects: [write_external]
+    - when: {op: basket_delete}
+      effects: [write_external]
+게시판관리:
+  description: 게시판 목록·생성·설정·글 삭제·포털 연결 상태 확인. bulletin.md 참조.
+  file: bulletin_manage.py
+  interpreter: python
+  timeout: 60
+  callable_contract:
+    version: 1
+    adapter: {protocol: registered-json/1}
+    params: {op: Text, board_id: Text, post_id: Text, title: Text, allow_images: "Bool|Text", public_base: Text}
+    required: []
+    defaults: {op: status}
+    enums: {op: [status, create, config, delete, detail, post_delete, portals]}
+    effects: [unknown]
+    read_resources: {bulletin: []}
+    write_resources: {bulletin: []}
+    result: {items: List<Record>}
+    variants:
+    - when: {op: status}
+      effects: [read_external]
+    - when: {op: create}
+      effects: [write_external]
+    - when: {op: config}
+      effects: [write_external]
+    - when: {op: delete}
+      effects: [write_external]
+    - when: {op: detail}
+      effects: [read_external]
+    - when: {op: post_delete}
+      effects: [write_external]
+    - when: {op: portals}
+      effects: [read_external]
+포털관리:
+  description: 개인 포털 목록·생성, 회원·개인 링크·콘텐츠 진열과 감사 기록 관리. portal.md 참조.
+  file: portal_manage.py
+  interpreter: python
+  timeout: 60
+  callable_contract:
+    version: 1
+    adapter: {protocol: registered-json/1}
+    params: {op: Text, portal: Text, force: "Bool|Text", member_id: Text, name: Text, contact: Text, level: "Number|Text", down: "Bool|Text", key: Text, set_level: "Number|Text", toggle: "Bool|Text", level_down: "Bool|Text", level_up: "Bool|Text", enabled: "Bool|Text", min_level: "Number|Text", guest_daily: "Number|Text", member_daily: "Number|Text", global_daily: "Number|Text", limit: "Number|Text", title: Text, intro: Text, public_base: Text}
+    required: []
+    defaults: {op: status}
+    enums: {op: [status, portals, create, delete, members, join, promote, issue, revoke, display, audit, config]}
+    effects: [unknown]
+    read_resources: {portal: []}
+    write_resources: {portal: []}
+    result: {items: List<Record>}
+    variants:
+    - when: {op: status}
+      effects: [read_external]
+    - when: {op: portals}
+      effects: [read_external]
+    - when: {op: create}
+      effects: [write_external]
+    - when: {op: delete}
+      effects: [write_external]
+    - when: {op: members}
+      effects: [read_external]
+    - when: {op: join}
+      effects: [write_external]
+    - when: {op: promote}
+      effects: [write_external]
+    - when: {op: issue}
+      effects: [write_external]
+    - when: {op: revoke}
+      effects: [write_external]
+    - when: {op: display}
+      effects: [write_external]
+    - when: {op: audit}
+      effects: [read_external]
+    - when: {op: config}
+      effects: [write_external]

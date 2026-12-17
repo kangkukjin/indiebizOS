@@ -1,0 +1,194 @@
+edition: 2
+instrument: portal
+icon: 🏘️
+name: 포털
+order: 18
+modes:
+- name: 포털
+  auto_run: true
+  note: 대상별로 주소를 따로 만드세요 — 가족용·친구용 주소가 각자 자기 첫페이지(진열)와 회원 명부를 가집니다. 주소는 완전 공개해도 됩니다(가입=아이디·비밀번호, 레벨 0 자동 등록 — 승급이 곧 승인).
+  action: '[self:script]{id:"포털관리",args:{op: "portals"}}'
+  view:
+  - type: card_list
+    from: items
+    empty_from: message
+    card:
+      title: 🏘️ {title}
+      lines:
+      - '{meta}'
+      link:
+        href: '{url}'
+        label: 공개 홈 열기 →
+  - type: form
+    title: 새 포털 만들기
+    fields:
+    - key: title
+      label: 포털 이름 (예 우리 가족, 동창 모임)
+      type: text
+    action: '[self:script]{id:"포털관리",args:{op: "create", title: $title}}'
+    button: ➕ 새 주소 만들기
+- name: 이웃
+  auto_run: true
+  note: 이 목록은 메신저의 이웃과 같은 책입니다 — 여기서 승급하면 메신저 이웃등급도, 포털 앱 접근도 함께 바뀝니다(레벨 0~4 하나). 홈에서 아이디·비밀번호로 가입한 사람은 레벨 0(손님)으로 이 책에 자동 등록됩니다 — 승급해야 회원 계기가 열려요. 개인 링크는
+    즉시 로그인 열쇠(비밀번호 분실 복구용) — 본인에게만 전달하세요.
+  inputs:
+  - key: portal
+    type: select
+    label: 포털
+    options_action: '[self:script]{id:"포털관리",args:{op: "portals"}}'
+    options_from: items
+    option_value: slug
+    option_label: label
+  action: '[self:script]{id:"포털관리",args:{op: "members", portal: $portal}}'
+  view:
+  - type: kv
+    title: '{portal.title}'
+    rows:
+    - k: 🔗 공개 홈
+      v: '{portal.url}'
+    - k: 이웃
+      v: '{portal.member_count}명 · 오늘 사용 {portal.usage_today}회 · 진열 {portal.display_on}개'
+  - type: form
+    title: 이웃 직접 등록 (링크 전용 회원)
+    fields:
+    - key: name
+      label: 이름
+      type: text
+    - key: contact
+      label: 연락처 (선택)
+      type: text
+    action: '[self:script]{id:"포털관리",args:{op: "join", portal: $portal, name: $name, contact: $contact}}'
+    button: ➕ 등록
+  - type: list_action
+    from: items
+    icon: 👤
+    title: '{name} — {level_label}'
+    sub: '{meta}'
+    button:
+      label: ▲ 승급
+      action: '[self:script]{id:"포털관리",args:{op: "promote", portal: $item.portal, member_id: $item.id}}'
+      refresh: true
+    button2:
+      label: ▼ 내림
+      action: '[self:script]{id:"포털관리",args:{op: "promote", portal: $item.portal, member_id: $item.id, down: true}}'
+      refresh: true
+  - type: list_action
+    from: items
+    icon: 🔑
+    title: '{name}'
+    sub: '{key_hint}'
+    button:
+      label: 🔗 재발급
+      action: '[self:script]{id:"포털관리",args:{op: "issue", portal: $item.portal, member_id: $item.id}}'
+      refresh: true
+    button2:
+      label: ⛔ 회수
+      action: '[self:script]{id:"포털관리",args:{op: "revoke", portal: $item.portal, member_id: $item.id}}'
+      refresh: true
+  - type: kv_list
+    from: items
+    title: 개인 링크 (즉시 로그인 — 본인에게만)
+    k: '{name}'
+    v: '{key_link}'
+- name: 진열
+  auto_run: true
+  note: 이 포털 첫페이지에 보여줄 것을 고르세요. 항목마다 드롭다운으로 최소 레벨(0~4)을 고르면 됩니다 — 레벨은 이웃등급과 같은 눈금이라, 예컨대 '2 이웃부터'로 두면 레벨 2 이상 이웃에게만 보입니다. '끔'은 안 보이게. '0 손님·전체 공개'는 로그인
+    안 한 손님도 사용. 사적/몸/발신 계기는 목록에 아예 없습니다. 크롤형 계기는 집 IP 평판을 지키려 손님(0)에게 열지 마세요.
+  inputs:
+  - key: portal
+    type: select
+    label: 포털
+    options_action: '[self:script]{id:"포털관리",args:{op: "portals"}}'
+    options_from: items
+    option_value: slug
+    option_label: label
+  action: '[self:script]{id:"포털관리",args:{op: "display", portal: $portal}}'
+  view:
+  - type: list_action
+    from: items
+    icon: 🎛️
+    title: '{icon} {name} — {state}'
+    sub: '{meta}'
+    select:
+      value: '{level_sel}'
+      options:
+      - value: 'off'
+        label: 끔 (안 보임)
+      - value: '0'
+        label: 0 손님·전체 공개
+      - value: '1'
+        label: 1 지인부터
+      - value: '2'
+        label: 2 이웃부터
+      - value: '3'
+        label: 3 친구부터
+      - value: '4'
+        label: 4 가족만
+      action: '[self:script]{id:"포털관리",args:{op: "display", portal: $item.portal, key: $item.key, set_level: $item.sel}}'
+      refresh: true
+- name: 기록
+  auto_run: true
+  note: 회원 실행 게이트를 지나간 사용 기록입니다 (누가 · 언제 · 어느 포털에서 · 무엇을).
+  action: '[self:script]{id:"포털관리",args:{op: "audit"}}'
+  view:
+  - type: card_list
+    from: items
+    empty_from: message
+    card:
+      title: '{title}'
+      lines:
+      - '{meta}'
+      - '{summary}'
+- name: 설정
+  auto_run: true
+  note: 이름과 소개는 그 포털 공개 홈 맨 위에 실립니다. 아래에서 손님·회원 하루 사용 한도도 이 포털 전체에 정할 수 있어요.
+  inputs:
+  - key: portal
+    type: select
+    label: 포털
+    options_action: '[self:script]{id:"포털관리",args:{op: "portals"}}'
+    options_from: items
+    option_value: slug
+    option_label: label
+  action: '[self:script]{id:"포털관리",args:{op: "status", portal: $portal}}'
+  view:
+  - type: kv
+    title: 공개 주소
+    rows:
+    - k: 🔗 홈
+      v: '{portal.url}'
+  - type: form
+    title: 포털 설정
+    fields:
+    - key: title
+      label: 포털 이름
+      type: text
+      value: '{settings.title}'
+    - key: intro
+      label: 소개글
+      type: textarea
+      value: '{settings.intro}'
+    action: '[self:script]{id:"포털관리",args:{op: "config", portal: $portal, title: $title, intro: $intro}}'
+    button: 저장
+  - type: kv
+    title: 일일 사용 한도
+    rows:
+    - k: 💡 안내
+      v: 이 포털의 모든 계기(앱)에 적용됩니다. 누가 보느냐(레벨 0~4)는 '진열' 탭의 계기별 드롭다운으로, 하루 몇 번 쓰느냐는 여기서 한 번에 정합니다.
+  - type: form
+    title: 손님·회원 하루 사용 한도
+    fields:
+    - key: guest_daily
+      label: 손님(로그인 없음) 하루 사용 횟수 — 0이면 손님 금지
+      type: text
+      value: '{settings.guest_daily}'
+    - key: member_daily
+      label: 회원 1인당 하루 사용 횟수 — 0이면 무제한
+      type: text
+      value: '{settings.member_daily}'
+    - key: global_daily
+      label: 계기별 전체 하루 상한 — 0이면 무제한
+      type: text
+      value: '{settings.global_daily}'
+    action: '[self:script]{id:"포털관리",args:{op: "config", portal: $portal, guest_daily: $guest_daily, member_daily: $member_daily, global_daily: $global_daily}}'
+    button: 한도 저장

@@ -22,7 +22,7 @@
 (헌법: 어휘는 데이터로. `architecture_ibl_standard_core`).
 
 ## op 축 (2026-08-05, 감사 부채 ③)
-액션 단위 분류는 `[self:music]{op:"library"}` 같은 **읽기 op 를 쓰기 액션 안에 가둔다**.
+액션 단위 분류는 `[limbs:youtube]{op:"queue"}` 같은 **읽기 op 를 쓰기 액션 안에 가둔다**.
 op 별 해소는 `ibl_ops` 가 단일 소스이고, 이 파일은 그 위의 지도 빌더다:
 `build_safety_map`(액션 롤업 — op 를 모르는 자리) / `build_op_safety_map`(op 단위).
 """

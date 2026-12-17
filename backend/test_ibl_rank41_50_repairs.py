@@ -67,12 +67,13 @@ def test_company_stock_code_resolves_exactly(monkeypatch, query):
 
 @pytest.mark.parametrize('content', ['{broken', '[]', '{"folders": "oops"}'])
 def test_showcase_corrupt_state_is_preserved(tmp_path, monkeypatch, content):
-    mod = load('public-files')
+    from common.pkg_utils import load_sibling
+    mod = load_sibling(str(ROOT / 'data/scripts/registry.yaml'), 'showcase_manage')
     path = tmp_path / 'state.json'
     path.write_text(content)
     monkeypatch.setattr(mod, '_STATE_PATH', path)
     monkeypatch.setattr(mod, '_DATA_DIR', tmp_path)
-    out = json.loads(mod.execute({'op': 'basket_save', 'title': 'test'}, SimpleNamespace(tool_name='showcase_op')))
+    out = mod.run({'op': 'basket_save', 'title': 'test'})
     assert out['success'] is False
     assert path.read_text() == content
 

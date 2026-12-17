@@ -1,0 +1,184 @@
+edition: 2
+instrument: music
+icon: 🎧
+name: 음악
+order: 18
+phone_render: false
+modes:
+- name: 전곡
+  auto_run: true
+  buttons:
+  - label: ■ 정지
+    action: '[self:script]{id:"음악보관함",args:{op: "stop"}}'
+  inputs:
+  - key: q
+    type: text
+    placeholder: 곡·아티스트·앨범 검색
+  action: '[self:script]{id:"음악보관함",args:{op: "library", q: $q, limit: 300}}'
+  view:
+  - type: card_list
+    from: items
+    empty_from: message
+    card:
+      title: '{title}'
+      lines:
+      - '{artist} · {album}'
+      - '{duration_str}'
+      image: '{image}'
+    item_click:
+      action: '[self:script]{id:"음악보관함",args:{op: "track", path: $item.path}}'
+      tabs:
+      - name: 재생
+        view:
+        - type: media_player
+          from: items
+          src: '{stream}'
+          title: '{title} — {artist}'
+      - name: 플레이리스트에 담기
+        view:
+        - type: list_action
+          from: playlists
+          empty_from: playlists_note
+          title: '{name}'
+          sub: '{meta}'
+          button:
+            label: 담기
+            action: '[self:script]{id:"음악보관함",args:{op: "playlist_add", name: $item.name, path: $item.track_path}}'
+            refresh: true
+      - name: 정보
+        view:
+        - type: kv
+          title: 태그
+          rows:
+          - k: 제목
+            v: '{track.title}'
+          - k: 아티스트
+            v: '{track.artist}'
+          - k: 앨범
+            v: '{track.album}'
+          - k: 장르
+            v: '{track.genre|opt:}'
+          - k: 연도
+            v: '{track.year|opt:}'
+          - k: 길이
+            v: '{track.duration_str}'
+          - k: 파일
+            v: '{track.path}'
+- name: 폴더
+  auto_run: true
+  buttons:
+  - label: ■ 정지
+    action: '[self:script]{id:"음악보관함",args:{op: "stop"}}'
+  note: 파인더처럼 폴더를 하나씩 찾아 들어갑니다. 탐색 중에는 폴더만 보이고, 다 골랐으면 '이 폴더 전부 재생' 탭에서 그 폴더 아래 전체(하위 폴더 포함) 곡을 이어 듣습니다. 맨 위 ⬆️ 상위 폴더로 되돌아갑니다.
+  action: '[self:script]{id:"음악보관함",args:{op: "folders"}}'
+  view:
+  - type: list_action
+    from: items
+    empty_from: message
+    title: '{title}'
+    sub: '{meta}'
+    item_click:
+      action: '[self:script]{id:"음악보관함",args:{op: "folders", folder: $item.path}}'
+      tabs:
+      - name: 폴더
+        view:
+        - type: list_action
+          from: items
+          empty_from: message
+          title: '{title}'
+          sub: '{meta}'
+          item_click:
+            action: '[self:script]{id:"음악보관함",args:{op: "folders", folder: $item.path}}'
+            recursive: true
+        - type: media_player
+          from: direct
+          empty_from: direct_note
+          continuous: true
+          src: '{stream}'
+          title: '{title} — {artist}'
+      - name: 이 폴더 전부 재생
+        view:
+        - type: media_player
+          from: tracks
+          empty_from: play_note
+          continuous: true
+          src: '{stream}'
+          title: '{title} — {artist}'
+- name: 플레이리스트
+  auto_run: true
+  buttons:
+  - label: ■ 정지
+    action: '[self:script]{id:"음악보관함",args:{op: "stop"}}'
+  note: 플레이리스트를 만들고, 전곡 탭에서 곡을 눌러 담으세요. 플레이리스트를 누르면 연속 재생됩니다.
+  action: '[self:script]{id:"음악보관함",args:{op: "playlists"}}'
+  view:
+  - type: list_action
+    from: items
+    empty_from: message
+    title: '{name}'
+    sub: '{meta}'
+    button:
+      label: 삭제
+      action: '[self:script]{id:"음악보관함",args:{op: "playlist_delete", name: $item.name}}'
+      confirm: 이 플레이리스트를 삭제할까요? (곡 파일은 그대로 남습니다)
+      refresh: true
+    item_click:
+      action: '[self:script]{id:"음악보관함",args:{op: "playlist", name: $item.name}}'
+      tabs:
+      - name: 연속 재생
+        view:
+        - type: media_player
+          from: items
+          continuous: true
+          src: '{stream}'
+          title: '{title} — {artist}'
+      - name: 곡 관리
+        view:
+        - type: list_action
+          from: items
+          title: '{title}'
+          sub: '{artist} · {album}'
+          button:
+            label: 빼기
+            action: '[self:script]{id:"음악보관함",args:{op: "playlist_remove", name: $item.playlist_name, path: $item.path}}'
+            refresh: true
+  - type: form
+    title: 새 플레이리스트
+    fields:
+    - key: name
+      label: 이름
+      type: text
+      placeholder: 예) 드라이브, 잠들기 전
+    action: '[self:script]{id:"음악보관함",args:{op: "playlist_create", name: $name}}'
+    button: 만들기
+- name: 보관함
+  auto_run: true
+  note: 음악 폴더를 등록하면 안의 음악 파일을 스캔해 라이브러리를 만듭니다. 폴더가 진실 — 파일을 옮기면 다시 스캔하세요.
+  action: '[self:script]{id:"음악보관함",args:{op: "sources"}}'
+  buttons:
+  - label: 전체 다시 스캔
+    action: '[self:script]{id:"음악보관함",args:{op: "scan"}}'
+    refresh: true
+  view:
+  - type: kv
+    title: 라이브러리
+    rows:
+    - k: 곡
+      v: '{stats.tracks}곡'
+    - k: 폴더
+      v: '{stats.folders}개'
+    - k: 플레이리스트
+      v: '{stats.playlists}개'
+    - k: 스캔
+      v: '{scan.label}'
+  - type: editable_list
+    from: items
+    display: '{path} · {n}곡'
+    add:
+      fields:
+      - key: path
+        label: 음악 폴더
+        type: folder
+      action: '[self:script]{id:"음악보관함",args:{op: "add_source", path: $path}}'
+      button: 폴더 등록
+    delete_action: '[self:script]{id:"음악보관함",args:{op: "remove_source", path: $item.path}}'

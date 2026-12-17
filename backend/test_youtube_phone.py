@@ -157,7 +157,9 @@ def test_phone_bundle_contains_standalone_actions():
     import yaml
     manifest = json.loads((ROOT / 'data/phone_manifest.json').read_text())
     assert {'youtube', 'music-player'} <= set(manifest['packages'])
-    assert {'limbs:youtube', 'self:music'} <= set(manifest['runnable_actions'])
+    assert {'limbs:youtube', 'self:script'} <= set(manifest['runnable_actions'])
+    assert {'음악보관함', '공모전검색'} <= manifest['local_scripts'].keys()
+    assert {'내음악찾기', '캐글대회찾기'} <= manifest['local_idioms'].keys()
     nodes = yaml.safe_load((ROOT / 'data/bodies/android.nodes.yaml').read_text())['nodes']
     assert 'youtube' in nodes['limbs']['actions']
 

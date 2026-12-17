@@ -3,17 +3,19 @@ AI 경진대회 검색 (Kaggle Competitions API)
 - Bearer 토큰 인증 (KAGGLE_API_TOKEN, auth_manager 'kaggle' 레지스트리)
 - records 통화 반환 → 앱모드 card_list / table:document 직결
 """
+import json
 import os
 import sys
+from pathlib import Path
 
-_backend_dir = os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "backend")
-if _backend_dir not in sys.path:
-    sys.path.insert(0, os.path.abspath(_backend_dir))
-
+if __name__ == "__main__":
+    root = Path(os.environ.get("INDIEBIZ_CODE_ROOT") or Path(__file__).resolve().parents[2])
+    sys.path.insert(0, str(root / "backend"))
+import boot_paths  # noqa: E402,F401
 from common.api_client import api_call
 from common.auth_manager import check_api_key
 
-# 원천 범위 안내 — ibl_actions.yaml description 의 같은 문장과 한 소스(시험이 둘의 일치를 단언한다).
+# 원천 범위 안내 — registry.yaml description 의 같은 문장과 한 소스(시험이 둘의 일치를 단언한다).
 # 한글 질의("어린이 그림 공모전")가 Kaggle 영문 대회 목록에서 0건으로 끝나며 길을 말하지 않았다(79회차 F79-2).
 DOMESTIC_HINT = "국내 공모전·대회는 [sense:search] 웹 검색이 정직한 경로"
 
@@ -91,7 +93,7 @@ def search_kaggle(query: str = "", sort: str = "recentlyCreated",
             count = int(count)
         except (TypeError, ValueError):
             count = 10
-        items = items[:max(1, count)]
+        items = items[:max(1, min(50, count))]  # clamp-ok: Kaggle API 한 페이지 최대 50건
 
         records = _to_records(items)
         out = {
@@ -110,13 +112,14 @@ def search_kaggle(query: str = "", sort: str = "recentlyCreated",
         return {"success": False, "error": str(e)}
 
 
-def execute(tool_input: dict, context):
-    """ToolContext 기반 메인 핸들러."""
-    if context.tool_name == "contest_search":
-        return search_kaggle(
-            tool_input.get("query") or tool_input.get("keyword", ""),
-            tool_input.get("sort", "recentlyCreated"),
-            tool_input.get("category", ""),
-            tool_input.get("limit", tool_input.get("count", 10)),
-        )
-    return {"success": False, "error": f"Unknown tool: {context.tool_name}"}
+def run(args, *, project_path=None):
+    return search_kaggle(
+        args.get("query") or args.get("keyword", ""),
+        args.get("sort", "recentlyCreated"),
+        args.get("category", ""),
+        args.get("limit", args.get("count", 10)),
+    )
+
+
+if __name__ == "__main__":
+    print(json.dumps(run(json.load(sys.stdin)), ensure_ascii=False))

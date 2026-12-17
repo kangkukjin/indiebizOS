@@ -255,7 +255,8 @@ def test_memory_search_uses_system_store_and_nonadjacent_words(tmp_path):
 
 
 def test_portal_read_does_not_mutate():
-    mod = module('community-portal')
+    from common.pkg_utils import load_sibling
+    mod = load_sibling(str(ROOT / 'data/scripts/registry.yaml'), 'portal_manage')
     state = {'portals': []}
     core = SimpleNamespace(load_state=lambda: state, portal_by_ref=lambda *a: None,
                            mutate_state=lambda *a: pytest.fail('read attempted a write'))

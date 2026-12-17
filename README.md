@@ -269,11 +269,11 @@ Saved programs use that same function contract. A checked definition is stored t
 
 The same language that runs a private action can also *expose* one to the public internet. A small family of `others` actions turns an IBL flow into a real web address anyone can open — no server to rent, no framework to deploy:
 
-- `[others:portal]` — **personal portals** at `/h/<slug>/`: give family, friends, or neighbors a login and a level (0 guest → 4 family), and they borrow your instruments and content *through the browser, without installing anything*. Members are your neighbor CRM, unified — no separate account system.
+- `포털관리` — **personal portals** at `/h/<slug>/`: give family, friends, or neighbors a login and a level (0 guest → 4 family), and they borrow your instruments and content *through the browser, without installing anything*. Members are your neighbor CRM, unified — no separate account system.
 - the **member chat window** at `/m/talk` — send a member one address. On first open, the browser creates a signing key on the device and requests registration; you compare a confirmation number under **Member PC management** (or in the remote cockpit) and approve, and it opens on that device at once — no password, no key to type. Members ask by voice or text, attach photos (camera or gallery) and files, search nearby places with the device's location when needed, play music in the chat window, and see maps and images inside answers. Their conversations, memories, and files accumulate in a per-member space on the central PC, and you set the model and gear for member work under Member PC management, separately from your own. Reviewed shared scripts and Python a member writes run in a fresh isolated container each time, and only the result files come back to the member's folder. There is no path to system changes or the owner's data. [Member start](data/guides/member_start.md) · [Member surfaces](data/system_docs/remote_access.md#회원-앱-표면-2026-09-14)
 - `[self:script]{id:"가족신문관리"}` — a **family newspaper** at `/n/<slug>/`, typeset from your phone's photos, with a guestbook and photo uploads.
-- `[others:bulletin]` — **login-free bulletin boards** at `/b/<slug>/`; anyone with the address posts text and photos.
-- `[others:showcase]` — **public file shares** at `/s/<slug>/`, served straight off your disk.
+- `게시판관리` — **login-free bulletin boards** at `/b/<slug>/`; anyone with the address posts text and photos.
+- `공개파일관리` — **public file shares** at `/s/<slug>/`, served straight off your disk.
 - **report faces** at `/r/<slug>/` — a recurring-report folder rendered to HTML *on view*, so a fresh report every morning never needs a fresh link. (Configuration only, no verb of its own.) Separately, `[others:publish]` pushes a piece you wrote out as a Nostr long-form article (NIP-23) and hands back a shareable link.
 
 This is the first step of the larger vision — individually raised systems finding each other. The principle is **"one node per community"**: your system is the node, and the people around you are browsers reaching it, speaking the same language from the outside.
@@ -413,14 +413,14 @@ Other people's AIs can be contacts too. The **AI agent directory** app (register
 ## Under the hood (reference)
 
 <!-- IBL_STATS:START -->
-**6 nodes, 151 composable actions** — one tool (`execute_ibl`), one vocabulary, not 151 schemas:
+**6 nodes, 146 composable actions** — one tool (`execute_ibl`), one vocabulary, not 146 schemas:
 
 | Node | Actions | What lives here |
 |------|---------|-----------------|
-| **sense** | 38 | Retrieval — web/news search (one verb, `source`-branched), any RSS/Atom feed, finance, real estate (official prices + live listings), accommodation, second-hand markets, freelance marketplaces, legal, statistics, classic literature, performances, academic papers/dissertations/researchers, entity resolution (Wikidata), AI grants & contests — plus the *indexical* senses each body answers its own way (notifications, location, mic, camera; no hardware → an honest `no_hardware`, never a guess) |
-| **self** | 56 | System management, workflows, triggers, goals, files (read/write/edit/fill, plus surgical edits to a live spreadsheet), deep + forager memory, **ledgers** (business catalog, personal/company finance, health records), grounded Q&A over your own document piles, registered scripts, phone sync, my music library, USB-limb issuance, the web-app registry, slides & decks, library install (approval-gated) |
+| **sense** | 37 | Retrieval — web/news search (one verb, `source`-branched), any RSS/Atom feed, finance, real estate (official prices + live listings), accommodation, second-hand markets, freelance marketplaces, legal, statistics, classic literature, performances, academic papers/dissertations/researchers, entity resolution (Wikidata), AI startup grants — plus the *indexical* senses each body answers its own way (notifications, location, mic, camera; no hardware → an honest `no_hardware`, never a guess) |
+| **self** | 55 | System management, workflows, triggers, goals, files (read/write/edit/fill, plus surgical edits to a live spreadsheet), deep + forager memory, **ledgers** (business catalog, personal/company finance, health records), grounded Q&A over your own document piles, registered scripts, USB-limb issuance, the web-app registry, slides & decks, library install (approval-gated) |
 | **limbs** | 11 | UI automation (browser, Android, desktop screen), phone-native actions, a guest PC reached by USB limb, media playback (YouTube), window opening, maps |
-| **others** | 19 | Collaboration, delegation, **asking another body in plain language**, messaging (DM/feed/board/Nostr NIP-17), neighbor CRM (contacts are ops on a neighbor — a warehouse address is just another contact type), auto-response — and the public-web surfaces others can reach: personal portals, family newspaper, login-free bulletin boards, public file shares |
+| **others** | 16 | Collaboration, delegation, **asking another body in plain language**, messaging (DM/feed/board/Nostr NIP-17), neighbor CRM (contacts are ops on a neighbor — a warehouse address is just another contact type), auto-response and publishing |
 | **engines** | 5 | Pure media generation — images (generate + vision read/critique), icons, websites. Slides and video moved to `self` in the 2026-08 consolidation |
 | **table** | 22 | Currency algebra — transformers (filter/sort/take/select/dedup/groupby/join/union/merge/rename/flatten), the higher-order **`each`**, and emitters (chart/spreadsheet/document/structure). Split out of `engines` so the grammar survives even when heavy media generation is off |
 

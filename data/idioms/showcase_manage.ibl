@@ -1,0 +1,4 @@
+#!ibl edition=2
+[def:공개폴더목록]() {
+  return [self:script]{id:"공개파일관리",args:{op:"status"}}
+}

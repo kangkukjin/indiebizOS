@@ -122,7 +122,8 @@ def test_blog_invalid_source_is_not_successful_collection(raw, monkeypatch):
 
 
 def test_bulletin_primary_collection_and_compatibility(monkeypatch):
-    mod = module('bulletin')
+    from common.pkg_utils import load_sibling
+    mod = load_sibling(str(ROOT / 'data/scripts/registry.yaml'), 'bulletin_manage')
     core = SimpleNamespace(load_state=lambda:{'settings':{},'boards':[]},
         get_board=lambda *a:{'id':'b'}, board_row=lambda *a:{'id':'b','title':'board'},
         load_posts=lambda _: [{'id':'p','name':'author','body':'a\nb','at':'2026-09-29','image':'x'}])

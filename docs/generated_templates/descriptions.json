@@ -1,13 +1,13 @@
 {
   "nodes": {
     "sense": {
-      "en": "Retrieval — web/news search (one verb, `source`-branched), any RSS/Atom feed, finance, real estate (official prices + live listings), accommodation, second-hand markets, freelance marketplaces, legal, statistics, classic literature, performances, academic papers/dissertations/researchers, entity resolution (Wikidata), AI grants & contests — plus the *indexical* senses each body answers its own way (notifications, location, mic, camera; no hardware → an honest `no_hardware`, never a guess)",
-      "ko": "검색 — 웹·뉴스 통합 검색(동사 하나, `source` 분기)·어떤 RSS/Atom 피드든·금융·부동산(실거래가+직방/네이버 호가)·숙박/한달살기·중고 매물·프리랜서/외주·법률·통계·고전 원문·공연·학술 논문/학위논문/연구자(국회도서관)·개체 해소(Wikidata)·AI 창업지원/공모전 — 와 몸마다 자기 방식으로 답하는 *지표어* 감각(알림·위치·마이크·카메라. 하드웨어가 없으면 추측 대신 정직하게 \"없다\"고 답합니다)",
+      "en": "Retrieval — web/news search (one verb, `source`-branched), any RSS/Atom feed, finance, real estate (official prices + live listings), accommodation, second-hand markets, freelance marketplaces, legal, statistics, classic literature, performances, academic papers/dissertations/researchers, entity resolution (Wikidata), AI startup grants — plus the *indexical* senses each body answers its own way (notifications, location, mic, camera; no hardware → an honest `no_hardware`, never a guess)",
+      "ko": "검색 — 웹·뉴스 통합 검색(동사 하나, `source` 분기)·어떤 RSS/Atom 피드든·금융·부동산(실거래가+직방/네이버 호가)·숙박/한달살기·중고 매물·프리랜서/외주·법률·통계·고전 원문·공연·학술 논문/학위논문/연구자(국회도서관)·개체 해소(Wikidata)·AI 창업지원 — 와 몸마다 자기 방식으로 답하는 *지표어* 감각(알림·위치·마이크·카메라. 하드웨어가 없으면 추측 대신 정직하게 \"없다\"고 답합니다)",
       "short_ko": "지각"
     },
     "self": {
-      "en": "System management, workflows, triggers, goals, files (read/write/edit/fill, plus surgical edits to a live spreadsheet), deep + forager memory, **ledgers** (business catalog, personal/company finance, health records), grounded Q&A over your own document piles, registered scripts, phone sync, my music library, USB-limb issuance, the web-app registry, slides & decks, library install (approval-gated)",
-      "ko": "시스템 관리·워크플로우·트리거·목표·파일(읽기/쓰기/편집/양식 채우기, 살아있는 엑셀 장부의 부분 편집까지)·심층+포식 기억·**원장**(사업 카탈로그, 개인/회사 재무, 건강 기록)·내 문서 더미에 근거를 고정한 질의·등록 스크립트·폰 동기화·내 음악 라이브러리·USB 손발 발급·웹앱 등기부·슬라이드/덱·라이브러리 설치(승인 게이트)",
+      "en": "System management, workflows, triggers, goals, files (read/write/edit/fill, plus surgical edits to a live spreadsheet), deep + forager memory, **ledgers** (business catalog, personal/company finance, health records), grounded Q&A over your own document piles, registered scripts, USB-limb issuance, the web-app registry, slides & decks, library install (approval-gated)",
+      "ko": "시스템 관리·워크플로우·트리거·목표·파일(읽기/쓰기/편집/양식 채우기, 살아있는 엑셀 장부의 부분 편집까지)·심층+포식 기억·**원장**(사업 카탈로그, 개인/회사 재무, 건강 기록)·내 문서 더미에 근거를 고정한 질의·등록 스크립트·USB 손발 발급·웹앱 등기부·슬라이드/덱·라이브러리 설치(승인 게이트)",
       "short_ko": "내 자원"
     },
     "limbs": {
@@ -16,8 +16,8 @@
       "short_ko": "장치·신체"
     },
     "others": {
-      "en": "Collaboration, delegation, **asking another body in plain language**, messaging (DM/feed/board/Nostr NIP-17), neighbor CRM (contacts are ops on a neighbor — a warehouse address is just another contact type), auto-response — and the public-web surfaces others can reach: personal portals, family newspaper, login-free bulletin boards, public file shares",
-      "ko": "협업·위임·**다른 몸에게 자연어로 부탁하기**·메시징(DM/피드/보드/Nostr NIP-17)·이웃 CRM(연락처는 이웃의 op — 이웃의 창고 주소도 연락처 종류 하나)·자동응답 — 그리고 남이 닿는 공개 웹 표면: 개인 포털·가족신문·로그인 없는 게시판·공개 파일 공유",
+      "en": "Collaboration, delegation, **asking another body in plain language**, messaging (DM/feed/board/Nostr NIP-17), neighbor CRM (contacts are ops on a neighbor — a warehouse address is just another contact type), auto-response and publishing",
+      "ko": "협업·위임·**다른 몸에게 자연어로 부탁하기**·메시징(DM/피드/보드/Nostr NIP-17)·이웃 CRM(연락처는 이웃의 op — 이웃의 창고 주소도 연락처 종류 하나)·자동응답·발행",
       "short_ko": "소통"
     },
     "engines": {
@@ -50,7 +50,7 @@
     },
     "bulletin": {
       "name": "Bulletin",
-      "description": "로그인 없는 자유게시판 `[others:bulletin]` — 게시판마다 공개 주소 `/b/<5자>`, 주소 아는 사람이 로그인 없이 글·사진 게시"
+      "description": "로그인 없는 자유게시판 `게시판관리` — 게시판마다 공개 주소 `/b/<5자>`, 주소 아는 사람이 로그인 없이 글·사진 게시"
     },
     "business": {
       "name": "Business",
@@ -66,7 +66,7 @@
     },
     "community-portal": {
       "name": "Community Portal",
-      "description": "개인 포털 `[others:portal]` — `/h/<5자>/` 다중 포털, 회원=이웃 CRM 레벨 0~4, 진열 다이얼·회원 실행 게이트·감사 로그"
+      "description": "개인 포털 `포털관리` — `/h/<5자>/` 다중 포털, 회원=이웃 CRM 레벨 0~4, 진열 다이얼·회원 실행 게이트·감사 로그"
     },
     "computer-use": {
       "name": "Computer Use",
@@ -74,7 +74,7 @@
     },
     "contest": {
       "name": "Contest",
-      "description": "AI 공모전·경진대회 검색 (Kaggle, `sense:contest`)"
+      "description": "AI 공모전·경진대회 검색 (Kaggle, `공모전검색`)"
     },
     "context7": {
       "name": "Context7",
@@ -134,7 +134,7 @@
     },
     "music-player": {
       "name": "Music Player",
-      "description": "내 음악 라이브러리 `[self:music]`(op 14) — 폴더 스캔·태그·앨범아트, **폴더 단위** 탐색·연속재생·검색·플레이리스트·정지. 재생=표면의 `<audio>` + `/music/stream`. ★2026-07-28 정리: AI 추천·관련곡 그래프·앨범/아티스트 뷰 은퇴(되살리지 말 것 — 남긴 축은 폴더)"
+      "description": "내 음악 라이브러리 `음악보관함`(op 14) — 폴더 스캔·태그·앨범아트, **폴더 단위** 탐색·연속재생·검색·플레이리스트·정지. 재생=표면의 `<audio>` + `/music/stream`. ★2026-07-28 정리: AI 추천·관련곡 그래프·앨범/아티스트 뷰 은퇴(되살리지 말 것 — 남긴 축은 폴더)"
     },
     "notebook": {
       "name": "Notebook",
@@ -150,7 +150,7 @@
     },
     "public-files": {
       "name": "Public Files",
-      "description": "공개 파일 `[others:showcase]` — `/s/<5자>/` 로 디스크의 폴더를 그대로 공개(EXIF 제거·동영상 스트리밍 트랜스코드·자막)"
+      "description": "공개 파일 `공개파일관리` — `/s/<5자>/` 로 디스크의 폴더를 그대로 공개(EXIF 제거·동영상 스트리밍 트랜스코드·자막)"
     },
     "radio": {
       "name": "Radio",

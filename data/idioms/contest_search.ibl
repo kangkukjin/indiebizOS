@@ -1,0 +1,4 @@
+#!ibl edition=2
+[def:캐글대회찾기]($검색어="",$정렬="recentlyCreated",$한도=10) {
+  return [self:script]{id:"공모전검색",args:{query:$검색어,sort:$정렬,limit:$한도}}
+}

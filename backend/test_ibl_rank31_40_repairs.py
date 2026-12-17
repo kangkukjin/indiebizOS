@@ -263,7 +263,8 @@ def test_blog_unknown_op_refused(monkeypatch):
 
 
 def test_portal_intro_can_be_cleared(monkeypatch):
-    mod = load('community-portal')
+    from common.pkg_utils import load_sibling
+    mod = load_sibling(str(ROOT / 'data/scripts/registry.yaml'), 'portal_manage')
     portal = {'intro': 'old', 'limits': {}}
     state = {'portals': [portal]}
     def mutate(fn):
@@ -281,10 +282,11 @@ def test_portal_audit_filters_before_limit(tmp_path, monkeypatch):
     monkeypatch.setattr(core, '_AUDIT_PATH', tmp_path / 'audit.jsonl')
     entries = [{'portal': 'AAAAA', 'who': 'old', 'ok': True}, {'portal': 'BBBBB', 'who': 'new', 'ok': True}]
     core._AUDIT_PATH.write_text('\n'.join(json.dumps(e) for e in entries))
-    handler = load('community-portal')
+    from common.pkg_utils import load_sibling
+    handler = load_sibling(str(ROOT / 'data/scripts/registry.yaml'), 'portal_manage')
     monkeypatch.setattr(handler, '_core', lambda: core)
     monkeypatch.setattr(core, 'load_state', lambda: {'portals': [{'slug': 'AAAAA', 'title': 'A', 'id': 'a'}]})
-    result = json.loads(handler.execute({'op': 'audit', 'portal': 'A', 'limit': 1}, SimpleNamespace(tool_name='portal_op')))
+    result = handler.run({'op': 'audit', 'portal': 'A', 'limit': 1})
     assert 'old' in result['items'][0]['title'] and 'AAAAA' in result['items'][0]['meta']
     assert json.loads(handler._fn_audit({'limit': 0}))['items'] == []
     assert json.loads(handler._fn_audit({'portal': 'missing'}))['success'] is False

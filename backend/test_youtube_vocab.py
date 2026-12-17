@@ -81,7 +81,8 @@ def test_one_public_word_and_per_op_effect_return_contracts():
     for q in OLD:
         node, name = q.split(':')
         assert name not in nodes[node]['actions']
-    assert 'music' in nodes['self']['actions']
+    registry = yaml.safe_load((ROOT / 'data/scripts/registry.yaml').read_text())
+    assert registry['음악보관함']['phone_local'] is True
     assert set(CONFIG['ops']['values']) == OPS
     assert {op for op in OPS if not op_side_effect(CONFIG, op)} == READ_OPS
     assert {op for op in OPS if op_runs_on(CONFIG, op) == 'pc_only'} == PC_OPS

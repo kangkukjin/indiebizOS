@@ -40,12 +40,14 @@ object BaseBundle {
             return target.absolutePath
         }
 
-        // 이전 버전의 폴더 메모와 스캔 DB는 엔진 트리에 있었다. 재추출 전에 통째로 보존한다.
-        val scans = File(target, "data/packages/storage_scans")
-        if (scans.isDirectory && !java.nio.file.Files.isSymbolicLink(scans.toPath())) {
-            val saved = File(ctx.filesDir, "userdata/storage_scans")
-            saved.parentFile?.mkdirs()
-            check(!saved.exists() && scans.renameTo(saved)) { "기존 디스크 색인을 보존할 수 없습니다." }
+        // 엔진에 남은 이전 버전의 색인·폴더 메모·음악 재생목록을 삭제 전에 보존한다.
+        for (relative in listOf("packages/storage_scans", "music")) {
+            val old = File(target, "data/$relative")
+            if (old.isDirectory && !java.nio.file.Files.isSymbolicLink(old.toPath())) {
+                val saved = File(ctx.filesDir, "userdata/${old.name}")
+                saved.parentFile?.mkdirs()
+                check(!saved.exists() && old.renameTo(saved)) { "기존 사용자 데이터를 보존할 수 없습니다. $relative" }
+            }
         }
         if (target.exists()) deleteTree(target)
         target.mkdirs()

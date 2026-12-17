@@ -956,7 +956,7 @@ def validate_side_effect_declaration(data: dict) -> list[str]:
     `returns:` 는 오래 두 가지 일을 겸했다 — 통화 선언이자, ibl_safety.is_side_effect 가
     부작용 여부를 파생하는 근거(`returns == "effect"`). 두 축이 어긋나면 조종실 dry-run 의
     실행 자물쇠(ManualMode canExecute)가 안 걸린다. 실제로 `[self:memory]{op:"delete"}` ·
-    `[others:portal]{op:"revoke"}` 등 18개가 '부작용 없음'으로 판정돼 확인 없이 실행됐다.
+    이전 포털 어휘의 링크 회수 등 18개가 '부작용 없음'으로 판정돼 확인 없이 실행됐다.
 
     규칙: op 분기가 있고 `returns` 가 effect 가 아니면 `side_effect:` 를 명시하라.
     2026-08-05(감사 ③): op 축 도입 후, **모든 op 가 `ops.side_effect` 에서 자기 몫을

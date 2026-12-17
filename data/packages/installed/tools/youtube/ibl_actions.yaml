@@ -7,7 +7,7 @@ nodes:
         # 않았으므로 어떤 가지와도 함께 돌지 않는다 — 쓰기 선언을 붙일 때는 재생기와 출력 파일을 함께 적어야 한다.
         read_resources: {youtube: []}
         description: YouTube 탐색·조회·요약·재생·큐·다운로드를 한 대상의 op로 제공. search(기본), info/transcript/languages/channel/summarize, play/add/skip/seek/queue/stop/download/relay.
-          내 파일 음악은 self:music.
+          내 파일 음악은 음악보관함.
         target_description: 'op 생략 시 search(재생하지 않음). search: query 또는 queries(배열·쉼표/개행 문자열), limit 기본5·최대75; 검색어별 sections와
           video_id 중복 제거 items를 반환. 정상 0건과 공급자 실패를 구별한다. info/transcript/languages/summarize 는 url 또는 video_id
           필수.
@@ -220,7 +220,7 @@ tool_json:
   tools:
   - name: youtube_op
     description: YouTube 탐색·조회·요약·재생·큐·다운로드를 한 대상의 op로 제공. search(기본), info/transcript/languages/channel/summarize, play/add/skip/seek/queue/stop/download/relay.
-      내 파일 음악은 self:music.
+      내 파일 음악은 음악보관함.
     input_schema:
       type: object
       properties:

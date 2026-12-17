@@ -7,7 +7,6 @@
     "business",
     "cctv",
     "cloudflare",
-    "contest",
     "context7",
     "culture",
     "data-ops",
@@ -39,11 +38,15 @@
     "폰파일공유": "phone_file_share.py"
   },
   "local_scripts": {
-    "디스크관리": "disk_manage.py"
+    "디스크관리": "disk_manage.py",
+    "음악보관함": "music_library.py",
+    "공모전검색": "contest_search.py"
   },
   "local_idioms": {
     "디스크용량분석": "disk_usage.ibl",
-    "폴더주석관리": "folder_notes.ibl"
+    "폴더주석관리": "folder_notes.ibl",
+    "내음악찾기": "music_library.ibl",
+    "캐글대회찾기": "contest_search.ibl"
   },
   "runnable_actions": [
     "engines:image_gemini",
@@ -90,7 +93,6 @@
     "self:memory",
     "self:mkdir",
     "self:move",
-    "self:music",
     "self:notify_user",
     "self:output",
     "self:package",
@@ -115,7 +117,6 @@
     "sense:classic",
     "sense:commercial",
     "sense:company",
-    "sense:contest",
     "sense:crawl",
     "sense:crypto",
     "sense:devdocs",

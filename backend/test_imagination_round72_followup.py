@@ -186,7 +186,8 @@ def test_health_summary_counts_full_population(tmp_path, monkeypatch):
 
 
 def test_music_library_reports_population(monkeypatch):
-    h = module('music-player', 'handler')
+    from common.pkg_utils import load_sibling
+    h = load_sibling(str(ROOT / 'data/scripts/registry.yaml'), 'music_library')
     from types import SimpleNamespace
     core = SimpleNamespace(query_tracks=lambda limit, **c: [{'path': str(i)} for i in range(limit)],
                            count_tracks=lambda **c: 450, load_sources=lambda: [1])

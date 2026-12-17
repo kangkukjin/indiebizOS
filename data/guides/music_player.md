@@ -1,4 +1,6 @@
-# 내 음악 라이브러리 — [self:music]
+# 내 음악 라이브러리 — 음악보관함
+
+`[fn:내음악찾기]{검색어:"재즈"}`로 목록을 조회한다. 세부 작업은 `[self:script]{id:"음악보관함",args:{op:"library"}}`의 `args`에 지정한다.
 
 소스 폴더를 등록하면 안의 음악 파일(mp3/m4a/aac/flac/ogg/opus/wav 등)을 스캔해
 라이브러리로 정리한다. 태그(제목·아티스트·앨범·앨범아트)는 자동 추출(mutagen),
@@ -50,25 +52,25 @@
 
 ## ★개념 구분 — [limbs:youtube] 과 다르다
 
-- `[self:music]` = **내 파일** 음악 라이브러리 (이 가이드). "내 음악", "음악 폴더", "플레이리스트".
+- `음악보관함` = **내 파일** 음악 라이브러리 (이 가이드). "내 음악", "음악 폴더", "플레이리스트".
 - `[limbs:youtube]` = **유튜브뮤직** 스트림 재생/다운로드 (youtube 패키지). "유튜브에서 틀어줘".
 - `[limbs:radio]` = 인터넷 라디오.
 
 ## op 사용법
 
 ```
-[self:music]{op: "add_source", path: "~/Music"}     # 폴더 등록 — 즉시 백그라운드 스캔
-[self:music]{op: "sources"}                          # 폴더 목록 + 통계 + 스캔 상태 (진행 확인도 이걸로)
-[self:music]{op: "scan"}                             # 전체 재스캔 (백그라운드·증분)
-[self:music]{q: "아이유"}                            # op 생략=library. 제목·아티스트·앨범·파일명 부분검색
-[self:music]{op: "folders"}                          # 최상위(등록한 소스 폴더)
-[self:music]{op: "folders", folder: "/…/MUSIC"}      # 그 폴더의 한 단계 아래 (파인더식 탐색)
-[self:music]{op: "library", folder: "/…/재즈"}       # 폴더 단위 곡 목록 (하위 포함)
-[self:music]{op: "track", path: "/…/곡.mp3"}         # 곡 상세 (태그 + 담을 플레이리스트 후보)
-[self:music]{op: "playlist_create", name: "드라이브"}
-[self:music]{op: "playlist_add", name: "드라이브", path: "/…/곡.mp3"}
-[self:music]{op: "playlist", name: "드라이브"}       # 담긴 곡 순서대로
-[self:music]{op: "stop"}                             # 재생 중지 (표면의 <audio> 를 멈춘다)
+[self:script]{id:"음악보관함",args:{op: "add_source", path: "~/Music"}}     # 폴더 등록 — 즉시 백그라운드 스캔
+[self:script]{id:"음악보관함",args:{op: "sources"}}                          # 폴더 목록 + 통계 + 스캔 상태 (진행 확인도 이걸로)
+[self:script]{id:"음악보관함",args:{op: "scan"}}                             # 전체 재스캔 (백그라운드·증분)
+[self:script]{id:"음악보관함",args:{q: "아이유"}}                            # op 생략=library. 제목·아티스트·앨범·파일명 부분검색
+[self:script]{id:"음악보관함",args:{op: "folders"}}                          # 최상위(등록한 소스 폴더)
+[self:script]{id:"음악보관함",args:{op: "folders", folder: "/…/MUSIC"}}      # 그 폴더의 한 단계 아래 (파인더식 탐색)
+[self:script]{id:"음악보관함",args:{op: "library", folder: "/…/재즈"}}       # 폴더 단위 곡 목록 (하위 포함)
+[self:script]{id:"음악보관함",args:{op: "track", path: "/…/곡.mp3"}}         # 곡 상세 (태그 + 담을 플레이리스트 후보)
+[self:script]{id:"음악보관함",args:{op: "playlist_create", name: "드라이브"}}
+[self:script]{id:"음악보관함",args:{op: "playlist_add", name: "드라이브", path: "/…/곡.mp3"}}
+[self:script]{id:"음악보관함",args:{op: "playlist", name: "드라이브"}}       # 담긴 곡 순서대로
+[self:script]{id:"음악보관함",args:{op: "stop"}}                             # 재생 중지 (표면의 <audio> 를 멈춘다)
 ```
 
 결과 items 구조 필드: title/artist/album/albumartist/genre/year/track_no/duration/duration_str/

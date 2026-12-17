@@ -303,14 +303,15 @@ def test_performance_rows_carry_title_key_and_place(monkeypatch):
 # ── F79-2 공모전 ──────────────────────────────────────────────────────────
 
 def test_contest_korean_or_empty_query_points_to_web_search(monkeypatch):
-    mod = module("contest")
+    from common.pkg_utils import load_sibling
+    mod = load_sibling(str(ROOT / 'data/scripts/registry.yaml'), 'contest_search')
     monkeypatch.setattr(mod, "check_api_key", lambda k: (True, None))
     monkeypatch.setattr(mod, "api_call", lambda *a, **k: [])
     out = mod.search_kaggle("어린이 그림 공모전")
     assert out["count"] == 0 and mod.DOMESTIC_HINT in out["hint"] and out["empty_notes"]
     monkeypatch.setattr(mod, "api_call", lambda *a, **k: [{"title": "LLM Challenge"}])
     assert "hint" not in mod.search_kaggle("LLM")
-    decl = yaml.safe_load((TOOLS / "contest/ibl_actions.yaml").read_text())["actions"]["contest"]
+    decl = yaml.safe_load((ROOT / "data/scripts/registry.yaml").read_text())["공모전검색"]
     assert mod.DOMESTIC_HINT in decl["description"]                     # 선언과 응답 안내가 한 문장
 
 

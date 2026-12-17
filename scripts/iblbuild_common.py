@@ -87,7 +87,6 @@ PHONE_VERIFIED_PACKAGES = {
     "pc-manager",         # self:forage와 디스크관리 스크립트의 storage_db. (limbs:explorer 는 2026-08-15 open_window{app:files} 로 흡수)
     "photo-manager",      # self:photo 라이브 질의 — backend/file_index 가 몸 분기(맥 Spotlight↔폰 MediaStore via PhoneActions.queryMedia). 핸들러 얇은 preset, photo_db/scanner 는 guard import(폰선 질의 경로 미사용). A36 종단 검증.
 
-    "contest",          # AI 경진대회 검색(sense:contest, Kaggle API HTTP + stdlib). KAGGLE_API_TOKEN 폰 프로비저닝 전제.
     "study",            # 연구 검색(HTTP + stdlib; study:paper 만 arxiv 3p — A36서 안 되면 그 액션 pc_only)
     # 기존 폰 지원 구현의 소유권 분리(2026-09-13). 동작·의존·어휘 이름은 유지한다.
     "entity-lookup", "world-statistics", "books", "freelance-services",

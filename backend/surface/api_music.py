@@ -1,22 +1,20 @@
 """api_music.py — 로컬 음악 스트리밍 + 앨범아트 서빙 (music-player 패키지의 서빙 면).
 
-[self:music] 통화의 stream/image 필드가 여기를 문다:
+음악보관함 통화의 stream/image 필드가 여기를 문다:
   GET /music/stream?path=…          — HTTP Range 스트리밍 (<audio> seek 지원, api_nas get_file 선례)
   GET /music/cover?path=…&size=300  — 내장 앨범아트(mutagen) → 캐시, 폴더 아트 폴백, 없으면 SVG
 
 보안: 등록된 소스 폴더(data/music/sources.json) 아래의 실존 파일만 서빙 —
 music_core.path_allowed 화이트리스트 (api_photo 의 무제한 서빙보다 좁게).
 인증: 로컬 신뢰(remote_access_guard 가 외부 요청을 세션으로 거름) — photo 와 동일.
-로직 공유: music_core 를 sys.modules 공유 키로 로드(bulletin_core 선례 — 핸들러와 같은 인스턴스).
+로직 공유: music_core 를 sys.modules 공유 키로 로드(bulletin_core 선례 — 스크립트와 같은 인스턴스).
 """
 
 from runtime_utils import get_installed_packages_root
 import asyncio
 import hashlib
-import importlib.util
 import os
 import re
-import sys
 import uuid
 from pathlib import Path
 
@@ -46,23 +44,14 @@ _PLACEHOLDER_SVG = (
 
 
 def _core():
-    """music_core 로드 — 핸들러와 sys.modules 공유 키로 같은 인스턴스(락·경로 검증 공유)."""
+    from common.pkg_utils import load_singleton
     global _CORE
-    if _CORE is not None:
-        return _CORE
-    key = "indiebiz_music_core"
-    if key in sys.modules:
-        _CORE = sys.modules[key]
-        return _CORE
-    p = _PKG_DIR / "music_core.py"
-    if not p.exists():
-        raise HTTPException(status_code=503, detail="music-player 패키지가 없습니다")
-    spec = importlib.util.spec_from_file_location(key, str(p))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    sys.modules[key] = mod
-    _CORE = mod
-    return mod
+    if _CORE is None:
+        path = _PKG_DIR / "music_core.py"
+        if not path.exists():
+            raise HTTPException(status_code=503, detail="music-player 패키지가 없습니다")
+        _CORE = load_singleton(str(path), "music_core", module_key="indiebiz_music_core")
+    return _CORE
 
 
 def _resolve(path: str) -> str:

@@ -20,17 +20,8 @@ _COOKIE_MAX_AGE = 365 * 24 * 3600
 
 
 def _core():
-    """portal_core 공유 인스턴스 (handler 와 같은 sys.modules 키 — 프로세스당 1개)."""
-    import sys
-    import importlib.util
-    name = "indiebiz_portal_core"
-    mod = sys.modules.get(name)
-    if mod is None:
-        spec = importlib.util.spec_from_file_location(name, str(_PKG / "portal_core.py"))
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules[name] = mod
-        spec.loader.exec_module(mod)
-    return mod
+    from common.pkg_utils import load_singleton
+    return load_singleton(str(_PKG / "portal_core.py"), "portal_core", module_key="indiebiz_portal_core")
 
 
 _HTML = None

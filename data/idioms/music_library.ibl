@@ -1,0 +1,4 @@
+#!ibl edition=2
+[def:내음악찾기]($검색어="",$한도=300) {
+  return [self:script]{id:"음악보관함",args:{op:"library",query:$검색어,limit:$한도}}
+}

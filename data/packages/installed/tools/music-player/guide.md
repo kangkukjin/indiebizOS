@@ -1,4 +1,6 @@
-# music-player — 내 음악 라이브러리 ([self:music])
+# music-player — 내 음악 라이브러리 (음악보관함)
+
+`[fn:내음악찾기]{검색어:"재즈"}`로 목록을 조회한다. 세부 작업은 `[self:script]{id:"음악보관함",args:{op:"library"}}`의 `args`에 지정한다.
 
 소스 폴더를 등록하면 안의 음악 파일(mp3/m4a/aac/flac/ogg/opus/wav/aiff/wma)을 스캔해
 라이브러리로 정리한다. 태그(제목·아티스트·앨범·앨범아트)는 mutagen, 태그가 없으면
@@ -16,7 +18,7 @@ tabs)을 그대로 다시 쓴다". 한 벌 선언으로 깊이 제한 없이 파
 
 ## 개념 구분 (명명 헌법)
 
-- `[self:music]` = **내 파일** 라이브러리 (이 패키지). self 노드 = 내 소유 데이터 (self:photo 선례).
+- `음악보관함` = **내 파일** 라이브러리 (이 패키지). self 노드 = 내 소유 데이터 (self:photo 선례).
 - `[limbs:youtube]` = 유튜브뮤직 스트림 재생 (youtube 패키지). limbs:radio/limbs:radio 공존 선례처럼
   같은 낱말이 노드 축으로 구분된다.
 

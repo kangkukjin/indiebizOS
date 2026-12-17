@@ -1,4 +1,6 @@
-# 개인 포털 (커뮤니티 홈) 가이드 — [others:portal]
+# 개인 포털 (커뮤니티 홈) 가이드 — 포털관리
+
+`[fn:포털목록]`로 목록을 조회한다. 세부 작업은 `[self:script]{id:"포털관리",args:{op:"portals"}}`의 `args`에 지정한다.
 
 "커뮤니티당 노드 하나" 전략의 홈. 공개 홈(`/h/<5자 코드>/`)으로 이웃을 모으고, 레벨에 따라
 콘텐츠(가족신문·공개파일)와 계기(🎨 아이콘, 🎵 유튜브뮤직, 날씨 등)를 **설치 없이 브라우저로**
@@ -18,7 +20,7 @@
 - **레벨**: 0 손님 / 1 이웃 / 2 가족 (포털별).
 - **다이얼**: 계기·콘텐츠마다 `{켬/끔, min_level}`(누가 보는가=계기별 진열 사다리).
 - **일일 사용 한도는 포털 단위 설정**: 손님/회원/전체 계기 사용 캡(`guest_daily`·`member_daily`·`global_daily`)은
-  코드가 아니라 `[others:portal]{op:"config", portal, guest_daily, member_daily, global_daily}` 또는 앱 **설정 탭**에서
+  코드가 아니라 `[self:script]{id:"포털관리",args:{op:"config", portal:"친구들", guest_daily:3, member_daily:50, global_daily:300}}` 또는 앱 **설정 탭**에서
   포털마다 정한다(그 포털 전 계기 공통). min_level 이 접근을 막으므로 캡을 공통으로 둬도 안전. 기본 손님 3/회원 50/전체 300.
   콘텐츠 타일(아웃링크)은 사용 게이트를 안 지나 캡 미적용. (계기의 카운트 캡은 포털 config 가 단일 소스 — display op 로 계기별 guest_daily 를 넣어도 계기엔 포털 값이 우선한다. 계기별로 다르게 두는 건 min_level/켬끔뿐.)
 - 공개 면은 `page:<슬러그>`로 진열한다. 타일은 `/p/<슬러그>/`로 연결된다. 타일의 레벨은 포털에 보이는 범위에만 적용한다. 주소 자체를 닫으려면 주인이 **공개 면** 앱에서 닫는다.
@@ -49,19 +51,19 @@
 ## 예시
 
 ```
-[others:portal]{op: "create", title: "친구들"}               → 친구용 주소 신설
-[others:portal]{op: "display", portal: "친구들", key: "weather", level_down: true} → 그 포털에 날씨 진열
-[others:portal]{op: "join", name: "아내"}                    → 링크 전용 회원 + 개인 링크
-[others:portal]{op: "promote", member_id: "m1a2b3"}          → 레벨 +1
-[others:portal]{op: "display", key: "icon", level_down: true} → 아이콘 한 칸 열기 (꺼짐이면 가족만으로 켬)
-[others:portal]{op: "display", key: "icon", level_up: true}   → 아이콘 한 칸 잠그기 (레벨 2에서 또 올리면 꺼짐)
-[others:portal]{op: "display", key: "weather", min_level: 0, guest_daily: 3}  → 손님 개방
-[others:portal]{op: "audit"}                                 → 사용 기록
+[self:script]{id:"포털관리",args:{op: "create", title: "친구들"}}               → 친구용 주소 신설
+[self:script]{id:"포털관리",args:{op: "display", portal: "친구들", key: "weather", level_down: true}} → 그 포털에 날씨 진열
+[self:script]{id:"포털관리",args:{op: "join", name: "아내"}}                    → 링크 전용 회원 + 개인 링크
+[self:script]{id:"포털관리",args:{op: "promote", member_id: "m1a2b3"}}          → 레벨 +1
+[self:script]{id:"포털관리",args:{op: "display", key: "icon", level_down: true}} → 아이콘 한 칸 열기 (꺼짐이면 가족만으로 켬)
+[self:script]{id:"포털관리",args:{op: "display", key: "icon", level_up: true}}   → 아이콘 한 칸 잠그기 (레벨 2에서 또 올리면 꺼짐)
+[self:script]{id:"포털관리",args:{op: "display", key: "weather", min_level: 0, guest_daily: 3}}  → 손님 개방
+[self:script]{id:"포털관리",args:{op: "audit"}}                                 → 사용 기록
 ```
 
 ## 아키텍처 (3층 + 함정)
 
-- 운영자 어휘 = community-portal 패키지 handler.py / 상태·게이트 = **portal_core.py 단일 소스**
+- 운영자 스크립트 = `data/scripts/portal_manage.py` / 상태·게이트 = **portal_core.py 단일 소스**
   (`data/portal_state.json`, flock 직렬화) / 공개 서빙 = `backend/surface/api_portal.py` / Worker `/h/`
   (public-files 와 공유, **무캐시 no-store** — 쿠키 개인화라 캐시 절대 금지).
 - ★portal_core.py 수정 = 백엔드 재시작 필요(api_portal 이 sys.modules 캐시). handler 만이면 /packages/reload.

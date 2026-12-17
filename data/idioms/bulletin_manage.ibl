@@ -1,0 +1,4 @@
+#!ibl edition=2
+[def:게시판목록]() {
+  return [self:script]{id:"게시판관리",args:{op:"status"}}
+}

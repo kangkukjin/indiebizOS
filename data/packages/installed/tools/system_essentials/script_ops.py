@@ -249,6 +249,9 @@ def member_script(params, command, exchange, workspace):
     """기기 위임과 서명 등록 대화창의 격리 실행. 주인의 경로·실행기는 사용하지 않는다."""
     import member_bridge
     import principal
+    answer = load_singleton(__file__, "app_runtime", module_key="indiebiz_app_runtime").member_query(params)
+    if answer is not None:
+        return answer
     if member_bridge.home_served(principal.current().device_id):
         from member_script import execute
         return execute(params, _runtime)
@@ -656,6 +659,12 @@ def op_run(tool_input):
     args, _aerr, _args_src = _stdin_args(tool_input, expand_paths=not v2)
     if _aerr:
         return {"success": False, "error": _aerr}
+    # 스캔 스레드와 공개 서버 잠금은 같은 프로세스에 남긴다.
+    apps = load_singleton(__file__, "app_runtime", module_key="indiebiz_app_runtime")
+    if sid in apps._REVIEWED:
+        if tool_input.get("background"):
+            return {"success": False, "error": "앱 스크립트는 동기 호출하세요. 음악 스캔은 자체적으로 계속됩니다."}
+        return apps.invoke(sid, entry, {} if args is None else args, v2=v2)
     if wire_v2 and (v2 or plain_contract):
         try:
             args = _runtime.v2_input(entry, args or {}, tool_input.get("_ibl_context"))

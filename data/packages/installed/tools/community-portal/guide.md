@@ -1,5 +1,7 @@
 # 개인 포털 (community-portal) 가이드
 
+`[fn:포털목록]`로 목록을 조회한다. 세부 작업은 `[self:script]{id:"포털관리",args:{op:"portals"}}`의 `args`에 지정한다.
+
 "커뮤니티당 노드 하나" 전략의 홈. 가입을 받는 공개 홈(`/h/<5자 코드>/`)으로 이웃을 모으고,
 이웃의 **레벨(0~4)**에 따라 콘텐츠(가족신문 `/n/`·공개파일 `/s/`)와 **계기**(🎨 아이콘, 🎵 유튜브뮤직 등)를
 indiebizOS 설치 없이 브라우저로 빌려 쓰게 한다.
@@ -21,11 +23,11 @@ indiebizOS 설치 없이 브라우저로 빌려 쓰게 한다.
 
 | 층 | 파일 | 역할 |
 |---|---|---|
-| 운영자 어휘 | `handler.py` `[others:portal]` | 이웃 승급·개인 링크 발급/회수·진열 다이얼·감사로그 |
+| 운영자 스크립트 | `data/scripts/portal_manage.py` `포털관리` | 이웃 승급·개인 링크 발급/회수·진열 다이얼·감사로그 |
 | 공개 서빙 | `backend/api_portal.py` | 홈 렌더·가입·개인 링크 쿠키·**회원 실행 게이트** |
 | 공개 게이트 | public-files Worker `/h/` | 무캐시 프록시(개인화 HTML — 캐시 절대 금지), Cookie 왕복 |
 
-상태(`data/portal_state.json`)·게이트 로직은 `portal_core.py` 단일 소스 — 운영자 어휘와
+상태(`data/portal_state.json`)·게이트 로직은 `portal_core.py` 단일 소스 — 운영자 스크립트와
 공개 서빙이 공유(flock 직렬화). ★portal_core 수정 시 백엔드 재시작 필요(api_portal 이 캐시).
 
 ## 핵심 규칙

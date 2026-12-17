@@ -1,6 +1,6 @@
 """portal_core.py — 개인 포털(커뮤니티 홈) 상태·게이트 단일 소스.
 
-handler.py(IBL 운영자 어휘)와 backend/api_portal.py(공개 서빙·회원 실행 게이트)가
+data/scripts/portal_manage.py(포털관리)와 backend/api_portal.py(공개 서빙·회원 실행 게이트)가
 같은 상태 파일을 만지므로, 상태 읽기-수정-쓰기를 여기 한 곳에 모으고 flock 으로
 직렬화한다(모듈 인스턴스가 둘이어도 파일락이 지켜줌 — showcase '동시 쓰기 금지' 교훈).
 
@@ -499,6 +499,10 @@ def _action_heads(obj) -> set:
 # (진열 축 FORBIDDEN_NODES 와 다르다: limbs 는 진열에서 빠지지만 수동 승인 예외(ytmusic)의 문장은 관문을 지난다.)
 GATE_CLOSED_NODES = {"self", "others"}
 
+# 기존 공모전 진열 다이얼은 이 고정 조회 하나만 연다. 앱의 다른 문장에는 상속되지 않는다.
+_CONTEST_QUERY = '[self:script]{id:"공모전검색",args:{query: $q, sort: $sort}}'
+_CONTEST_GRANT = {"read": [("contest", "*")]}
+
 
 def _app_project_path() -> str:
     """회원 실행 게이트가 문장을 돌리는 프로젝트 폴더(앱모드) — 파일 자원의 정체가 이 기준으로 잡힌다."""
@@ -593,7 +597,9 @@ def listable_universe(state: dict) -> list:
         nodes = {n for n, _ in heads | reached}
         if iid in FORBIDDEN_INSTRUMENTS:
             continue  # 몸-대상 조회(집 PC 상태 등) — 다이얼 자체가 없음
-        if iid in MANUAL_LISTABLE:
+        if iid == "contest" and collect_templates(pinst) == [_CONTEST_QUERY]:
+            default = dict(_SENSE_DEFAULT)
+        elif iid in MANUAL_LISTABLE:
             default = dict(MANUAL_LISTABLE[iid])
         elif nodes & FORBIDDEN_NODES:
             continue  # 사적/몸/발신 계기 — 다이얼 자체가 없음
@@ -720,6 +726,8 @@ def template_allowed(code: str, inputs, declared, templates: list, grant: dict =
     `[fn:이름]` 뒤의 낱말도 여기서 걸린다. grant = 주인이 이 문장에 열어 준 자원({read, write} — 없으면 닫힌
     노드에 닿는 문장은 전부 거절). 설계: docs/PUBLIC_PAGE_GENERAL_PATH_DESIGN_2026_12_17.md §3.3."""
     import surface_reach
+    if templates == [_CONTEST_QUERY] and code == _CONTEST_QUERY:
+        grant = _CONTEST_GRANT
     return surface_reach.request_allowed(code, inputs, declared, templates, closed_nodes=GATE_CLOSED_NODES,
                                          grant=grant, project_path=_app_project_path())
 

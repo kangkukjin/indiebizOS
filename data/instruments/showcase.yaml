@@ -1,0 +1,153 @@
+edition: 2
+instrument: showcase
+icon: 🌐
+name: 공개파일
+order: 16
+phone_render: false
+modes:
+- name: 폴더
+  auto_run: true
+  note: 여기 폴더는 '바스켓' 탭에서 주소에 담아야 공개됩니다. 담는 즉시 라이브로 보이고, 파일을 옮기거나 지우면 자동 반영돼요(동기화 불필요).
+  action: '[self:script]{id:"공개파일관리",args:{op: "status"}}'
+  view:
+  - type: kv
+    title: 안내
+    rows:
+    - k: 🔒 공개 방식
+      v: bare 주소(…/)는 잠겨 있습니다. 공유는 '바스켓' 탭에서 주소(…/s/코드)를 만들어 그 주소로만.
+    - k: ⚡ 라이브
+      v: 인덱싱이 없습니다. 폴더를 주소에 담으면 파일시스템 그대로 실시간 공개 — 옮기고 지우면 즉시 반영.
+  - type: card_list
+    from: items
+    empty_from: message
+    card:
+      title: '{title}'
+      lines:
+      - '{meta}'
+    item_click:
+      action: '[self:script]{id:"공개파일관리",args:{op: "detail", path: $item.path}}'
+      view:
+      - type: form
+        title: 폴더 설정
+        fields:
+        - key: title
+          label: 표시명
+          type: text
+          value: '{folder.title}'
+        action: '[self:script]{id:"공개파일관리",args:{op: "config", path: $item.folder.path, title: $title}}'
+        button: 저장
+        actions:
+        - label: 폴더 제거 (모든 주소에서)
+          action: '[self:script]{id:"공개파일관리",args:{op: "remove", path: $item.folder.path}}'
+          style: danger
+          confirm: 이 폴더를 목록·모든 주소에서 뺄까요? (원본 파일은 안 지웁니다)
+          back: true
+- name: 폴더 추가
+  auto_run: true
+  note: 찾아보기로 폴더를 고르세요. 추가 후 '바스켓' 탭에서 주소에 담아 공개합니다.
+  action: '[self:script]{id:"공개파일관리",args:{op: "status"}}'
+  view:
+  - type: form
+    title: 공개할 폴더
+    fields:
+    - key: path
+      label: 공개할 폴더
+      type: folder
+      placeholder: 찾아보기로 폴더를 선택하세요
+    - key: title
+      label: 표시명 (선택)
+      type: text
+    - key: mode
+      label: 종류
+      type: select
+      value: media
+      options:
+      - value: media
+        label: 사진·동영상·음악
+      - value: files
+        label: 파일 전체
+    action: '[self:script]{id:"공개파일관리",args:{op: "add", path: $path, title: $title, mode: $mode}}'
+    button: 공개 추가
+- name: 바스켓
+  auto_run: true
+  note: 각 바스켓 = 하나의 공개 주소(…/s/코드). 주소마다 다른 폴더만 담아 공개합니다. bare 주소는 잠겨 있어 코드를 알아야 봅니다.
+  action: '[self:script]{id:"공개파일관리",args:{op: "basket_list"}}'
+  view:
+  - type: kv
+    title: 바스켓이란
+    rows:
+    - k: 💡 안내
+      v: 바스켓 하나가 공개 주소 하나입니다. 폴더를 담으면 그 주소에서만 보여요. 널리 공유하면 공개 갤러리, 아는 사람만 주면 비밀 갤러리 — 구조는 같아 주소 코드를 지워도 아무것도 안 새어 나갑니다.
+  - type: card_list
+    from: items
+    empty_from: message
+    card:
+      title: '{title}'
+      lines:
+      - '{meta}'
+      link:
+        href: '{url}'
+        label: 이 주소 열기 →
+    item_click:
+      action: '[self:script]{id:"공개파일관리",args:{op: "basket_detail", basket_id: $item.id}}'
+      view:
+      - type: kv
+        title: 이 주소
+        rows:
+        - k: 🔗 주소
+          v: '{basket.url}'
+        - k: 안내
+          v: '{note}'
+      - type: form
+        title: 바스켓 이름
+        fields:
+        - key: title
+          label: 이름
+          type: text
+          value: '{basket.title}'
+        action: '[self:script]{id:"공개파일관리",args:{op: "basket_save", basket_id: $item.basket.id, title: $title}}'
+        button: 이름 저장
+        actions:
+        - label: 이 주소 삭제
+          action: '[self:script]{id:"공개파일관리",args:{op: "basket_delete", basket_id: $item.basket.id}}'
+          style: danger
+          confirm: 이 바스켓과 주소를 삭제할까요? (폴더 자체는 안 지워집니다)
+          back: true
+      - type: list_action
+        from: folders
+        title: '{title}'
+        sub: '{meta}'
+        button:
+          label: '{member_action}'
+          action: '[self:script]{id:"공개파일관리",args:{op: "basket_toggle", basket_id: $item.basket_id, folder_id: $item.id}}'
+          refresh: true
+  - type: form
+    title: 새 주소(바스켓) 만들기
+    fields:
+    - key: title
+      label: 이름
+      type: text
+      placeholder: 예) 가족에게, 고객 A, 전체 공개
+    - key: all_folders
+      label: 전체 폴더 자동 포함 (전체 공개 갤러리)
+      type: toggle
+    action: '[self:script]{id:"공개파일관리",args:{op: "basket_save", title: $title, all_folders: $all_folders}}'
+    button: 주소 만들기
+- name: 설정
+  auto_run: true
+  note: 원본 서빙 방식 설정. 개인 사진이면 위치·EXIF 제거를 켜두세요.
+  action: '[self:script]{id:"공개파일관리",args:{op: "status"}}'
+  view:
+  - type: form
+    title: 공개 설정
+    fields:
+    - key: strip_exif
+      label: 위치·EXIF 제거 (사진 원본에서)
+      type: toggle
+      value: '{settings.strip_exif}'
+    - key: transcode_video
+      label: 동영상 H.264 변환 (브라우저 재생용)
+      type: toggle
+      value: '{settings.transcode_video}'
+    action: '[self:script]{id:"공개파일관리",args:{op: "config", strip_exif: $strip_exif, transcode_video: $transcode_video}}'
+    button: 저장

@@ -1,0 +1,4 @@
+#!ibl edition=2
+[def:포털목록]() {
+  return [self:script]{id:"포털관리",args:{op:"portals"}}
+}

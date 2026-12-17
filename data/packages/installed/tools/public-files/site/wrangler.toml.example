@@ -18,7 +18,7 @@ compatibility_date = "2026-01-01"
 directory = "."
 binding = "ASSETS"
 
-# R2 버킷 바인딩 — [others:showcase]{op:sync} 가 여기에 manifest·thumbs·media 를 올린다.
+# R2 버킷 바인딩 — 공개파일 Worker가 정적 화면과 캐시를 이곳에서 읽는다.
 [[r2_buckets]]
 binding = "BUCKET"
 bucket_name = "public-files"          # 실제 버킷명으로

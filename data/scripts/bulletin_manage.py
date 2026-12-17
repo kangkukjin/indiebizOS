@@ -1,44 +1,32 @@
-"""bulletin/handler.py — 자유게시판 (라이브 서빙, 인덱싱 없음).
+"""bulletin_manage.py — 자유게시판 (라이브 서빙, 인덱싱 없음).
 
 게시판 메타는 상태 파일(data/bulletin/state.json), 글은 게시판별 posts.json 에 즉석 append.
 공개 방문자는 로그인 없이 /b/<slug>/ 에서 글을 쓰고, 맥이 요청 시 서빙(backend/api_bulletin.py).
-이 핸들러는 운영자 어휘 — 게시판 CRUD + 글 삭제(모더레이션). 상태·글 로직은 bulletin_core.
+이 핸들러는 운영자 스크립트 — 게시판 CRUD + 글 삭제(모더레이션). 상태·글 로직은 bulletin_core.
 
 이음매(헌법 1조): 공개 Worker(substrate)는 slug 게이트 + 프록시만. 맥(superstructure)이
 게시판을 검증하고 글을 저장·서빙. 포털 붙임은 portal_core.listable_universe 가 board:<slug>
-콘텐츠 타일을 유도 — [others:portal]{op:display} 다이얼이 그대로 작동한다.
+콘텐츠 타일을 유도 — 포털관리{op:display} 다이얼이 그대로 작동한다.
 """
 
-import sys
 import json
-import importlib.util
+import os
+import sys
 from pathlib import Path
 
-_ROOT = Path(__file__).resolve().parents[5]
-_BACKEND = str(_ROOT / "backend")
-if _BACKEND not in sys.path:
-    sys.path.insert(0, _BACKEND)
+if __name__ == "__main__":
+    root = Path(os.environ.get("INDIEBIZ_CODE_ROOT") or Path(__file__).resolve().parents[2])
+    sys.path.insert(0, str(root / "backend"))
+import boot_paths  # noqa: E402,F401
+from runtime_utils import get_base_path, get_installed_packages_root
 from common.currency import items  # IBL 단일 통화 생성자
-
-_CORE = None
 
 
 def _core():
-    """bulletin_core 를 sys.modules 공유 키로 로드 — api_bulletin 과 같은 인스턴스(flock·IP캐시 공유)."""
-    global _CORE
-    if _CORE is not None:
-        return _CORE
-    key = "indiebiz_bulletin_core"
-    if key in sys.modules:
-        _CORE = sys.modules[key]
-        return _CORE
-    p = Path(__file__).resolve().parent / "bulletin_core.py"
-    spec = importlib.util.spec_from_file_location(key, str(p))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    sys.modules[key] = mod
-    _CORE = mod
-    return mod
+    """공개 API와 스캔·상태 잠금을 공유한다."""
+    from common.pkg_utils import load_singleton
+    anchor = get_installed_packages_root() / "tools/bulletin/bulletin_core.py"
+    return load_singleton(str(anchor), "bulletin_core", module_key="indiebiz_bulletin_core")
 
 
 def _as_bool(v) -> bool:
@@ -144,7 +132,7 @@ def _detail(params: dict) -> str:
 def _portals(params: dict) -> str:
     """이 게시판을 붙일 수 있는 포털 목록 + 현재 붙임 상태(읽기).
 
-    실제 붙임/떼기는 정식 [others:portal]{op:display} 로 한다(여기선 목록·상태만 읽음 —
+    실제 붙임/떼기는 정식 포털관리{op:display} 로 한다(여기선 목록·상태만 읽음 —
     portal_core.listable_universe 가 read 하는 것과 같은 저결합 파일 읽기). 각 행에 붙임
     상태와 다음 동작(enabled_next/min_level_next/action)을 미리 도장 찍어, 앱 버튼 하나가
     현재 상태에 따라 붙이기↔떼기로 뒤집히게 한다."""
@@ -156,7 +144,7 @@ def _portals(params: dict) -> str:
         return _err("게시판을 찾을 수 없습니다.")
     key = f"board:{b['slug']}"
     try:
-        pst = json.loads((_ROOT / "data" / "portal_state.json").read_text(encoding="utf-8"))
+        pst = json.loads((get_base_path() / "data" / "portal_state.json").read_text(encoding="utf-8"))
         portals = pst.get("portals", [])
     except Exception:
         portals = []
@@ -191,30 +179,27 @@ def _post_delete(params: dict) -> str:
     return _err("글을 찾을 수 없습니다.")
 
 
-_OP_DISPATCHERS = {
-    "bulletin_op": {
-        "status": _status,
-        "create": _create,
-        "config": _config,
-        "delete": _delete,
-        "detail": _detail,
-        "post_delete": _post_delete,
-        "portals": _portals,
-    },
+_OPERATIONS = {
+    "status": _status,
+    "create": _create,
+    "config": _config,
+    "delete": _delete,
+    "detail": _detail,
+    "post_delete": _post_delete,
+    "portals": _portals,
 }
-_OP_DEFAULTS = {"bulletin_op": "status"}
 
 
-def execute(tool_input: dict, context) -> str:
-    """게시판 도구 실행 (ToolContext 시그니처)."""
-    tool_name = context.tool_name
+def run(args, *, project_path=None):
+    op = args.get("op") or "status"
     try:
-        if tool_name in _OP_DISPATCHERS:
-            op = tool_input.get("op") or _OP_DEFAULTS.get(tool_name)
-            fn = _OP_DISPATCHERS[tool_name].get(op)
-            if not fn:
-                return json.dumps({"success": False, "error": f"알 수 없는 op: {op}"}, ensure_ascii=False)
-            return fn(tool_input)
-        return json.dumps({"success": False, "error": f"Unknown tool: {tool_name}"}, ensure_ascii=False)
-    except Exception as e:
-        return json.dumps({"success": False, "error": f"오류: {e}"}, ensure_ascii=False)
+        value = json.loads(_OPERATIONS[op](args))
+        if value.get("success") is False:
+            value.setdefault("error", value.get("message") or "실행 실패")
+        return value
+    except Exception as exc:
+        return {"success": False, "error": str(exc)}
+
+
+if __name__ == "__main__":
+    print(json.dumps(run(json.load(sys.stdin)), ensure_ascii=False))

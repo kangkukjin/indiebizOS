@@ -7,7 +7,7 @@
   "tools": [
     {
       "name": "youtube_op",
-      "description": "YouTube 탐색·조회·요약·재생·큐·다운로드를 한 대상의 op로 제공. search(기본), info/transcript/languages/channel/summarize, play/add/skip/seek/queue/stop/download/relay. 내 파일 음악은 self:music.",
+      "description": "YouTube 탐색·조회·요약·재생·큐·다운로드를 한 대상의 op로 제공. search(기본), info/transcript/languages/channel/summarize, play/add/skip/seek/queue/stop/download/relay. 내 파일 음악은 음악보관함.",
       "input_schema": {
         "type": "object",
         "properties": {

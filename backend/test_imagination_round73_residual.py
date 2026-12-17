@@ -132,8 +132,10 @@ def execute(tool_input, context):
 
 def test_music_artist_is_query_alias():
     import yaml
-    music = yaml.safe_load((ROOT / 'data/ibl_nodes.yaml').read_text(encoding='utf-8'))['nodes']['self']['actions']['music']
-    assert 'artist' in music['aliases']['query'] and 'artist' not in (music.get('params') or {})
+    from ibl_callable_contract import checked_values
+    registry = yaml.safe_load((ROOT / 'data/scripts/registry.yaml').read_text(encoding='utf-8'))
+    _, args = checked_values(registry['음악보관함']['callable_contract'], {'artist': 'test'})
+    assert args == {'op': 'library', 'query': 'test'}
 
 
 # ── B73-6 경로 관문 규칙 2 ─────────────────────────────────────────────────

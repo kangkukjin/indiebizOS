@@ -21,7 +21,37 @@ def _newspaper_hub_buttons():
     }
 
 
+def _portal_templates():
+    """동봉한 포털 관리 화면의 고정 호출만 허브로 보낸다. 원문은 입력과 분리한다."""
+    import hashlib
+    import re
+    import yaml
+    from runtime_utils import get_base_path
+
+    path = get_base_path() / "data/instruments/portal.yaml"
+    if not path.is_file():
+        return {}
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != "addaccc0d00edfe32a6bab8ef7b77d3a59b1bb5d7fc23cf3f0122e02e7600511":
+        return {}
+    templates = {}
+
+    def collect(value):
+        if isinstance(value, dict):
+            for child in value.values():
+                collect(child)
+        elif isinstance(value, list):
+            for child in value:
+                collect(child)
+        elif isinstance(value, str) and value.startswith('[self:script]{id:"포털관리",args:'):
+            templates[value] = set(re.findall(r"\$(\w+)", value))
+
+    collect(yaml.safe_load(raw))
+    return templates
+
+
 def install(app, get_scratch, _save_audio_to_phone, *, mac_post_json=None):
+    portal_templates = _portal_templates() if mac_post_json else {}
     hub_buttons = _newspaper_hub_buttons() if mac_post_json else {}
     # Local library streams use the phone filesystem and the same source-path
     # checks/authentication as the desktop router. No hub proxy.
@@ -73,6 +103,31 @@ def install(app, get_scratch, _save_audio_to_phone, *, mac_post_json=None):
         code = body.get("code", "")
         if not code:
             return JSONResponse({"success": False, "error": "code 파라미터가 필요합니다."})
+
+        # 포털 운영은 로컬 WebView의 정본 양식만 허용한다. 요청 경로·코드 조각은 위임하지 않는다.
+        if (body.get("project_id") == "앱모드" and body.get("surface") == "web"
+                and isinstance(code, str) and code in portal_templates):
+            local_only(req)
+            names = portal_templates[code]
+            inputs = body.get("inputs", {})
+            declared = body.get("declared_inputs", [])
+            allowed = {"code", "edition", "project_id", "project_path", "surface", "inputs",
+                       "declared_inputs", "check", "origin"}
+            if (body.get("edition") != 2 or set(body) - allowed
+                    or type(body.get("check", False)) is not bool
+                    or not isinstance(inputs, dict) or set(inputs) - names
+                    or not isinstance(declared, list) or any(not isinstance(k, str) or k not in names for k in declared)):
+                return JSONResponse({"success": False, "error": "포털 앱 입력을 확인하세요."}, status_code=400)
+            from thread_context import ISOLATED_ORIGINS
+            payload = {"code": code, "edition": 2, "project_id": "앱모드", "surface": "web",
+                       "inputs": inputs, "declared_inputs": declared, "check": body.get("check", False)}
+            if isinstance(body.get("origin"), str) and body["origin"] in ISOLATED_ORIGINS:
+                payload["origin"] = body["origin"]
+            response = await mac_post_json("/ibl/execute", payload)
+            if response is None:
+                return JSONResponse({"success": False, "error": "포털을 관리하는 맥에 연결할 수 없습니다."},
+                                    status_code=503)
+            return Response(response.content, status_code=response.status_code, media_type="application/json")
 
         # 앱이 배포한 고정 버튼만 허브에 맡긴다. 입력·함수 정의·프로젝트 경로를 중계하지 않는다.
         if (body.get("project_id") == "앱모드" and body.get("surface") == "web"

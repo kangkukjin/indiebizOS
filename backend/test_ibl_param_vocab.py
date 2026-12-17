@@ -50,7 +50,7 @@ def test_catalog_target_contracts_have_action_owned_declarations():
 
 @pytest.mark.parametrize("action,args", [
     ("limbs:youtube", 'op:"play",query:"OST"'),
-    ("self:music", 'op:"stop"'),
+    ("self:script", 'id:"음악보관함",args:{op:"stop"}'),
     ("sense:stock", 'op:"quote",ticker:"005930"'),
     ("self:notify_user", 'message:"hello"'),
     ("limbs:os_open", 'path:"https://example.com/"'),

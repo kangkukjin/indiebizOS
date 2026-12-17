@@ -10,7 +10,7 @@
     `guest-helper/ibl_actions.yaml` 에는 자백 주석까지 있었다)
 
 부작용 축도 같은 병을 앓았다. `side_effect: true` 는 액션 통째에 걸리므로,
-`[self:music]{op:"library"}` 같은 **읽기 전용 op 가 쓰기 액션 안에 갇혀** 자동 검증
+`[limbs:youtube]{op:"queue"}` 같은 **읽기 전용 op 가 쓰기 액션 안에 갇혀** 자동 검증
 (ibl_health_check §1B read-only 게이트)에서 통째로 생략됐다 — 32개 fixture 가 그랬다.
 
 ## 해결: op 별 **선언적 override**, 액션 선언은 기본값
@@ -58,7 +58,7 @@ ops:
 
 ③이 "어느 op 이 안전한가"를 선언에서 파생 가능하게 만들자, "그 안전한 op 을 실제로
 실행해 봤는가"가 물을 수 있는 질문이 됐다. 액션 단위 `fixture:` 는 액션당 **한 op** 만
-증명한다 — `[self:music]` 의 fixture 가 `sources` 하나를 돌 때 `library`·`track`·
+증명한다 — 이전 음악 어휘의 fixture 가 `sources` 하나를 돌 때 `library`·`track`·
 `folders`·`playlists`·`playlist` 다섯 읽기 op 은 한 번도 실행되지 않았다(실측: 읽기 op
 133개 중 fixture 가 닿는 것은 37개).
 

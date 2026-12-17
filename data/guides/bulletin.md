@@ -1,6 +1,8 @@
 # 게시판 (bulletin) — 로그인 없는 자유게시판
 
-`[others:bulletin]` — 게시판을 만들면 공개 주소(`/b/<5자 코드>`)가 하나씩 생기고, 주소를 아는 사람은 **로그인 없이** 들어가 글·사진을 남긴다. 공개파일(`showcase`)·가족신문(`family_news`)·개인 포털(`portal`)의 네 번째 형제 — 같은 3층 구조(브라우저 → Cloudflare Worker → 터널 → 맥 백엔드)와 인덱싱 없는 라이브 서빙을 공유한다.
+`[fn:게시판목록]`로 목록을 조회한다. 세부 작업은 `[self:script]{id:"게시판관리",args:{op:"status"}}`의 `args`에 지정한다.
+
+`게시판관리` — 게시판을 만들면 공개 주소(`/b/<5자 코드>`)가 하나씩 생기고, 주소를 아는 사람은 **로그인 없이** 들어가 글·사진을 남긴다. 공개파일(`showcase`)·가족신문(`family_news`)·개인 포털(`portal`)의 네 번째 형제 — 같은 3층 구조(브라우저 → Cloudflare Worker → 터널 → 맥 백엔드)와 인덱싱 없는 라이브 서빙을 공유한다.
 
 ## op 분기
 
@@ -14,7 +16,7 @@
 | `post_delete` | `board_id` + `post_id` 글 하나 삭제 |
 | `portals` | `board_id` → 이 게시판을 붙일 수 있는 포털 목록 + 현재 붙임 상태 (읽기) |
 
-예: `[others:bulletin]{op: "create", title: "우리 동네 자유게시판"}`
+예: `[self:script]{id:"게시판관리",args:{op: "create", title: "우리 동네 자유게시판"}}`
 
 ## 저장·서빙 (이음매)
 
@@ -34,8 +36,8 @@
 
 - 붙임의 실체 = `portal_state.json` 의 그 포털 `display["board:<slug>"].enabled == true`.
 - `portal_core.listable_universe()` 가 `board:<slug>` 콘텐츠 타일을 유도 → 포털 앱 **진열 탭**에서 바로 붙임 대상이 됨.
-- 게시판 앱 **포털 연결** 탭에서도 관리 — 실제 붙임/떼기는 정식 `[others:portal]{op: "display", portal, key: "board:<slug>", enabled}` 로 실행.
+- 게시판 앱 **포털 연결** 탭에서도 관리 — 실제 붙임/떼기는 정식 `[self:script]{id:"포털관리",args:{op: "display", portal: "친구들", key: "board:<slug>", enabled: true}}` 로 실행.
 
 ## 커뮤니티 보드와 구별
 
-`[others:board]`(커뮤니티) = Nostr 릴레이 기반 분산 채널. `[others:bulletin]` = 로그인 없는 **로컬 웹 게시판**(주소 아는 사람이 글쓰기). 이름·개념이 다르다.
+`[others:board]`(커뮤니티) = Nostr 릴레이 기반 분산 채널. `게시판관리` = 로그인 없는 **로컬 웹 게시판**(주소 아는 사람이 글쓰기). 이름·개념이 다르다.

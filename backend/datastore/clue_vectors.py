@@ -149,14 +149,21 @@ class VectorSearch:
                     model = ready_model(wait_loading=True)
                 else:
                     model = self.prepared()
-                if model is None or not self._slot.acquire(timeout=5):
+                if model is None:
                     return
-                try:
-                    with _guard:
-                        self._busy = self._warming = True
-                    self._rank(store, reader, None, "", model, threading.Event())
-                finally:
-                    self._finish()
+                # 한 번에 BACKGROUND_EVENTS건씩 끝까지 채운다. 원장은 턴마다 자라므로 한 묶음에서 멈추면
+                # 재기동 뒤 첫 검색들이 색인 없이 돈다. 묶음 사이에 자리를 내주어 먼저 온 검색이 끼어들 수 있다.
+                for _ in range(MAX_EVENTS // BACKGROUND_EVENTS + 1):
+                    if not self._slot.acquire(timeout=5):
+                        return
+                    try:
+                        with _guard:
+                            self._busy = self._warming = True
+                        status = self._rank(store, reader, None, "", model, threading.Event())[1]
+                    finally:
+                        self._finish()
+                    if status != "indexing":
+                        return
             except Exception:
                 # 원장 교체 등 준비 실패 시 실제 조회에서 현재 상태를 다시 판정한다.
                 return

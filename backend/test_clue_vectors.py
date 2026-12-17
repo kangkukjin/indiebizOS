@@ -239,3 +239,18 @@ def test_expired_query_finishes_more_than_one_batch_without_encoding_query(memor
     monkeypatch.setattr(clue_vectors, "WAIT_SECONDS", 3)
     assert graph.call(QUERY)["semantic_status"] == "ok"
     assert list(map(len, model.batches)) == [2, 2, 1, 1]
+
+
+def test_prepare_fills_the_whole_ledger_beyond_one_background_round(memory, monkeypatch):
+    graph, model = memory
+    monkeypatch.setattr(clue_vectors, "BATCH_EVENTS", 2)
+    monkeypatch.setattr(clue_vectors, "BACKGROUND_EVENTS", 4)
+    for i in range(11):
+        learn(graph, str(i))
+    worker = graph.semantic.prepare(graph, "")
+    worker.join(3)
+    assert not worker.is_alive() and not graph.semantic._preparing
+    # 원장이 한 묶음(4건)보다 커도 준비가 끝까지 채워, 준비 뒤 첫 검색이 색인 없이 돌지 않는다.
+    assert list(map(len, model.batches)) == [2, 2, 2, 2, 2, 1]
+    assert graph.call(QUERY)["semantic_status"] == "ok"
+    assert model.batches[6:] == [[QUERY["query"]]]

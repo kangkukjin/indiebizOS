@@ -1,5 +1,6 @@
 """한 본체의 유효한 주장만 찾아가는 글자 색인과 양방향 관계."""
 import json
+import math
 import re
 import sqlite3
 import unicodedata
@@ -92,6 +93,7 @@ def read(db, row, event_key=None, cursor=None):
 ACTIVE = "('active','duplicate','conflict')"
 SEARCH_CHARS = 6000
 RANK_LIMIT = 16
+TOPIC_ODDS = 10
 
 
 def _event(db, node, key):
@@ -112,12 +114,23 @@ def _lexical(db, query, exclude):
     groups = {word: set.union(*terms(word)) for word in words if len(word) >= 2}
     singles = {word for word in words if len(word) == 1}
     identifiers = set(re.findall(r"(?<![\w-])[A-Za-z0-9_-]{11}(?![\w-])", query))
+    own = {}
     for word in groups:
         parts = {part for part in word.split("_") if re.fullmatch(r"(?=.*[a-z])(?=.*[0-9])[a-z0-9]+", part)}
         groups[word].update(parts)
         words.update(parts)
+        own[word] = {word} | parts
     count = {t: db.execute("SELECT count(DISTINCT node) FROM posting WHERE term=? AND node!=?",
                            (t, exclude)).fetchone()[0] for t in words | pairs}
+    total = max(2, db.execute("SELECT count(DISTINCT node) FROM posting WHERE node!=?", (exclude,)).fetchone()[0])
+    # 서로 무관한 낱말들이 한 낱장에 우연히 함께 나올 기대 장수가 0.1장일 때의 근거 크기.
+    chance = math.log(total) + math.log(TOPIC_ODDS)
+
+    def rarity(word, found):
+        """낱말 하나가 맞은 것이 얼마나 드문 일인가. 조각으로만 맞았으면 가장 흔한 조각으로 센다."""
+        whole = [count[t] for t in own[word] & found if count.get(t)]
+        seen = min(whole) if whole else max((count[t] for t in groups[word] & found if count.get(t)), default=total)
+        return math.log(total / min(total, seen))
     order = sorted((t for t, n in count.items() if n), key=lambda t: (t not in words, count[t], t))
     omitted = order[12:]
     hits = defaultdict(set)
@@ -152,22 +165,28 @@ def _lexical(db, query, exclude):
             exact, identified = _labels(query, row["title"], e, identifiers)
             labels = " ".join([row["title"], *e.get("cues", [])])
             topical = found & set.union(*terms(labels))
+            # 맞은 낱말 하나는 검색어 낱말 하나만 뒷받침한다. '연구'가 맞았다고 '연구자'까지 맞은 것으로 세지 않는다.
             support = {w for w, pieces in groups.items()
-                       if pieces & found & words or len(pieces & found) >= 2}
+                       if own[w] & found or len(pieces & found) >= 2}
             named = any(len(w) >= 4 and w in topical and w in support for w in words)
+            # 맞은 낱말의 수가 아니라 그 겹침이 얼마나 드문지로 근거를 잰다.
+            # 원장에 흔한 말 셋이 맞은 것보다 드문 주제어 둘이 맞은 것이 더 강한 근거다.
+            evidence = round(sum(rarity(w, found) for w in support), 6)
             if not (exact or identified):
                 if len(groups) >= 4 and len(support) < 2 and not named:
                     continue
                 # 긴 질문의 배경어 두 개만으로 본문 전체를 추천하지 않는다.
                 # 제목·찾는 말의 긴 이름과 독립적인 의미 후보는 보존한다.
+                # 다만 두 낱말이라도 함께 나올 우연이 문턱보다 드물면 배경어가 아니라 주제어로 본다.
                 if (len(groups) >= 8 and len(support) < 3 and not named
-                        and not any(len(w) >= 3 and w in found for w in support)):
+                        and not any(len(w) >= 3 and w in found for w in support)
+                        and not (len(support) >= 2 and evidence > chance)):
                     continue
                 # '때'·'수' 같은 한 글자 낱말만 겹친 사건은 올리지 않는다. 한 글자뿐인 질의는 그대로 찾는다.
                 if groups and not support and (len(groups) >= 2 or not (found - singles)):
                     continue
             score = (not exact, not identified, not (identified and e.get("basis") == "synthesis"),
-                     -len(support), -len(found & words), -len(topical), -len(found & pairs),
+                     -evidence, -len(support), -len(found & words), -len(topical), -len(found & pairs),
                      min(count.get(t, 0) for t in found), node, -row["seq"])
             if node not in ranked or score < ranked[node][0]:
                 # 본문의 배경어만 겹친 판단은 질문의 주제로 보지 않는다. 제목·찾는 말에 닿아야 한다.

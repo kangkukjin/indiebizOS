@@ -263,3 +263,27 @@ def test_judgment_matched_only_by_background_words_is_not_the_subject(graph):
     answer = graph.call(dict(op="search", query="민원 분담 가능성을 따져 보자"), automatic=True)
     assert graph.semantic.calls == 1 and answer["semantic_status"] == "off"
     assert len(answer["items"][0]["evidence"]) == 2 and len(answer["items"]) == 3
+
+
+def test_rare_topic_pair_outweighs_common_task_words_in_a_long_query(graph):
+    # 일을 설명하는 흔한 말(공개·연구·자료)은 여러 낱장에 있고, 주제어(정점·덮개)는 한 낱장에만 있다.
+    for i in range(36):
+        save(graph, f"filler-{i}", dict(title=f"기록 {i}", source="report",
+                                        text=("공개 자료", "연구 자료", "공개 연구")[i % 3]))
+    common = save(graph, "common", dict(title="모델 배포", source="report", text="공개 연구 자료"))
+    topic = save(graph, "topic", dict(title="손실 문제", source="report", text="정점 덮개"))
+    query = "독립적인 연구자 새로운 지식 연구 주제 발굴 공개 자료 예비 계산 정점 덮개"
+    ids = [item["id"] for item in graph.call(dict(op="search", query=query))["items"]]
+    assert ids[0] == topic["id"] and common["id"] in ids
+    # 낱장이 몇 장뿐인 원장에서는 드문 정도를 가를 수 없으므로 두 낱말만으로는 올리지 않는다.
+    small = ClueStore(graph.path.with_name("small.sqlite3"))
+    save(small, "a", dict(title="손실 문제", source="report", text="정점 덮개"))
+    save(small, "b", dict(title="다른 문제", source="report", text="정점 덮개"))
+    assert not small.call(dict(op="search", query=query))["items"]
+
+
+def test_one_matched_word_supports_one_query_word(graph):
+    save(graph, "only", dict(title="기록", source="report", text="연구"))
+    # '연구' 하나가 맞았다고 '연구자'까지 맞은 것으로 세어 두 낱말의 근거로 삼지 않는다.
+    assert not graph.call(dict(op="search", query="연구 연구자 발굴 예비"))["items"]
+    assert graph.call(dict(op="search", query="연구"))["items"]

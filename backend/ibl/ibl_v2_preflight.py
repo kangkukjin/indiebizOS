@@ -534,6 +534,13 @@ def analyze(compiler, root, inputs):
             approval_values['op'] = UNRESOLVED
         notice = approval_notice(analysis.get('approval_policy'), approval_values, key, where(node),
                                  multiplier, conditional)
+        if analysis.get('task_schema') == 'human_input' and multiplier != 0:
+            notice = {'rule': 'human_input', 'code': 'HUMAN_INPUT', 'severity': 'warning',
+                      'location': where(node), 'message': '사람의 답을 요청합니다. 대기 시 실행이 중단될 수 있습니다.',
+                      'hint': '반복 전 한 번에 고르려면 select에 multiple:true를 사용하세요.',
+                      'facts': {'action': key, 'conditional': conditional,
+                                'requirement': 'possible' if conditional else 'declared',
+                                'visits_upper_bound': multiplier}}
         if notice:
             if callers:
                 notice['facts']['callers'] = list(callers)

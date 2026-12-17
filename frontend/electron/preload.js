@@ -119,6 +119,11 @@ contextBridge.exposeInMainWorld('electron', {
 
   // 런처 새로고침 요청
   refreshLauncher: () => ipcRenderer.invoke('refresh-launcher'),
+  onQuestionInbox: (callback) => {
+    const open = () => callback();
+    ipcRenderer.on('open-question-inbox', open);
+    return () => ipcRenderer.removeListener('open-question-inbox', open);
+  },
   onLauncherRefresh: (callback) => {
     ipcRenderer.on('refresh-launcher', () => callback());
   },

@@ -197,7 +197,17 @@ class Photo(BaseModel):
     media_type: Literal["image/jpeg", "image/png", "image/webp"] = "image/jpeg"
 
 
+class ProgramAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    run_id: str = Field(pattern=r'^[a-f0-9]{32}$')
+    task_ref: dict[str, str]
+    values: dict | None = None
+    decline: bool = False
+    resume_only: bool = False
+
+
 class Message(Keyed):
+    program_answer: ProgramAnswer | None = None
     memory: Literal["read", "write"] | None = None
     conversation: str = Field(pattern=_ID)
     message: str = Field(min_length=1, max_length=8000)
@@ -219,6 +229,17 @@ def _attached(rec, member_id, req, created):
     import base64 as b64
     import member_home
     import hashlib
+    if req.program_answer:
+        import ibl_questions
+        submitted = req.program_answer.model_dump()
+        if (req.images or req.attachments or req.memory or req.after_turn_id or req.replace_turn_id
+                or (submitted['decline'] or submitted['resume_only']) and submitted['values'] is not None):
+            raise HTTPException(422, "프로그램 답변만 따로 보내세요.")
+        try:
+            ibl_questions.member_waiting(req.conversation, submitted=submitted)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return {"message": req.message, "program_answer": submitted, "count": 0, "files": []}
     lines, files = [], []
     for i, photo in enumerate(req.images):
         try:
@@ -258,6 +279,8 @@ def messages(req: Message):
             raise HTTPException(422, "음성 정정 요청이 올바르지 않습니다.")
     else:
         excluded.add("replace_turn_id")
+    if req.program_answer is None:
+        excluded.add("program_answer")
     digest = fingerprint(req.model_dump(exclude=excluded))
     import member_receipts
     try:
@@ -307,6 +330,11 @@ def _read_state(req: TurnRef):
     import member_player
     rec, _, _ = _member(req.key)
     result = member_talk.state(rec, req.turn_id, req.conversation, req.restore)
+    import principal
+    if (result.get("state") == "waiting_input" and result.get("conversation")
+            and principal.current().kind == principal.KIND_MEMBER):
+        from ibl_questions import member_waiting
+        result["program_question"] = member_waiting(result["conversation"])
     if req.restore or req.observe:
         result.pop("location_request", None)
         return result

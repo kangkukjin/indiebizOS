@@ -13,6 +13,11 @@ from runtime_utils import get_base_path
 BASE_PATH = get_base_path()
 
 
+def _awaiting_answer(result):
+    return (isinstance(result, dict) and result.get("suspended")
+            and ((result.get("waiting") or {}).get("task_ref") or {}).get("kind") == "question")
+
+
 class CalendarActionsMixin:
     """캘린더 액션 실행 메서드를 모아놓은 Mixin 클래스."""
 
@@ -200,7 +205,9 @@ class CalendarActionsMixin:
 
             duration_ms = int((_time.time() - start) * 1000)
 
-            # 트리거 이력 기록
+            waiting = _awaiting_answer(result)
+            # 트리거 이력은 발화 접수까지 기록한다. 답을 기다리는 동안에는
+            # 물음 알림만 보내고 최종 결과는 재개한 실행이 전달한다.
             if trigger_id:
                 try:
                     from trigger_engine import add_history
@@ -212,17 +219,19 @@ class CalendarActionsMixin:
                     add_history(
                         trigger_id=trigger_id,
                         trigger_name=task.get("title", ""),
-                        success=result.get("success", False),
-                        result_summary=("" if _fr is result else
+                        success=bool(waiting or result.get("success")),
+                        result_summary=("답변 대기 중" if waiting else "" if _fr is result else
                                         _fr if isinstance(_fr, str) else json.dumps(_fr, ensure_ascii=False, default=str))[:500],
                         duration_ms=duration_ms,
-                        error=(result.get("error") if not result.get("success") else None),
+                        error=(result.get("error") if not waiting and not result.get("success") else None),
                         count=(len(_items) if isinstance(_items, list) else None),
                         shape=("items" if isinstance(_items, list) else None),
                     )
                 except Exception:
                     pass
 
+            if waiting:
+                return result
             # 알림 (성공/실패)
             try:
                 from notification_manager import get_notification_manager
@@ -287,6 +296,8 @@ class CalendarActionsMixin:
         호출조차 없이 사라졌다. 스케줄러 틱 경로(_action_run_pipeline)와 같은 알림 규약으로
         전한다. 예약 원문의 실행·검증은 창 없이 끝나며 결과 알림이 실패해도 재실행하지 않는다.
         """
+        if _awaiting_answer(result):
+            return {"delivered": False, "pending": True}
         title = str((task or {}).get("title") or pipeline[:40])
         owner = ""
         if isinstance(task, dict) and task.get("owner_project_id"):

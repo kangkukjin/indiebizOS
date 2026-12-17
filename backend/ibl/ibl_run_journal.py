@@ -44,6 +44,9 @@ def journal_root(project_path):
     import principal
     p = principal.current()
     if p.kind == principal.KIND_MEMBER:
+        project = (member_runtime.current() or {}).get('program_project')
+        if project:
+            return Path(project) / 'ibl_runs'
         return member_runtime.private_path("ibl_runs")
     return runs_root() / digest([p.key(), str(Path(project_path).resolve())])
 

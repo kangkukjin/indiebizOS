@@ -549,6 +549,13 @@ function handleLauncherCommand(command, params) {
     case 'open_system_ai_window':
       createSystemAIWindow();
       break;
+    case 'open_question_inbox':
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.show();
+        mainWindow.focus();
+        mainWindow.webContents.send('open-question-inbox');
+      }
+      break;
     case 'open_messenger_window':
       // 메신저 창 (옛 이웃관리·빠른 연락처 → IBL 메신저 계기).
       createMessengerWindow();

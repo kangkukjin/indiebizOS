@@ -26,7 +26,7 @@
 ## IBL 어휘 현황
 
 <!-- IBL_STATS:START -->
-**6노드 155 액션** — sense 38 · self 58 · limbs 12 · others 20 · engines 5 · table 22
+**6노드 156 액션** — sense 38 · self 59 · limbs 12 · others 20 · engines 5 · table 22
 (op 분기 액션 83개 / op 분기 패키지 34개, 나머지 op 액션은 backend-native 라우팅)
 <!-- IBL_STATS:END -->
 (위 수치는 빌드가 재생성 — 손 수정 금지)

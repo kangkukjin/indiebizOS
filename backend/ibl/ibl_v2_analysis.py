@@ -802,3 +802,40 @@ def similar_names(name, candidates, limit=3):
         if ratio >= 0.8 or contained or abbreviates(other, target) or abbreviates(target, other):
             scored.append((ratio, candidate))
     return [candidate for _ratio, candidate in sorted(scored, key=lambda item: (-item[0], item[1]))[:limit]]
+
+
+def task_result_type(schema, args, result):
+    """Carry the result type on the receipt Record, without adding a wire field."""
+    from ibl_v2_types import static_value, NULL
+    if result.kind != 'Record':
+        return result
+    fields = dict(result.fields)
+    if schema == 'human_input':
+        declarations = args.get('fields', UNKNOWN).positions
+        if not declarations:
+            return result
+        answer = {'answered_by': TEXT, 'answered_at': TEXT}
+        for declaration in declarations:
+            spec = dict(declaration.fields)
+            key = static_value(spec.get('key'))
+            if not isinstance(key, str):
+                return result
+            kind = static_value(spec.get('type')) if 'type' in spec else 'text'
+            typ = BOOL if kind == 'toggle' else TEXT if kind else UNKNOWN
+            if kind in ('images', 'files'):
+                typ = Type('List', item=TEXT)
+            elif kind == 'select':
+                options = spec.get('options', UNKNOWN).item
+                typ = dict(options.fields).get('value', UNKNOWN) if isinstance(options, Type) else UNKNOWN
+                if static_value(spec.get('multiple')) is True:
+                    typ = Type('List', item=typ)
+            answer[key] = typ if static_value(spec.get('required')) is True else join(typ, NULL)
+        fields['task_ref'] = Type('Record', item=Type('Record', tuple(answer.items()), open=False))
+    elif schema == 'observe' and 'result' in fields:
+        ref = args.get('ref', UNKNOWN)
+        ref = dict(ref.fields).get('task_ref', ref)
+        if ref.kind != 'Record' or not isinstance(ref.item, Type):
+            return result
+        waiting = static_value(args.get('op')) == 'wait' and static_value(args.get('suspend')) is True
+        fields['result'] = ref.item if waiting else join(ref.item, NULL)
+    return Type('Record', tuple(fields.items()), open=result.open)

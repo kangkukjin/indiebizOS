@@ -206,7 +206,8 @@ class MemberRunner(AgentRunner):
         sources = getattr(self, "config", {}).get("_member_libraries", [source])
         sources = [item for item in sources if item]
         with library(sources):
-            return _execute_ibl_unified(request, str(self.project_path),
+            project = member_runtime.current().get("program_project") or self.project_path
+            return _execute_ibl_unified(request, str(project),
                 agent_id=principal.current().key(), cancel_check=member_runtime.current()["cancel"].is_set)
 
     def _classify_request(self, user_message, execution_memory=""):

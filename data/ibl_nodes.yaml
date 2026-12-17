@@ -3431,6 +3431,63 @@ nodes:
         - 시도 기록
         - 시도 이력
         - 진행상황
+      ask_user:
+        lands_on: hub
+        resource_scope: member_private
+        path_audited:
+          at: '2026-12-17'
+          impl: ask_user
+          dependencies:
+            backend/ibl/ibl_routing.py: 71593cbfd9b3352e0f61be6cd93676ad9a8e69dd1258333631c1815b8f505951
+            backend/ibl/ibl_questions.py: 93db2c7319608c4eefeb7247532ef18072839d46bc5b5b550beef5ce9bb62a59
+        open_params: false
+        params:
+          title: string
+          fields: array
+          context:
+          - string
+          - array
+          - 'null'
+          within:
+          - string
+          - 'null'
+        returns: scalar
+        exempt: 질문함에 열린 물음을 남기므로 자동 실행 제외
+        group: system
+        router: system
+        func: ask_user
+        task_schema: human_input
+        callable_contract:
+          read_resources:
+            task: []
+          version: 1
+          params:
+            title: Text
+            fields: List
+            context: Unknown
+            within: Unknown
+          required:
+          - title
+          - fields
+          result:
+            task_ref: Record
+            state: Text
+            accepted_at: Text
+            accepted: Bool
+          effects:
+          - read_external
+          adapter:
+            protocol: legacy-envelope
+            value_path: ''
+        description: 사람에게 프로그램 입력을 물어 task_ref를 받는다. 답까지 받으려면 [fn:물어받기] 또는 [self:task]{op:"wait",ref:$q.task_ref,suspend:true}.
+        target_description: title과 fields 필수. 예 fields:[{key:"선택",type:"select",options:[{value:"a",label:"첫째"}],required:true}]. 앱 form 필드, select는 multiple:true 지원. context는 근거 글 또는 행 목록. within은 기한(예 2h, 기본 무기한). 답은 wait.result의 필드와 answered_by·answered_at. 승인은 별도.
+        implementation: ibl_questions — 주체·프로젝트별 질문 기록과 question 작업 어댑터
+        keywords:
+        - 질문
+        - 사람
+        - 선택
+        - 입력
+        - 대기
       notify_user:
         open_params: false
         params:
@@ -3672,6 +3729,15 @@ nodes:
         - 다운로드
         - 파일받기
       task:
+        lands_on: hub
+        resource_scope: member_private
+        path_audited:
+          at: '2026-12-17'
+          impl: task_op
+          dependencies:
+            backend/ibl/ibl_routing.py: 71593cbfd9b3352e0f61be6cd93676ad9a8e69dd1258333631c1815b8f505951
+            backend/ibl/ibl_questions.py: 93db2c7319608c4eefeb7247532ef18072839d46bc5b5b550beef5ce9bb62a59
+        task_schema: observe
         open_params: false
         params:
           op: string
@@ -3808,6 +3874,9 @@ nodes:
         implementation: _route_system task_op → backend/base/task_receipts(접수증 통화·상태 어휘·어댑터 등록부). 위임 어댑터는 routing_system.register_all, 패키지 종류는 각 ibl_actions.yaml 최상위 task_kinds.
         ops:
           default: status
+          lands_on:
+            control: false
+            steer: false
           returns:
             cancel: effect
             steer: effect

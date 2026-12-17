@@ -1,4 +1,5 @@
 {
+  "물어받기": "ask_user.yaml",
   "PC제어확인": "pc_control_check.ibl",
   "PC제어실행": "pc_control_execute.ibl",
   "PC제어": "pc_control.ibl",

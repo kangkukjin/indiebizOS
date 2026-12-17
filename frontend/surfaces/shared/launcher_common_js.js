@@ -54,27 +54,28 @@ async function ibl(code){
   let raw=await r.json();
   /* 사람 승인(② 권한 연결): approval_required{challenge} 면 여기(사람이 보는 표면)서 묻고 /ibl/approve 호출별 토큰으로 같은 실행을 resume.
      포털(손님·회원)은 승인 통로가 없어 거절 봉투 그대로 — 주인 표면(런처 세션)만. */
-  const seen=new Set();
-  for(let ask=approvalChallenge(raw);ask&&!window.__PORTAL&&!seen.has(ask.challenge);ask=approvalChallenge(raw)){
-    if(!confirm('사람 확인이 필요한 동작입니다 — '+(ask.summary||ask.action)+' — 실행할까요?'))break;
-    seen.add(ask.challenge);
+  if(!window.__PORTAL)raw=await continueAppRequest(raw,async extra=>{
+    const response=await send(extra);
+    if(!response.ok)throw new Error('[HTTP '+response.status+']');
+    return response.json();
+  },ref=>launcherQuestions().answer(ref),async ask=>{
+    if(!confirm('사람 확인이 필요한 동작입니다 — '+(ask.summary||ask.action)+' — 실행할까요?'))return;
     const a=await jfetch('/ibl/approve',{method:'POST',body:JSON.stringify({challenge:ask.challenge})});
-    if(!a.ok)break;
-    const t=await a.json(); if(!t||!t.token)break;
-    r=await send(Object.assign({approval:t.token},raw.resume?{resume:raw.resume}:{}));
-    if(!r.ok)throw new Error('[HTTP '+r.status+']');
-    raw=await r.json();
-  }
+    return a.ok?(await a.json()).token:undefined;
+  });
   /* 합성(>>) 액션은 final_result(마지막 단계)를 펼쳐 단일 액션처럼 노출 — view의 from/{필드}가 풀리도록.
      펼치는 규칙은 공용 렌더 코어(unwrapFinalResult)가 정본 — 데스크탑 runIBL 과 같은 것. */
   return unwrapFinalResult(raw);
 }
+
+function launcherQuestions(){return programQuestions(API,RECURRENCE_OPTS,dateInputType)}
 
 /* ===== 로그인 ===== */
 document.addEventListener('DOMContentLoaded',()=>{
   if(window.__MEMBER){ memberBoot(); return; }
   if(window.__PORTAL){ portalBoot(); return; }
   document.getElementById('pw').addEventListener('keydown',e=>{ if(e.key==='Enter')doLogin(); });
+  launcherQuestions().watch(()=>typeof apSessionContext!=='undefined'&&surface==='autopilot'&&apSessionContext?.id);
   checkSession();
 });
 /* 포털(개인 커뮤니티 홈) 부트 — 이 셸을 회원용 단일 계기 페이지로 재사용(포크 금지·매개변수화).

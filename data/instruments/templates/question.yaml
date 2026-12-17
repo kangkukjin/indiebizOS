@@ -1,0 +1,21 @@
+# 복사 후 __APP_ID__와 __APP_NAME__을 바꾼다. 주인 앱 전용.
+instrument: __APP_ID__
+edition: 2
+icon: 🗓️
+name: __APP_NAME__
+modes:
+  - name: 집중 시간
+    auto_run: false
+    run_label: 시간 정하기
+    inputs:
+      - {key: topic, type: text, label: 할 일, required: true}
+    action: |
+      #!ibl edition=2
+      $답 = [fn:물어받기]{title:"집중할 시간을 고르세요",context:$topic,fields:[{key:"분",type:"select",label:"집중 시간",required:true,options:[{value:25,label:"25분"},{value:50,label:"50분"}]}]}
+      return {items:[{title:$topic,minutes:$답.분,at:$답.answered_at}]}
+    view:
+      - type: card_list
+        from: items
+        card:
+          title: "{title} · {minutes}분"
+          lines: ["선택 시각 {at}"]

@@ -134,7 +134,8 @@ def _run(row, rec, member_id, level, payload, previous):
                 images.append({"base64": base64.b64encode(data).decode(), "media_type": file["media_type"]})
         result = MemberSessionManager.instance().turn(
             member_id, rec["device_id"], level, rec.get("alias", ""), message,
-            local_task_id=row["conversation"], on_event=event, **({"voice_memory": voice_memory} if voice_memory else {}), **({"images": images} if images else {}))
+            local_task_id=row["conversation"], on_event=event,
+            **({"program_answer": payload["program_answer"]} if payload.get("program_answer") else {}), **({"voice_memory": voice_memory} if voice_memory else {}), **({"images": images} if images else {}))
     except Exception as exc:
         import traceback
         print(f"[회원대화] 턴 실행 예외 turn={row['id']} {type(exc).__name__}: {exc}\n{traceback.format_exc()}")

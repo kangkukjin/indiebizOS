@@ -202,7 +202,7 @@ class MemberSessionManager:
         print(f"[회원턴] 접수 거절 {kind}: {reason} (회원={member} 기기={device})")
         return {"success": False, "error_type": kind, "error": reason}
 
-    def turn(self, neighbor_id, device_id, level, name, message: str, *, local_task_id="", code=None, on_event=None, body_session="", client_context=None, images=None, voice_memory=None) -> dict:
+    def turn(self, neighbor_id, device_id, level, name, message: str, *, local_task_id="", code=None, program_answer=None, on_event=None, body_session="", client_context=None, images=None, voice_memory=None) -> dict:
         """회원 한 턴. 접수는 원자 예약하고 요청·실행 메타데이터는 관리자 원장에 분리한다."""
         import principal
         import thread_context as tc
@@ -262,6 +262,9 @@ class MemberSessionManager:
                 if s.closed or s.cancel.is_set():
                     return {"success": False, "error_type": "cancelled", "error": "회원 작업이 중단됐습니다"}
                 mr.current()["local_task_id"] = local_task_id
+                if getattr(on_event, "track_receipt", False) and local_task_id:
+                    from ibl_questions import member_project
+                    state['program_project'] = str(member_project(local_task_id, self.base))
                 mr.current()["body_session"] = body_session
                 mr.current()["on_event"] = on_event
                 online = has_body(device_id)   # 자기 기기, 또는 허브의 회원 폴더(대화창)
@@ -300,7 +303,13 @@ class MemberSessionManager:
                 mr.current()["javascript_available"] = bool(local_task_id and recalled.get("javascript_available"))
                 short_result = None
                 short_tokens = 0
-                if online and code is None and not images and not client_context and not voice_memory:
+                if program_answer is not None:
+                    from ibl_questions import resume_member
+                    if not state.get('program_project') or not online:
+                        raise PermissionError('인증된 회원 대화에서만 답할 수 있습니다.')
+                    sources = [item['code'] for item in recalled.get('sentences', []) if item.get('code')]
+                    short_result = resume_member(program_answer, sources)
+                elif online and code is None and not images and not client_context and not voice_memory:
                     from member_media import direct_control
                     short_result = direct_control(message, state, request)
                 if voice_memory and online and code is None and not images and not client_context:

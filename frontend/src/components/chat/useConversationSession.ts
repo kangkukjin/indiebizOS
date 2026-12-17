@@ -29,7 +29,10 @@ export const sessionQuery = (t: SessionTarget) => new URLSearchParams(Object.ent
 export const sessionCall = <T,>(path: string, target: SessionTarget, method = 'GET', body?: object) => api.request<T>(
  `/chat-sessions${path}${method === 'GET' ? `?${sessionQuery(target)}` : ''}`,
  { method, ...(method !== 'GET' ? { body: JSON.stringify({ ...target, ...body }) } : {}) });
+import { questionUI } from '../generic/manifest';
+
 export function useConversationSession(id: string, target: SessionTarget, active: boolean): ChatSession {
+ useEffect(() => active && id ? questionUI.watch(() => id) : undefined, [active, id]);
  const [messages, setMessages] = useState<ChatMessage[]>([]), [snapshot, setSnapshot] = useState<Snapshot>();
  const [error, setError] = useState(''), [sending, setSending] = useState(false), [hasOlder, setHasOlder] = useState(false);
  const pending = useRef(false), mounted = useRef(true), loaded = useRef(false);

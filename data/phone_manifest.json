@@ -63,6 +63,7 @@
     "others:publish",
     "others:warehouse",
     "self:ask",
+    "self:ask_user",
     "self:business",
     "self:copy",
     "self:delete",

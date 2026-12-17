@@ -33,6 +33,7 @@ def strip_esm_export(text: str) -> str:
 def load_core_js() -> str:
     """선택된 화면 판본의 코어를 고전 스크립트로 읽는다."""
     body = strip_esm_export(read_asset('static/app_render_core.js'))
+    body += strip_esm_export(read_asset('shared/program_questions.js'))
     if "\nexport " in body or body.startswith("export "):
         raise RuntimeError(
             "app_render_core.js 에 맨 끝 블록 밖의 `export` 가 있습니다 — 고전 <script> 에서 "

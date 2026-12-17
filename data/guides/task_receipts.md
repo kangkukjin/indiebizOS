@@ -11,6 +11,10 @@
 - 한 턴에서 위임하고 같은 턴에서 `wait` 로 결과를 읽었으면 그 결과가 전부다 — 뒤따르는 완료 보고로 새 턴이 열리지 않는다. 읽지 않고 턴을 끝낸 위임만 보고가 새 턴으로 도착한다.
 - 상태: `queued · running · waiting_children · cancel_requested · succeeded · failed · cancelled · interrupted · unknown`
 
+## 사람에게 묻기
+
+`[self:ask_user]`의 `question` 접수증은 owner까지 그대로 넘긴다. `wait`에 `suspend:true`를 주면 기본 timeout은 0초다. 대기 중 다른 화면에서 답해도 같은 실행이 이어진다. `status`의 running은 답변 대기, succeeded는 답변 완료, cancelled는 취소·거절, failed와 failure "expired"는 기한 만료다. [예문](ibl_composition_tools.md)을 참고한다.
+
 ## 쓰는 법
 ```
 $job = [self:script]{op: "run", id: "나레이션생성", args: {lecture_id: "x"}, background: true}

@@ -31,6 +31,7 @@ import { OnboardingDialog } from './OnboardingDialog';
 import { UserManualDialog } from './UserManualDialog';
 import { ActionDesktop, STATIC_APP_META, staticAppLabel } from './ActionDesktop';
 import ManualMode from './ManualMode';
+import { questionUI } from './generic/manifest';
 import { ForageBrowser } from './ForageBrowser';
 import { WarehouseView } from './WarehouseView';
 import { useLauncherDesktop } from './launcher-components/useLauncherDesktop';
@@ -391,6 +392,8 @@ export function useLauncherHost() {
       }
     };
   }, [loadProjects, loadSwitches]);
+
+  useEffect(() => window.electron?.onQuestionInbox?.(() => void questionUI.inbox()), []);
 
   // 프로젝트 창에서 스위치 변경 시 런처 새로고침
   useEffect(() => {

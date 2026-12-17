@@ -61,6 +61,20 @@
         "impl": "b1109e00f8d68f7b"
       }
     },
+    "self:ask_user": {
+      "lands_on": "hub",
+      "package": null,
+      "side_effect": false,
+      "path_audited": {
+        "at": "2026-12-17",
+        "impl": "ask_user",
+        "dependencies": {
+          "backend/ibl/ibl_routing.py": "71593cbfd9b3352e0f61be6cd93676ad9a8e69dd1258333631c1815b8f505951",
+          "backend/ibl/ibl_questions.py": "93db2c7319608c4eefeb7247532ef18072839d46bc5b5b550beef5ce9bb62a59"
+        }
+      },
+      "resource_scope": "member_private"
+    },
     "self:fill": {
       "lands_on": "body",
       "package": "system_essentials",
@@ -181,6 +195,24 @@
           "backend/ibl/member_home.py": "32158e67615444006e97cf9b08853130efc7cda1a9ea929273957ab7788c7de7",
           "backend/ibl/member_bridge.py": "0f69c66c95f0c65d4d23e9fe56efb5dd32bd20f08c04a06f26a84bab11241f2a"
         }
+      }
+    },
+    "self:task": {
+      "lands_on": "hub",
+      "package": null,
+      "side_effect": true,
+      "path_audited": {
+        "at": "2026-12-17",
+        "impl": "task_op",
+        "dependencies": {
+          "backend/ibl/ibl_routing.py": "71593cbfd9b3352e0f61be6cd93676ad9a8e69dd1258333631c1815b8f505951",
+          "backend/ibl/ibl_questions.py": "93db2c7319608c4eefeb7247532ef18072839d46bc5b5b550beef5ce9bb62a59"
+        }
+      },
+      "resource_scope": "member_private",
+      "op_lands_on": {
+        "control": false,
+        "steer": false
       }
     },
     "self:time": {

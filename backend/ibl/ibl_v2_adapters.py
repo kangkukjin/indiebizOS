@@ -473,6 +473,8 @@ def load_registry(project_path=".", agent_id=None):
                     closed_ops[op] = list(shape["cols"])
             if closed_ops:
                 contract["analysis"]["closed_scalar_ops"] = closed_ops
+            if action_config.get('task_schema'):
+                contract['analysis']['task_schema'] = action_config['task_schema']
             if action_config.get('result_guidance'):
                 contract["analysis"]["result_guidance"] = action_config["result_guidance"]
             if action_config.get('requires'):

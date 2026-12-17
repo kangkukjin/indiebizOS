@@ -715,7 +715,13 @@ def _route_system(func_name: str, params: dict, project_path: str, agent_id: str
     elif func_name == "package_op":
         return _package_op(dict(params))
 
+    elif func_name == "ask_user":
+        import ibl_questions
+        return ibl_questions.ask(params, project_path, agent_id)
     elif func_name == "task_op":
+        import ibl_questions
+        if not ibl_questions.allowed_task(params, project_path):
+            return {"success": False, "error_type": "permission", "error": "이 실행의 작업 범위 밖입니다."}
         return _task_op(dict(params))
 
     # 도구 의존성 런타임 자동설치 — self:install_lib {package}

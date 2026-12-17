@@ -17,7 +17,7 @@ import { iblSurface } from '../../lib/remote-session';
  */
 import { BACKEND_ORIGIN } from '../../lib/backend-origin';
 import {
-  jget, applyFilter, tplWith, templateNames, requestCode, approvalChallenge, viewList,
+  jget, applyFilter, tplWith, templateNames, requestCode, approvalChallenge, continueAppRequest, viewList,
   appRequest, actionRequest, executionRequest, requiredInputMessage,
   emptyText, trendUp, statusGlyph, unwrapFinalResult,
   groupPartition, fmtSpark, sparkModel,
@@ -39,6 +39,9 @@ export {
   hasMasterDetail, dynFilterCats, applyDynFilter, parseImagePaths,
   RECURRENCE_OPTS, dateInputType, mediaCallTarget,
 };
+
+import { programQuestions } from '../../../surfaces/shared/program_questions.js';
+export const questionUI = programQuestions(BACKEND_ORIGIN, RECURRENCE_OPTS, dateInputType);
 
 export const IBL_ENDPOINT = `${BACKEND_ORIGIN}/ibl/execute`;
 
@@ -187,21 +190,13 @@ export async function runIBL(req: ActionReq): Promise<Json> {
   let raw = await post({});
   // 사람 승인(② 권한 연결): human_confirm 액션은 approval_required{challenge} 로 거절한다 — 여기(사람이 보는 표면)서 묻고
   // 각 호출의 토큰을 받아 같은 resume 원장에서 이어간다(토큰은 정확한 호출 지문에 묶여 1회).
-  const seen = new Set<string>();
-  for (let ask = approvalChallenge(raw); ask && !seen.has(ask.challenge); ask = approvalChallenge(raw)) {
-    if (typeof window === 'undefined' || !window.confirm(`사람 확인이 필요한 동작입니다:\n${ask.summary || ask.action}\n\n실행할까요?`)) break;
-    seen.add(ask.challenge);
+  raw = await continueAppRequest(raw, post, questionUI.answer, async (ask: {challenge:string; summary?:string; action:string}) => {
+    if (typeof window === 'undefined' || !window.confirm(`사람 확인이 필요한 동작입니다\n${ask.summary || ask.action}\n\n실행할까요?`)) return;
     const ok = await fetch(IBL_ENDPOINT.replace(/\/execute$/, '/approve'), {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...iblSurface, challenge: ask.challenge }),
     });
-    if (ok.ok) {
-      const t = await ok.json() as { token?: string };
-      if (!t.token) break;
-      raw = await post({ approval: t.token, ...(raw.resume ? { resume: raw.resume } : {}) });
-    } else {
-      break;
-    }
-  }
+    return ok.ok ? (await ok.json()).token : undefined;
+  });
   // 단일·합성 액션의 value 읽기는 공용 코어(원격 ibl() 과 같은 규칙)
   return unwrapFinalResult(raw) as Json;
 }

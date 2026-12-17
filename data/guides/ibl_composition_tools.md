@@ -112,6 +112,30 @@ stdout은 진단, 결과 파일은 값이다. 수정·재현·권한은 [Script 
 - `[self:task]`의 대기가 끝나도 결과가 null일 수 있다. `[if:$t.result == null]{return $t}`로 상태와 실패 사유를 남긴 뒤, 결과가 Record인 작업에서만 `get($t.result,"output")`을 쓴다.
 - `[self:body]`의 trajectory·trace에서 `path`는 선택적 Record다. `$p=get($tr,"path");return $p == null ? null : $p.text`로 글만 읽는다. 구조 전체를 표시하려면 `json($p)`를 쓴다.
 
+## 프로그램 안에서 사람이 고르는 값
+
+다음 프로그램을 어떻게 짤지 묻는 일에는 `ask_user_question`을 쓴다. 이미 짠 프로그램에 사람이 값을 넣으면 될 때는 다음처럼 한다.
+
+```ibl
+#!ibl edition=2
+$답 = [fn:물어받기]{title:"무엇을 살펴볼까요?",fields:[{key:"주제",type:"text",required:true}],within:"2h"}
+return $답.주제
+```
+
+기한을 빼면 답이 올 때까지 기다린다. `context`에 짧은 글이나 후보 행을 넣는다. 반복 앞에서 `type:"select",multiple:true`로 한 번에 고르도록 하고 `options`에는 각 행의 고유한 value와 표시할 label을 넣는다. 미리 선택한 인자를 받는 함수라면 그 값이 없을 때만 묻는다. 앱 예시는 `data/instruments/templates/question.yaml`이다.
+
+묻고 나서 다른 일을 먼저 하거나 기한·거절에 대비하려면 두 호출을 나눈다.
+
+```ibl
+#!ibl edition=2
+$q = [self:ask_user]{title:"표제",fields:[{key:"이름",type:"text",required:true}],within:"30m"}
+$시각 = [self:time]{}
+$r = [self:task]{op:"wait",ref:$q.task_ref,timeout:0,suspend:true} ?? {result:{이름:"미정"}}
+return {title:$r.result.이름,started:$시각}
+```
+
+`??`는 취소·만료 외의 실행 실패도 받는다. 실패 원인을 구별해야 하면 catch에서 `$error.details.failure`를 확인한다. 답변과 위험 작업의 사람 승인은 별개다. 주인 실행은 자동 재개되고, 정의가 달라 재개할 수 없으면 수정한 프로그램에 `reuse:{run_id}`를 붙여 같은 질문의 읽기 영수증을 다시 쓸 수 있다.
+
 ## 중단 뒤 이어가기와 문서 읽기
 
 `result_ref.input_args`를 `inputs`에 넣으면 코드에서 `$입력`으로 쓴다(이름 변경 가능).

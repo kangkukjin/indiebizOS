@@ -1478,15 +1478,16 @@ def serve(port=8765, base_path=None, android_context=None):
         phone_finance_sync.install(app, _mac_post_json, lambda: _scratch)
     except Exception as e:
         print(f"[phone_api] 재무 동기화 기동 스킵: {e}")
-    config = uvicorn.Config(
-        app, host=_bind,
-        port=int(port), log_level="info", loop="asyncio")
+    config = uvicorn.Config(app, host=_bind, port=int(port), log_level="info", loop="asyncio")
     _server = uvicorn.Server(config)
     _server.install_signal_handlers = lambda: None
+    import ibl_continuations
     _serving = True
     try:
+        ibl_continuations.start()
         asyncio.run(_server.serve())   # should_exit=True 되면 반환
     finally:
+        ibl_continuations.stop()
         _serving = False
         _server = None
 

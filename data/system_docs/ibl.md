@@ -363,6 +363,9 @@ reuse는 두 실행에서 이 범위의 충돌을 함께 검사한다. 선언·�
 옛 키(`job_id`·`queued`·`status`)는 호환으로 남지만 **읽는 열쇠는 `task_ref`** 다. 종류(kind)는 몸의 명사 — `delegation`(owner=system|프로젝트)·
 `script`(신문 앱 발행 포함)·`guestpc`·`lecture_video`·`notebook_source`·`sheet_op`(owner=자료 id).
 
+**사람의 답도 작업 결과다.** `[self:ask_user]{title,fields,context,within}`은 질문을 남기고 `kind:question` 접수증을 즉시 돌려준다. `fields`는 앱 form 선언이며 `select`는 `multiple:true`도 받는다. `context`는 근거 글 또는 행 목록, `within`은 선택 기한(양의 정수와 s·m·h·d, 기본 무기한)이다. 같은 주체·프로젝트의 제목·필드·근거가 같은 열린 질문은 첫 접수증과 기한을 유지한다. 회원 대화는 기기·대화별로 분리한다.
+`wait` 성공 시 `result`에는 각 key의 값(선택 입력이 비면 null)과 `answered_by`·`answered_at`이 있다. 거절은 cancelled, 만료는 failed(expired)로 끝난다. `check`의 `HUMAN_INPUT`은 질문 가능성과 방문 상한을 알린다. 주인은 조종실 물음함 또는 대화·앱에서 답한다. 회원은 서명한 대화 요청에서만 재개한다. [작성 예시](../guides/ibl_composition_tools.md)를 참고한다.
+
 **읽는 낱말 하나** — `[self:task]{op: status|wait|cancel, ref: $r.task_ref, timeout}`. 접수증 통째·`task_ref`·`"kind:id"` 문자열 전부 ref 로 받는다.
 `op:"wait"`에서 `timeout:30`과 별칭 `wait:30`은 모두 30초를 뜻한다. 둘 중 하나만 지정한다. 프로세스 출력을 읽을 때의 `wait_ms`는 밀리초 단위다.
 - `status` → 투영 `{task_ref, state, terminal, timed_out, result(succeeded 일 때만 값), failure(작업의 실패 사유), progress, accepted_at, elapsed_s}` — **칸은 항상 같다**(선언된 닫힌 Record, 2026-10-07).
@@ -479,6 +482,7 @@ API를 직접 사용하는 새 프로그램은 `#!ibl edition=2` 헤더를 넣�
 1. **문법**: 이 문서 앞부분의 값·식·명시 인자 함수·분기·반복·조합 계약이다. 문법 개정은 컴파일러·실행기·검사·주 교재를 함께 갱신한다.
    객체·목록의 호출 허용도 이 문법의 개정이며 특정 사전 이름에 의존하지 않는다. 기능어 코어 노드 집합은 유지한다.
 2. **기능어 코어**: `self`·`others`·`table` 중 `always_on: true`로 선언된 어휘다. `STANDARD_CORE_NODES`와 사전 원천이 같은 경계를 나타낸다.
+   2026-12-17 개정으로 사람에게 프로그램의 입력을 요청하는 `[self:ask_user]`를 기능어에 포함한다. 노드 집합과 실행 중단 사유는 유지한다. 사람의 값은 변경 권한을 부여하지 않는다.
    외부 실행 공급자의 불투명 ForeignRef는 공통 값 경계다. Python 이름·객체 해소·자료 코덱은 사전 공급자가 소유하며 파서에 넣지 않는다.
 3. **개인 사전**: 내용어는 데이터로 추가·제거한다. 어휘 이름을 파서·엔진의 문법 분기에 넣지 않는다. 어댑터 계약이 값·효과·권한·결과 경계를 선언한다.
 
@@ -802,7 +806,7 @@ nearby의 `source:"windy"`는 공급처 선택이다. op를 생략하면 open을
 - **지표어(indexical) 감각** (2026-07-22): `sense:here`(현재위치)·`sense:see`(카메라)·`sense:listen`(마이크)는 phone_only 를 벗었다 — 뜻은 몸 독립이고("지금 나 어디?") *어떻게 답하나*만 몸마다 다르다(폰=GPS/카메라, 데스크톱=`desktop_av` 프로브). 하드웨어가 없으면 거짓말 대신 `no_hardware` 로 정직하게 통화를 돌려준다.
 - **파일 듣기** (2026-09-10): `[sense:listen]{path}`는 파일 전사, `{path, question}`은 소리 내용 분석, `{path, op:"inspect"}`는 원본 신호 검사다. path 생략 시 기존 마이크 동작. 파일에 마이크는 불필요하며 실행·감독은 같은 구간 분석 증거를 재사용한다. [오디오 듣기 가이드](../guides/audio_listen.md).
 <!-- RUNS_ON:START -->
-- 현 분포: `anywhere` 122 · `pc_only` 33 · `phone_only` 0. (빌드 파생 — 손 수정 금지)
+- 현 분포: `anywhere` 123 · `pc_only` 33 · `phone_only` 0. (빌드 파생 — 손 수정 금지)
 <!-- RUNS_ON:END -->
 
 **분산 IBL — 액션이 실행 단위(폰↔맥 연합)**: 폰 프로파일에서 엔진(`ibl_engine.execute_ibl`)은 폰서 못 도는 액션을 거부하지 않고 **맥에 단건 위임**(`_forward_to_mac` ↔ 맥→폰 `forward_to_phone` 대칭). 이 chokepoint를 합성 code(`&`/`>>`/`??`)의 각 leaf가 거치므로 **혼합 code도 액션별로 쪼개져** 일부는 폰·일부는 맥서 실행되고 결과가 한 봉투로 결합된다(예: `[sense:weather] & [sense:world_bank]` → weather=폰·world_bank=맥). 맥 도달=`INDIEBIZ_MAC_URL`+`INDIEBIZ_MAC_PASSWORD`(원격 런처 세션), 미설정이면 graceful 에러. **맥→폰 도달(2026-06-17 라이브)**=`INDIEBIZ_PHONE_URL`+`INDIEBIZ_PHONE_TOKEN`: 폰 `phone_api` 미들웨어가 비localhost 요청에 `X-Phone-Token`을 검증(hmac.compare_digest, localhost=WebView 자기접속은 통과), 맥 `forward_to_phone`가 그 토큰을 자동 동봉. 폰 백엔드는 **앱 UI 없이 상주**(`AgentForegroundService`가 `App.ensureBackend()` 기동·START_STICKY·부팅 재기동)하고 **토큰이 있을 때만 `0.0.0.0`(LAN) 바인드**(노출과 인증을 한 묶음 — 토큰 없으면 `127.0.0.1` 전용). 빌린 산출 파일은 `_pull_remote_artifacts`로 양방향 회수(맥←phone_only·폰←mac_only). 보안: 양방향 게이트(맥→폰=토큰/폰→맥=HTTPS 터널+런처 비번), 인터넷 비노출(폰=LAN 한정), caveat=맥→폰 LAN 평문 HTTP(가정 WPA2 저위험·공용 WiFi 금지). 폰=몸(센서·신원·렌더) 자급·머리(연산)는 맥 연합 — 클라이언트-서버 아니라 주권 피어들의 협력(미래 피어=같은 뼈대+허가 층).
@@ -821,7 +825,7 @@ nearby의 `source:"windy"`는 공급처 선택이다. op를 생략하면 open을
 ### 핵심 노드 분류
 
 <!-- IBL_STATS:START -->
-총 **155 액션** — sense 38 · self 58 · limbs 12 · others 20 · engines 5 · table 22
+총 **156 액션** — sense 38 · self 59 · limbs 12 · others 20 · engines 5 · table 22
 <!-- IBL_STATS:END -->
 (위 줄은 빌드가 레지스트리에서 재생성 — 손 수정 금지)
 

@@ -3,7 +3,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
-from fastapi import Request
+from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
 
@@ -27,6 +27,16 @@ def install(app, get_scratch, _save_audio_to_phone, *, mac_post_json=None):
     # checks/authentication as the desktop router. No hub proxy.
     from api_music import router as music_router
     app.include_router(music_router)
+
+    # LAN 위임 토큰은 WebView 사용자를 대신해 답하거나 승인할 권한이 아니다.
+    from api_ibl import list_questions, answer_ibl, approve_ibl
+
+    def local_only(request: Request):
+        if not request.client or request.client.host not in ("127.0.0.1", "::1", "localhost"):
+            raise HTTPException(403, "폰에서 직접 응답해 주세요.")
+
+    for path, handler in (("questions", list_questions), ("answer", answer_ibl), ("approve", approve_ibl)):
+        app.add_api_route("/ibl/" + path, handler, methods=["POST"], dependencies=[Depends(local_only)])
 
     @app.post("/launcher/phone-app-script/{script_id}")
     async def phone_app_script(script_id: str, args: dict, req: Request):
@@ -96,7 +106,8 @@ def install(app, get_scratch, _save_audio_to_phone, *, mac_post_json=None):
 
         def _run():
             request = {"code": code}
-            for key in ("edition", "inputs", "check", "resume", "files", "files_from"):
+            for key in ("edition", "inputs", "declared_inputs", "function_refs", "check",
+                        "resume", "reuse", "files", "files_from"):
                 if key in body:
                     request[key] = body[key]
             from thread_context import (ISOLATED_ORIGINS, actor_context,
@@ -104,12 +115,26 @@ def install(app, get_scratch, _save_audio_to_phone, *, mac_post_json=None):
             origin = body.get("origin")
             if not isinstance(origin, str) or origin not in ISOLATED_ORIGINS:
                 origin = None
+            import approval_tokens
+            from thread_context import (get_approval, set_approval, get_call_channel,
+                                        set_call_channel, clear_call_channel)
+            digest = approval_tokens.request_digest(code, body.get("inputs"), body.get("declared_inputs"),
+                                                    body.get("function_refs"))
+            previous_approval, previous_channel = get_approval(), get_call_channel()
+            set_approval(body.get("approval"), digest)
+            if surface == "web" and not body.get("agent_id"):
+                set_call_channel("app", override=True)
             prev = get_current_surface()
             set_current_surface(surface)
             try:
                 with actor_context(agent_id=agent_id, origin=origin):
                     return _execute_ibl_unified(request, get_scratch(), agent_id=agent_id)
             finally:
+                set_approval(*previous_approval)
+                if previous_channel is None:
+                    clear_call_channel()
+                else:
+                    set_call_channel(previous_channel, override=True)
                 set_current_surface(prev)   # to_thread 풀 스레드 재사용 — 반드시 복원
 
         # 엔진은 동기(내부에 자체 이벤트 루프 관리). 서버 asyncio 루프 블록 방지 위해 스레드로.

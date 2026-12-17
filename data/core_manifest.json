@@ -73,6 +73,7 @@
       "spreadsheet",
       "templates/guestbook",
       "templates/ledger",
+      "templates/question",
       "templates/research"
     ],
     "scripts": [
@@ -157,6 +158,7 @@
       "android_control.ibl",
       "android_control_check.ibl",
       "android_control_sequence.ibl",
+      "ask_user.yaml",
       "capability_change.ibl",
       "installed.json",
       "ledger_row_add.ibl",

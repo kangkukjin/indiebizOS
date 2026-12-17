@@ -202,6 +202,21 @@ function showQuestion(task, restored = false) {
   const saved = restored && last?.role === 'assistant' && last.text === text
     && $('log').querySelector('.bubble.agent:last-of-type');
   const element = saved || wrote('assistant','agent',text);
+  if (task.program_question) {
+    const q = task.program_question, ticket = epoch;
+    const open = () => showProgramQuestion(q, async body => {
+      if (epoch !== ticket) throw Error('대화가 바뀌었습니다.');
+      const message = body.decline ? '질문 거절' : body.resume_only ? '이어서 실행' : '질문에 답변';
+      const result = await call('/m/talk/messages', {key:device.key, conversation, message,
+        request_id:'answer-'+crypto.randomUUID(), program_answer:{run_id:q.run_id,...body}});
+      button.remove();
+      if (ticket === epoch) wrote('user','user',message);
+      await accepted(result,ticket);
+    }, RECURRENCE_OPTS, dateInputType);
+    const button = questionButton(element, '질문 열기', open);
+    if (task.turn_id === lastTask) void open();
+    return;
+  }
   if (task.turn_id === lastTask) markQuestion(element);
 }
 // 새 대화 직후 새로고침하면 비동기 IndexedDB 쓰기가 끝나지 않을 수 있다.

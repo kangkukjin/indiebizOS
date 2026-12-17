@@ -1,0 +1,10 @@
+name: 물어받기
+edition: 2
+description: 사람에게 폼으로 질문하고 답이 오면 같은 실행을 이어 답 Record를 돌려준다. title·fields 필수, context·within 선택.
+code: |
+  #!ibl edition=2
+  [def:물어받기]($title,$fields,$context=null,$within=null) {
+    $q = [self:ask_user]{title:$title,fields:$fields,context:$context,within:$within}
+    $answer = [self:task]{op:"wait",ref:$q.task_ref,suspend:true,timeout:0}
+    return $answer.result
+  }

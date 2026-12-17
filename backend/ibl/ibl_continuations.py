@@ -46,7 +46,19 @@ def finished(journal, result, project_path):
     journal.db.commit()
     wake = journal.root / (journal.run_id + '.wake')
     if result.get('suspended') and (result.get('diagnostic') or {}).get('code') == 'TASK_PENDING':
+        if (result.get('waiting', {}).get('task_ref') or {}).get('kind') == 'question':
+            saved = json.loads(journal.db.execute('SELECT request FROM continuation').fetchone()[0])
+            saved['question_wait'] = True
+            journal.db.execute('UPDATE continuation SET request=?', (json.dumps(saved),))
+            journal.db.commit()
         wake.touch(mode=0o600)
+        import member_runtime
+        state = member_runtime.current()
+        if state and state.get('program_project'):
+            from ibl_questions import member_waiting
+            question = member_waiting(state['local_task_id'])
+            if question:
+                state['input_required'] = question['title']
     elif wake.exists():
         saved = json.loads(journal.db.execute('SELECT request FROM continuation').fetchone()[0])
         _report_resume(saved, result, journal.run_id)
@@ -54,12 +66,21 @@ def finished(journal, result, project_path):
 
 
 def _report_resume(saved, result, run_id):
-    if saved.get('conversation') and not result.get('suspended'):
+    if not saved.get('automatic') or result.get('suspended'):
+        return
+    if saved.get('conversation'):
         from late_results import deliver
         from ibl_v2_ir import projection
         value = result.get('value') if result.get('success') else result.get('error')
         deliver(saved['conversation'], 'continuation:' + run_id,
                 json.dumps(projection(value), ensure_ascii=False), kind='continuation')
+    elif saved.get('question_wait'):
+        from notify_dispatch import notify_user
+        from ibl_v2_ir import projection
+        ok = result.get('success')
+        value = result.get('value') if ok else result.get('error')
+        message = value if isinstance(value, str) else json.dumps(projection(value), ensure_ascii=False)
+        notify_user('답변 후 실행 완료' if ok else '답변 후 실행 실패', message[:2000], source='question_result')
 
 
 def _read(path):

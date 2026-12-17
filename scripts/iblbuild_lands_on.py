@@ -35,7 +35,7 @@ def validate_lands_on(data: dict, root: Path) -> list[str]:
       패키지 안의 감사된 임시 처리기이며 path_audited가 필수다. 영속 결과는 기기에 저장한다.
     - `lands_on: hub`  → `path_audited: {at, impl}` 필요, impl 은 그 패키지 실행 소스의 현재 지문과
       일치해야 한다(옛 감사 표식으로 바뀐 코드를 자동 개방하지 않는다). 부작용 액션은 hub 불가
-      (주인 디스크를 쓴다). 패키지 핸들러가 없는 코어 액션은 지문 대상이 없어 hub 개방 불가.
+      (주인 디스크를 쓴다). 회원 대화의 질문 전용 코어는 member_private로 지정하고 라우터·저장소를 함께 감사한다.
     - `others` 노드는 lands_on 을 받지 않는다(헌법 — 회원이 주인 이름으로 남에게 닿지 않는다).
     - lands_on 없이 limb_op/path_audited 만 있으면 오류(선언 불완전).
     """
@@ -106,9 +106,12 @@ def validate_lands_on(data: dict, root: Path) -> list[str]:
                 issues.append(f"{q} — member_transform은 body 전용 module:function 선언이다")
             # hub 또는 body의 감사된 임시 변환
             shared = action.get('resource_scope') == 'app_shared'
-            if action.get('resource_scope') not in (None, 'app_shared') or shared and lo != 'hub':
+            private = (action.get('resource_scope') == 'member_private' and lo == 'hub'
+                       and node_name == 'self' and action.get('router') == 'system'
+                       and action.get('func') in ('ask_user', 'task_op') and not action.get('tool'))
+            if not private and (action.get('resource_scope') not in (None, 'app_shared') or shared and lo != 'hub'):
                 issues.append(f'{q} — resource_scope는 감사된 hub의 app_shared만 허용')
-            if lo == "hub" and member_side_effect(action) and not shared:
+            if lo == "hub" and member_side_effect(action) and not shared and not private:
                 issues.append(f"{q} — 부작용 액션은 lands_on: hub 불가(주인 디스크를 쓴다) — body 로 선언하라")
             pa = action.get("path_audited")
             if not isinstance(pa, dict) or not pa.get("at") or not pa.get("impl"):
@@ -129,6 +132,11 @@ def validate_lands_on(data: dict, root: Path) -> list[str]:
                 issues.append(f'{q} — dependencies는 경로:지문 객체여야 한다')
             tool = action.get("tool")
             pkg_dir = tool_index[tool][0] if tool and tool in tool_index else None
+            if private:
+                required = {'backend/ibl/ibl_routing.py', 'backend/ibl/ibl_questions.py'}
+                if not isinstance(dependencies, dict) or not required.issubset(dependencies) or pa['impl'] != action['func']:
+                    issues.append(f'{q} — 회원 전용 질문 처리기와 의존 지문이 필요하다')
+                continue
             if pkg_dir is None:
                 issues.append(f"{q} — hub 개방은 패키지 핸들러 액션만 가능(구현 지문 대상 없음)")
                 continue

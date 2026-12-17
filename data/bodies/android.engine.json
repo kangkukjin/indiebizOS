@@ -349,6 +349,7 @@
     "ibl/ibl_preflight_feedback",
     "ibl/ibl_progress",
     "ibl/ibl_quality",
+    "ibl/ibl_questions",
     "ibl/ibl_remote_call",
     "ibl/ibl_result_transport",
     "ibl/ibl_retyping",
@@ -670,8 +671,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 659,
-    "engine": 633,
+    "total": 660,
+    "engine": 634,
     "blocklist": 26
   }
 }

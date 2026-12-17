@@ -22,6 +22,8 @@ SUPPORTED = SAFE | {'write_external'}
 
 def register():
     import task_receipts
+    import ibl_questions
+    ibl_questions.register()
     from ibl_continuations import task_status, task_cancel
     task_receipts.register(KIND, task_status, task_cancel, steer_fn=steer)
 

@@ -91,7 +91,8 @@ def fingerprint_ok(e: dict, root: Path = None) -> bool:
     """hub 액션의 감사 지문이 현재 구현과 같은가 — 옛 표식으로 바뀐 코드를 자동 개방하지 않는다."""
     pa = e.get("path_audited") or {}
     pkg = _package_dir(e.get("package"), root)
-    if not pa.get("impl") or pkg is None:
+    private = e.get('resource_scope') == 'member_private' and not e.get('package')
+    if not pa.get("impl") or (pkg is None and not private):
         return False
     dependencies = pa.get('dependencies', {})
     if e.get('resource_scope') == 'app_shared' and not dependencies:
@@ -111,11 +112,19 @@ def fingerprint_ok(e: dict, root: Path = None) -> bool:
             return False
         if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
             return False
+    if private:
+        return {'backend/ibl/ibl_routing.py', 'backend/ibl/ibl_questions.py'}.issubset(dependencies)
     return handler_fingerprint(pkg) == str(pa.get("impl"))
 
 
 def _package_open(e: dict, node: str, action: str, cfg: dict, root: Path = None) -> bool:
     from vocabulary_state import is_active, action_owner
+    if e.get('resource_scope') == 'member_private':
+        import member_runtime
+        return bool((member_runtime.current() or {}).get('program_project')
+                    and node == 'self' and not e.get('package') and not cfg.get('tool')
+                    and cfg.get('router') == 'system' and cfg.get('func') in ('ask_user', 'task_op')
+                    and cfg.get('func') == (e.get('path_audited') or {}).get('impl'))
     pkg = e.get("package") or action_owner(node, action, cfg, root)
     if not pkg:
         return False   # 코어(패키지 없음) 액션은 1단계에서 회원에게 열지 않는다 — 지문 대상이 없다

@@ -177,6 +177,44 @@ async def approve_ibl(req: ApproveRequest, request: Request):
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+class AnswerRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    task_ref: dict[str, str]
+    values: dict | None = None
+    decline: bool = Field(default=False, strict=True)
+
+
+def _question_authority(request):
+    import principal
+    from api_vocabulary import human_authority
+    if not principal.is_owner():
+        raise HTTPException(403, "주인만 답할 수 있습니다.")
+    human_authority(request)
+
+
+@router.post("/questions")
+def list_questions(request: Request):
+    from ibl_questions import opened
+    _question_authority(request)
+    return {'items': opened()}
+
+
+@router.post("/answer")
+def answer_ibl(req: AnswerRequest, request: Request):
+    from api_launcher_web import is_external_request
+    from ibl_questions import answer
+    _question_authority(request)
+    try:
+        return answer(req.task_ref, req.values, decline=req.decline,
+                      channel='launcher' if is_external_request(request) else 'local')
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except FileExistsError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 @router.get("/capabilities")
 async def ibl_capabilities():
     from ibl_v2_entry import capabilities

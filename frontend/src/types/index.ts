@@ -268,6 +268,7 @@ export interface ElectronAPI {
 
   // 런처 새로고침
   refreshLauncher: () => Promise<boolean>;
+  onQuestionInbox?: (callback: () => void) => () => void;
   onLauncherRefresh: (callback: () => void) => void;
   removeLauncherRefresh: () => void;
 

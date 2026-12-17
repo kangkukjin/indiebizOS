@@ -734,6 +734,10 @@ def apply_primitive(compiler, node, key, spec, contract, args, fields, values, e
         compiler.access_log.update(accesses(spec, contract, {**contract.get('defaults', {}), **resource_args}, key,
                                        runtime=getattr(compiler, 'resource_runtime', False), argument_types=args))
     result_type = declared(contract["result"])
+    task_schema = spec.contract.get('analysis', {}).get('task_schema')
+    if task_schema:
+        from ibl_v2_analysis import task_result_type
+        result_type = task_result_type(task_schema, args, result_type)
     from ibl_v2_adapters import observed_result
     # A dynamic shape selector is present, not absent. Keep its marker
     # so observations from the default shape cannot leak into it.

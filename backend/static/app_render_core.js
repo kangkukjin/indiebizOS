@@ -122,6 +122,32 @@ function approvalChallenge(d) {
   return a && typeof a === 'object' && typeof a.challenge === 'string' ? a : null;
 }
 
+/** Resume one journal across answers and independent one-use approvals. */
+async function continueAppRequest(raw, post, answer, approve) {
+  const seen = new Set();
+  let reuse = null;
+  while (raw) {
+    const ref = raw.suspended && raw.waiting && raw.waiting.task_ref;
+    const challenge = approvalChallenge(raw);
+    const resume = raw.resume;
+    if (ref && ref.kind === 'question' && resume && !seen.has(ref.task_id)) {
+      seen.add(ref.task_id);
+      if (!await answer(ref)) break;
+      raw = await post({resume});
+      if (!reuse && raw.diagnostic?.code === 'RESUME_CHANGED') {
+        reuse = resume;
+        raw = await post({reuse});
+      }
+    } else if (challenge && !seen.has(challenge.challenge)) {
+      seen.add(challenge.challenge);
+      const approval = await approve(challenge);
+      if (!approval) break;
+      raw = await post({approval, ...(resume ? {resume} : {})});
+    } else break;
+  }
+  return raw;
+}
+
 /** 실행 요청(문자열 또는 봉투)의 코드 원문 — 로그·정규식 판정용 */
 function requestCode(req) { return req && typeof req === 'object' ? String(req.code || '') : String(req == null ? '' : req); }
 
@@ -516,7 +542,7 @@ function dateInputType(t) { return t === 'datetime' ? 'datetime-local' : t; }
 
 /* --- ESM export (데스크탑 Vite 전용 — 원격 인라인 시 이 블록만 제거된다. 파일의 마지막) --- */
 export {
-  jget, applyFilter, tplWith, templateNames, appRequest, actionRequest, requiredInputMessage, requestCode, executionRequest, approvalChallenge, viewList,
+  jget, applyFilter, tplWith, templateNames, appRequest, actionRequest, requiredInputMessage, requestCode, executionRequest, approvalChallenge, continueAppRequest, viewList,
   emptyText, trendUp, statusGlyph, unwrapFinalResult, completionStatus, iblOutcomeError,
   groupPartition, fmtSpark, sparkModel,
   CAL_PERIODIC, calendarModel, calShift, pad2,

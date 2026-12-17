@@ -103,6 +103,8 @@ const NODE_GLOSS: Record<string, string> = {
   table: '표 · 통화 변환',
 };
 
+import { questionUI } from './generic/manifest';
+
 export default function ManualMode() {
   useLocale();
   const [mobileMonitorOpen, setMobileMonitorOpen] = useState(false);
@@ -393,6 +395,7 @@ export default function ManualMode() {
     <div className="cockpit h-full overflow-y-auto bg-[#F5F1EB]">
       <div className="cockpit-content max-w-2xl mx-auto px-5 py-6 space-y-4">
 
+        <button className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm text-stone-700 hover:bg-stone-50" onClick={() => void questionUI.inbox()}>물음함</button>
         {/* 액티브 프로젝트 — 지금 일하고 있는 에이전트들의 프로젝트. 클릭=대화창 맨앞으로 (조종실 맨 윗줄) */}
         <ActiveProjects />
 

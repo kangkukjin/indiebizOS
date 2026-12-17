@@ -382,6 +382,8 @@ class Journal:
             blocked = self.db.execute("SELECT blocked FROM meta").fetchone()[0]
             uncertain = self.db.execute("SELECT COUNT(*) FROM calls WHERE receipt IS NULL").fetchone()[0]
             pending = self.db.execute("SELECT COUNT(*) FROM calls WHERE json_extract(receipt,'$.suspended')=1").fetchone()[0]
+            # 호출 없이 생긴 대기(행 결과의 합류 보류)도 중단이다 — 영수증 수만 세면 '중단됨(interrupted)'으로 적혔다.
+            pending = pending or (result.get('diagnostic') or {}).get('code') == 'PART_PENDING'
             status = "uncertain" if uncertain else "blocked" if blocked else "suspended" if pending else "completed" if result.get("success") else "interrupted"
             source = result.get('source_complete')
             self.db.execute("UPDATE lifecycle SET updated=?, ended=?, status=?, reason=?, source_complete=?",

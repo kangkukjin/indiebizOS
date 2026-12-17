@@ -17,7 +17,7 @@
       "name": "주소마다읽기",
       "source_edition": 2,
       "source_sha256": "204d0ce0fcb992ec8f087c4384a15839ea97a0570a21a25a8bd0710f4ada958e",
-      "inputs": "목록은 주소 문자열 목록 또는 url 행 목록, 개수는 읽을 고유 주소 수다. 길이를 생략하면 문단마다 한 행(url·type·text·paragraph_index)이라 본문에서찾기로 잇고, 길이를 주면 페이지당 한 행(url·page_title·text·chars·clipped·source_path, text는 앞 길이자)이다. 반환 Record는 표 연산에 바로 이을 수 있다(행은 items). 모든 행에 _error 열이 있고 성공 행은 null이다. 읽지 못한 주소도 같은 열의 한 행으로 남으며 본문 열은 null, _error에 사유가 있다. 호출은 실패하지 않는다. 반환 Record의 ok·sources에서 주소별 성공·실패·저장본 경로를 읽는다. 입력 목록 자체가 실패·잘림이면 거절한다. 주소 문자열이 같은 행만 중복 제거한다.",
+      "inputs": "목록은 주소 문자열 목록 또는 url 행 목록, 개수는 읽을 고유 주소 수다. 길이를 생략하면 문단마다 한 행(url·type·text·paragraph_index)이라 본문에서찾기로 잇고, 길이를 주면 페이지당 한 행(url·page_title·text·chars·clipped·source_path, text는 앞 길이자)이다. 반환 Record는 표 연산에 바로 이을 수 있다(행은 items). 모든 행에 _error 열이 있고 성공 행은 null이다. 읽지 못한 주소도 같은 열의 한 행으로 남으며 본문 열은 null, _error에 사유가 있다. 호출은 실패하지 않는다. 반환 Record의 ok·sources에서 주소별 성공·실패·저장본 경로를 읽는다. 앞부분만 받은 페이지의 전문은 [self:read]{path:$행.source_path}.data(text 전문·items 문단)로 이어 읽는다. 입력 목록 자체가 실패·잘림이면 거절한다. 주소 문자열이 같은 행만 중복 제거한다.",
       "example": "#!ibl edition=2\nreturn [fn:주소마다읽기]{목록:[\"https://example.com/\",\"https://www.iana.org/help/example-domains\"],개수:2,길이:1500}",
       "returns": "Record",
       "intent": "여러 웹 주소의 본문을 한 번에 읽을 때. 주소 문자열 목록이나 url 행을 받아 병렬로 수집하고 주소별 성공·실패를 함께 돌려준다. 길이를 주면 페이지마다 앞부분만 한 행씩 훑는다. 요약·판단은 하지 않는다.",

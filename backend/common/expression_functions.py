@@ -42,6 +42,14 @@ CONTRACTS = {
     'date_add': (2, 2, ('Text', 'Number'), 'Text'),
     'date_diff': (2, 2, ('Text', 'Text'), 'Number'),
     'month_end': (1, 1, ('Text',), 'Text'),
+    # 글자 뜯기(2026-12-17 언어 개정, 사용자 승인): 수집한 원문에서 위치를 찾고·되풀이 덩어리를 행으로 뽑고·
+    # 본문 속 JSON 을 값으로 여는 일이 언어에 없어, 실행자가 저장본을 셸의 파이썬으로 열던 자리(30일 892건).
+    # 위치는 len·슬라이스와 같은 NFC 관점이다 — find 의 결과를 그대로 $글[$i:$i+1500] 에 쓴다.
+    'find': (2, 3, ('Text', 'Text', 'Number'), 'Number|Null'),
+    'find_all': (2, 3, ('Text', 'Text', 'Number'),
+                 {'$list': {'$closed': True, 'text': 'Text', 'start': 'Number', 'end': 'Number',
+                            'groups': 'List', 'named': 'Record'}}),   # 맞지 않은 선택 묶음은 null
+    'from_json': (1, 1, ('Text',), 'Unknown'),
 }
 
 
@@ -109,8 +117,64 @@ def _date_call(name, args):
     return moment.date().replace(day=last).strftime('%Y-%m-%d')
 
 
+def _text_call(name, args, tick):
+    """원문 글자에서 위치·일치·구조를 얻는다. 효과 없음 — 읽은 글자 밖의 것을 지어내지 않는다."""
+    source = text(args[0])
+    if name == 'from_json':
+        import json
+        from common.value_semantics import parse_public_json
+        try:
+            value = parse_public_json(source)
+        except (ValueError, RecursionError) as exc:
+            where = f'{exc.lineno}행 {exc.colno}열: {exc.msg}' if isinstance(exc, json.JSONDecodeError) else str(exc)
+            raise Fault('JSON_TEXT', f'from_json은 JSON 텍스트 전체를 받습니다({where[:160]}). '
+                                     '글 속에 묻힌 JSON은 find_all이나 슬라이스로 그 구간만 떼어 넘기세요.',
+                        details={'chars': len(source), 'head': source[:60]})
+        pending = [value]
+        while pending:   # 값의 크기만큼 일을 센다 — 큰 문서가 예산 밖에서 풀리지 않는다
+            item = pending.pop()
+            tick()
+            if isinstance(item, dict):
+                pending.extend(item.values())
+            elif isinstance(item, list):
+                pending.extend(item)
+        return value
+    haystack = normalized_text(source)
+    needle = normalized_text(text(args[1]))
+    if name == 'find':
+        if not needle:
+            raise Fault('EMPTY_PATTERN', 'find의 찾을 글자는 비어 있을 수 없습니다.')
+        start = 0 if len(args) < 3 else integer(args[2])
+        if start < 0:
+            raise Fault('INTEGER_REQUIRED', 'find의 시작 위치는 0 이상의 정수입니다.')
+        found = haystack.find(needle, start)
+        return None if found < 0 else found
+    import re
+    limit = None if len(args) < 3 else integer(args[2])
+    if limit is not None and limit < 1:
+        raise Fault('INTEGER_REQUIRED', 'find_all의 개수는 1 이상의 정수입니다.')
+    try:
+        pattern = re.compile(needle)
+    except (re.error, RecursionError, OverflowError) as exc:
+        raise Fault('PATTERN', f'find_all의 패턴은 정규식입니다: {str(exc)[:120]}. '
+                               '글자 그대로 찾으려면 find(글, 글자)를 쓰세요.', details={'pattern': needle[:120]})
+    if pattern.match(''):
+        raise Fault('EMPTY_PATTERN', '빈 글자에도 맞는 정규식은 받지 않습니다. 한 글자 이상에 맞게 쓰세요.',
+                    details={'pattern': needle[:120]})
+    out = []
+    for match in pattern.finditer(haystack):
+        tick()
+        out.append({'text': match.group(0), 'start': match.start(), 'end': match.end(),
+                    'groups': list(match.groups()), 'named': match.groupdict()})
+        if limit is not None and len(out) >= limit:
+            break
+    return out
+
+
 def call(name, args, tick, callback=None):
     first = args[0]
+    if name in ('find', 'find_all', 'from_json'):
+        return _text_call(name, args, tick)
     if name == 'format_number':
         import re
         from decimal import Decimal

@@ -884,7 +884,7 @@ def _task_op(params: dict) -> dict:
         return {"success": False, "error": "cursor는 같은 작업의 history_cursor(0 이상 정수)입니다."}
     observation = {} if cursor is None else {"cursor": cursor}
     if op == "status":
-        v = T.status(r, limit_bytes=params.get("limit_bytes"), wait_ms=params.get("wait_ms"), **observation)
+        v = T.status(r, limit_bytes=params.get("limit_bytes"), wait_ms=params.get("wait_ms"), observe=params.get("view"), **observation)
         # 상태를 물었으면 failed·cancelled 도 답이다(값) — 모르는 작업만 이 호출의 실패(26회차: failure 칸 분리).
         if v["state"] == T.UNKNOWN:
             return {"success": False, **v, "error": v.get("failure") or "이 몸이 모르는 작업입니다."}

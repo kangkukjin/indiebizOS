@@ -73,6 +73,12 @@ def _handle_request(request, project_path=".", agent_id=None, cancel_check=None,
             if (not isinstance(reuse, dict) or "run_id" not in reuse or set(reuse) - {"run_id", "models"}
                     or ("models" in reuse and type(reuse["models"]) is not bool)):
                 raise Fault("REUSE_ARGUMENT", "reuse에는 이전 run_id와 선택 models(Bool)를 지정하세요.", kind="compile")
+        if repair is not None:
+            from ibl_run_journal import journal_root as _root
+            from ibl_run_parts import has_decisions
+            if has_decisions(_root(project_path), repair.get('run_id')):
+                # 부분 결정의 좌표는 원래 계획에 묶여 있다 — 고친 소스로 옮기는 증명은 아직 없다.
+                raise Fault('REPAIR_UNSUPPORTED', '행 결과를 보류·결정한 실행은 소스를 고쳐 이어갈 수 없습니다. 같은 소스로 resume 하세요.', kind='protocol')
         from ibl_v2_adapters import load_registry
         from ibl_v2_compile import compile_program
         from ibl_v2_runtime import Runtime, Budget
@@ -170,7 +176,13 @@ def _handle_request(request, project_path=".", agent_id=None, cancel_check=None,
                              reusable=reusable, reuse_run=reuse["run_id"] if reuse else None,
                              input_evidence=input_evidence, value_protocols=protocols,
                              reuse_models=reuse.get("models", True) if reuse else True)
-            result = runtime.run()
+            import ibl_run_parts
+            ibl_run_parts.attach(runtime)
+            result = None
+            try:
+                result = runtime.run()
+            finally:
+                ibl_run_parts.detach(runtime, result)
             from ibl_turn_reads import note_already_read
             note_already_read(journal, runtime, result, reuse)
             from ibl_run_control import finish as finish_control

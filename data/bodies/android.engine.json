@@ -356,6 +356,7 @@
     "ibl/ibl_routing",
     "ibl/ibl_run_control",
     "ibl/ibl_run_journal",
+    "ibl/ibl_run_parts",
     "ibl/ibl_safety",
     "ibl/ibl_scanner",
     "ibl/ibl_scheduled",
@@ -672,8 +673,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 661,
-    "engine": 635,
+    "total": 662,
+    "engine": 636,
     "blocklist": 26
   }
 }

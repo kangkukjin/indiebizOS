@@ -72,7 +72,11 @@ def free_names(node, bound=frozenset()):
 _BUILTIN_SYNONYMS = {"count": "len", "length": "len", "size": "len", "str": "text", "string": "text",
                      "int": "number", "float": "number", "includes": "contains", "has_text": "contains",
                      "distinct": "unique", "sort": "sorted", "concat": "join", "lowercase": "lower",
-                     "uppercase": "upper", "trim": "strip", "items": "entries"}
+                     "uppercase": "upper", "trim": "strip", "items": "entries",
+                     "findall": "find_all", "matches": "find_all", "search": "find_all", "regex": "find_all",
+                     "captures": "find_all", "index": "find", "index_of": "find", "indexof": "find",
+                     "parse_json": "from_json", "json_parse": "from_json", "loads": "from_json",
+                     "parse": "from_json"}
 
 
 def unknown_builtin_message(name):

@@ -103,7 +103,8 @@ def fit_tool_result(raw: str, budget: int) -> str:
     else:
         from common.spill import spill_write
         saved = spill_write(raw, tag="model_result")
-        saved["_trimmed"] = "전달 한도로 본문 표시를 생략했습니다. ref.path의 원문을 읽으세요(재실행 불필요)."
+        saved["_trimmed"] = ("전달 한도로 본문 표시를 생략했습니다. ref.path의 원문을 읽으세요(재실행 불필요). "
+                             "IBL에서는 [self:read]{path:ref.path}가 값(data)과 글자(text)로 엽니다.")
     dumps = lambda value: json.dumps(value, ensure_ascii=False)
 
     if isinstance(parsed, dict):

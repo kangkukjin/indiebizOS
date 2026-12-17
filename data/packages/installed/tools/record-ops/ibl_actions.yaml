@@ -13,10 +13,10 @@ actions:
       impl: 3c31b0566918933b
       dependencies:
         backend/common/expression_eval.py: 74b1ed51ed295103c27e8429a65758008387e2b1c30a0916ec6045d23e2380e4 # 재감사 2026-12-15. 오류에 IBL 타입 이름을 추가했다. 값 원문·도구·경로 접근이나 쓰기 권한을 추가하지 않았다.
-        backend/common/expression_functions.py: 51a68259a6cb9c8d1eba3c82796e134dd18a7764336955f961a8ec5a867c9d97 # 재감사 2026-12-05: join 이 (구분자, 목록)·(목록, 구분자) 두 순서를 받게(언어 개정). 값 식만 변경, I/O·인증·주체·경로 접근 추가 없음.
+        backend/common/expression_functions.py: d228e2285c565b6dd4aa205b532dc06de201eb13ce600eb678ccecfc603f18ec # 재감사 2026-12-17: 글자 함수 find·find_all·from_json 추가(언어 개정). 인자로 받은 글자만 읽는 값 식 — I/O·인증·주체·경로 접근 추가 없음. 정규식은 row_conditions 의 matches 와 같은 re(새 위험 부류 없음), JSON 은 기존 parse_public_json.
         backend/common/expression_ir.py: 710e17b44f5836e1dd6504f519449e75e645fe6835cfaa63cba9b5f31b465fc6 # 재감사 2026-12-05: Fault·Unit 의 복사(deepcopy)만 고침 — 실패 Result 를 담은 목록이 인자 복사에서 죽던 결함. 값 표현만 변경, I/O·인증·주체·경로 접근 추가 없음.
         backend/common/expression_legacy.py: 4391fb9ad5b4ec2d606478fe3648644a12edbd4e4c0b6124aeec61625874eab9
-        backend/common/expression_ops.py: 5364e518c6f5314e159452d778c0c15e136145dec8981af4c46870a84ffa9bdf # 재감사 2026-12-15. 오류에 IBL 타입 이름을 추가했다. 값 원문·도구·경로 접근이나 쓰기 권한을 추가하지 않았다.
+        backend/common/expression_ops.py: 2e68c9dcd64e5d5108ee08e1d5cfc7671d47f73e31ed379e204bd2df43f2227a # 재감사 2026-12-17: 다른 언어의 함수 이름을 find·find_all·from_json 으로 안내하는 표만 추가. 값 원문·도구·경로 접근이나 쓰기 권한을 추가하지 않았다.
         backend/common/expression_parser.py: 41d1f9e33fc7f2411f772fa450637b4827838bfc3af545d6110ff95a33ca8e11 # 재감사 2026-12-05: f 문자열 렉서가 ${…} 안의 문자열(바깥과 같은 따옴표 포함)을 건너뛰게(언어 개정). 순수 구문만 변경, I/O·인증·주체·경로 접근 추가 없음.
         backend/base/principal.py: d7f943517c8ca857a01f8330c5b4a2695b2a999a8aa18962e380778bce3cc58a # 재감사 2026-10-15: PC별 회원 ID 설명만 수정. 인증·권한·실행 로직 불변.
         backend/base/runtime_utils.py: 73ae43267a0f942275d13548d0913fec3c7aecfbdcf9b3c5f28c6f0be93da580 # 재감사 2026-12-03: 수리 사본·게시 판본 선택 제거(코드 root 는 도는 세대 하나). get_base_path·주체·회원 경로 권한은 유지.

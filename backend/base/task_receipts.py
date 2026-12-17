@@ -261,14 +261,14 @@ def _adapter(kind: str, table: dict):
 
 # ── 관찰·제어 ──────────────────────────────────────────────────────────────────
 
-def status(r: dict, *, cursor=None, limit_bytes=None, wait_ms=None) -> dict:
+def status(r: dict, *, cursor=None, limit_bytes=None, wait_ms=None, observe=None) -> dict:
     """현재 투영. 모르는 kind 면 unknown(실패로 꾸미지 않는다)."""
     fn = _adapter(r["kind"], _STATUS)
     if fn is None:
         return view(r, UNKNOWN, error=f"이 몸이 모르는 작업 종류 '{r['kind']}' — 어댑터 미등록(잠든 패키지이거나 다른 몸의 작업)")
     try:
         observation = {**r}
-        for key, value in (("_history_cursor", cursor), ("_limit_bytes", limit_bytes), ("_wait_ms", wait_ms)):
+        for key, value in (("_history_cursor", cursor), ("_limit_bytes", limit_bytes), ("_wait_ms", wait_ms), ("_view", observe)):
             if value is not None: observation[key] = value
         out = fn(observation)
     except Exception as exc:  # noqa: BLE001 — 어댑터 예외는 unknown 으로 정직하게(작업이 실패한 것이 아니다)

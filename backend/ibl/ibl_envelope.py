@@ -356,7 +356,7 @@ def _preview_currency(obj: Any, pol: Dict[str, Any], serialized_len: int):
         if meta.get("selection") == "group_round_robin":
             meta["note"] += " 묶음별 대표 미리보기이며 전체 순위가 아닙니다. indices는 원본의 1기반 행 위치입니다."
         if obj.get("source_ref"):
-            meta["note"] += " 원문 파일은 source_ref.path에 보관돼 있습니다. 원문 보관은 전량 검토를 뜻하지 않습니다."
+            meta["note"] += " 원문은 source_ref에 보관돼 있고 source_ref.read의 식이 값으로 엽니다. 원문 보관은 전량 검토를 뜻하지 않습니다."
         out["_preview"] = meta
         return out
     if isinstance(obj, str):

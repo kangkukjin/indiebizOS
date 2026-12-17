@@ -623,7 +623,9 @@ class Runtime(ExpressionEvaluator):
             from ibl_v2_access import admit
             admissions = admit(self, node, [(node.data["body"], {**env, "it": Binding(item), "i": Binding(i)})
                                            for i, item in enumerate(items)])
-        results = self.fanout(node, len(items), row, options.get("parallel", 1), collect, admissions=admissions)
+        from ibl_run_parts import offered   # 행 하나를 보고·보류하고·고쳐 넣는 자리(부분 개입)
+        results = self.fanout(node, len(items), row, options.get("parallel", 1), collect, admissions=admissions,
+                              part_items=items if offered(self, node, mode) else None)
         if mode == "effect":
             value = UNIT
         elif mode == "flat_map":
@@ -636,7 +638,7 @@ class Runtime(ExpressionEvaluator):
             return Binding.sequence([result.select(i) for result in results for i in range(len(result.value))]).controlled(coverage)
         return Binding(value, self.parents(results) | args.evidence)
 
-    def fanout(self, node, count, fn, workers, collect=False, *, admissions=None):
+    def fanout(self, node, count, fn, workers, collect=False, *, admissions=None, part_items=None):
         results, errors, states = {}, {}, ["pending"] * count
         depth = getattr(self.local, "depth", 0)
         control = getattr(self.local, "control", frozenset())
@@ -686,21 +688,24 @@ class Runtime(ExpressionEvaluator):
                     results[i] = Binding(ResultValue(False, error=exc.view(self.plan.source), failure=exc), frozenset({eid}))
                     return True
                 return False
-        bounded_fanout(count, workers, run, accept, role="ibl_v2")
-        self.local.next_cancel_check = 0.0  # Parent resumes after all started calls settle.
-        fatal = [i for i, e in errors.items() if not collect or not e.catchable]
-        if fatal:
-            first = errors[min(fatal)]
-            parents = self.parents(results.values()) | {e for error in errors.values() for e in error.evidence}
-            eid = self.event(node, "coverage", parents, states=states,
-                             successful_indices=sorted(results), incomplete=True)
-            error = Fault(first.code, str(first), first.node,
-                          kind=first.kind if not first.catchable else "partial",
-                          partial=[results[i].value for i in sorted(results)],
-                          details={**first.details, "coverage": states, "successful_indices": sorted(results),
-                                   "errors": {str(i): self._fault_view(e) for i, e in errors.items()}})
-            error.evidence = [eid]
-            raise error
+        from ibl_run_parts import joining
+        with joining(self, node, route, part_items, results, states, collect) as settle:
+            bounded_fanout(count, workers, run, accept, role="ibl_v2")
+            self.local.next_cancel_check = 0.0  # Parent resumes after all started calls settle.
+            fatal = [i for i, e in errors.items() if not collect or not e.catchable]
+            if fatal:
+                first = errors[min(fatal)]
+                parents = self.parents(results.values()) | {e for error in errors.values() for e in error.evidence}
+                eid = self.event(node, "coverage", parents, states=states,
+                                 successful_indices=sorted(results), incomplete=True)
+                error = Fault(first.code, str(first), first.node,
+                              kind=first.kind if not first.catchable else "partial",
+                              partial=[results[i].value for i in sorted(results)],
+                              details={**first.details, "coverage": states, "successful_indices": sorted(results),
+                                       "errors": {str(i): self._fault_view(e) for i, e in errors.items()}})
+                error.evidence = [eid]
+                raise error
+            settle()   # 보류한 행이 있으면 여기서 멈추고, 결정이 났으면 그 값을 제자리에 넣는다
         return [results[i] for i in range(count)]
 
     def try_block(self, node, env):
@@ -1155,7 +1160,8 @@ class Runtime(ExpressionEvaluator):
                     try:
                         from thread_context import invocation_scope
                         with bind_scope(self.commit_scope, observed_at, obligations=observation_obligations), invocation_scope(
-                                self.journal.run_id if self.journal else None, call_id, request_hash):
+                                self.journal.run_id if self.journal else None, call_id, request_hash,
+                                reuse_run=self.reuse_run):
                             value = spec.run(self, copy.deepcopy(args.value), **run_extra)
                     finally:
                         # 호출 뒤 첫 걸음은 바로 취소를 확인한다 — 호출 도중 들어온 취소가

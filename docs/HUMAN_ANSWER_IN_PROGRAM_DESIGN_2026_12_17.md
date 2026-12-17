@@ -2,6 +2,7 @@
 
 > 상태: 2026-12-17 주인 구현 요청으로 §8의 추천안 채택. 아래는 설계 당시의 기록이다. 현행 실행 계약은 [IBL 명세](../data/system_docs/ibl.md)와 [조합 가이드](../data/guides/ibl_composition_tools.md)를 따른다.
 > 구현 확인에서 `suspend:true`일 때 기본 timeout은 이미 0이었다. 회원 턴 임시 폴더는 매번 정리되므로 서명된 회원 대화의 실행 기록은 회원 홈의 기기·대화별 programs 영역에 둔다. 주인 대화와 물음함은 저장된 요청의 자동 재개를 쓰고, 앱은 직접 resume을 보낸다.
+> 2026-12-17 수리(§3.7): 재개 신원과 읽기 영수증의 재사용 열쇠에는 컴파일러·실행기 소스의 지문이 들어 있어, 언어 구현이 바뀌어 재개가 거절되면 `reuse`도 물음의 접수증을 찾지 못해 답한 물음을 다시 물었다(시험으로 재현). 이제 `reuse`로 지목한 실행이 받은 답은 물음 기록의 내용 지문으로 다시 찾는다(`ibl_questions.ask`, 그 물음을 받은 실행을 `uses` 표에 남긴다). 자동 재개는 답을 기다리던 실행이 `RESUME_CHANGED`로 거절되면, 멈추기 전에 상태를 바꾼 호출이 없을 때 같은 요청을 `reuse`로 한 번 다시 돌린다(`ibl_continuations.sweep`). 쓴 것이 있으면 돌리지 않고 이어 돌리는 법을 알린다.
 > 계기: 다른 에이전트의 Lobster(OpenClaw) 조사 의견을 검토하던 중, 주인 물음 "프로그램이 중간에 사람을 기다릴 수 있다는 부분이 수리가 필요한 거냐" → 필요하다고 답함.
 > 읽은 것: `data/system_docs/ibl.md`(작업 접수증과 대기·실행 중단과 재개·언어의 경계), `backend/ibl/ibl_v2_adapters.py`·`ibl_continuations.py`·`ibl_run_journal.py`, `backend/base/task_receipts.py`·`action_requires.py`·`approval_tokens.py`, `frontend/src/components/generic/manifest.ts`, `backend/cognition/system_tools.py`·`member_runner.py`.
 

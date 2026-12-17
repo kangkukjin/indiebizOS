@@ -181,6 +181,7 @@ Callable의 외부 JSON·Script·HTTP/MCP 전송은 지원하지 않으며 전�
 | split | `split(text, sep=null, maxsplit=-1)` → List<Text>; null 구분자는 공백 분리 |
 | replace / strip | `replace(text, old, new, count=-1)`, `strip(text, chars=null)` → Text |
 | upper / lower / contains / join | `upper(text)`, `lower(text)`, `contains(text, part)` → Bool, `join(sep, List<Text>)` → Text(두 인자의 순서는 바꿔도 된다). contains는 기존 부분일치 정책(NFC·대소문자 정규화)을 공유 |
+| find / find_all / from_json | `find(글,글자,시작=0)` → 위치 또는 null(슬라이스와 같은 위치), `find_all(글,정규식,개수)` → `{text,start,end,groups,named}` 행, `from_json(글)` → 값 |
 | unique / union / intersection / difference | `unique(list)`, `union(a,b,...)`, `intersection(a,b)`, `difference(a,b)` → List |
 | zip / enumerate | `zip(a,b,...)`은 가장 짧은 입력 길이의 행 목록, `enumerate(list,start=0)`은 `[번호,값]` 목록 |
 | any / all | List<Bool> → Bool. 빈 목록은 각각 false/true. 입력 전체의 Bool 타입을 검사 |

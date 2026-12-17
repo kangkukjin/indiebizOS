@@ -218,10 +218,12 @@ def get_approval():
 
 
 @contextmanager
-def invocation_scope(run_id, call_id, request_hash):
-    """한 외부 호출의 신원. 승인·중단은 프로그램이 아닌 이 인스턴스에 결속한다."""
+def invocation_scope(run_id, call_id, request_hash, reuse_run=None):
+    """한 외부 호출의 신원. 승인·중단은 프로그램이 아닌 이 인스턴스에 결속한다.
+    reuse_run 은 요청이 reuse 로 지목한 앞 실행 — 영수증 열쇠가 아니라 자기 기록으로 같은 일을 알아보는 낱말이 읽는다."""
     previous = getattr(_thread_local, 'invocation', None)
-    _thread_local.invocation = {"run_id": run_id, "call_id": call_id, "request_hash": request_hash}
+    _thread_local.invocation = {"run_id": run_id, "call_id": call_id, "request_hash": request_hash,
+                                "reuse_run": reuse_run}
     try:
         yield
     finally:

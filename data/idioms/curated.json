@@ -181,7 +181,7 @@
       "when": "여러 웹 주소의 본문을 한 번에 읽을 때. 주소 문자열 목록이나 url 행을 받아 병렬로 수집하고 주소별 성공·실패를 함께 돌려준다. 길이를 주면 페이지마다 앞부분만 한 행씩 훑는다. 요약·판단은 하지 않는다.",
       "topic": "수집",
       "body": "$준비 = $목록 >> [self:script]{op:\"run\",id:\"수집관용구\",args:{op:\"urls\",source:$목록,limit:$개수}}\n$본문 = $준비.items >> [table:each]{keep:[\"title\",\"url\"],limit:$개수,collect:true,on_error:\"keep\"} {\n  [sense:crawl]{url:$it.url}\n}\n$완료 = [self:script]{op:\"run\",id:\"수집관용구\",args:{op:\"finish\",selection:$준비.collection,result:{items:$본문.items,error_count:$본문.error_count,ok_count:$본문.ok_count,errors:\"${본문.errors?}\",row_honesty:\"${본문.row_honesty?}\",truncated:\"${본문.truncated?}\",truncations:\"${본문.truncations?}\",partial:\"${본문.partial?}\",rows_requested:$본문.rows_requested,rows_processed:$본문.rows_processed,rows_unprocessed:\"${본문.rows_unprocessed?}\",parallel:\"${본문.parallel?}\",rows_replaced:\"${본문.rows_replaced?}\"}}}\n$return = $완료 >> [table:take]{n:$완료.count}",
-      "inputs": "목록은 주소 문자열 목록 또는 url 행 목록, 개수는 읽을 고유 주소 수다. 길이를 생략하면 문단 행 전체를 돌려주어 본문에서찾기로 잇고, 길이를 주면 페이지당 한 행(앞 길이자 text·chars·clipped·source_path)이다. 반환 Record의 ok·sources에서 주소별 성공·실패·저장본 경로를 읽는다. 실패한 주소는 _error 행으로 남고 호출은 실패하지 않는다. 입력 목록 자체가 실패·잘림이면 거절한다. 주소 문자열이 같은 행만 중복 제거한다.",
+      "inputs": "목록은 주소 문자열 목록 또는 url 행 목록, 개수는 읽을 고유 주소 수다. 길이를 생략하면 문단 행 전체를 돌려주어 본문에서찾기로 잇고, 길이를 주면 페이지당 한 행(앞 길이자 text·chars·clipped·source_path)이다. 반환 Record의 ok·sources에서 주소별 성공·실패·저장본 경로를 읽는다. 앞부분만 받은 페이지의 전문은 [self:read]{path:$행.source_path}.data(text 전문·items 문단)로 이어 읽는다. 실패한 주소는 _error 행으로 남고 호출은 실패하지 않는다. 입력 목록 자체가 실패·잘림이면 거절한다. 주소 문자열이 같은 행만 중복 제거한다.",
       "example": "[fn:주소마다읽기]{목록:[\"https://example.com/\",\"https://www.iana.org/help/example-domains\"],개수:2,길이:1500}",
       "examples": [
         {

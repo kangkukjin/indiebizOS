@@ -111,8 +111,8 @@ return {items:$행,ok:$발췌.ok,sources:$발췌.sources}
 - `[sense:crawl]{url:"https://example.com",op:"links"}`: 링크의 `text·url·href·source_url·rel·link_index`. 상대 주소는 해소하고 실행·메일 링크는 제외한다.
 - `[sense:crawl]{url:"https://example.com",op:"metadata"}`: 제목·대표 URL·저자·게시/수정 날짜의 관측 목록. `field·value·raw·source·source_url`을 보고 근거를 판단한다. 날짜가 충돌하면 두 관측을 남기며 일반 `<time>`을 게시일로 추정하지 않는다. ISO 형식만 `normalized`에 정규화하고 나머지는 null이다.
 - 같은 프로젝트·에이전트의 같은 URL은 모드 사이에서도 15분간 스냅샷을 재사용한다. 갱신은 `refresh:true`. 구조만 읽힌 짧은 페이지는 본문 읽기를 다시 시도한다. `structure_errors`·`partial`은 구조 수집의 누락이며 정상 0건과 구분한다. PDF도 같은 모양이다: 제목은 내장 정보(`pdf.info.title`)와 첫 쪽 최대 글꼴 줄(`pdf.page[1].largest_font`)을 각각 근거로 내고 파일명은 제목으로 내지 않는다.
-- 수집한 원문을 다음 호출에서 더 읽을 때는 저장본을 매번 새 코드로 파싱하지 않고 등록 스크립트 `수집원문`으로 읽는다. 저장본 경로(`source_ref.path`, `주소마다읽기`의 `source_path`)를 주고 정규식에 맞는 대목이나 문단 범위를 받는다. crawl이 원문을 이미 저장하므로 같은 원문을 다른 파일로 다시 저장하지 않는다. 저장본은 하루쯤 보존되며 지워졌으면 다시 수집한다.
-- 셸만으로 잘 처리되는 작업은 그대로 수행한다. 저장본의 HTML처럼 `수집원문`이 주지 않는 것을 셸로 가공할 때는 `source_ref.path`의 저장 JSON을 읽어 이어 쓴다. 같은 원문을 다시 curl로 받거나 본문·값을 모델이 명령에 재입력할 필요가 없다. 원천이 바뀌었거나 저장 관측에 필요한 정보가 없는 경우에만 새로 수집한다.
+- 수집한 원문을 다음 호출에서 더 읽을 때 저장본은 언어의 값이 된다. `[self:read]{path:저장본 경로}`의 `data`가 수집 결과 그대로다(crawl 결과의 `source_ref.read`에 이 식이 실려 있다) — `text` 전문, `items` 문단, `_page_structure.documents[].html` 원본 HTML. 저장본 경로는 `source_ref.path`, `주소마다읽기`의 `source_path`다. 그 글자는 식 함수로 뜯는다: `find`로 낱말의 자리를 찾아 구간을 읽고, `find_all`로 되풀이되는 덩어리를 행으로 뽑고, `from_json`으로 본문·HTML 속 JSON을 값으로 연다. 문단 단위 대목은 `본문에서찾기`, 여러 저장본의 정규식 대목·문단 범위를 한 번에 받을 때는 등록 스크립트 `수집원문`이다. crawl이 원문을 이미 저장하므로 같은 원문을 다른 파일로 다시 저장하지 않는다. 저장본은 하루쯤 보존되며 지워졌으면 다시 수집한다.
+- 셸만으로 잘 처리되는 작업은 그대로 수행한다. 저장본을 셸로 가공할 때는 `source_ref.path`의 저장 JSON을 읽어 이어 쓴다. 같은 원문을 다시 curl로 받거나 본문·값을 모델이 명령에 재입력할 필요가 없다. 원천이 바뀌었거나 저장 관측에 필요한 정보가 없는 경우에만 새로 수집한다.
 
 본문에서 조건을 찾을 때는 원문 통화를 그대로 넘긴다:
 

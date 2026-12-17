@@ -97,6 +97,11 @@ def fetch_once(url, fetch, *, refresh=False, project_path=None, op="content"):
 def _decorate(result, saved, hit, ttl):
     result = dict(result)
     result["source_ref"] = dict(saved["ref"])
+    # 저장본을 가리키는 것이 파일 경로뿐이면 실행자는 셸로 연다(30일 892건). 언어로 여는 식을 참조 자체에 싣는다 —
+    # 모델은 설명 문장보다 결과에 보이는 모양을 따른다(2026-12-17).
+    path = result["source_ref"].get("path")
+    if isinstance(path, str) and path:
+        result["source_ref"]["read"] = "[self:read]{path:" + json.dumps(path, ensure_ascii=False) + "}.data"
     result["cache"] = {"hit": hit, "fetched_at": _iso(saved["fetched_at"]),
                        "reuse_until": _iso(saved["fetched_at"] + ttl)}
     return result

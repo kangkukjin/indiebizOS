@@ -140,6 +140,8 @@ def _transaction(root, *, create=False):
                 id TEXT PRIMARY KEY, subject TEXT, chat TEXT, fingerprint TEXT, document TEXT,
                 created REAL, deadline REAL, state TEXT, ended REAL, answer TEXT, channel TEXT)""")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS opened ON questions(subject,chat,fingerprint) WHERE state='running'")
+            # 이 물음을 받은 실행들 — reuse 로 이어 달린 실행이 같은 답을 다시 찾는 근거.
+            db.execute("CREATE TABLE IF NOT EXISTS uses(id TEXT, run TEXT, PRIMARY KEY(id,run))")
         db.execute("UPDATE questions SET state='failed', ended=deadline WHERE state='running' AND deadline<=?", (time.time(),))
         yield db
 
@@ -181,13 +183,23 @@ def ask(params, project_path, agent_id=None):
     fingerprint = hashlib.sha256(encoded).hexdigest()
     root = journal_root(project_path)
     binding = effect_current()
+    invocation = get_invocation() or {}
+    run_id, reuse_run = invocation.get('run_id'), invocation.get('reuse_run')
     doc = dict(content, project=str(Path(project_path).resolve()), agent=agent_id,
                session_id=binding.session_id if binding else None,
                conversation=asdict(binding) if binding else None,
-               run_id=(get_invocation() or {}).get('run_id'))
+               run_id=run_id)
     with _transaction(root, create=True) as db:
-        row = db.execute("SELECT * FROM questions WHERE subject=? AND chat=? AND fingerprint=? AND state='running'",
-                         (subject, chat, fingerprint)).fetchone()
+        # 앞 실행(reuse)이 받은 답은 그 실행을 이어 달리는 동안 같은 내용의 물음에 그대로 쓴다.
+        # 영수증 열쇠는 언어 구현이 바뀌면 달라지지만, 사람이 무엇을 두고 골랐는지는 물음의 내용이 정한다.
+        # 거절·만료한 물음은 이어받지 않는다 — 다시 돌린 사람은 다시 물을 기회를 원한다.
+        row = db.execute("""SELECT q.* FROM questions q JOIN uses u ON u.id=q.id
+                            WHERE q.subject=? AND q.chat=? AND q.fingerprint=? AND u.run=? AND q.state=?
+                            ORDER BY q.ended DESC LIMIT 1""",
+                         (subject, chat, fingerprint, reuse_run, tasks.SUCCEEDED)).fetchone() if reuse_run else None
+        if row is None:
+            row = db.execute("SELECT * FROM questions WHERE subject=? AND chat=? AND fingerprint=? AND state='running'",
+                             (subject, chat, fingerprint)).fetchone()
         created = row is None
         if created:
             now, key = time.time(), uuid.uuid4().hex
@@ -195,8 +207,11 @@ def ask(params, project_path, agent_id=None):
                           VALUES(?,?,?,?,?,?,?,'running')""",
                        (key, subject, chat, fingerprint, _serialize(doc), now, now + duration if duration else None))
             row = db.execute('SELECT * FROM questions WHERE id=?', (key,)).fetchone()
+        if run_id:
+            db.execute('INSERT OR IGNORE INTO uses(id,run) VALUES(?,?)', (row['id'], run_id))
     if created and principal.is_owner():
         _notify(title)
+    # 접수증은 접수 사실만 말한다(이어받은 물음이 이미 답해졌어도) — 답은 기다리는 쪽이 상태에서 읽는다.
     return tasks.receipt(KIND, row['id'], owner=root.name, state=tasks.RUNNING,
                          accepted_at=tasks.stamp(row['created']))
 
@@ -343,7 +358,8 @@ def resume_member(submitted, sources):
     if not submitted.get('resume_only'):
         answer(ref, submitted.get('values'), decline=submitted.get('decline', False), channel='member')
     with library(sources):
-        result = handle_request({**request, 'resume': {'run_id': submitted['run_id']}},
+        result = handle_request({**{k: v for k, v in request.items() if k != 'reuse'},
+                                 'resume': {'run_id': submitted['run_id']}},
                                 str(member_project(chat)), principal.current().key(), state['cancel'].is_set,
                                 input_evidence=evidence)
     if state.get('input_required'):

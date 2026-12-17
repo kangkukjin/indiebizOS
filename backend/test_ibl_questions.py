@@ -277,3 +277,85 @@ def test_scheduled_question(tmp_path, monkeypatch, installed_functions):
     with actor_context(agent_id='system_ai'):
         status = C.task_status(first['task_ref'])
         assert status['result'] == 'a', status
+
+
+def _change_language(monkeypatch, mark='changed'):
+    """컴파일러·실행기 소스가 바뀐 것과 같은 효과 — 재개 신원과 영수증 재사용 열쇠가 함께 달라진다."""
+    import ibl_v2_compile
+    old = ibl_v2_compile._code_identity
+    monkeypatch.setattr(ibl_v2_compile, '_code_identity', lambda: {**old(), 'core': mark})
+
+
+def test_answer_survives_language_change(tmp_path, monkeypatch):
+    """재개가 거절돼도 reuse 로 이어 달리면 답한 물음을 다시 묻지 않는다(영수증 열쇠가 아니라 물음의 내용으로 찾는다)."""
+    first = run(tmp_path)
+    q, = Q.opened()
+    Q.answer(q['task_ref'], {'선택': 'a'}, channel='local')
+    _change_language(monkeypatch)
+    assert run(tmp_path, resume=first['resume'])['diagnostic']['code'] == 'RESUME_CHANGED'
+    second = run(tmp_path, reuse=first['resume'])
+    assert second.get('value') == 'a', second.get('error')
+    assert not Q.opened()
+    # 이어 달린 실행을 다시 이어 달려도 같은 답이다.
+    _change_language(monkeypatch, 'changed again')
+    third = run(tmp_path, reuse={'run_id': second['task_ref']['task_id']})
+    assert third.get('value') == 'a', third.get('error')
+    # reuse 없이 새로 돌리면 새 물음이다.
+    assert run(tmp_path).get('suspended') and len(Q.opened()) == 1
+
+
+def test_declined_question_is_asked_again_on_reuse(tmp_path, monkeypatch):
+    first = run(tmp_path)
+    q, = Q.opened()
+    Q.answer(q['task_ref'], None, decline=True, channel='local')
+    _change_language(monkeypatch)
+    again = run(tmp_path, reuse=first['resume'])
+    assert again.get('suspended'), again
+    assert Q.opened()[0]['task_ref'] != q['task_ref']
+
+
+def test_sweep_reruns_rejected_resume(tmp_path, monkeypatch):
+    """답을 준 사람이 자리에 없는 자동 재개: 거절되면 쓴 것이 없을 때 reuse 로 한 번 다시 돈다."""
+    notice = []
+    monkeypatch.setattr('notify_dispatch.notify_user', lambda *a, **kw: notice.append(a))
+    first = run(tmp_path)
+    Q.answer(Q.opened()[0]['task_ref'], {'선택': 'a'}, channel='launcher')
+    _change_language(monkeypatch)
+    C.sweep()
+    assert notice == [('답변 후 실행 완료', 'a')], notice
+    assert not Q.opened()
+    assert C.task_status(first['task_ref'])['state'] == 'failed'   # 원 실행의 거절은 기록에 남는다
+    C.sweep()
+    assert len(notice) == 1
+
+
+def test_sweep_does_not_rerun_after_a_write(tmp_path, monkeypatch):
+    notice = []
+    monkeypatch.setattr('notify_dispatch.notify_user', lambda *a, **kw: notice.append(a))
+    code = '[self:write]{path:"기록.txt",content:"한 번"}\n' + SOURCE
+    first = run(tmp_path, code)
+    assert first.get('suspended'), first.get('error')
+    journals = sorted(p.name for p in Path(Q.journal_root(str(tmp_path))).glob('*.sqlite'))
+    Q.answer(Q.opened()[0]['task_ref'], {'선택': 'a'}, channel='launcher')
+    _change_language(monkeypatch)
+    C.sweep()
+    assert len(notice) == 1 and notice[0][0] == '답변 후 실행 실패', notice
+    assert 'reuse:{run_id:"%s"}' % first['resume']['run_id'] in notice[0][1]
+    assert sorted(p.name for p in Path(Q.journal_root(str(tmp_path))).glob('*.sqlite')) == journals
+    # 사람이 직접 이어 돌리면 답은 그대로 읽힌다.
+    assert run(tmp_path, code, reuse=first['resume']).get('value') == 'a'
+
+
+def test_sweep_resumes_a_run_started_with_reuse(tmp_path, monkeypatch):
+    """reuse 로 시작한 실행이 새 물음에서 다시 멈춰도 답이 오면 자동 재개된다(저장된 요청의 reuse 는 재개에 싣지 않는다)."""
+    notice = []
+    monkeypatch.setattr('notify_dispatch.notify_user', lambda *a, **kw: notice.append(a))
+    first = run(tmp_path)
+    Q.answer(Q.opened()[0]['task_ref'], {'선택': 'a'}, channel='launcher')
+    assert run(tmp_path, resume=first['resume']).get('value') == 'a'
+    second = run(tmp_path, SOURCE.replace('고르기', '다시 고르기'), reuse=first['resume'])
+    assert second.get('suspended'), second.get('error')
+    Q.answer(Q.opened()[0]['task_ref'], {'선택': 'a'}, channel='launcher')
+    notice.clear()
+    C.sweep()
+    assert notice == [('답변 후 실행 완료', 'a')], notice

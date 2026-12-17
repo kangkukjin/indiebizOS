@@ -116,6 +116,7 @@ return $결과
 입력과 같은 표기(날짜면 날짜, 시각이면 같은 구분자·정밀도·시간대)로 돌려주고, `date_diff`는 각 값이 적힌 달력 날짜의 차 a − b(일),
 `month_end`는 그 달 말일 `YYYY-MM-DD`다. 문자열 우회(`split`)가 월 경계에서 `2026-11-0`을 내던 자리를 닫는다. 날짜 텍스트에 `- 1`
 같은 산술을 쓰면 이 함수를 안내하며 거절한다.
+**글자 뜯기** `find`·`find_all`·`from_json`(2026-12-17 개정, 사용자 판정)은 수집한 원문을 언어 안에서 읽기 위한 공통 값 함수다. 최근 30일에 실행자가 수집 저장본을 셸의 파이썬으로 연 호출이 892건(171 에피소드)이었고, 한 일은 낱말 주변 떼어 읽기·되풀이 덩어리 뽑기·본문 속 JSON 풀기였다 — 언어에 자리 찾기·정규식 포획·JSON 읽기가 없어서 결과를 언어 밖에서 읽었다. 저장본은 `[self:read]{path:source_ref.path}.data`로 값이 되고(text 전문·items 문단·원본 HTML — crawl 결과의 `source_ref.read`가 이 식을 싣는다), 그 글자를 이 함수들이 뜯는다. 정규식은 `fn:본문에서찾기`·`self:grep`과 같은 문법이며, 함수는 읽은 글자 밖의 것을 지어내지 않는다(수선·추측 없음).
 객체·목록 안의 직접 제어 블록은 허용하지 않는다. 앞 문장이나 명시 함수 본문에 둔다.
 설계·검증: [컨테이너 호출](../../docs/IBL_CONTAINER_CALLS_2026_09_26.md).
 `len`, `has`, `get`, `json`, `number`, `text`, `abs`, `round`, `min`, `max`, `sum`,
@@ -178,6 +179,7 @@ Callable의 외부 JSON·Script·HTTP/MCP 전송은 지원하지 않으며 전�
 | split | `split(text, sep=null, maxsplit=-1)` → List<Text>; null 구분자는 공백 분리 |
 | replace / strip | `replace(text, old, new, count=-1)`, `strip(text, chars=null)` → Text |
 | upper / lower / contains / join | `upper(text)`, `lower(text)`, `contains(text, part, exact=false)` → Bool, `join(sep, List<Text>)` → Text(`join(List<Text>, sep)` 순서도 받는다 — 구분자는 Text, 목록은 List라 타입이 자리를 가린다. 2026-12-05 개정). contains는 기존 부분일치 정책(NFC·대소문자 정규화)을 공유하고, `exact:true`(세 번째 인자)면 대소문자를 가리는 부분 문자열 판정(NFC만)이다 — 약어(AI·LLM)가 'painting'에 걸리지 않게(2026-09-29 개정, 77회차 G77-1) |
+| find / find_all / from_json | `find(text, part, start=0)` → 처음 나오는 위치(Number) 또는 null. 글자 그대로 찾으며 위치는 len·슬라이스와 같은 NFC 관점이라 `$글[$i:$i+1500]`에 그대로 쓴다. null일 수 있으므로 산술 전에 `$i == null`을 검사한다(검사 없는 산술은 실행 전 거절). 앞 문맥까지 뗄 때는 `$글[max(0,$i-200):$i+1500]` — 슬라이스의 음수 시작은 끝에서 세므로 자리가 앞쪽이면 빈 글자가 된다. `find_all(text, pattern, limit=null)` → 겹치지 않는 일치마다 `{text, start, end, groups, named}` 한 행(원문 순서). pattern은 정규식이고 `groups`는 번호 묶음(맞지 않은 선택 묶음은 null), `named`는 이름 묶음의 Record다. 일치가 없으면 빈 목록, 잘못된 정규식은 `PATTERN`, 빈 글자에도 맞는 정규식과 빈 part는 `EMPTY_PATTERN` 실패. `from_json(text)` → JSON 텍스트 전체를 값으로(중복 키·NaN·앞뒤 군더더기는 `JSON_TEXT` 실패). 글 속에 묻힌 JSON은 `find_all`·슬라이스로 그 구간만 떼어 넘긴다. 셋 다 효과가 없어 조건·람다에 쓸 수 있다(2026-12-17 개정) |
 | unique / union / intersection / difference | `unique(list)`, `union(a,b,...)`, `intersection(a,b)`, `difference(a,b)` → List |
 | zip / enumerate | `zip(a,b,...)`은 가장 짧은 입력 길이의 행 목록, `enumerate(list,start=0)`은 `[번호,값]` 목록 |
 | any / all | List<Bool> → Bool. 빈 목록은 각각 false/true. 입력 전체의 Bool 타입을 검사 |
@@ -364,7 +366,7 @@ reuse는 두 실행에서 이 범위의 충돌을 함께 검사한다. 선언·�
 `script`(신문 앱 발행 포함)·`guestpc`·`lecture_video`·`notebook_source`·`sheet_op`(owner=자료 id).
 
 **사람의 답도 작업 결과다.** `[self:ask_user]{title,fields,context,within}`은 질문을 남기고 `kind:question` 접수증을 즉시 돌려준다. `fields`는 앱 form 선언이며 `select`는 `multiple:true`도 받는다. `context`는 근거 글 또는 행 목록, `within`은 선택 기한(양의 정수와 s·m·h·d, 기본 무기한)이다. 같은 주체·프로젝트의 제목·필드·근거가 같은 열린 질문은 첫 접수증과 기한을 유지한다. 회원 대화는 기기·대화별로 분리한다.
-`wait` 성공 시 `result`에는 각 key의 값(선택 입력이 비면 null)과 `answered_by`·`answered_at`이 있다. 거절은 cancelled, 만료는 failed(expired)로 끝난다. `check`의 `HUMAN_INPUT`은 질문 가능성과 방문 상한을 알린다. 주인은 조종실 물음함 또는 대화·앱에서 답한다. 회원은 서명한 대화 요청에서만 재개한다. [작성 예시](../guides/ibl_composition_tools.md)를 참고한다.
+`wait` 성공 시 `result`에는 각 key의 값(선택 입력이 비면 null)과 `answered_by`·`answered_at`이 있다. 거절은 cancelled, 만료는 failed(expired)로 끝난다. `check`의 `HUMAN_INPUT`은 질문 가능성과 방문 상한을 알린다. 주인은 조종실 물음함 또는 대화·앱에서 답한다. 회원은 서명한 대화 요청에서만 재개한다. [작성 예시](../guides/ibl_composition_tools.md)를 참고한다. 재개가 거절된 뒤(2026-12-17 수리): `reuse:{run_id}`로 다시 실행하면 그 실행이 받은 답은 내용(제목·필드·근거)이 같은 질문에 그대로 이어진다 — 읽기 영수증의 재사용 열쇠와 달리 언어 구현이 바뀌어도 유지되며, 거절·만료한 질문은 이어받지 않는다. 답을 기다리던 자동 재개가 `RESUME_CHANGED`로 거절되면 멈추기 전에 상태를 바꾼 호출이 없을 때에 한해 같은 요청을 `reuse`로 한 번 다시 돌리고, 있으면 거절과 이어 돌리는 법을 알린다.
 
 **읽는 낱말 하나** — `[self:task]{op: status|wait|cancel, ref: $r.task_ref, timeout}`. 접수증 통째·`task_ref`·`"kind:id"` 문자열 전부 ref 로 받는다.
 `op:"wait"`에서 `timeout:30`과 별칭 `wait:30`은 모두 30초를 뜻한다. 둘 중 하나만 지정한다. 프로세스 출력을 읽을 때의 `wait_ms`는 밀리초 단위다.
@@ -1039,6 +1041,13 @@ IBL은 단순하다 — 액션 한 항목 = **세 얼굴(src 정의 ↔ tool.jso
 반복·병렬·공유 함수의 경계는 열린 실행 scope로 구별하며, 아직 해소되지 않은 입력은
 `unresolved_until_boundary`로 표시한다. 미래 호출을 미리 실행해 인자를 추정하지 않는다.
 순수 이름 함수의 미시작 호출은 인자만 사용하는 순수 본문으로 교체할 수 있다.
+
+**반복의 한 행**(2026-12-17). 읽기·순수 계산·모델 호출로 된 `[table:each]` map은 도는 동안 `progress.parts`에
+열린 묶음으로 나타난다. `status`의 `view`로 한 행의 입력·원안·받은 자료를 보고, `steer`의
+`protocol:"ibl-part/1"` 요청(`hold`→`propose`→`resolve`)으로 그 행의 결과가 목록에 들어가는 것을 보류한 뒤
+원안 또는 검사를 통과한 후보를 같은 자리에 넣는다. 보류는 행의 실행을 바꾸지 않고 나머지 행은 계속 돈다.
+결정 없이 합류에 닿으면 `PART_PENDING`으로 멈추고 결정 뒤 같은 원장에서 이어간다. 병렬 가지 안의 반복,
+쓰기가 든 본문, 이미 목록으로 넘어간 행에는 닿지 않는다. 문법과 낱말은 늘지 않았다.
 
 쓰기 대상 변경은 선언 자원을 해소한 범위 안에서만 허용한다. 병렬·병렬 each 안에서는
 모든 상위 병렬 입장 범위를 보존하며, 완료·효과 불명의 호출은 조향으로 재실행하지 않는다.

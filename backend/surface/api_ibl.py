@@ -199,6 +199,56 @@ def list_questions(request: Request):
     return {'items': opened()}
 
 
+class PartRequest(BaseModel):
+    """돌고 있는 반복의 한 행을 보고·보류하고·고쳐 넣는 사람 통로(ibl_run_parts). op=view|hold|propose|resolve."""
+    model_config = ConfigDict(extra="forbid")
+    task_ref: dict[str, str]
+    op: str
+    part_id: Optional[str] = None
+    join_id: Optional[str] = None
+    offset: Optional[int] = None
+    limit: Optional[int] = None
+    include: Optional[List[str]] = None
+    revision: Optional[str] = None
+    body: Optional[str] = None
+    value: Optional[object] = None     # 사람이 원안을 고쳐 준 값(body 대신) — null 도 값이라 보냈는지로 가른다
+    choice: Optional[str] = None
+    candidate_ref: Optional[str] = None
+    request_id: Optional[str] = None
+
+
+@router.post("/parts")
+def list_parts(request: Request):
+    """지금 행을 고를 수 있는 실행(반복이 열려 있거나 보류로 멈춘 것)."""
+    import sqlite3
+    from ibl_run_parts import waiting_runs, human
+    _question_authority(request)
+    items = []
+    for ref in waiting_runs():
+        try:
+            items.append(human(ref, {'op': 'overview'}))
+        except (ValueError, sqlite3.Error):
+            continue   # 그 사이 끝났거나 정리된 실행
+    return {'items': items}
+
+
+@router.post("/part")
+def part_ibl(req: PartRequest, request: Request):
+    import sqlite3
+    from api_launcher_web import is_external_request
+    from ibl_run_parts import human
+    _question_authority(request)
+    if req.op not in ('view', 'hold', 'propose', 'resolve'):
+        raise HTTPException(422, 'op는 view·hold·propose·resolve 입니다.')
+    if req.op != 'view' and not (req.request_id or '').strip():
+        raise HTTPException(422, 'request_id가 필요합니다.')
+    try:
+        return human(req.task_ref, req.model_dump(exclude={'task_ref'}, exclude_unset=True),
+                     channel='launcher' if is_external_request(request) else 'local')
+    except (ValueError, sqlite3.Error) as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 @router.post("/answer")
 def answer_ibl(req: AnswerRequest, request: Request):
     from api_launcher_web import is_external_request

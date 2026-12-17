@@ -131,6 +131,35 @@ Python 연결에서는 `ibl_v2_ir.digest(expected_args)`로 동일 값 지문을
 완료 효과는 같은 영수증으로 재사용하고 효과 불명 쓰기는 재전송하지 않는다.
 기존 호출 순번에 새 request_id를 붙여 이미 시작한 쓰기를 다시 조향할 수 없다.
 
+### 반복의 한 행을 보고·보류하고·고쳐 넣기
+
+여러 항목을 `[table:each]`로 처리하는 실행에서 **한 행만** 다시 보고 싶을 때 쓴다. 보류는 그 행의 실행을
+바꾸지 않는다. 그 행의 결과가 목록에 들어가는 것만 막고 나머지 행은 끝까지 돈다.
+
+1. `[self:task]{op:"status",ref:$ref}`의 `progress.parts.joins`에서 열린 묶음을 찾고,
+   `view:{join_id:"…"}`로 행 목록(`progress.rows.items`: part_id·row·label·execution·revision)을 받는다.
+   화면의 "37번째"가 아니라 여기서 받은 `part_id`가 주소다.
+2. `view:{part_id:"…",include:["inputs","original","sources"]}`는 그 행의 입력, 원안(끝났으면), 그 행이
+   받은 자료(이미 남은 호출 영수증에서 읽는다 — 도구를 다시 부르지 않는다)를 `progress.part`로 준다.
+   `options`가 지금 할 수 있는 행동이다.
+3. `steer`의 message에 `{"protocol":"ibl-part/1","op":"hold","part_id":"…","revision":"…"}`를 보낸다.
+   끝난 행도 묶음이 열려 있으면 잡을 수 있다. 이미 목록으로 넘어갔으면 `delivery:"already_consumed"`다.
+4. 원안이 준비되면 `op:"propose"`로 후보를 만든다. `body`는 `$original`·`$item`·`$index`만 쓰는 순수 본문
+   (예: `return {id:$original.id, revenue:$original.consolidated}`), `value`는 고친 값 그대로다.
+   후보는 원안과 칸 이름·종류가 같아야 하고(원안이 null이던 칸은 채울 수 있다), 입력 항목에서 온 글자 칸은
+   바꿀 수 없다. 응답의 `checks`는 확인한 범위다 — `source: unverified`는 새 원천 근거가 없다는 뜻이다.
+5. `op:"resolve"`에 `choice:"candidate"`와 `candidate_ref`, 또는 `choice:"original"`(원안으로 계속)을 보낸다.
+
+각 명령은 새 request_id, 응답의 `part.revision`을 다음 명령에 쓴다. 결정이 합류보다 먼저 나면 실행은 멈추지
+않는다. 결정 없이 합류에 닿으면 `PART_PENDING`으로 멈추고(`waiting.parts`), 주인 실행은 결정이 끝난 뒤 같은
+원장에서 자동 재개한다 — 읽기는 영수증에서 복원하고 뒤의 쓰기는 한 번만 일어난다. 멈춘 동안 같은 묶음의 다른
+행도 `hold`할 수 있다(다시 돌며 그 행의 원안을 남긴다). 사람은 조종실 물음함의 '돌고 있는 반복'에서 같은 일을 한다.
+
+내놓는 범위: 읽기·순수 계산·모델 호출로 된 `map` 본문, 병렬 가지 밖의 반복. 쓰기가 든 본문, `&` 가지,
+가지 안의 반복, `flat_map`·`effect`는 묶음으로 나타나지 않는다. 실패한 행은 보류가 붙잡지 않는다(기존 실패
+보고를 따른다). 한 번의 모델 호출 안에서 처리한 여러 항목은 나눌 수 없다 — 항목마다 `each`로 나눠 쓴다.
+부분 결정이 있는 실행은 소스를 고쳐 잇는 `repair`를 받지 않는다(같은 소스의 `resume`만).
+
 ### 반복 항목·공유 함수의 실행 scope
 
 `addressing:"scope"`인 boundary는 현재 열린 실행 프레임에서만 제공한다. `scope`는

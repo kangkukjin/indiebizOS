@@ -225,7 +225,8 @@ def boundaries(db, meta):
 
 
 @contextmanager
-def connection(ref, write=False):
+def connection(ref, write=False, *, any_actor=False):
+    """any_actor: 사람 통로(주인 인증을 거친 화면)는 실행한 에이전트와 행위자가 달라도 주인의 실행을 연다."""
     from ibl_run_journal import journal_root, receipt_access_scope
     import re
     if ref.get('kind') != KIND or not re.fullmatch('[0-9a-f]{32}', str(ref.get('task_id', ''))):
@@ -241,7 +242,7 @@ def connection(ref, write=False):
         if not db.execute("SELECT 1 FROM sqlite_master WHERE name='control_meta'").fetchone():
             raise UnsupportedControl('이 실행은 부분 조향을 지원하지 않습니다')
         meta = json.loads(db.execute('SELECT data FROM control_meta').fetchone()[0])
-        if meta['task_ref'] != ref or meta['access_scope'] != receipt_access_scope():
+        if meta['task_ref'] != ref or (not any_actor and meta['access_scope'] != receipt_access_scope()):
             raise ValueError('실행의 소유·접근 범위가 다릅니다')
         yield db, meta, path
 
@@ -251,13 +252,19 @@ def status(ref):
     return task_status(ref)
 
 
-def enrich(ref, base):
+def enrich(ref, base, observe=None, *, any_actor=False):
     """Extend the existing continuation projection; keep its result/wait contract."""
     from ibl_run_journal import inspect_run, journal_root
     from task_receipts import view
+    import ibl_run_parts
     try:
-        with connection(ref) as (db, meta, path):
+        with connection(ref, any_actor=any_actor) as (db, meta, path):
             targets = boundaries(db, meta)
+            parts = ibl_run_parts.summary(ref, db, meta)
+            try:
+                detail = ibl_run_parts.view(ref, db, meta, observe) if observe is not None else {}
+            except (ValueError, TypeError, KeyError) as exc:
+                detail = {'view_error': str(exc)}   # 잘못된 관측 요청이 작업 상태를 '모름'으로 바꾸지 않게
             requests = []
             linked = db.execute("SELECT 1 FROM sqlite_master WHERE name='control_invocations'").fetchone()
             for rid, state, reason, payload in db.execute(
@@ -284,7 +291,8 @@ def enrich(ref, base):
     if base['state'] != 'running':
         targets = []
     base['progress'] = {**(base.get('progress') or {}), 'root_task': meta['root_task'],
-                        'plan_hash': meta['plan_hash'], 'boundaries': targets, 'requests': requests}
+                        'plan_hash': meta['plan_hash'], 'boundaries': targets, 'requests': requests,
+                        **({'parts': parts} if parts else {}), **detail}
     return base
 
 
@@ -293,6 +301,12 @@ def steer(ref, message, request_id):
         raise ValueError('request_id가 필요합니다')
     try:
         payload = json.loads(message) if isinstance(message, str) else message
+        if isinstance(payload, dict) and payload.get('protocol') is not None:
+            # 부분 개입(행 하나의 결과 보류·후보·결정)은 별도 검증기로 간다. 표시 없는 요청은 종전 호출 조향 그대로다.
+            if payload['protocol'] != 'ibl-part/1':
+                raise ValueError('지원하지 않는 조향 프로토콜입니다 (지원: ibl-part/1)')
+            from ibl_run_parts import steer as steer_part
+            return steer_part(ref, payload, request_id)
         fields = {'root_task', 'plan_hash', 'node_id', 'revision', 'ordinal', 'expected_args_hash'}
         if (not isinstance(payload, dict) or set(payload) - {'scope', 'changes', 'definition'} != fields
                 or ('changes' in payload) == ('definition' in payload)

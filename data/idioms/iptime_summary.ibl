@@ -1,0 +1,6 @@
+#!ibl edition=2
+[def:공유기접속요약]($기간=1,$검색="") {
+  $이력 = [self:script]{id:"공유기제어",args:{op:"history",days:$기간,query:$검색}}
+  $사용량 = [self:script]{id:"공유기제어",args:{op:"usage",days:$기간,query:$검색}}
+  return {history:$이력,usage:$사용량}
+}

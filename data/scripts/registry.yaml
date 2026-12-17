@@ -2597,3 +2597,81 @@ web_component:
   registered_at: '2026-11-29T02:54:07.038495+00:00'
   registration_updated_at: '2026-11-29T02:54:07.038501+00:00'
   timeout: 300
+공유기제어:
+  description: 손발에 등록한 ipTIME 한 대를 조회·제어한다. target 생략 시 등록 기기 사용. 변경은 맥 승인 필수. record는 예약 수집 전용. iptime.md 참조.
+  file: iptime_control.py
+  interpreter: python
+  registered_at: '2026-12-17T18:00:00'
+  timeout: 90
+  callable_contract:
+    version: 1
+    adapter: {protocol: registered-json/1}
+    params: {op: Text, target: Text, days: Number, query: Text, gateway: Text, name: Text, enabled: Bool}
+    required: []
+    defaults: {op: status}
+    nonempty: [target]
+    integers: [days]
+    minimum: {days: 1}
+    maximum: {days: 30}
+    effects: [unknown]
+    result: Record
+    read_resources: {router: []}
+    write_resources: {router: []}
+    enums:
+      op: [status, capabilities, devices, history, usage, record, leases, wifi, forwards, name, led, rename, set_led, reboot]
+    variants:
+    - when: {op: status}
+      effects: [read_external]
+      forbidden: [name, enabled, days, query, gateway]
+      result: {success: Bool, items: List<Record>, count: Number}
+    - when: {op: capabilities}
+      effects: [read_external]
+      forbidden: [name, enabled, days, query, gateway]
+      result: {success: Bool, items: List<Record>, count: Number}
+    - when: {op: devices}
+      effects: [read_external]
+      forbidden: [name, enabled, days, query, gateway]
+      result: {success: Bool, items: List<Record>, count: Number}
+    - when: {op: history}
+      effects: [read_external]
+      forbidden: [name, enabled, gateway]
+      result: {success: Bool, items: List<Record>, count: Number}
+    - when: {op: usage}
+      effects: [read_external]
+      forbidden: [name, enabled, gateway]
+      result: {success: Bool, items: List<Record>, count: Number}
+    - when: {op: record}
+      effects: [write_external]
+      required: [gateway]
+      forbidden: [name, enabled, days, query]
+    - when: {op: leases}
+      effects: [read_external]
+      forbidden: [name, enabled, days, query, gateway]
+      result: {success: Bool, items: List<Record>, count: Number}
+    - when: {op: wifi}
+      effects: [read_external]
+      forbidden: [name, enabled, days, query, gateway]
+      result: {success: Bool, items: List<Record>, count: Number}
+    - when: {op: forwards}
+      effects: [read_external]
+      forbidden: [name, enabled, days, query, gateway]
+      result: {success: Bool, items: List<Record>, count: Number}
+    - when: {op: name}
+      effects: [read_external]
+      forbidden: [name, enabled, days, query, gateway]
+      result: {success: Bool, items: List<Record>, count: Number}
+    - when: {op: led}
+      effects: [read_external]
+      forbidden: [name, enabled, days, query, gateway]
+      result: {success: Bool, items: List<Record>, count: Number}
+    - when: {op: rename}
+      effects: [write_external]
+      required: [name]
+      forbidden: [enabled, days, query, gateway]
+    - when: {op: set_led}
+      effects: [write_external]
+      required: [enabled]
+      forbidden: [name, days, query, gateway]
+    - when: {op: reboot}
+      effects: [write_external]
+      forbidden: [name, enabled, days, query, gateway]

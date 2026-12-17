@@ -1,0 +1,60 @@
+edition: 2
+instrument: iptime
+icon: 📡
+name: 공유기
+order: 25
+modes:
+- name: 상태
+  auto_run: true
+  action: '[self:script]{id:"공유기제어",args:{op:"status"}}'
+  view:
+  - type: kv_list
+    title: ipTIME
+    from: items
+    k: '{model|opt:,} {address}'
+    v: '{firmware|opt:펌웨어 ,}{uptime|opt: · 가동 ,}'
+- name: LAN 기기
+  auto_run: true
+  action: '[self:script]{id:"공유기제어",args:{op:"devices"}}'
+  view:
+  - type: kv_list
+    title: LAN 기기
+    from: items
+    k: '{ip|opt:,}{name|opt: · ,}'
+    v: '{mac|opt:,}{interface|opt: · ,}'
+- name: 접속 이력
+  auto_run: true
+  action: '[self:script]{id:"공유기제어",args:{op:"history",days:7}}'
+  view:
+  - type: kv_list
+    title: 최근 7일 접속 변화 · 최대 300건
+    from: items
+    k: '{label} · {time}'
+    v: '{name|opt:, }{ip|opt:, }{mac|opt:,}{interface|opt: · ,}{since|opt: · 이전 관측 ,}'
+- name: 사용량
+  auto_run: true
+  action: '[self:script]{id:"공유기제어",args:{op:"usage"}}'
+  view:
+  - type: kv_list
+    title: 최근 24시간 관측량 · 기기별 마지막 관측
+    from: items
+    k: '{name|opt:, }{ip|opt:, }{mac}'
+    v: '{traffic} · {last_seen}'
+- name: Wi-Fi
+  auto_run: true
+  action: '[self:script]{id:"공유기제어",args:{op:"wifi"}}'
+  view:
+  - type: kv_list
+    title: 무선 네트워크
+    from: items
+    k: '{ssid|opt:,}'
+    v: '{band|opt:,}{channel|opt: · 채널 ,}'
+- name: DHCP
+  auto_run: true
+  action: '[self:script]{id:"공유기제어",args:{op:"leases"}}'
+  view:
+  - type: kv_list
+    title: DHCP 임대 기록
+    from: items
+    k: '{ip|opt:,}{name|opt: · ,}'
+    v: '{mac|opt:,}'

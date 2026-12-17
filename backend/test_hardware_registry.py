@@ -199,3 +199,31 @@ def test_pairing_token_compare_and_swap_does_not_overwrite_new_configuration():
     assert current['ip'] == '192.0.2.11' and current['token'] == 'private-token'
     hardware.save_token(target, 'fresh-token', expected_connection=current)
     assert hardware.connection(target)['connection']['token'] == 'fresh-token'
+
+
+def test_network_drivers_validate_and_dispatch_independently(monkeypatch):
+    import associative_recall as recall
+    import device_registry
+    import hardware_driver_status
+
+    monkeypatch.setattr(device_registry, 'live_with_capability', lambda _: [])
+    tv = register()
+    router = hardware.register('공유기', {'ip': '192.168.0.1'}, driver='iptime')
+    target = router['device_id']
+    assert router['registration']['kind'] == 'router'
+    assert [d['id'] for d in hardware_driver_status.describe(router)['items']] == ['iptime']
+    assert [d['id'] for d in hardware_driver_status.describe(tv)['items']] == ['tv_control']
+    block = recall._connected_limbs(recall.RecallRequest(None, '공유기', []), None)
+    assert 'drivers="iptime"' in block.text and '192.168.0.1' not in block.text
+    with pytest.raises(ValueError):
+        hardware.register('other', {'ip': '192.168.0.2'}, driver='iptime')
+    with pytest.raises(ValueError):
+        register(target=target)
+    with pytest.raises(ValueError):
+        hardware.save_token(target, 'private-token')
+    for cfg in ({'ip': '192.168.0.1', 'password': 'private'}, {'ip': '8.8.8.8'}, {'ip': 1}):
+        with pytest.raises(ValueError):
+            hardware.register('공유기', cfg, driver='iptime', target=target)
+    assert hardware.connection(target)['connection'] == {'ip': '192.168.0.1'}
+    hardware.update(target, remove=True)
+    assert hardware.register('교체', {'ip': '192.168.0.1'}, driver='iptime')['approved']

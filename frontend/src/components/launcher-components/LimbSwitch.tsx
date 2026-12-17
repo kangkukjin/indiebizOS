@@ -10,7 +10,7 @@ import { NetworkHardwareRegistration } from './NetworkHardwareRegistration';
 type MediaCapability = { camera?: boolean; microphone?: boolean; speaker?: boolean; playback?: boolean; video_receive?: boolean };
 type Registration = {
   state: 'active' | 'removal_pending' | 'removed';
-  kind?: 'pc' | 'phone' | 'tv';          // phone = IndieBiz OS 를 설치하며 등록한 폰(헬퍼 없음, 봉투=IBL) — 2026-10-13
+  kind?: 'pc' | 'phone' | 'tv' | 'router';          // phone = IndieBiz OS 를 설치하며 등록한 폰(헬퍼 없음, 봉투=IBL) — 2026-10-13
   adapter?: string;
   paused?: boolean;
   capabilities?: { os?: string; hostname?: string; desktop_stream?: number; media_session?: MediaCapability; service_scope?: string };
@@ -201,7 +201,7 @@ export function LimbSwitch() {
             <span className={`h-2 w-2 shrink-0 rounded-full ${pc.connected && pc.registration.state === 'active' ? 'bg-emerald-500' : 'bg-stone-300'}`} />
             <div className="min-w-0 flex-1">
               <div className="break-all font-medium text-stone-700">{pc.alias}</div>
-              <div className="text-[10px] text-stone-400">{status(pc)}{isNetwork(pc) ? ' · TV (네트워크 제어)' : isPhone(pc) ? ' · 폰 (IndieBiz OS)' : ''}{pc.registration.capabilities?.os ? ` · ${pc.registration.capabilities.os}` : ''}{serviceNote(pc)}{isPhone(pc) ? phoneNote(pc) : helperNote(pc)}</div>
+              <div className="text-[10px] text-stone-400">{status(pc)}{isNetwork(pc) ? (pc.registration.kind === 'router' ? ' · 공유기' : ' · TV') : isPhone(pc) ? ' · 폰 (IndieBiz OS)' : ''}{pc.registration.capabilities?.os ? ` · ${pc.registration.capabilities.os}` : ''}{serviceNote(pc)}{isPhone(pc) ? phoneNote(pc) : helperNote(pc)}</div>
             </div>
             {pc.attach_candidate && pc.registration.state === 'active' &&
               <button onClick={() => void attach(pc, pc.attach_candidate!.device_id)} disabled={busy !== null}
@@ -272,7 +272,7 @@ export function LimbSwitch() {
           {playbackFor === pc.device_id && <PlaybackPicker deviceId={pc.device_id} deviceName={pc.alias} onClose={() => setPlaybackFor(null)} onError={setErr} />}
           </li>; })}
         </ul>
-        <p className="mt-3 text-[11px] leading-relaxed text-stone-500">해제하면 헬퍼와 자동 시작 설정이 제거되며 작업 파일은 남습니다. 폰은 자격만 지워져 설치만 된 상태로 돌아갑니다. TV는 저장된 연결 설정이 삭제됩니다.</p>
+        <p className="mt-3 text-[11px] leading-relaxed text-stone-500">해제하면 헬퍼와 자동 시작 설정이 제거되며 작업 파일은 남습니다. 폰은 자격만 지워져 설치만 된 상태로 돌아갑니다. 네트워크 기기는 연결 등록만 지워집니다. 공유기의 기존 기록과 인증 정보는 유지됩니다.</p>
         <details className="mt-2 text-[11px] text-stone-400">
           <summary className="cursor-pointer">USB를 분실했을 때</summary>
           <p className="my-1">USB 등록 키를 폐기하면 그 USB로 새 PC를 등록할 수 없습니다. 이미 등록된 PC는 계속 연결됩니다. 새 USB는 폴더를 다시 준비해 복사하세요.</p>

@@ -2,12 +2,21 @@
 
 맥에서 내부망의 ipTIME 공유기 한 대에 연결한다. A604G-MU 펌웨어 16.01.6에서 로그인과 조회를 확인했다. 비공식 iUX3 인터페이스이므로 펌웨어에 따라 메서드와 응답 구조가 다르다. 원격 관리 포트를 열 필요가 없다.
 
+## 빠른 호출
+
+- 손발에 등록된 ipTIME 한 대를 맥에서 제어한다. 대상은 등록된 한 대가 기본이며 필요하면 args에 target(이름 또는 device_id)을 지정한다. 주소·인증 정보는 인자로 받지 않는다.
+- `[self:script]{id:"공유기제어",args:{op:"status"}}`로 확인한다. op는 status, capabilities, devices(기기 목록), leases(DHCP 임대), wifi, forwards, name, led. 조회 결과는 items다. 임대는 현재 접속의 증거가 아니다.
+- `[fn:공유기접속요약]{기간:7,검색:""}`은 로컬 접속 변화(history)와 기기별 관측량(usage)을 함께 반환한다. 따로 조회할 때는 같은 스크립트에 op, days(1~30, 기본 1), query(IP·MAC·이름 일부)를 준다. 수집 공백과 last_sample을 확인한다. record는 맥의 예약 작업 전용이다.
+- 변경은 사용자가 명시적으로 요청할 때만 rename(name), set_led(enabled), reboot로 실행하고 맥에서 승인한다. 재부팅 접수는 완료가 아니다. 결과가 불명확하면 재전송하지 말고 상태를 조회한다.
+
+기기별 펌웨어 호환성·확인한 제약과 복구 방법은 `~workspace/data/task_memory/하드웨어/기기/<손발 이름>.md`에서 확인하고 갱신한다. 인증 정보는 기록하지 않는다.
+
 ## 처음 연결할 때
 
-1. 런처의 안경 메뉴 → 내 어휘 → 단어묶음 저장고에서 **ipTIME 공유기**가 잠들어 있으면 바탕으로 꺼낸다. 이미 켜져 있으면 그대로 둔다.
+1. 런처의 손발 → 네트워크 기기 등록에서 **ipTIME 공유기**를 선택하고 기기 이름과 관리 주소의 사설 IPv4를 입력한다. 한 대만 등록할 수 있다. 주인 맥에서 제어 중지·해제를 하면 앱과 예약 수집도 중지되고 기존 기록과 인증 정보는 유지된다.
 2. 공유기와 같은 신뢰할 수 있는 네트워크에 맥을 연결한다. 루트 `.env`에 관리 주소 `IPTIME_URL`(예시 `http://192.168.0.1`), 관리자 이름 `IPTIME_USERNAME`, 암호 `IPTIME_PASSWORD`를 함께 지정한다. 매 호출마다 파일을 다시 읽는다. 세 키 중 일부만 있으면 다른 계정과 섞지 않고 중단한다.
 3. `.env`는 평문이므로 소유자만 읽고 쓸 수 있게 하고 버전 관리에서 제외한다. 검증 가능한 인증서가 있으면 HTTPS를 사용한다. HTTP는 로그인 암호를 암호화하지 않는다. 다른 네트워크에서도 같은 사설 주소를 쓸 수 있으므로 이동 중에는 호출하지 않는다.
-4. 세 키가 모두 없을 때만 맥 키체인을 사용한다. 이 경우 [setup.command](../packages/installed/tools/iptime/setup.command)를 실행해 등록한다. 저장 항목 이름은 IndieBizOS.ipTIME이다. `.env`를 사용한다면 별도 등록이 필요 없다.
+4. 세 키가 모두 없을 때만 맥 키체인을 사용한다. 이 경우 [iptime_setup.command](../scripts/iptime_setup.command)를 실행해 등록한다. 저장 항목 이름은 IndieBizOS.ipTIME이다. `.env`를 사용한다면 별도 등록이 필요 없다.
 5. 런처의 **공유기**에서 상태·LAN 기기·Wi-Fi·DHCP를 보거나 “공유기 상태와 지원 기능을 알려 줘”라고 요청한다. 계정과 암호를 IBL 인자로 넘기지 않는다.
 
 ## 조회
@@ -16,20 +25,20 @@
 
 | IBL | 확인하는 내용 |
 |---|---|
-| `[limbs:router]{op:"status"}` | 모델, 펌웨어, 가동 시간 원값, 주소 |
-| `[limbs:router]{op:"capabilities"}` | 기능별 메서드 지원 여부. method_supported가 null이면 미확인이다. true여도 변경 인자 호환을 보장하지 않는다. |
-| `[limbs:router]{op:"devices"}` | LAN 기기 목록. online을 확인할 수 없으면 현재 접속 중이라고 단정하지 않는다. |
-| `[limbs:router]{op:"leases"}` | DHCP 임대 기록. 이미 떠난 기기도 남을 수 있다. |
-| `[limbs:router]{op:"wifi"}` | 무선 네트워크 이름과 대역 등. 암호는 반환하지 않는다. |
-| `[limbs:router]{op:"forwards"}` | 사용자 지정 포트포워딩 규칙 조회 (자동 UPnP 제외) |
-| `[limbs:router]{op:"name"}` / `[limbs:router]{op:"led"}` | 공유기 자체 이름과 단순 LED 상태 |
+| `[self:script]{id:"공유기제어",args:{op:"status"}}` | 모델, 펌웨어, 가동 시간 원값, 주소 |
+| `[self:script]{id:"공유기제어",args:{op:"capabilities"}}` | 기능별 메서드 지원 여부. method_supported가 null이면 미확인이다. true여도 변경 인자 호환을 보장하지 않는다. |
+| `[self:script]{id:"공유기제어",args:{op:"devices"}}` | LAN 기기 목록. online을 확인할 수 없으면 현재 접속 중이라고 단정하지 않는다. |
+| `[self:script]{id:"공유기제어",args:{op:"leases"}}` | DHCP 임대 기록. 이미 떠난 기기도 남을 수 있다. |
+| `[self:script]{id:"공유기제어",args:{op:"wifi"}}` | 무선 네트워크 이름과 대역 등. 암호는 반환하지 않는다. |
+| `[self:script]{id:"공유기제어",args:{op:"forwards"}}` | 사용자 지정 포트포워딩 규칙 조회 (자동 UPnP 제외) |
+| `[self:script]{id:"공유기제어",args:{op:"name"}}` / `[self:script]{id:"공유기제어",args:{op:"led"}}` | 공유기 자체 이름과 단순 LED 상태 |
 
 ## 접속 이력과 관측 사용량
 
 공유기 앱의 **접속 이력**에서 최근 7일의 변화를 최신순으로, **사용량**에서 최근 24시간의 기기별 송수신 증가량과 마지막 관측 시각을 확인한다. 시각은 맥 현지 시각이다.
 
-- `[limbs:router]{op:"history",days:7}`로 목록 변화와 수집 장애를 본다. 처음 수집한 목록은 기준 기기다. 보존 기간 안에 처음 본 MAC, 다시 나타난 MAC, 사라진 MAC, 주소·연결 변경을 구분한다.
-- `[limbs:router]{op:"usage",query:"192.168.0.27"}`로 해당 IP를 사용한 기기의 관측량을 MAC별로 본다. 두 조회의 days는 1~30 정수로 기본 1이다. query는 IP·MAC·이름 일부다. 사용량은 기간 안에 검색 조건과 일치한 기기의 전체 관측량이다. 결과는 최대 300행이며 last_sample은 마지막 정상 수집 시각이다.
+- `[self:script]{id:"공유기제어",args:{op:"history",days:7}}`로 목록 변화와 수집 장애를 본다. 처음 수집한 목록은 기준 기기다. 보존 기간 안에 처음 본 MAC, 다시 나타난 MAC, 사라진 MAC, 주소·연결 변경을 구분한다.
+- `[self:script]{id:"공유기제어",args:{op:"usage",query:"192.168.0.27"}}`로 해당 IP를 사용한 기기의 관측량을 MAC별로 본다. 두 조회의 days는 1~30 정수로 기본 1이다. query는 IP·MAC·이름 일부다. 사용량은 기간 안에 검색 조건과 일치한 기기의 전체 관측량이다. 결과는 최대 300행이며 last_sample은 마지막 정상 수집 시각이다.
 - 5분 사이에 끝난 접속은 놓칠 수 있다. 목록에서 사라진 시각과 실제 연결 종료 시각은 다를 수 있다. 무작위 MAC을 쓰는 기기는 새 기기로 보일 수 있다. 처음 관측된 기기만으로 무단 접속을 판정할 수 없다.
 - 정상 관측이 이어질 때만 기기 카운터 차이를 더한다. 공백, 카운터 감소, 인터페이스 변경, 재연결로 확인된 구간은 건너뛴다. 미측정은 null이다. 내부망 통신이 섞일 수 있다.
 
@@ -38,21 +47,23 @@
 신뢰하는 내부망에서 공유기의 LAN MAC을 확인하고 예시 MAC을 실제 값으로 교체한다. 저장소 루트에서 아래 명령 중 하나를 실행한다.
 
 ```bash
-.venv/bin/python data/packages/installed/tools/iptime/iptime_monitor.py --enable 02:00:00:00:00:01
-.venv/bin/python data/packages/installed/tools/iptime/iptime_monitor.py --disable
+.venv/bin/python data/scripts/iptime_monitor.py --enable 02:00:00:00:00:01
+.venv/bin/python data/scripts/iptime_monitor.py --disable
 ```
+
+기존 예약이 있으면 손발 등록 후 `.venv/bin/python data/scripts/iptime_monitor.py --refresh`로 인증 중지 상태와 대상 정보를 유지하며 예약 문장만 갱신한다.
 
 첫 명령은 사용자 로그인 시 실행되는 launchd 작업을 등록한다. 두 번째는 자동 기록만 해제한다. 5분마다 맥의 ARP 주소를 확인해 로컬 IndieBiz OS에 record를 요청한다. gateway는 예약 작업이 관측한 값이므로 추측해서 수동 호출하지 않는다. 등록한 MAC·주소·제품 코드가 맞을 때만 로그인을 시도하고 로그인 후 제품 MAC도 대조한다. 이 확인은 HTTP 통신을 암호화하지 않는다. 로그인 거절 시 자동 인증이 중지된다. 계정을 확인한 뒤 다시 등록한다.
 
-맥이 잠들거나 로그아웃한 시간, IndieBiz OS가 종료되었거나 패키지가 비활성화된 시간은 기록할 수 없다. 다음 관측까지 8분이 넘으면 공백을 표시한다. 공유기 확인·조회 실패도 따로 기록한다. 공백 전후의 차이로 일괄 이탈을 추정하지 않는다. 기기 식별자와 카운터, 변화 이력은 로컬 `data/part_state/iptime/history.db`에 저장하고 수집할 때 30일 이전 자료를 정리한다. 중지해도 기존 자료는 남는다.
+맥이 잠들거나 로그아웃한 시간, IndieBiz OS가 종료되었거나 기기 제어가 중지된 시간은 기록할 수 없다. 다음 관측까지 8분이 넘으면 공백을 표시한다. 공유기 확인·조회 실패도 따로 기록한다. 공백 전후의 차이로 일괄 이탈을 추정하지 않는다. 기기 식별자와 카운터, 변화 이력은 로컬 `data/part_state/iptime/history.db`에 저장하고 수집할 때 30일 이전 자료를 정리한다. 중지해도 기존 자료는 남는다.
 
 ## 변경
 
 사용자가 해당 변경을 요청한 경우에만 실행한다. 맥에서 대상 주소와 작업을 확인하고 **적용**을 누른다. 취소하거나 40초 동안 응답하지 않으면 실행하지 않는다.
 
-- `[limbs:router]{op:"rename",name:"Home-Router"}` 는 공유기 자체 이름을 바꾼다. 무선 네트워크 이름은 유지한다. 한글·영문·숫자로 시작하고 점·밑줄·붙임표를 포함해 UTF-8 31바이트 이내로 입력한다.
-- `[limbs:router]{op:"set_led",enabled:false}` 는 표시등을 끈다. 켜려면 true를 준다. 예약 시간 등 복합 설정이 있으면 변경하지 않는다.
-- `[limbs:router]{op:"reboot"}` 는 연결된 모든 기기의 통신을 잠시 끊는다. accepted는 요청 응답만 의미한다. 다시 연결되면 status에서 가동 시간을 확인한다.
+- `[self:script]{id:"공유기제어",args:{op:"rename",name:"Home-Router"}}` 는 공유기 자체 이름을 바꾼다. 무선 네트워크 이름은 유지한다. 한글·영문·숫자로 시작하고 점·밑줄·붙임표를 포함해 UTF-8 31바이트 이내로 입력한다.
+- `[self:script]{id:"공유기제어",args:{op:"set_led",enabled:false}}` 는 표시등을 끈다. 켜려면 true를 준다. 예약 시간 등 복합 설정이 있으면 변경하지 않는다.
+- `[self:script]{id:"공유기제어",args:{op:"reboot"}}` 는 연결된 모든 기기의 통신을 잠시 끊는다. accepted는 요청 응답만 의미한다. 다시 연결되면 status에서 가동 시간을 확인한다.
 
 이름과 표시등은 재조회가 일치해야 verified가 true다. effect_unknown이 있으면 요청을 반복하지 말고 상태를 먼저 조회한다. 보안문자가 필요하거나 구조가 다르면 자동화를 멈춘다. 보안 설정을 낮추지 말고 해당 작업은 관리 화면에서 처리한다.
 

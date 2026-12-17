@@ -458,7 +458,7 @@ PYTHONPATH=backend .venv/bin/python3 scripts/migrate_forage_evidence.py --backup
   - 새 backend 모듈 = 층 폴더 바로 아래에 둔다. `scripts/check_backend_layers.py`가 실제 경로에서 소속을 파생하며 동명·중첩·잘못된 위치를 거절한다. 독립 스크립트는 맨 위에 `import boot_paths`.
   - 층 밖 공용: `backend/common/`(33) · `backend/providers/`(16, AI 프로바이더 스트리밍) · `backend/channels/`(4) · `backend/drivers/`(3)
 - `data/`: 시스템 설정 및 데이터
-- `data/packages/installed/tools/`: 기본 도구 패키지 (**47개** — op 분기 **34개**가 `_OP_DISPATCHERS` 표준)
+- `data/packages/installed/tools/`: 기본 도구 패키지 (**46개** — op 분기 **33개**가 `_OP_DISPATCHERS` 표준)
 - `data/packages/installed/extensions/`: 백엔드 코어 모듈 (**5개**)
 - `data/api_registry.yaml`: 내부 API 연결 정의 45개. 공개 어휘는 코어·패키지의 `ibl_actions.yaml` 소스에서 빌드하며 API 연결 정의가 런타임에 액션을 추가하지 않는다.
 - `data/scripts/`: **등록 스크립트**(`registry.yaml` + `<이름>.py`) — `[self:script]{op: run}` 이 id 로만 실행. 어휘가 아니라 *절차*의 거처

@@ -82,7 +82,7 @@ def test_installed_functions_have_single_source_and_compile(monkeypatch, tmp_pat
     library = installed_definitions()
     assert set(library) == {
         'PC제어', 'PC제어확인', 'PC제어실행', 'PC조회묶음', 'Android제어', 'Android제어확인', 'Android연속제어',
-        '프로젝트재조사', '프로젝트재조사확인', '능력변경완료', '물어받기',
+        '프로젝트재조사', '프로젝트재조사확인', '능력변경완료', '물어받기', '공유기접속요약',
         '원장행더하기', '원장행고치기', '원장행지우기',   # 앱이 제 자료를 가질 때의 원장 관용구(2026-12-17)
     } | {definition_name(p.read_text()) for p in (ROOT/'data/idioms').glob('retirement_*.ibl')}
     for name, source in library.items():

@@ -8,39 +8,40 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-PACKAGE = Path(__file__).resolve().parents[1]
-ROOT = next(p for p in PACKAGE.parents if (p / "backend/boot_paths.py").is_file())
-sys.path.insert(0, str(ROOT / "backend"))
-import boot_paths  # noqa: E402,F401
-from common.pkg_utils import load_sibling
+import boot_paths  # noqa: F401
+import hardware_registry as hardware
 from ibl_v2_adapters import load_registry
 from ibl_v2_compile import compile_program
 from ibl_v2_runtime import Runtime
 
-h = load_sibling(PACKAGE / "handler.py", "handler")
-ctx = SimpleNamespace(tool_name="iptime_op")
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "data/scripts"))
+try:
+    import iptime_control as h
+    import iptime_setup as setup
+    import iptime_monitor as monitor
+finally:
+    sys.path.pop(0)
 
 
 @pytest.fixture(scope="module")
-def registry(tmp_path_factory):
-    from vocabulary_state import invalidate_inventory
-    data = tmp_path_factory.mktemp("router-body") / "data"
-    (data / "vocabulary").mkdir(parents=True)
-    for name in ("ibl_nodes.yaml", "api_registry.yaml", "member_manifest.json",
-                 "vocabulary_policy.yaml", "packages", "ibl_nodes_src"):
-        (data / name).symlink_to(ROOT / "data" / name)
-    (data / "vocabulary/activation.json").write_text(json.dumps(
-        {"version": 1, "revision": 1, "active": {"iptime": True}}))
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("INDIEBIZ_BASE_PATH", str(data.parent))
-        patch.delenv("INDIEBIZ_CODE_ROOT", raising=False)
-        invalidate_inventory()
-        yield load_registry(str(data.parent))
-    invalidate_inventory()
+def registry():
+    return load_registry(str(ROOT))
 
 
 @pytest.fixture
-def device(monkeypatch):
+def device(monkeypatch, tmp_path):
+    import script_process
+    monkeypatch.setattr(hardware, "_store_path", lambda: tmp_path / "hardware.json")
+    monkeypatch.setattr(h.history, "folder", lambda: tmp_path / "history")
+    hardware.register("공유기", {"ip": "192.168.0.1"}, driver="iptime")
+
+    def run(argv, payload, **kwargs):
+        assert Path(argv[-1]).name == "iptime_control.py"
+        return dict(exit_code=0, stdout=json.dumps(h.execute(json.loads(payload))),
+                    stderr="", timed_out=False)
+
+    monkeypatch.setattr(script_process, "run_process", run)
     state = SimpleNamespace(calls=[], approvals=[], responses={
         "system/info": {"model": "A604G-MU", "version": "16.x", "uptime": 200},
         "network/interface/lan/stations": {"stations": [{"ipaddr": "192.168.0.2", "hostname": "mac"}]},
@@ -112,25 +113,25 @@ def test_local_only(address):
     {"op": "status", "password": "PRIVATE"}, {"address": "http://192.168.0.2"},
 ])
 def test_invalid_before_login(args, device):
-    result = h.execute(args, ctx)
+    result = h.execute(args)
     assert not result["success"] and not device.calls and "PRIVATE" not in str(result)
 
 
 def test_read_only(device):
-    assert h.execute({}, ctx)["items"][0]["model"] == "A604G-MU"
-    assert h.execute({"op": "devices"}, ctx)["items"][0]["name"] == "mac"
-    assert h.execute({"op": "leases"}, ctx)["items"][0]["ip"] == "192.168.0.3"
-    assert h.execute({"op": "forwards"}, ctx)["items"] == []
-    wifi = h.execute({"op": "wifi"}, ctx)
+    assert h.execute({})["items"][0]["model"] == "A604G-MU"
+    assert h.execute({"op": "devices"})["items"][0]["name"] == "mac"
+    assert h.execute({"op": "leases"})["items"][0]["ip"] == "192.168.0.3"
+    assert h.execute({"op": "forwards"})["items"] == []
+    wifi = h.execute({"op": "wifi"})
     assert wifi["items"][0]["ssid"] == "home" and "PRIVATE" not in str(wifi)
     assert not device.approvals and device.calls[-1] == ("session/logout", None)
     device.responses["wireless/bss/show"] = {"unsupported": []}
-    assert not h.execute({"op": "wifi"}, ctx)["success"]
+    assert not h.execute({"op": "wifi"})["success"]
 
 
 def test_captcha_never_retried(device):
     device.responses["session/login"] = b'{"error":{"code":-31997,"data":"PRIVATE"}}'
-    result = h.execute({}, ctx)
+    result = h.execute({})
     assert "보안문자" in result["error"] and "PRIVATE" not in str(result)
     assert len(device.calls) == 1
 
@@ -138,18 +139,18 @@ def test_captcha_never_retried(device):
 @pytest.mark.parametrize("supported", [False, None, {"has": False}, "unknown"])
 def test_unknown_support_blocks_write(device, supported):
     device.responses["api/has"] = supported
-    assert not h.execute({"op": "reboot"}, ctx)["success"]
+    assert not h.execute({"op": "reboot"})["success"]
     assert not device.approvals and ("reboot/now", None) not in device.calls
 
 
 def test_settings_verified_and_idempotent(device):
-    assert h.execute({"op": "rename", "name": "office"}, ctx)["verified"]
-    assert h.execute({"op": "set_led", "enabled": False}, ctx)["verified"]
+    assert h.execute({"op": "rename", "name": "office"})["verified"]
+    assert h.execute({"op": "set_led", "enabled": False})["verified"]
     assert device.responses["led/config"] == {"active": 0}
-    assert not h.execute({"op": "set_led", "enabled": False}, ctx)["changed"]
+    assert not h.execute({"op": "set_led", "enabled": False})["changed"]
     assert len(device.approvals) == 2
     device.responses["led/config"] = {"active": 1, "schedule": "night"}
-    assert not h.execute({"op": "set_led", "enabled": False}, ctx)["success"]
+    assert not h.execute({"op": "set_led", "enabled": False})["success"]
     assert len(device.approvals) == 2
 
 
@@ -157,7 +158,7 @@ def test_no_write_after_change_during_approval(device, monkeypatch):
     def changed(*args):
         device.responses["system/name"] = "other"
     monkeypatch.setattr(h.local, "approve", changed)
-    assert not h.execute({"op": "rename", "name": "new"}, ctx)["success"]
+    assert not h.execute({"op": "rename", "name": "new"})["success"]
     assert ("system/name", "new") not in device.calls
 
 
@@ -165,39 +166,39 @@ def test_no_write_on_cancel(device, monkeypatch):
     def cancel(*args):
         raise h.RouterError("취소")
     monkeypatch.setattr(h.local, "approve", cancel)
-    assert not h.execute({"op": "reboot"}, ctx)["success"]
+    assert not h.execute({"op": "reboot"})["success"]
     assert ("reboot/now", None) not in device.calls
 
 
 def test_unknown_effect_no_retry(device):
     device.responses["reboot/now"] = TimeoutError("PRIVATE")
-    result = h.execute({"op": "reboot"}, ctx)
+    result = h.execute({"op": "reboot"})
     assert result["effect_unknown"] and not result["success"] and "PRIVATE" not in str(result)
     assert device.calls.count(("reboot/now", None)) == 1
 
 
 def test_accepted_not_completed(device):
-    result = h.execute({"op": "reboot"}, ctx)
+    result = h.execute({"op": "reboot"})
     assert result["accepted"] and not result["verified"]
     assert len(device.approvals) == 1
 
 
 def test_unverified_change(device):
     device.responses["system/name"] = lambda data: "before" if data is None else True
-    result = h.execute({"op": "rename", "name": "after"}, ctx)
+    result = h.execute({"op": "rename", "name": "after"})
     assert not result["success"] and result["effect_unknown"]
 
 
 @pytest.mark.parametrize("code", ['{op:"rename"}', '{op:"set_led"}', '{op:"wifi",name:"x"}',
                                   '{op:"status",password:"PRIVATE"}', '{op:"invalid"}'])
 def test_reject_invalid_ibl(code, registry):
-    plan = compile_program("[limbs:router]" + code, registry)
+    plan = compile_program('[self:script]{id:"공유기제어",args:' + code + '}', registry)
     assert plan.report()["status"] == "invalid"
 
 
 def test_app_actions_run_through_ibl(device, registry):
-    cfg = yaml.safe_load((PACKAGE / "ibl_actions.yaml").read_text())["actions"]["router"]
-    for mode in cfg["app"]["modes"]:
+    cfg = yaml.safe_load((ROOT / "data/instruments/iptime.yaml").read_text())
+    for mode in cfg["modes"]:
         plan = compile_program(mode["action"], registry)
         assert plan.report()["status"] != "invalid", plan.report()
         result = Runtime(plan).run()
@@ -207,7 +208,7 @@ def test_app_actions_run_through_ibl(device, registry):
 
 def test_method_support_is_not_write_validation(device):
     device.responses["api/has"] = lambda method: {"result": method == "system/name"}
-    result = h.execute({"op": "capabilities"}, ctx)
+    result = h.execute({"op": "capabilities"})
     rows = {row["op"]: row for row in result["items"]}
     assert rows["rename"] == {"op": "rename", "method_supported": True, "change": True}
     assert not rows["reboot"]["method_supported"] and not device.approvals
@@ -216,7 +217,6 @@ def test_method_support_is_not_write_validation(device):
 
 @pytest.mark.parametrize("failed", [False, True])
 def test_setup_saves_only_after_valid_session(device, monkeypatch, failed, capsys):
-    setup = load_sibling(PACKAGE / "handler.py", "iptime_setup")
     answers = iter(["", "y", "test"])
     stored = []
     monkeypatch.setattr(setup.sys.stdin, "isatty", lambda: True)
@@ -235,7 +235,7 @@ def test_setup_saves_only_after_valid_session(device, monkeypatch, failed, capsy
 
 
 def test_ibl_changes_require_confirmation(registry, device):
-    plan = compile_program('[limbs:router]{op:"set_led",enabled:false}', registry)
+    plan = compile_program('[self:script]{id:"공유기제어",args:{op:"set_led",enabled:false}}', registry)
     assert plan.report()["status"] != "invalid", plan.report()
     result = Runtime(plan).run()
     assert result["success"], result
@@ -283,7 +283,7 @@ def test_a604g_mu_read_shapes(device):
     })
 
     def read(op):
-        return h.execute({"op": op}, ctx)["items"]
+        return h.execute({"op": op})["items"]
 
     assert read("status")[0]["model"] == "A604G-MU"
     actual = read("devices")[0]
@@ -295,7 +295,7 @@ def test_a604g_mu_read_shapes(device):
     assert read("name") == [{"name": ""}]
     assert read("led") == [{"enabled": True}]
     assert not device.approvals
-    assert h.execute({"op": "set_led", "enabled": False}, ctx)["verified"]
+    assert h.execute({"op": "set_led", "enabled": False})["verified"]
     assert device.responses["led/config"] == {"mode": "off"}
 
 
@@ -313,7 +313,6 @@ def station(mac=FIRST, ip="192.168.0.8", down=100, up=50, duration=60):
 
 @pytest.fixture
 def watch(device, monkeypatch, tmp_path):
-    monkeypatch.setenv("INDIEBIZ_BASE_PATH", str(tmp_path))
     device.now = 1700000000
     device.responses[STATIONS] = [station()]
     device.responses["product/info"] = {"mac": GATEWAY}
@@ -325,21 +324,21 @@ def watch(device, monkeypatch, tmp_path):
 
     def collect(gateway=GATEWAY, step=300):
         device.now += step
-        return h.execute({"op": "record", "gateway": gateway}, ctx)
+        return h.execute({"op": "record", "gateway": gateway})
 
     device.collect = collect
     return device
 
 
 def events(**args):
-    return [r["event"] for r in h.execute(dict(op="history", **args), ctx)["items"]]
+    return [r["event"] for r in h.execute(dict(op="history", **args))["items"]]
 
 
 def test_observation_identity_counters_and_offline_lookup(watch):
     assert watch.collect(gateway="2:0:0:0:0:1")["devices"] == 1
     assert watch.collect(step=15)["recorded"] is False
     assert events() == ["baseline"]
-    assert h.execute({"op": "usage"}, ctx)["items"][0]["down_bytes"] is None
+    assert h.execute({"op": "usage"})["items"][0]["down_bytes"] is None
     watch.responses[STATIONS] = [station(ip="192.168.0.9", down=450, up=90, duration=360), station(SECOND)]
     assert watch.collect()["devices"] == 2
     watch.responses[STATIONS] = [station(SECOND, down=60, up=10, duration=10)]
@@ -349,7 +348,7 @@ def test_observation_identity_counters_and_offline_lookup(watch):
     watch.calls.clear()
     assert events(query=FIRST) == ["return", "left", "changed", "baseline"]
     assert events(query=SECOND) == ["restart", "new"]
-    data = h.execute({"op": "usage", "query": "tv"}, ctx)
+    data = h.execute({"op": "usage", "query": "tv"})
     assert [(r["down_bytes"], r["up_bytes"]) for r in data["items"]] == [(350, 40), (25, 7)]
     assert not watch.calls and "PRIVATE" not in str(data)
     assert b"PRIVATE" not in (h.history.folder() / "history.db").read_bytes()
@@ -367,7 +366,7 @@ def test_gap_failure_and_stale_gateway(watch):
     watch.collect(step=900)
     assert "left" not in events() and "return" not in events()
     assert {"failed", "resumed", "gap", "observed"}.issubset(events())
-    assert h.execute({"op": "usage"}, ctx)["items"][0]["down_bytes"] is None
+    assert h.execute({"op": "usage"})["items"][0]["down_bytes"] is None
     watch.collect(step=31 * 86400)
     assert events(days=30) == ["baseline"]
 
@@ -387,7 +386,7 @@ def test_history_ignores_other_models_before_login(watch, monkeypatch):
 
 @pytest.mark.parametrize("args", [{"days": 0}, {"days": True}, {"days": 31}, {"query": 3}, {"gateway": FIRST}])
 def test_history_rejects_bad_parameters(watch, args):
-    assert not h.execute(dict(op="history", **args), ctx)["success"]
+    assert not h.execute(dict(op="history", **args))["success"]
     assert not watch.calls
 
 
@@ -419,3 +418,35 @@ def test_product_code_preflight_is_anonymous(monkeypatch):
     monkeypatch.setattr(h.history.http.client, "HTTPConnection", lambda *a, **kw: Page())
     assert h.history.model("http://192.168.0.1") == "example-router"
     assert requests == [("GET", "/ui/")]
+
+
+def test_registration_is_checked_before_login_and_after_approval(device, monkeypatch):
+    target = h.hardware.devices()[0]["device_id"]
+    assert not h.execute({"target": "unknown"})["success"]
+    h.hardware.register("다른 주소", {"ip": "192.168.0.2"}, driver="iptime", target=target)
+    assert not h.execute({"target": target})["success"]
+    assert not device.calls
+    h.hardware.register("공유기", {"ip": "192.168.0.1"}, driver="iptime", target=target)
+    monkeypatch.setattr(h.local, "approve", lambda *_: h.hardware.update(target, paused=True))
+    assert not h.execute({"op": "rename", "name": "New"})["success"]
+    assert device.responses["system/name"] == "home"
+    assert not h.execute({"op": "record", "gateway": GATEWAY})["success"]
+    h.hardware.update(target, remove=True)
+    assert not h.execute({})["success"]
+
+
+def test_scheduled_payload_and_summary_use_the_same_script(watch, registry):
+    job = monitor.job("192.168.0.1")
+    assert job["StartInterval"] == 300
+    payload = json.loads(GATEWAY.join(job["ProgramArguments"][-2:]))
+    assert payload["edition"] == 2
+    result = Runtime(compile_program(payload["code"], registry)).run()
+    assert result["success"] and result["value"]["recorded"], result
+    source = (ROOT / "data/idioms/iptime_summary.ibl").read_text()
+    plan = compile_program('[fn:공유기접속요약]{기간:7}', registry,
+                           definitions={"공유기접속요약": source})
+    assert not plan.issues, plan.report()
+    result = Runtime(plan).run()
+    assert result["success"], result
+    assert result["value"]["history"]["items"][0]["event"] == "baseline"
+    assert result["value"]["usage"]["count"] == 1

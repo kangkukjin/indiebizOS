@@ -64,7 +64,7 @@ def profile(save=None):
 def _keychain(save=None):
     """Security.framework를 직접 호출한다. 비밀번호가 argv나 환경 변수에 남지 않는다."""
     if sys.platform != "darwin":
-        raise RouterError("이 패키지는 macOS 키체인이 필요합니다.")
+        raise RouterError("키체인 연결은 macOS 키체인이 필요합니다.")
     sec = ct.CDLL("/System/Library/Frameworks/Security.framework/Security")
     cf = ct.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
     size, data, item = ct.c_uint32(), ct.c_void_p(), ct.c_void_p()
@@ -84,7 +84,7 @@ def _keychain(save=None):
                 raise RouterError("키체인 저장에 실패했습니다. 키체인 잠금을 확인하세요.")
             return
         if status == -25300:
-            raise RouterError("공유기 미등록. .env에 접속 정보를 지정하거나 맥에서 setup.command를 실행하세요.")
+            raise RouterError("공유기 미등록. .env에 접속 정보를 지정하거나 맥에서 iptime_setup.command를 실행하세요.")
         try:
             saved = json.loads(ct.string_at(data, size.value))
             if (not isinstance(saved, dict)

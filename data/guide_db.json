@@ -1503,7 +1503,19 @@
         "포트포워딩"
       ],
       "file": "iptime.md",
-      "topic": "손발·이웃 몸"
+      "topic": "손발·이웃 몸",
+      "driver": {
+        "id": "iptime",
+        "platforms": ["iptime"],
+        "adapters": ["network-api"],
+        "surfaces": ["network"],
+        "components": ["iptime-hub"],
+        "callables": ["script:공유기제어", "fn:공유기접속요약"],
+        "brief_section": "빠른 호출",
+        "primary": true
+      },
+      "delivery": "brief",
+      "memory": "하드웨어"
     },
     {
       "id": "pc_control",
@@ -2739,6 +2751,12 @@
       "release_ref": "phone-releases/<abi>/current.json",
       "approval": "Android 앱 설치 권한·설치 확인",
       "recovery": "remote_phone.md"
+    },
+    "iptime-hub": {
+      "location": "hub",
+      "implementation": "script:공유기제어",
+      "conditions": {"adapters": ["network-api"], "platforms": ["iptime"]},
+      "updater": null
     },
     "tv-hub": {
       "location": "hub",

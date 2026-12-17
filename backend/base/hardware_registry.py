@@ -13,6 +13,8 @@ import ipaddress
 import re
 import secrets
 import time
+from dataclasses import dataclass
+from typing import Callable
 
 import limb_keys
 
@@ -99,7 +101,7 @@ def connection(target):
         return deepcopy(rec)
 
 
-def _validate_connection(value):
+def _tv_connection(value, previous):
     if not isinstance(value, dict):
         raise ValueError("connection 객체가 필요합니다")
     allowed = {"ip", "mac", "broadcast", "token", "client_name", "apps", "pc_input_index", "smartthings"}
@@ -140,36 +142,63 @@ def _validate_connection(value):
                 not isinstance(cloud.get("token"), str) or
                 not re.fullmatch(r"[a-zA-Z0-9_.~+/-]{1,4096}=*", cloud["token"])):
             raise ValueError("SmartThings 기기 ID와 읽기 권한 토큰을 확인하세요")
+    if not cfg.get("token") and previous:
+        cfg["token"] = previous.get("token", "")
+    if "smartthings" not in cfg and "smartthings" in previous:
+        cfg["smartthings"] = deepcopy(previous["smartthings"])
     return cfg
 
 
+def _private_ipv4(value, previous):
+    # Only a binding to an existing local profile. No credentials or overrides.
+    if not isinstance(value, dict) or set(value) != {"ip"} or not isinstance(value["ip"], str):
+        raise ValueError("사설 IPv4 주소만 입력하세요")
+    ip = ipaddress.IPv4Address(value["ip"])
+    if not any(ip in ipaddress.ip_network(block) for block in
+               ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")):
+        raise ValueError("내부망의 사설 IPv4 주소를 입력하세요")
+    return {"ip": str(ip)}
+
+
+@dataclass(frozen=True)
+class NetworkDriver:
+    kind: str
+    platform: str
+    validate: Callable
+    singleton: bool = False
+
+
+_DRIVERS = {
+    "samsung-tizen": NetworkDriver("tv", "tizen", _tv_connection),
+    "iptime": NetworkDriver("router", "iptime", _private_ipv4, singleton=True),
+}
+
+
 def register(alias, connection_config, *, context="", driver="samsung-tizen", target=None):
-    if driver != "samsung-tizen":
-        raise ValueError("현재 등록을 지원하는 드라이버는 samsung-tizen입니다")
+    spec = _DRIVERS.get(driver) if isinstance(driver, str) else None
+    if not spec:
+        raise ValueError("지원하지 않는 네트워크 기기 드라이버입니다")
     alias = str(alias or "").strip()
     if not alias or len(alias) > 80:
         raise ValueError("기기 이름을 1~80자로 입력하세요")
-    cfg = _validate_connection(connection_config)
     with _store(write=True) as rows:
         if target:
             rec = _resolve(target, rows)
             if rec["state"] != "active":
                 raise ValueError("해제된 기기는 새로 등록하세요")
-            # Empty token on editing means keep the existing pairing.
-            if not cfg.get("token"):
-                cfg["token"] = rec["connection"].get("token", "")
-            # Old registration clients do not know the optional cloud observation settings.
-            # Omission preserves them; explicit null disconnects the cloud observer.
-            if "smartthings" not in cfg and "smartthings" in rec["connection"]:
-                cfg["smartthings"] = deepcopy(rec["connection"]["smartthings"])
+            if rec["driver"] != driver:
+                raise ValueError("등록된 드라이버는 변경할 수 없습니다")
         else:
-            if any(r["state"] == "active" and r["connection"]["ip"] == cfg["ip"] for r in rows.values()):
-                raise ValueError("이미 등록된 주소입니다. 기존 기기를 수정하세요")
             rec = {"device_id": "hardware-" + secrets.token_hex(6), "state": "active", "paused": False}
-        if any(r["device_id"] != rec["device_id"] and r["state"] == "active"
-               and r["connection"]["ip"] == cfg["ip"] for r in rows.values()):
-            raise ValueError("이미 등록된 주소입니다. 기존 기기를 수정하세요")
-        rec.update(alias=alias, kind="tv", driver=driver, platform="tizen",
+        cfg = spec.validate(connection_config, rec.get("connection", {}))
+        for row in rows.values():
+            if row["device_id"] == rec["device_id"] or row["state"] != "active":
+                continue
+            if row["connection"]["ip"] == cfg["ip"]:
+                raise ValueError("이미 등록된 주소입니다. 기존 기기를 수정하세요")
+            if spec.singleton and row["driver"] == driver:
+                raise ValueError("이 드라이버는 한 대만 등록할 수 있습니다")
+        rec.update(alias=alias, kind=spec.kind, driver=driver, platform=spec.platform,
                    context=str(context or "")[:2000], connection=cfg, observation={})
         rows[rec["device_id"]] = rec
         return _public(rec)
@@ -203,5 +232,7 @@ def save_token(target, token, *, expected_connection=None):
             raise PermissionError("기기 등록이 해제되었거나 제어가 중지되었습니다")
         if expected_connection is not None and rec["connection"] != expected_connection:
             raise PermissionError("연결 설정이 변경되어 이전 연결 토큰을 저장하지 않았습니다")
-        cfg = _validate_connection({**rec["connection"], "token": str(token)})
+        if rec["driver"] != "samsung-tizen":
+            raise ValueError("TV 페어링 대상이 아닙니다")
+        cfg = _tv_connection({**rec["connection"], "token": str(token)}, rec["connection"])
         rec["connection"] = cfg

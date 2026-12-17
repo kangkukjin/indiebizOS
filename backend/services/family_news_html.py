@@ -1,6 +1,6 @@
-"""family-news/newspaper_html.py — 가족신문 정적 HTML 렌더러 (단일 디자인 소스).
+"""family_news_html.py — 가족신문 정적 HTML 렌더러 (단일 디자인 소스).
 
-handler(판 생성 시 index.html)와 backend/api_family_news.py(아카이브 홈 동적 렌더)가
+가족신문관리(판 생성 시 index.html)와 backend/surface/api_family_news.py(아카이브 홈 동적 렌더)가
 같은 함수를 쓴다. 외부 리소스 0 (폰트·CDN 없음) — 공개 페이지가 어디서든 뜬다.
 
 경로 규약 (상대 URL — 정적 HTML 이 slug 를 몰라도 되게):

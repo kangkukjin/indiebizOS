@@ -1,0 +1,4 @@
+#!ibl edition=2
+[def:가족신문초안만들기]($기간="",$사진수="") {
+  return [self:script]{id:"가족신문관리",args:{op:"create",days:$기간,photo_limit:$사진수}}
+}

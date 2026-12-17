@@ -172,8 +172,9 @@ def test_folder_note_set_without_root_path(tmp_path, monkeypatch):
     storage = module('pc-manager', 'storage_db')
     monkeypatch.setattr(storage, 'SCANS_DIR', str(tmp_path / 'index'))
     monkeypatch.setattr(storage, 'SCANS_JSON', str(tmp_path / 'index/scans.json'))
-    monkeypatch.setitem(sys.modules, 'storage_db', storage)
-    handler = module('pc-manager', 'handler')
+    monkeypatch.syspath_prepend(str(ROOT / 'data/scripts'))
+    import disk_manage as handler
+    monkeypatch.setattr(handler, '_database', lambda: storage)
     root = tmp_path / 'v'; (root / 'assets').mkdir(parents=True)
     assert storage.scan_directory(str(root))['success']
     out = json.loads(handler._annotate_folder({'folder_path': str(root / 'assets'), 'note': '로고'}))

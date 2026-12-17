@@ -48,7 +48,7 @@ def get_state_paths(project_path: str, agent_id: str = None) -> dict:
 # 위험한 명령어 패턴 (정규식, 사용자 승인 필요)
 # 단어 경계(\b)를 사용하여 'add'에서 'dd'가 매칭되는 등의 오탐 방지
 import re
-from runtime_utils import expand_body_path  # 경로 펼침 단일 해소점 (~workspace/·~)
+from runtime_utils import detect_body, expand_body_path  # 경로 펼침 단일 해소점 (~workspace/·~)
 
 DANGEROUS_PATTERNS_RE = [
     # 파일 삭제/수정
@@ -317,6 +317,9 @@ def _execute(tool_input: dict, context) -> str:
     # _project_path(상대경로 해석)·_path_guard(쓰기 범위 검증)를 주입 — 형제 모듈이 소비.
     if tool_name in _OP_DISPATCHERS:
         op = tool_input.get("op") or _OP_DEFAULTS.get(tool_name)
+        if tool_name == "script_op" and detect_body().get("kind") == "phone":
+            from indiebiz_app_scripts import run_ibl
+            return json.dumps(run_ibl(tool_input, project_path), ensure_ascii=False)
         if tool_name == "script_op" and "input_as" in tool_input and op != "run":
             return json.dumps({"success": False, "error": "input_as는 run 전용입니다."}, ensure_ascii=False)
         if tool_name == "sheet_op" and "if_exists" in tool_input and op not in ("range_write", "calculate"):

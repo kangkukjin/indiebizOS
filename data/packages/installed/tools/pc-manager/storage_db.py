@@ -8,25 +8,26 @@ import os
 import json
 import sqlite3
 import subprocess
-import threading
+from filelock import FileLock
 import tempfile
 import unicodedata
-from runtime_utils import expand_body_path  # 경로 펼침 단일 해소점 (~workspace/·~)
+from runtime_utils import expand_body_path, get_base_path, detect_body  # 경로 펼침 단일 해소점 (~workspace/·~)
 from datetime import datetime
 from typing import List, Dict, Optional, Tuple
 from pathlib import Path
 
-# 스캔 데이터 저장 경로
-SCANS_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))),
-    "storage_scans"
-)
+# 앱과 별도 프로세스에서 실행되는 스크립트가 같은 데이터 루트를 쓴다.
+SCANS_DIR = str(get_base_path() / "data/packages/storage_scans")
+if os.environ.get("INDIEBIZ_USERDATA") and detect_body().get("kind") == "phone":
+    SCANS_DIR = os.path.join(os.environ["INDIEBIZ_USERDATA"], "storage_scans")
 
 # 스캔 목록 JSON 파일
 SCANS_JSON = os.path.join(SCANS_DIR, "scans.json")
 
 # 스캔 목록 접근 락
-_scans_lock = threading.RLock()
+# 앱 API와 등록 스크립트는 별도 프로세스다. 중첩된 create/update도 같은 잠금을 쓴다.
+def _scans_lock():
+    return FileLock(os.path.join(SCANS_DIR, ".disk.lock"), is_singleton=True)
 
 # 스캔 제외 폴더
 EXCLUDE_DIRS = {
@@ -218,7 +219,7 @@ def create_scan(root_path: str, name: Optional[str] = None) -> Dict:
         else:
             name = os.path.basename(root_path) or 'LocalDisk'
 
-    with _scans_lock:
+    with _scans_lock():
         scans = _load_scans_json()
 
         # 중복 확인
@@ -248,7 +249,7 @@ def create_scan(root_path: str, name: Optional[str] = None) -> Dict:
 
 def delete_scan(scan_id: int) -> Dict:
     """스캔 삭제"""
-    with _scans_lock:
+    with _scans_lock():
         scans = _load_scans_json()
 
         # 스캔 찾기
@@ -310,7 +311,7 @@ def save_file_batch(scan_id: int, file_list: List[Dict], connection=None):
 
 def update_scan_stats(scan_id: int, file_count: int, total_size: int):
     """스캔 통계 업데이트"""
-    with _scans_lock:
+    with _scans_lock():
         scans = _load_scans_json()
         for s in scans:
             if s['id'] == scan_id:
@@ -324,7 +325,7 @@ def update_scan_stats(scan_id: int, file_count: int, total_size: int):
 def scan_directory(path: str, scan_name: Optional[str] = None, progress_callback=None,
                    base: Optional[str] = None) -> Dict:
     """스캔과 원장 갱신을 직렬화해 뒤늦은 통계가 새 색인을 덮지 않게 한다."""
-    with _scans_lock:
+    with _scans_lock():
         return _scan_directory(path, scan_name, progress_callback, base)
 
 
@@ -400,7 +401,7 @@ def get_summary_all() -> Dict:
     scans = _load_scans_json()
     if not scans:
         return {"success": False,
-                "error": "스캔된 볼륨이 없습니다. [self:storage]{op:scan, path:...}로 먼저 스캔하세요."}
+                "error": "스캔된 볼륨이 없습니다. 디스크관리 스크립트(op=scan, path 지정)로 먼저 스캔하세요."}
 
     volumes = []
     total_files = 0
@@ -512,7 +513,7 @@ def get_summary(root_path: str, base: Optional[str] = None) -> Dict:
 
 def add_annotation(root_path: str, folder_path: str, note: str, base: Optional[str] = None) -> Dict:
     """Set one current note per existing folder, inside the selected scan."""
-    with _scans_lock:
+    with _scans_lock():
         scan, _ = _resolve_scan(root_path, base)
         folder_path = _abs(folder_path, base)
         if not scan or os.path.commonpath([scan['root_path'], folder_path]) != scan['root_path']:
@@ -537,7 +538,7 @@ def get_annotations_all() -> Dict:
     """모든 스캔 볼륨의 폴더 주석 통합 조회 (root_path 미지정 시 기본 동작)."""
     scans = _load_scans_json()
     if not scans:
-        return {"success": True, "annotations": []}
+        return {"success": True, "annotations": [], "items": [], "count": 0}
 
     annotations = []
     for s in scans:

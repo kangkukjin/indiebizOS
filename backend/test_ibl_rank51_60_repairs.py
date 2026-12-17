@@ -245,8 +245,9 @@ def test_storage_walk_failure_rolls_back_files_and_metadata(tmp_path, monkeypatc
 
 
 def test_storage_volume_name_resolves(monkeypatch):
-    mod = load('pc-manager')
-    monkeypatch.setitem(sys.modules, 'storage_db', NS(
+    monkeypatch.syspath_prepend(str(ROOT / 'data/scripts'))
+    import disk_manage as mod
+    monkeypatch.setattr(mod, '_database', lambda: NS(
         list_scans=lambda: {'scans': [{'name': 'Photos', 'root_path': '/photos'}]},
         get_summary=lambda p, base=None: {'resolved': p}))
     assert json.loads(mod._get_storage_summary({'volume_name': 'photos'}))['resolved'] == '/photos'

@@ -215,6 +215,8 @@ data/warehouse_media_web/
 !data/bodies/*.json
 # 몸-가이드 파생본 — 빌드마다 build_body_bundle.py 가 다시 만든다(nodes.yaml 과 같은 자격).
 data/bodies/*.guides.json
+data/bodies/*.scripts.yaml
+data/bodies/*.idioms.json
 # 재현 가능한 영상 제작법 소스(작업별 진행 상태는 각 덱 아래 런타임 파일).
 !data/recipes/narrated_video_v1.json
 

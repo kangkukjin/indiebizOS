@@ -1,0 +1,133 @@
+edition: 2
+instrument: family_news
+icon: 🗞️
+name: 가족신문
+order: 17
+phone_render: false
+modes:
+- name: 신문
+  auto_run: true
+  note: 초안은 미리보기로 확인한 뒤 발행하세요. 발행하면 가족 누구나 주소로 볼 수 있고, 지난 신문도 같은 주소에 쌓입니다.
+  action: '[self:script]{id:"가족신문관리",args:{op: "status"}}'
+  view:
+  - type: kv
+    title: 우리 신문
+    rows:
+    - k: 🔗 공개 주소
+      v: '{paper.url}'
+    - k: 📥 가족이 보낸 새 사진
+      v: '{paper.uploads_new}장 — 다음 신문에 실립니다 '
+  - type: card_list
+    from: drafts
+    empty_from: message
+    card:
+      title: 📝 {title} — 초안
+      lines:
+      - '{meta}'
+      - 📍 {places}
+      link:
+        href: '{preview_url}'
+        label: ① 미리보기로 확인 →
+  - type: list_action
+    from: drafts
+    icon: 📣
+    title: '{title} 발행하기'
+    sub: ② 미리보기 확인 후 누르세요 — 가족 누구나 볼 수 있게 됩니다
+    button:
+      label: 발행
+      action: '[self:script]{id:"가족신문관리",args:{op: "publish", edition_id: $item.id}}'
+      refresh: true
+  - type: card_list
+    from: published
+    card:
+      title: 🗞️ {title}
+      lines:
+      - '{meta}'
+      - 📍 {places}
+      link:
+        href: '{url}'
+        label: 신문 열기 →
+- name: 제작
+  auto_run: true
+  note: USB 로 폰을 연결한 뒤 누르세요. 지난 발행 이후의 사진(첫 판은 최근 7일)으로 신문을 만듭니다. 조판은 뒤에서 진행되니 잠시 후 '신문' 탭에서 초안을 확인하세요.
+  action: '[self:script]{id:"가족신문관리",args:{op: "status"}}'
+  view:
+  - type: kv
+    title: 지금 상태
+    rows:
+    - k: 알림
+      v: '{message}'
+  - type: form
+    title: 새 신문 만들기
+    fields:
+    - key: photo_limit
+      label: 사진 수 상한 (선택)
+      type: text
+      placeholder: 비우면 기본 48장
+    - key: days
+      label: 며칠치 (선택)
+      type: text
+      placeholder: 비우면 지난 발행 이후 (첫 판은 7일)
+    action: '[self:script]{id:"가족신문관리",args:{op: "create", photo_limit: $photo_limit, days: $days}}'
+    button: 🗞️ 신문 만들기
+- name: 편집
+  auto_run: true
+  note: 초안에서 마음에 안 드는 사진을 빼면, 신문에 안 실렸던 후보 사진에서 자동으로 채워 넣습니다(폰 USB 연결 시). 발행 전에만 편집할 수 있습니다.
+  action: '[self:script]{id:"가족신문관리",args:{op: "photos"}}'
+  view:
+  - type: kv
+    title: 편집 안내
+    rows:
+    - k: 상태
+      v: '{message}'
+  - type: image_grid
+    from: items
+    empty_from: message
+    image: '{image}'
+    title: '{title}'
+    lines:
+    - '{meta}'
+    button:
+      label: ✕ 빼기
+      confirm: 이 사진을 신문에서 뺄까요? 남은 후보가 있으면 다른 사진으로 채웁니다.
+      action: '[self:script]{id:"가족신문관리",args:{op: "remove_photo", edition_id: $item.edition_id, file: $item.file}}'
+      refresh: true
+- name: 방명록
+  auto_run: true
+  note: 가족들이 공개 신문에 남긴 글입니다.
+  action: '[self:script]{id:"가족신문관리",args:{op: "comments"}}'
+  view:
+  - type: card_list
+    from: items
+    empty_from: message
+    card:
+      title: 💬 {title}
+      lines:
+      - '{summary}'
+      - '{meta}'
+- name: 가족앨범
+  auto_run: true
+  note: 가족들이 공개 신문의 '사진 보내기'로 보내온 사진입니다. 아직 안 실린 사진은 다음 신문에 자동으로 실립니다.
+  action: '[self:script]{id:"가족신문관리",args:{op: "uploads"}}'
+  view:
+  - type: image_grid
+    from: items
+    empty_from: message
+- name: 설정
+  auto_run: true
+  note: 제호는 신문 맨 위에 크게 실립니다.
+  action: '[self:script]{id:"가족신문관리",args:{op: "status"}}'
+  view:
+  - type: form
+    title: 신문 설정
+    fields:
+    - key: title
+      label: 제호 (신문 이름)
+      type: text
+      value: '{settings.title}'
+    - key: photo_limit
+      label: 판당 사진 수 상한
+      type: text
+      value: '{settings.photo_limit}'
+    action: '[self:script]{id:"가족신문관리",args:{op: "config", title: $title, photo_limit: $photo_limit}}'
+    button: 저장

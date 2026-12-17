@@ -1,14 +1,13 @@
-"""family-news/handler.py — 가족신문.
+"""family_news.py — 가족신문.
 
 USB 로 연결된 폰의 사진(MediaStore)을 지난 발행 이후 구간으로 모아, 날짜·장소(EXIF GPS→
 행정동)를 붙인 정적 신문 HTML 로 조판하고, 공개 주소(/n/<5자 코드>)에 판을 누적 발행한다.
-공개 페이지의 방명록·가족 사진 업로드(쓰기 방향)는 backend/api_family_news.py 가 받는다.
+공개 페이지의 방명록·가족 사진 업로드(쓰기 방향)는 backend/surface/api_family_news.py 가 받는다.
 
 이음매(헌법 1조): Worker(substrate)는 slug 게이트 + 지연 캐시만. 판 조판·검수·발행 판단은
 전부 맥(superstructure). 웹판 사진은 EXIF/GPS 를 벗겨 내보내고 장소는 텍스트로만 싣는다.
 """
 
-from runtime_utils import get_installed_packages_root
 import os
 import re
 import io
@@ -23,11 +22,15 @@ from pathlib import Path
 from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
 
-# 프로젝트 루트 = data/packages/installed/tools/family-news/handler.py 에서 5단계 위.
-_ROOT = Path(__file__).resolve().parents[5]
-_BACKEND = str(_ROOT / "backend")
-if _BACKEND not in sys.path:
-    sys.path.insert(0, _BACKEND)
+if __name__ == "__main__":
+    root = Path(os.environ.get("INDIEBIZ_CODE_ROOT") or Path(__file__).resolve().parents[2])
+    sys.path.insert(0, str(root / "backend"))
+import boot_paths  # noqa: E402,F401
+from runtime_utils import get_base_path, get_installed_packages_root
+from filelock import FileLock
+from common.platform_utils import spawn_detached
+import family_news_html
+_ROOT = get_base_path()
 from common.currency import items  # IBL 단일 통화 생성자
 
 _DATA = _ROOT / "data" / "family_news"
@@ -46,7 +49,9 @@ _DEFAULT_DAYS = 7            # 첫 판(이전 발행 없음)의 기본 구간
 _WEEKDAYS_KO = ["월", "화", "수", "목", "금", "토", "일"]
 
 _SAVE_LOCK = threading.Lock()
-_STATE_LOCK = threading.RLock()
+# 앱, 조판 프로세스, 공개 업로드 API가 같은 파일을 갱신한다.
+_STATE_LOCK = FileLock(str(_STATE_PATH) + ".lock", timeout=90)
+_UPLOAD_LOCK = FileLock(str(_UPLOADS_META) + ".lock", timeout=90)
 
 
 # ── 상태 ────────────────────────────────────────────────────────────────
@@ -135,6 +140,8 @@ def _adb_photos_since(since_ms: int, until_ms: int) -> list:
     out = r.stdout.decode("utf-8", "ignore")
     if "no devices" in r.stderr.decode("utf-8", "ignore").lower():
         raise RuntimeError("연결된 폰이 없습니다 — USB 연결을 확인해 주세요")
+    if r.returncode:
+        raise RuntimeError("폰 사진 조회 실패 — USB 연결과 권한을 확인해 주세요.")
     photos = []
     for m in re.finditer(r"_data=(.+?), datetaken=(\d+)", out):
         photos.append((m.group(1).strip(), int(m.group(2))))
@@ -334,24 +341,10 @@ def _pending_uploads(entries: list) -> list:
 
 # ── 신문 렌더 ────────────────────────────────────────────────────────────
 
-_NEWS_HTML = None
-
-
-def _renderer():
-    global _NEWS_HTML
-    if _NEWS_HTML is None:
-        p = Path(__file__).with_name("newspaper_html.py")
-        spec = importlib.util.spec_from_file_location("_family_newspaper_html", str(p))
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        _NEWS_HTML = mod
-    return _NEWS_HTML
-
-
 def _render_edition_html(eid: str, state: dict) -> None:
     ed_dir = _EDITIONS / eid
     edition = json.loads((ed_dir / "edition.json").read_text(encoding="utf-8"))
-    html = _renderer().render_edition(edition, state.get("title", "우리 가족 신문"))
+    html = family_news_html.render_edition(edition, state.get("title", "우리 가족 신문"))
     (ed_dir / "index.html").write_text(html, encoding="utf-8")
 
 
@@ -479,11 +472,12 @@ def _fn_create(params: dict) -> str:
     if old_draft:
         no = old_draft.get("no")
         shutil.rmtree(_EDITIONS / old_draft["id"], ignore_errors=True)
-        ups = _load_uploads()
-        for u in ups:
-            if u.get("used_in") == old_draft["id"]:
-                u["used_in"] = None
-        _save_uploads(ups)
+        with _UPLOAD_LOCK:
+            ups = _load_uploads()
+            for u in ups:
+                if u.get("used_in") == old_draft["id"]:
+                    u["used_in"] = None
+            _save_uploads(ups)
         uploads = _pending_uploads(ups)
 
         def _drop(st):
@@ -511,12 +505,15 @@ def _fn_create(params: dict) -> str:
         st.pop("last_build_error", None)
     _mutate_state(_clear_err)
     _set_building({"eid": eid, "no": no, "stage": f"사진 {len(picked)}장 가져오는 중"})
-    t = threading.Thread(  # cc-ok: 제작 잡 — building 상태 마커로 관측(사멸 시 미완이 상태로 드러남)
-        target=_build_edition,
-        args=(eid, no, picked, uploads, since_ms, until_ms, pool),
-        daemon=True,
-    )
-    t.start()
+    # 호출 프로세스는 즉시 종료된다. 후보 경로는 argv나 영속 파일에 쓰지 않는다.
+    try:
+        worker = spawn_detached([sys.executable, str(Path(__file__).resolve()), "--build"],
+                                stdin=subprocess.PIPE)
+        with worker.stdin:
+            worker.stdin.write(json.dumps([eid, no, picked, uploads, since_ms, until_ms, pool]).encode())
+    except Exception:
+        _set_building(None)
+        raise
     msg = (f"제 {no} 호 제작 시작 — 후보 {len(candidates)}장 중 {len(picked)}장"
            + (f" + 가족 사진 {len(uploads)}장" if uploads else "")
            + " 조판 중입니다. 잠시 후 '신문' 탭에서 초안을 확인하세요.")
@@ -630,11 +627,12 @@ def _build_edition(eid: str, no: int, picked: list, uploads: list,
 
         # 업로드 소비 표시(발행 전엔 초안에 묶임 — 초안 갈아엎으면 되살아남)
         if used_files:
-            ups = _load_uploads()
-            for u in ups:
-                if u.get("file") in used_files:
-                    u["used_in"] = eid
-            _save_uploads(ups)
+            with _UPLOAD_LOCK:
+                ups = _load_uploads()
+                for u in ups:
+                    if u.get("file") in used_files:
+                        u["used_in"] = eid
+                _save_uploads(ups)
         _set_building(None)
     except Exception as e:
         shutil.rmtree(_TMP_PULL, ignore_errors=True)
@@ -859,12 +857,13 @@ def _fn_remove_photo(params: dict) -> str:
         # 뺀 가족 사진은 업로드 후보에서도 제외 — 다음 판에 되살아나지 않게.
         srcu = removed.get("src_upload")
         if srcu:
-            ups = _load_uploads()
-            for u in ups:
-                if u.get("file") == srcu:
-                    u["rejected"] = True
-                    u["used_in"] = None
-            _save_uploads(ups)
+            with _UPLOAD_LOCK:
+                ups = _load_uploads()
+                for u in ups:
+                    if u.get("file") == srcu:
+                        u["rejected"] = True
+                        u["used_in"] = None
+                _save_uploads(ups)
     else:
         if removed.get("src"):
             edition.setdefault("excluded", []).append(removed["src"])
@@ -946,11 +945,12 @@ def _fn_delete(params: dict) -> str:
     shutil.rmtree(_EDITIONS / eid, ignore_errors=True)
     state["editions"] = [e for e in state["editions"] if e["id"] != eid]
     _save_state(state)
-    ups = _load_uploads()
-    for u in ups:
-        if u.get("used_in") == eid:
-            u["used_in"] = None
-    _save_uploads(ups)
+    with _UPLOAD_LOCK:
+        ups = _load_uploads()
+        for u in ups:
+            if u.get("used_in") == eid:
+                u["used_in"] = None
+        _save_uploads(ups)
     return _ok([], success=True, message=f"제 {ed.get('no')} 호 삭제 — 실렸던 가족 사진은 다음 판 후보로 되돌렸습니다.")
 
 
@@ -1021,35 +1021,33 @@ def _fn_config(params: dict) -> str:
                message=("저장: " + ", ".join(changed)) if changed else "변경 없음.")
 
 
-_OP_DISPATCHERS = {
-    "family_news_op": {
-        "status": _fn_status,
-        "create": _fn_create,
-        "photos": _fn_photos,
-        "remove_photo": _fn_remove_photo,
-        "publish": _fn_publish,
-        "detail": _fn_detail,
-        "delete": _fn_delete,
-        "comments": _fn_comments,
-        "uploads": _fn_uploads,
-        "config": _fn_config,
-    },
-}
-_OP_DEFAULTS = {
-    "family_news_op": "status",
+_OPERATIONS = {
+    "status": _fn_status, "create": _fn_create, "photos": _fn_photos,
+    "remove_photo": _fn_remove_photo, "publish": _fn_publish, "detail": _fn_detail,
+    "delete": _fn_delete, "comments": _fn_comments, "uploads": _fn_uploads, "config": _fn_config,
 }
 
 
-def execute(tool_input: dict, context) -> str:
-    """가족신문 도구 실행 (ToolContext 시그니처)."""
-    tool_name = context.tool_name
+def run(args):
+    op = args.get("op", "status")
     try:
-        if tool_name in _OP_DISPATCHERS:
-            op = tool_input.get("op") or _OP_DEFAULTS.get(tool_name)
-            fn = _OP_DISPATCHERS[tool_name].get(op)
-            if not fn:
-                return json.dumps({"success": False, "error": f"알 수 없는 op: {op}"}, ensure_ascii=False)
-            return fn(tool_input)
-        return json.dumps({"success": False, "error": f"Unknown tool: {tool_name}"}, ensure_ascii=False)
-    except Exception as e:
-        return json.dumps({"success": False, "error": f"오류: {e}"}, ensure_ascii=False)
+        if op in {"create", "remove_photo", "publish", "delete", "config"}:
+            with _STATE_LOCK:
+                result = json.loads(_OPERATIONS[op](args))
+        else:
+            result = json.loads(_OPERATIONS[op](args))
+        if result.get("success") is False:
+            result.setdefault("error", result.get("message") or "가족신문 작업 실패")
+        return result
+    except Exception as exc:
+        return {"success": False, "error": str(exc)}
+
+
+if __name__ == "__main__":
+    from contextlib import redirect_stdout
+    if sys.argv[1:] == ["--build"]:
+        _build_edition(*json.load(sys.stdin))
+    else:
+        with redirect_stdout(sys.stderr):
+            result = run(json.load(sys.stdin))
+        print(json.dumps(result, ensure_ascii=False))

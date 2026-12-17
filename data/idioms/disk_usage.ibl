@@ -1,0 +1,6 @@
+#!ibl edition=2
+[def:디스크용량분석]($경로) {
+  $스캔 = [self:script]{id:"디스크관리",args:{op:"scan",path:$경로}}
+  $집계 = [self:script]{id:"디스크관리",args:{op:"summary",root_path:$경로}}
+  return {**$집계,scan:$스캔}
+}

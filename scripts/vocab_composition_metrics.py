@@ -54,7 +54,7 @@ def is_composed(code: str) -> bool:
 # 판정은 등장 액션의 노드/이름으로 한다(의미가 아니라 구조 — 재현 가능해야 하므로).
 SINK_NODES = {"others", "limbs"}
 LEDGER_ACTIONS = {
-    "self:memory", "self:storage", "self:notebook", "self:forage", "self:folder_note",
+    "self:memory", "self:notebook", "self:forage",
     "self:write", "self:sheet", "self:finance", "self:health", "self:spend",
     "self:business", "self:business_item", "self:workflow", "self:script",
 }

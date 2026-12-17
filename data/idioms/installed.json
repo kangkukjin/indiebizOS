@@ -1,4 +1,9 @@
 {
+  "폰주소록동기화": "phone_sync.ibl",
+  "디스크용량분석": "disk_usage.ibl",
+  "폴더주석관리": "folder_notes.ibl",
+  "가족신문초안만들기": "family_news_draft.ibl",
+  "가족신문발행": "family_news_publish.ibl",
   "공유기접속요약": "iptime_summary.ibl",
   "물어받기": "ask_user.yaml",
   "PC제어확인": "pc_control_check.ibl",

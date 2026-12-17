@@ -1,0 +1,4 @@
+#!ibl edition=2
+[def:폰주소록동기화]() {
+  return [self:script]{id:"폰동기화"}
+}

@@ -13,14 +13,15 @@
     등록하지 않아 터널(원격)에서는 차단, 맥 로컬에서만 열린다.
 """
 
-from runtime_utils import get_installed_packages_root
+from runtime_utils import get_base_path
+from filelock import FileLock
+import family_news_html
 import os
 import re
 import json
 import time
 import secrets
 import threading
-import importlib.util
 from pathlib import Path
 from datetime import datetime
 
@@ -31,7 +32,7 @@ from fastapi.responses import FileResponse, Response, HTMLResponse, JSONResponse
 
 router = APIRouter(prefix="/family-news", tags=["family-news"])
 
-_ROOT = Path(__file__).resolve().parent.parent.parent
+_ROOT = get_base_path()
 _DATA = _ROOT / "data" / "family_news"
 _STATE = _DATA / "state.json"
 _EDITIONS = _DATA / "editions"
@@ -75,21 +76,6 @@ def _edition_dir(eid: str) -> Path:
     return target
 
 
-_RENDERER = None
-
-
-def _renderer():
-    """신문 HTML 렌더러(패키지 newspaper_html.py) — 디자인 단일 소스를 공유."""
-    global _RENDERER
-    if _RENDERER is None:
-        p = get_installed_packages_root() / "tools" / "family-news" / "newspaper_html.py"
-        spec = importlib.util.spec_from_file_location("_family_newspaper_html_api", str(p))
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        _RENDERER = mod
-    return _RENDERER
-
-
 # ── 공개 읽기 ────────────────────────────────────────────────────────────
 
 @router.get("/page/{slug}")
@@ -99,7 +85,7 @@ async def page(slug: str, path: str = Query(default=""), x_showcase_secret: str 
     state = _load_state()
     _check_slug(state, slug)
     if not path:
-        html = _renderer().render_home(state.get("title", "우리 가족 신문"), _published(state))
+        html = family_news_html.render_home(state.get("title", "우리 가족 신문"), _published(state))
         return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
     m = re.fullmatch(r"e/([A-Za-z0-9_-]+)", path)
     if not m:
@@ -227,7 +213,7 @@ async def upload(slug: str, request: Request, name: str = Query(default=""),
     ip = _client_ip(request, x_client_ip)
     entry = {"file": fname, "name": name, "edition": edition[:40],
              "at": datetime.now().strftime("%Y-%m-%d %H:%M"), "ip": ip, "used_in": None}
-    with _WRITE_LOCK:
+    with _WRITE_LOCK, FileLock(str(_UPLOADS_META) + ".lock"):
         try:
             metas = json.loads(_UPLOADS_META.read_text(encoding="utf-8"))
         except Exception:

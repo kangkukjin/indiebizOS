@@ -4711,20 +4711,6 @@ nodes:
                 v: '{summary}'
               - k: 점검
                 v: '{interval_label}'
-      phone_sync:
-        returns: effect
-        description: 폰과 PC의 주소록(이웃·연락처·사업) USB 합집합 동기화 — "폰 동기화/싱크" 명령 시.
-        group: business
-        target_description: (파라미터 없음). 폰 USB 연결 필요(미기동 시 앱 자동 기동). 양방향 1회 머지 — 추가는 합치고 수정은 최신 우선, 삭제는 양쪽 반영. 메시지/글 내용은 비대상(릴레이/Gmail 진실원).
-        router: handler
-        tool: phone_sync
-        runs_on: pc_only
-        implementation: business 패키지 phone_sync — adb forward 로 폰 백엔드(:8765) 도달 후 export/merge 양방향. business_sync.merge_business_db(LWW+tombstone).
-        keywords:
-        - 폰 동기화
-        - 폰 싱크
-        - 주소록 동기화
-        - 기기 동기화
       finance:
         params:
           counterparty: string
@@ -5969,59 +5955,6 @@ nodes:
         - 문서 더미
         - grounded
         - 소스
-      storage:
-        params:
-          root_path: string
-        returns: scalar
-        side_effect: true
-        fixture: '[self:storage]{op: "volumes"}'
-        description: 디스크 용량 분석 (op 분기) — summary·volumes 는 items 병기(>> table 파이프 접속 가능). ★파일 검색은 file_find·디스크 여유공간은 sense:host (둘 다 스캔 불요).
-        group: file
-        target_description: 용량 분석은 OS 색인이 못 하는 디렉토리 크기 롤업이라 인덱스가 필요 — scan(구축) 선행 → summary 가 폴더·확장자별 용량 집계. summary — root_path 는 스캔 루트 또는 그 아래 어느 폴더든(그 경로를 품은 가장 깊은 스캔에서 집계), items=확장자별 행 전부, folders=그 경로 바로 아래 폴더별 행('.'=그 경로 자신의 파일). 접근 못 한 항목이 있거나 완전성 기록 이전의 옛 스캔이면 원천 불완전으로 알린다(다시 scan). volume_name/root_path 생략 시 전체 통합. volumes — 파라미터 없음.
-        target_key: op
-        router: handler
-        tool: storage_op
-        ops:
-          default: volumes
-          returns:
-            summary: items
-            volumes: items
-            scan: effect
-          side_effect:
-            summary: false
-            volumes: false
-          fixture:
-            summary: '[self:storage]{op: "summary"}'
-          values:
-            scan: 용량 분석 인덱스 구축 (treemap·확장자별 집계의 선행 단계)
-            summary: 폴더·확장자별 용량 집계 (scan 선행, 볼륨 생략 시 전체 통합)
-            volumes: 용량 분석된 볼륨 목록 (이름·경로·용량, 기본)
-        implementation: scan_storage/get_storage_summary/list_volumes op 분기 (pc-manager)
-      folder_note:
-        aliases:
-          folder_path:
-          - path
-          root_path:
-          - path
-        returns: scalar
-        side_effect: true
-        fixture: '[self:folder_note]{op: "detail"}'
-        description: 폴더 주석 관리 (op 분기). set(메모·주석 추가)/detail(저장된 주석 조회). 폴더 의미를 기록·확인.
-        group: file
-        target_description: set — folder_path(메모 달 폴더, 실존·스캔 범위 안) + note 필수. root_path 는 그 폴더를 품은 스캔 볼륨이며, path 하나만 주면 그 폴더에 달고 품은 가장 깊은 스캔을 찾는다. 같은 폴더를 다시 set 하면 메모를 바꾼다. detail — root_path/volume_name 을 주면 그 경로 아래 주석만, 생략 시 전체 볼륨 주석 통합 조회.
-        target_key: op
-        router: handler
-        tool: folder_note_op
-        ops:
-          default: detail
-          returns:
-            set: effect
-          side_effect:
-            detail: false
-          values:
-            set: 폴더에 메모·주석 추가 (root_path + folder_path + note)
-            detail: 저장된 폴더 주석 조회 (볼륨 생략 시 전체 통합, 기본)
-        implementation: annotate_folder/get_folder_annotations op 분기 (pc-manager)
       forage:
         read_resources:
           forage: []
@@ -6273,8 +6206,8 @@ nodes:
       time:
         lands_on: hub
         path_audited:
-          at: '2026-12-15'
-          impl: b1109e00f8d68f7b
+          at: '2026-12-17'
+          impl: 2c7bafba8524c650
         callable_contract:
           version: 1
           params:
@@ -6301,8 +6234,8 @@ nodes:
       ask:
         lands_on: hub
         path_audited:
-          at: '2026-12-15'
-          impl: b1109e00f8d68f7b
+          at: '2026-12-17'
+          impl: 2c7bafba8524c650
         read_resources:
           model: []
         returns: scalar
@@ -6429,8 +6362,8 @@ nodes:
           path: $path
         member_transform: member_documents:read_document
         path_audited:
-          at: '2026-12-15'
-          impl: b1109e00f8d68f7b
+          at: '2026-12-17'
+          impl: 2c7bafba8524c650
         target_key: path
         aliases:
           offset:
@@ -6447,8 +6380,8 @@ nodes:
           path: $path
         member_transform: member_documents:fill_document
         path_audited:
-          at: '2026-12-15'
-          impl: b1109e00f8d68f7b
+          at: '2026-12-17'
+          impl: 2c7bafba8524c650
         returns: items
         side_effect: true
         exempt: 템플릿 문서 경로 인자 필요(고정 fixture 부적합)
@@ -6526,8 +6459,8 @@ nodes:
           content: $content
         member_transform: member_documents:write
         path_audited:
-          at: '2026-12-15'
-          impl: b1109e00f8d68f7b
+          at: '2026-12-17'
+          impl: 2c7bafba8524c650
         target_key: path
       list:
         callable_contract:
@@ -7464,8 +7397,8 @@ nodes:
             '
         member_transform: script_ops:member_script
         path_audited:
-          at: '2026-12-16'
-          impl: b1109e00f8d68f7b
+          at: '2026-12-17'
+          impl: 2c7bafba8524c650
           dependencies:
             backend/base/member_sandbox.py: 1e0cee42814162dd8ecc448d6c599bf3563834ce4f827e97722aac7ec6187b69
             backend/ibl/member_script.py: 1012f45df052d2c57612c4b629c2c80e75dfcb645acb4dff03811387ec2630c2
@@ -10074,191 +10007,6 @@ nodes:
                 value: '{settings.global_daily}'
               action: '[others:portal]{op: "config", portal: $portal, guest_daily: $guest_daily, member_daily: $member_daily, global_daily: $global_daily}'
               button: 한도 저장
-      family_news:
-        returns: items
-        side_effect: true
-        fixture: '[others:family_news]{op: "status"}'
-        runs_on: pc_only
-        scope: workspace
-        description: 가족신문 (op 분기) — USB 폰 사진(지난 발행 이후)으로 신문 판을 조판해 공개 주소(/n/<5자>)에 누적 발행하는 가족용 정기간행물. 공개 페이지에 방명록·가족 사진 업로드(다음 판 재료)가 달린다. showcase(폴더 진열)와 달리 날짜·장소로 조판된 "판"을 발행.
-        target_description: op:status(기본 — 판 목록·초안/발행 구분·공개 주소·제작 진행 상황) / create(폰 사진으로 새 판 초안 제작. 백그라운드 조판 — photo_limit 사진 수 상한, days 며칠치[비우면 지난 발행 이후]. 미발행 초안이 있으면 갈아엎음. 사진 EXIF GPS→행정동 장소명 표기, 웹판 사진 자체는 EXIF 제거) / photos(초안 사진 목록 — 편집용, 각 사진의 날짜·시간·장소·썸네일과 남은 후보 수) / remove_photo(초안에서 file 사진 1장 빼기 — 안 뽑혔던 후보에서 자동 보충[폰 USB 연결 시], 발행 전에만) / publish(edition_id 판을 공개 주소로 발행 — 첫 발행 때 5자 코드 주소 생성) / detail(edition_id 판 상세) / delete(edition_id 판 삭제, 발행판은 force:true 필요) / comments(방명록 — edition_id 필터 가능) / uploads(가족이 보낸 사진 목록) / config(title 제호, photo_limit, public_base).
-        target_key: op
-        group: family_news
-        router: handler
-        tool: family_news_op
-        ops:
-          default: status
-          returns:
-            create: effect
-            remove_photo: effect
-            publish: effect
-            delete: effect
-            config: effect
-          side_effect:
-            status: false
-            photos: false
-            detail: false
-            comments: false
-            uploads: false
-          exempt:
-            photos: 미발행 초안이 있을 때만 성립 — 초안 유무는 런타임 상태(없는 것이 정상)
-            detail: edition_id 필요(status 결과의 id) — 고정 fixture 부적합
-            comments: 공개 페이지 방문자 활동에 의존 — 빈 것이 정상이라 결함과 구별 불가
-            uploads: 가족이 보낸 사진에 의존 — 빈 것이 정상이라 결함과 구별 불가
-          values:
-            status: 판 목록(초안·발행)·공개 주소·가족이 보낸 새 사진 수·제작 진행 상황 조회
-            create: 폰(USB) 사진으로 새 판 초안 제작 — 백그라운드 조판, status 로 진행 확인
-            photos: 초안 사진 목록 (편집용 — 날짜·시간·장소·썸네일 + 남은 후보 수)
-            remove_photo: 초안에서 file 사진 빼기 — 후보에서 자동 보충(폰 USB 연결 시), 발행 전에만
-            publish: 초안 판을 공개 주소로 발행 (첫 발행 때 /n/<5자 코드> 주소 생성)
-            detail: 판 하나 상세 (앱 드릴용 — 기간·사진수·장소·미리보기/공개 주소)
-            delete: 판 삭제 (발행된 판은 force:true 필요, 실렸던 가족 사진은 후보로 복귀)
-            comments: 공개 페이지 방명록 글 목록 (edition_id 로 판별 필터)
-            uploads: 가족이 공개 페이지에서 보낸 사진 목록 (미사용분은 다음 판에 실림)
-            config: 설정 — title 제호 / photo_limit 판당 사진 상한 / public_base 공개 사이트
-        implementation: family-news 패키지 family_news_op — 폰 MediaStore(adb content query, DCIM 만) 조회 → 날짜별 비례 샘플링(캡) → adb pull → EXIF GPS→Kakao 역지오코딩(1km 격자 캐시) → 웹판(1600px, EXIF 제거) → 정적 신문 HTML(newspaper_html.py). 판·상태는 data/family_news/. 공개 서빙(발행판만)·방명록·업로드 수신은 backend/api_family_news.py, 공개 Worker 는 public-files 와 공유(/n/ 네임스페이스).
-        keywords:
-        - 가족신문
-        - 가족 신문
-        - 신문 발행
-        - 가족 사진 신문
-        - 사진 신문
-        - 주간 가족지
-        - family news
-        app:
-          edition: 2
-          instrument: family_news
-          icon: 🗞️
-          name: 가족신문
-          order: 17
-          phone_render: false
-          modes:
-          - name: 신문
-            auto_run: true
-            note: 초안은 미리보기로 확인한 뒤 발행하세요. 발행하면 가족 누구나 주소로 볼 수 있고, 지난 신문도 같은 주소에 쌓입니다.
-            action: '[others:family_news]{op: "status"}'
-            view:
-            - type: kv
-              title: 우리 신문
-              rows:
-              - k: 🔗 공개 주소
-                v: '{paper.url}'
-              - k: 📥 가족이 보낸 새 사진
-                v: '{paper.uploads_new}장 — 다음 신문에 실립니다 '
-            - type: card_list
-              from: drafts
-              empty_from: message
-              card:
-                title: 📝 {title} — 초안
-                lines:
-                - '{meta}'
-                - 📍 {places}
-                link:
-                  href: '{preview_url}'
-                  label: ① 미리보기로 확인 →
-            - type: list_action
-              from: drafts
-              icon: 📣
-              title: '{title} 발행하기'
-              sub: ② 미리보기 확인 후 누르세요 — 가족 누구나 볼 수 있게 됩니다
-              button:
-                label: 발행
-                action: '[others:family_news]{op: "publish", edition_id: $item.id}'
-                refresh: true
-            - type: card_list
-              from: published
-              card:
-                title: 🗞️ {title}
-                lines:
-                - '{meta}'
-                - 📍 {places}
-                link:
-                  href: '{url}'
-                  label: 신문 열기 →
-          - name: 제작
-            auto_run: true
-            note: USB 로 폰을 연결한 뒤 누르세요. 지난 발행 이후의 사진(첫 판은 최근 7일)으로 신문을 만듭니다. 조판은 뒤에서 진행되니 잠시 후 '신문' 탭에서 초안을 확인하세요.
-            action: '[others:family_news]{op: "status"}'
-            view:
-            - type: kv
-              title: 지금 상태
-              rows:
-              - k: 알림
-                v: '{message}'
-            - type: form
-              title: 새 신문 만들기
-              fields:
-              - key: photo_limit
-                label: 사진 수 상한 (선택)
-                type: text
-                placeholder: 비우면 기본 48장
-              - key: days
-                label: 며칠치 (선택)
-                type: text
-                placeholder: 비우면 지난 발행 이후 (첫 판은 7일)
-              action: '[others:family_news]{op: "create", photo_limit: $photo_limit, days: $days}'
-              button: 🗞️ 신문 만들기
-          - name: 편집
-            auto_run: true
-            note: 초안에서 마음에 안 드는 사진을 빼면, 신문에 안 실렸던 후보 사진에서 자동으로 채워 넣습니다(폰 USB 연결 시). 발행 전에만 편집할 수 있습니다.
-            action: '[others:family_news]{op: "photos"}'
-            view:
-            - type: kv
-              title: 편집 안내
-              rows:
-              - k: 상태
-                v: '{message}'
-            - type: image_grid
-              from: items
-              empty_from: message
-              image: '{image}'
-              title: '{title}'
-              lines:
-              - '{meta}'
-              button:
-                label: ✕ 빼기
-                confirm: 이 사진을 신문에서 뺄까요? 남은 후보가 있으면 다른 사진으로 채웁니다.
-                action: '[others:family_news]{op: "remove_photo", edition_id: $item.edition_id, file: $item.file}'
-                refresh: true
-          - name: 방명록
-            auto_run: true
-            note: 가족들이 공개 신문에 남긴 글입니다.
-            action: '[others:family_news]{op: "comments"}'
-            view:
-            - type: card_list
-              from: items
-              empty_from: message
-              card:
-                title: 💬 {title}
-                lines:
-                - '{summary}'
-                - '{meta}'
-          - name: 가족앨범
-            auto_run: true
-            note: 가족들이 공개 신문의 '사진 보내기'로 보내온 사진입니다. 아직 안 실린 사진은 다음 신문에 자동으로 실립니다.
-            action: '[others:family_news]{op: "uploads"}'
-            view:
-            - type: image_grid
-              from: items
-              empty_from: message
-          - name: 설정
-            auto_run: true
-            note: 제호는 신문 맨 위에 크게 실립니다.
-            action: '[others:family_news]{op: "status"}'
-            view:
-            - type: form
-              title: 신문 설정
-              fields:
-              - key: title
-                label: 제호 (신문 이름)
-                type: text
-                value: '{settings.title}'
-              - key: photo_limit
-                label: 판당 사진 수 상한
-                type: text
-                value: '{settings.photo_limit}'
-              action: '[others:family_news]{op: "config", title: $title, photo_limit: $photo_limit}'
-              button: 저장
       showcase:
         returns: items
         side_effect: true

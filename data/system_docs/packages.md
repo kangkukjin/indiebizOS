@@ -274,9 +274,9 @@ python3 scripts/build_ibl_nodes.py --check  # 삼각 검증 + 파생물 신선�
 ---
 
 <!-- IBL_STATS:START -->
-## 현재 보유한 도구 패키지 (46개 — 빌드 파생)
+## 현재 보유한 도구 패키지 (45개 — 빌드 파생)
 
-**op 분기 33 패키지** (2026-05-28 dispatcher 표준화 — 모두 모듈 레벨 `_OP_DISPATCHERS` dict 노출, `build_ibl_nodes.py --check` 가 AST 정확 비교): android · blog · books · browser-action · bulletin · business · cctv · community-portal · computer-use · context7 · culture · entity-lookup · family-news · finance-record · guest-helper · health-record · investment · lecture_workspace · location-services · media_producer · memory · music-player · notebook · pc-manager · public-files · radio · real-estate · record-ops · study · system_essentials · web · web-builder · youtube. (전체 op 분기 액션은 **82개** — 그중 일부는 backend-native 라우팅이라 패키지 밖: `others:board/feed/follow/nostr` · `self:goal/manage_events/output/package/switch/trigger/workflow` · `sense:world`.)
+**op 분기 32 패키지** (2026-05-28 dispatcher 표준화 — 모두 모듈 레벨 `_OP_DISPATCHERS` dict 노출, `build_ibl_nodes.py --check` 가 AST 정확 비교): android · blog · books · browser-action · bulletin · business · cctv · community-portal · computer-use · context7 · culture · entity-lookup · finance-record · guest-helper · health-record · investment · lecture_workspace · location-services · media_producer · memory · music-player · notebook · pc-manager · public-files · radio · real-estate · record-ops · study · system_essentials · web · web-builder · youtube. (전체 op 분기 액션은 **79개** — 그중 일부는 backend-native 라우팅이라 패키지 밖: `others:board/feed/follow/nostr` · `self:goal/manage_events/output/package/switch/trigger/workflow` · `sense:world`.)
 
 > 목록은 현재 `_OP_DISPATCHERS`를 가진 보유 패키지에서 파생한다. 새 op를 추가하거나 은퇴시키면 빌드가 목록과 수를 함께 갱신한다.
 <!-- IBL_STATS:END -->
@@ -302,7 +302,6 @@ python3 scripts/build_ibl_nodes.py --check  # 삼각 검증 + 파생물 신선�
 | culture | 공연·전시 | KOPIS 공연·공연장과 KCISA 전시·문화행사를 조회합니다. |
 | data-ops | Data Ops | 통화 변환자 9동사 (filter/sort/take/select/dedup/groupby/join/union/merge) — 순수 변환. `group: transform`, `scope: workspace`, `runs_on: anywhere`. 파이프(`>>`·`&`)와 같은 닫힌 계급. + 표준 코어 문서 emitter `table:structure`·`table:document` (2026-07-03 media_producer서 이관) |
 | entity-lookup | 개체 식별 | Wikidata에서 동명이인·동음이의를 식별하고 개체의 사실을 조회합니다. |
-| family-news | Family News | 가족신문 `[others:family_news]` — 폰(USB) 사진으로 판 조판→`/n/<5자>` 누적 발행, 방명록·가족 사진 업로드 |
 | finance-record | Finance Record | 재무 원장 `[self:finance]{op}` — 소비(지출·수입 거래)와 소유(자산·부채)를 **주체(owner) 축**(개인/회사)으로 한 원장에. 폰 결제 알림 수거(`op:sync`)·다형 입력 적재(`ingest_engine` 공용). 2026-08-14 `[self:spend]` 흡수 |
 | freelance-services | 외주 서비스 | 외주 서비스 상품과 프리랜서 전문가를 검색합니다. |
 | guest-helper | Guest Helper | 등록 손발 — `[self:limb]{op}`로 발급·등록 관리, `[limbs:guestpc]{op}`로 실행. PC 헬퍼는 셸·파일·화면 공유·작업, Android 어댑터는 폰 IBL 실행. 장치가 허브로 아웃바운드 연결 |
@@ -317,7 +316,7 @@ python3 scripts/build_ibl_nodes.py --check  # 삼각 검증 + 파생물 신선�
 | memory | Memory | 심층 메모리 (자동 시스템: 연상기억 검색 + 경험 증류) |
 | music-player | Music Player | 내 음악 라이브러리 `[self:music]`(op 14) — 폴더 스캔·태그·앨범아트, **폴더 단위** 탐색·연속재생·검색·플레이리스트·정지. 재생=표면의 `<audio>` + `/music/stream`. ★2026-07-28 정리: AI 추천·관련곡 그래프·앨범/아티스트 뷰 은퇴(되살리지 말 것 — 남긴 축은 폴더) |
 | notebook | Notebook | 근거 고정 질의 `[self:notebook]{op}` — 문서 더미(PDF·텍스트·유튜브 자막·웹 URL)에 이름 붙여 두고 **소스 안에서만** 답하며 인용을 단다(NotebookLM 로컬판). 인용은 코드가 원문에서 추출=환각 차단, 근거 없으면 `not_in_sources` 정직 반환. 색인=ko-sroberta+sqlite-vec+FTS5(★해마 모델 아님), `pc_only` |
-| pc-manager | PC Manager | PC 파일 탐색, 외장하드 관리, 저장소 스캔 |
+| pc-manager | PC Manager | 호스트 상태·포식 기억과 디스크관리 스크립트의 저장소 색인 |
 | photo-manager | Photo Manager | 사진/동영상 메타데이터 수집, 갤러리, 중복 탐지 |
 | public-files | Public Files | 공개 파일 `[others:showcase]` — `/s/<5자>/` 로 디스크의 폴더를 그대로 공개(EXIF 제거·동영상 스트리밍 트랜스코드·자막) |
 | radio | Radio | 인터넷 라디오 검색 및 재생 |

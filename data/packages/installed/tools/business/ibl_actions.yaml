@@ -308,20 +308,6 @@ nodes:
                 v: '{summary}'
               - k: 점검
                 v: '{interval_label}'
-      phone_sync:
-        returns: effect
-        description: 폰과 PC의 주소록(이웃·연락처·사업) USB 합집합 동기화 — "폰 동기화/싱크" 명령 시.
-        group: business
-        target_description: (파라미터 없음). 폰 USB 연결 필요(미기동 시 앱 자동 기동). 양방향 1회 머지 — 추가는 합치고 수정은 최신 우선, 삭제는 양쪽 반영. 메시지/글 내용은 비대상(릴레이/Gmail 진실원).
-        router: handler
-        tool: phone_sync
-        runs_on: pc_only
-        implementation: business 패키지 phone_sync — adb forward 로 폰 백엔드(:8765) 도달 후 export/merge 양방향. business_sync.merge_business_db(LWW+tombstone).
-        keywords:
-        - 폰 동기화
-        - 폰 싱크
-        - 주소록 동기화
-        - 기기 동기화
   others:
     actions:
       messages:
@@ -812,9 +798,3 @@ tool_json:
         op:
           type: string
           description: status=상태 조회 / start=켜기 / stop=끄기
-  - name: phone_sync
-    description: '폰과 PC의 주소록 데이터(business.db: 이웃·연락처·사업·아이템·문서·지침)를 USB(adb)로 합집합 동기화한다. 폰이 USB로 연결돼 있어야 하며(미기동 시 앱 자동 기동
-      시도), 양방향 1회 머지(추가는 합치고 수정은 최신이 이김, 삭제는 양쪽 반영). 메시지/글 내용은 동기화 대상이 아니다(릴레이/Gmail이 진실원). 파라미터 없음.'
-    input_schema:
-      type: object
-      properties: {}

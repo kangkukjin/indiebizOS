@@ -197,6 +197,23 @@ def derive_nodes_registry(body):
     full = yaml.safe_load((ROOT / "data" / "ibl_nodes.yaml").read_text(encoding="utf-8"))
     manifest = json.loads((ROOT / "data" / "phone_manifest.json").read_text(encoding="utf-8"))
     runnable = set(manifest.get("runnable_actions") or [])
+    local = manifest.get("local_scripts", {})
+    if local:
+        # PC 실행기 대신 폰의 동봉 모듈만 허용한다. 경로 실행과 원장 변경은 검사 단계부터 제외.
+        action = full["nodes"]["self"]["actions"]["script"]
+        contract = action["callable_contract"]
+        desc = "폰에 동봉한 스크립트만 실행. id와 args를 지정한다. " + ", ".join(local)
+        action.update(runs_on="anywhere", description=desc, target_description=desc,
+                      implementation="indiebiz_app_scripts.run_ibl", guides=[], params={},
+                      ops={"default": "run", "values": {"run": desc}})
+        for field in ("authoring_examples", "path_audited", "member_transform", "fixture", "keywords"):
+            action.pop(field, None)
+        contract.update(params={k: contract["params"][k] for k in ("op", "id", "args")},
+                        required=["id"], enums={"op": ["run"], "id": list(local)}, variants=[])
+        registry = yaml.safe_load((ROOT / "data/scripts/registry.yaml").read_text(encoding="utf-8"))
+        atomic_write_text(BODIES / f"{body}.scripts.yaml", yaml.safe_dump(
+            {name: registry[name] for name in local}, allow_unicode=True, sort_keys=False))
+        atomic_write_text(BODIES / f"{body}.idioms.json", json.dumps(manifest["local_idioms"], ensure_ascii=False))
     nodes, kept = {}, 0
     for node, cfg in (full.get("nodes") or {}).items():
         acts = {a: c for a, c in ((cfg or {}).get("actions") or {}).items()
@@ -237,6 +254,9 @@ def derive_guides(body):
     every = {f"{n}:{a}" for n, c in (full.get("nodes") or {}).items() for a in ((c or {}).get("actions") or {})}
     manifest = json.loads((ROOT / "data" / "phone_manifest.json").read_text(encoding="utf-8"))
     mine = set(manifest.get("runnable_actions") or [])
+    # 동봉 스크립트만으로 PC의 범용 실행기 가이드를 가르치지는 않는다.
+    if manifest.get("local_scripts"):
+        mine.discard("self:script")
     # 추적되는 목록만 본다 — guide_db.local.json(개인 가이드)은 저장소 밖이라 번들에 싣지 않는다.
     catalog = json.loads((ROOT / "data" / "guide_db.json").read_text(encoding="utf-8"))
     guides_dir = ROOT / "data" / "guides"

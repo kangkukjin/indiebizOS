@@ -108,7 +108,7 @@ DECLARATIONS: List[tuple] = [
     ("data/phone_notifications.db", "폰 알림 포획소(phone_notifications)",       "state"),
     ("data/warehouse_feed.db",      "창고 피드(warehouse_feed)",                 "state"),
     ("data/bulletin/**",            "자유게시판(bulletin 패키지)",               "state"),
-    ("data/family_news/**",         "가족신문(family-news 패키지)",              "state"),
+    ("data/family_news/**",         "가족신문(가족신문관리 스크립트)",              "state"),
     ("data/business_images/**",     "비즈니스 이미지(business)",                 "state"),
     ("data/finance/**",             "[self:finance] 원장",                       "state"),
     ("data/health/**",              "건강 기록(health-record)",                  "state"),

@@ -1,0 +1,4 @@
+#!ibl edition=2
+[def:가족신문발행]($판) {
+  return [self:script]{id:"가족신문관리",args:{op:"publish",edition_id:$판}}
+}

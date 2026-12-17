@@ -40,6 +40,13 @@ object BaseBundle {
             return target.absolutePath
         }
 
+        // 이전 버전의 폴더 메모와 스캔 DB는 엔진 트리에 있었다. 재추출 전에 통째로 보존한다.
+        val scans = File(target, "data/packages/storage_scans")
+        if (scans.isDirectory && !java.nio.file.Files.isSymbolicLink(scans.toPath())) {
+            val saved = File(ctx.filesDir, "userdata/storage_scans")
+            saved.parentFile?.mkdirs()
+            check(!saved.exists() && scans.renameTo(saved)) { "기존 디스크 색인을 보존할 수 없습니다." }
+        }
         if (target.exists()) deleteTree(target)
         target.mkdirs()
         val canonicalRoot = target.canonicalPath + File.separator

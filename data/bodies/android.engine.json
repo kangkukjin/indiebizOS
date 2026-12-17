@@ -467,6 +467,7 @@
     "services/embedding_runtime_provision",
     "services/execution_trace",
     "services/execution_trace_scope",
+    "services/family_news_html",
     "services/file_changes",
     "services/file_workspace",
     "services/gen_newspaper",
@@ -671,8 +672,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 660,
-    "engine": 634,
+    "total": 661,
+    "engine": 635,
     "blocklist": 26
   }
 }

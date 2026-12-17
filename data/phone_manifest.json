@@ -38,6 +38,13 @@
     "폰클립보드전달": "phone_clipboard_delivery.py",
     "폰파일공유": "phone_file_share.py"
   },
+  "local_scripts": {
+    "디스크관리": "disk_manage.py"
+  },
+  "local_idioms": {
+    "디스크용량분석": "disk_usage.ibl",
+    "폴더주석관리": "folder_notes.ibl"
+  },
   "runnable_actions": [
     "engines:image_gemini",
     "engines:image_read",
@@ -73,7 +80,6 @@
     "self:fill",
     "self:finance",
     "self:folder",
-    "self:folder_note",
     "self:forage",
     "self:goal",
     "self:grep",
@@ -94,7 +100,7 @@
     "self:read",
     "self:recent_chats",
     "self:schedule",
-    "self:storage",
+    "self:script",
     "self:struct",
     "self:switch",
     "self:task",

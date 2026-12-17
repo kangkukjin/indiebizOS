@@ -1,7 +1,7 @@
 # 가족신문 가이드
 
-`[others:family_news]{op: ...}` — 폰(USB) 사진으로 신문 판을 조판해 공개 주소(/n/<5자 코드>)에
-누적 발행하는 가족용 정기간행물. handler 도구라 /ibl/execute 직접 호출 시 project_id 필요.
+`[self:script]{id:"가족신문관리"}` — 폰(USB) 사진으로 신문 판을 조판해 공개 주소(/n/<5자 코드>)에
+누적 발행하는 가족용 정기간행물. 앱 여섯 탭과 같은 스크립트를 사용한다. 아래 op는 args 안에 넣는다.
 
 ## op 요약
 
@@ -37,17 +37,12 @@
 9. **장소 표기**: 장소가 있는 사진은 신문에서 사진 아래 항상 보이는 캡션(📍)으로 표기
    (호버 캡션은 폰에서 안 보여 정적 캡션으로).
 
-## 예시
+## 호출
 
-```
-[others:family_news]{op: "create"}                          # 지난 발행 이후 사진으로 초안
-[others:family_news]{op: "create", days: 30, photo_limit: 24}
-[others:family_news]{op: "photos"}                          # 초안 사진 목록(편집용)
-[others:family_news]{op: "remove_photo", file: "003.jpg"}   # 사진 빼기 — 후보에서 자동 보충
-[others:family_news]{op: "publish"}                         # 초안 발행 → 공개 주소 반환
-[others:family_news]{op: "comments"}                        # 방명록
-[others:family_news]{op: "config", title: "강씨네 소식"}
-```
+- `[fn:가족신문초안만들기]{기간:30,사진수:24}`에서 두 값을 모두 생략하면 지난 발행 이후와 설정의 사진 수를 사용한다. 기존 초안이 있으면 교체 전에 확인한다.
+- `[self:script]{id:"가족신문관리",args:{op:"status"}}`로 제작 진행과 drafts의 id·preview_url을 확인한다.
+- `[self:script]{id:"가족신문관리",args:{op:"photos"}}`로 초안 사진을 확인하고, 필요한 경우 `op:"remove_photo",file:"003.jpg"`로 뺀다.
+- 미리보기 검수와 사용자의 발행 요청 후에만 `[fn:가족신문발행]{판:$판번호}`를 호출한다. 판번호에는 status에서 받은 id 문자열을 넣는다.
+- `[self:script]{id:"가족신문관리",args:{op:"comments"}}`로 방명록을 확인한다.
 
-기술 상세(서빙 구조·Worker /n/ 네임스페이스)는 패키지 가이드
-`data/packages/installed/tools/family-news/guide.md` 참조.
+공개 주소와 업로드는 `backend/surface/api_family_news.py`가 담당한다. 조판과 공개 홈은 `backend/services/family_news_html.py`를 공유한다.

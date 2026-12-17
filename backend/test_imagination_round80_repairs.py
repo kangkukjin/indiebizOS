@@ -138,7 +138,8 @@ def test_bulletin_primary_collection_and_compatibility(monkeypatch):
 @pytest.mark.parametrize('name', ['guestbook.json','uploads/uploads.json'])
 @pytest.mark.parametrize('raw', ['{broken', '{}', '[1]'])
 def test_family_corruption_is_failure(tmp_path, monkeypatch, name, raw):
-    mod = module('family-news')
+    monkeypatch.syspath_prepend(str(ROOT / 'data/scripts'))
+    import family_news as mod
     monkeypatch.setattr(mod, '_DATA', tmp_path)
     monkeypatch.setattr(mod, '_UPLOADS_META', tmp_path/'uploads/uploads.json')
     p = tmp_path/name

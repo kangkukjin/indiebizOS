@@ -1,22 +1,5 @@
-"""
-PC Manager 도구 핸들러
-AI 에이전트가 PC Manager 창을 열고, 스토리지를 스캔/검색할 수 있게 한다
-
-기능:
-- storage_op: 저장소 인덱스 조작 — scan/summary/volumes op 분기 ([self:storage])
-- folder_note_op: 폴더 주석 관리 — set/detail op 분기 ([self:folder_note])
-(구 query_storage([self:fs_query])는 2026-08-05 어휘 압축으로 system_essentials 의
- [self:file_find] 메타 검색 모드에 흡수 — 파일 찾기는 한 개념, 기제는 어휘가 아니다.)
-"""
-
-import os
-import sys
+"""호스트 상태와 포식 기억 도구."""
 import json
-
-# 현재 디렉토리를 path에 추가 (storage_db 임포트용)
-_current_dir = os.path.dirname(os.path.abspath(__file__))
-if _current_dir not in sys.path:
-    sys.path.insert(0, _current_dir)
 
 
 def execute(tool_input: dict, context) -> str:
@@ -24,7 +7,7 @@ def execute(tool_input: dict, context) -> str:
     tool_name = context.tool_name
     try:
         # open_file_explorer([limbs:explorer])는 2026-08-15 은퇴 — [limbs:open_window]{app:"files"} 로 흡수.
-        # op 보유 도구 — storage/folder_note/forage/host
+        # op 보유 도구 — forage/host
         # (_OP_DISPATCHERS 는 함수 정의 뒤, 파일 하단)
         if tool_name in _OP_DISPATCHERS:
             op = (tool_input.get("op") or _OP_DEFAULTS.get(tool_name, "")).strip()
@@ -47,135 +30,6 @@ def _unknown_op(tool_name: str, op: str) -> str:
     return json.dumps({"success": False,
                        "error": f"알 수 없는 op '{op}'. 사용 가능: {list(_OP_DISPATCHERS[tool_name])}"},
                       ensure_ascii=False)
-
-
-def _scan_storage(tool_input: dict) -> str:
-    """스토리지 스캔"""
-    import storage_db
-
-    path = tool_input.get("path")
-    if not path:
-        return json.dumps({"success": False,
-                           "error": "scan은 워크할 경로가 필요합니다 (예: [self:storage]{op:scan, path:'~/Documents'}). "
-                                    "전체 볼륨 개요는 op:volumes, 용량 요약은 op:summary를 인자 없이 쓰세요."},
-                          ensure_ascii=False)
-
-    volume_name = tool_input.get("volume_name")
-    result = storage_db.scan_directory(path, volume_name, base=tool_input.get("_project_path"))
-
-    if result["success"]:
-        # scan_directory 반환 키: name/file_count/total_size_mb/error_count
-        return json.dumps({
-            "success": True,
-            "message": f"스캔 완료: {result.get('name', path)}",
-            "file_count": result.get('file_count'),
-            "total_size_mb": result.get('total_size_mb'),
-            "error_count": result.get('error_count'),
-            "errors": result.get("errors", []),
-            "source_complete": result.get("source_complete", True),
-        }, ensure_ascii=False)
-    else:
-        return json.dumps(result, ensure_ascii=False)
-
-
-def _annotate_folder(tool_input: dict) -> str:
-    """폴더 주석 추가"""
-    import storage_db
-
-    # add_annotation(root_path, folder_path, note) — root_path 를 품은 가장 깊은 스캔 볼륨 DB 를 찾는다.
-    # root_path 생략 = 폴더 자신으로 찾는다(storage_db._resolve_scan 이 하위 경로를 품은 스캔으로 해소).
-    folder_path = tool_input.get("folder_path")
-    root_path = tool_input.get("root_path") or tool_input.get("volume_name") or folder_path
-    note = tool_input.get("note")
-
-    if not folder_path or not note:
-        return json.dumps({"success": False,
-                           "error": "folder_path(메모 달 폴더)와 note가 필요합니다"},
-                          ensure_ascii=False)
-
-    result = storage_db.add_annotation(root_path, folder_path, note, base=tool_input.get("_project_path"))
-
-    if result["success"]:
-        # 응답은 저장된(해소된) 경로를 말한다 — 받은 토큰 원문을 되풀이하면 저장 키를 오해한다.
-        return json.dumps({
-            "success": True,
-            "message": f"주석 추가됨: {result['folder_path']}",
-            "folder_path": result["folder_path"],
-            "note": note
-        }, ensure_ascii=False)
-    else:
-        return json.dumps(result, ensure_ascii=False)
-
-
-def _parse_min_size_mb(raw) -> "float | None":
-    """min_size_mb 가 "10MB"/"1.5gb"/"500kb" 문자열로 와도 숫자(MB)로 파싱."""
-    if not isinstance(raw, str):
-        return raw
-    import re as _re
-    m = _re.match(r"\s*([\d.]+)\s*([kmgt]?b?)\s*$", raw.strip(), _re.I)
-    if not m:
-        return None
-    _factor = {"kb": 1/1024, "k": 1/1024, "mb": 1, "m": 1,
-               "gb": 1024, "g": 1024, "tb": 1024*1024, "t": 1024*1024,
-               "b": 1/(1024*1024), "": 1}.get((m.group(2) or "mb").lower(), 1)
-    return float(m.group(1)) * _factor
-
-
-def _get_storage_summary(tool_input: dict) -> str:
-    """볼륨 요약"""
-    import storage_db
-
-    root_path = tool_input.get("root_path")
-    volume_name = tool_input.get("volume_name")
-    if not root_path and volume_name:
-        from common.value_semantics import values_equal
-        scans = storage_db.list_scans().get("scans", [])
-        matches = [s for s in scans if values_equal(s.get("name"), volume_name)]
-        if len(matches) > 1:
-            return json.dumps({"success": False, "error": "같은 이름의 볼륨이 여러 개입니다. root_path를 지정하세요."}, ensure_ascii=False)
-        root_path = matches[0]["root_path"] if matches else volume_name
-
-    # root_path 생략 시 스캔된 전체 볼륨 통합 요약.
-    if not root_path:
-        result = storage_db.get_summary_all()
-    else:
-        result = storage_db.get_summary(root_path, base=tool_input.get("_project_path"))
-
-    return json.dumps(result, ensure_ascii=False)
-
-
-def _list_volumes(tool_input: dict) -> str:
-    """볼륨 목록"""
-    import storage_db
-
-    result = storage_db.list_volumes()
-    # 통화 병기 (V13-1, 2026-08-19 상상훈련 13회차): volumes 키만으로는 어떤 table
-    # 변환자도 뒤에 못 붙는다(sort/take 굶음 실측). title=칸 규약, 원 필드 보존.
-    if isinstance(result, dict) and isinstance(result.get("volumes"), list):
-        items = [{"title": v.get("name") or v.get("root_path"), **v}
-                 for v in result["volumes"] if isinstance(v, dict)]
-        result["items"] = items
-        result["count"] = len(items)
-    return json.dumps(result, ensure_ascii=False)
-
-
-def _get_folder_annotations(tool_input: dict) -> str:
-    """폴더 주석 조회"""
-    import storage_db
-
-    root_path = tool_input.get("volume_name") or tool_input.get("root_path")
-
-    # root_path 생략 시 전체 볼륨의 폴더 주석을 통합 조회.
-    if not root_path:
-        result = storage_db.get_annotations_all()
-    else:
-        result = storage_db.get_annotations(root_path, base=tool_input.get("_project_path"))
-
-    return json.dumps(result, ensure_ascii=False)
-
-
-# [self:residual] 은 2026-08-15 은퇴 — 등록 스크립트 "잔여추정"([self:script]{op:run, id:"잔여추정"})으로 대체.
-# (순수 측정 산술이라 어휘 자격 없음 — 결정화 사다리의 스크립트 가로대가 정위치.)
 
 
 # ── [self:forage] 포식 기억 — 냄새지도 (backend/forage_memory 위임) ──────────
@@ -453,14 +307,11 @@ def _host_resources(tool_input: dict) -> str:
 # ── op 디스패처 (2026-06-03 #29 storage/folder 통합 → 2026-08-05 진짜 함수 참조) ──
 # --check 가 이 dict 키로 src.ops.values 와 정확 비교.
 _OP_DISPATCHERS = {
-    "storage_op": {"scan": _scan_storage, "summary": _get_storage_summary,
-                   "volumes": _list_volumes},
-    "folder_note_op": {"set": _annotate_folder, "detail": _get_folder_annotations},
     "host_op": {"status": _host_status, "apps": _host_apps,
                 "resources": _host_resources},
     "forage_op": {"recall": _forage_recall, "note": _forage_note,
                   "forget": _forage_forget, "sync": _forage_sync,
                   "reconcile": _forage_reconcile},
 }
-_OP_DEFAULTS = {"storage_op": "volumes", "folder_note_op": "detail", "host_op": "status",
+_OP_DEFAULTS = {"host_op": "status",
                 "forage_op": "recall"}

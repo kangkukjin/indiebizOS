@@ -1,0 +1,7 @@
+#!ibl edition=2
+[def:폴더주석관리]($경로="",$메모=null) {
+  [if:$메모!=null] {
+    $저장 = [self:script]{id:"디스크관리",args:{op:"set",folder_path:$경로,note:$메모}}
+  }
+  return [self:script]{id:"디스크관리",args:{op:"detail",root_path:$경로}}
+}

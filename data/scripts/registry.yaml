@@ -2675,3 +2675,94 @@ web_component:
     - when: {op: reboot}
       effects: [write_external]
       forbidden: [name, enabled, days, query, gateway]
+
+폰동기화:
+  description: PC에서 USB로 연결된 Android 한 대와 주소록·사업 원장 양방향 병합. 추가·수정·삭제 모두 반영. 메시지 제외. android_control.md 참조.
+  file: phone_sync.py
+  interpreter: python
+  timeout: 180
+  callable_contract:
+    version: 1
+    adapter: {protocol: registered-json/1}
+    params: {}
+    required: []
+    effects: [write_external]
+    write_resources: {business: [], phone: []}
+    result: {success: Bool, message: Text, from_phone: Record, to_phone: Record}
+디스크관리:
+  description: PC 또는 폰의 저장소 색인과 폴더 주석. volumes 목록, scan 경로 스캔, summary 용량 집계, set 메모 저장, detail 주석 조회. disk_search.md 참조.
+  file: disk_manage.py
+  phone_local: true
+  phone_idioms: [디스크용량분석, 폴더주석관리]
+  interpreter: python
+  timeout: 600
+  callable_contract:
+    version: 1
+    adapter: {protocol: registered-json/1}
+    params: {op: Text, path: Text, volume_name: Text, root_path: Text, folder_path: Text, note: Text}
+    required: []
+    defaults: {op: volumes}
+    enums: {op: [volumes, scan, summary, set, detail]}
+    effects: [unknown]
+    read_resources: {storage: []}
+    write_resources: {storage: []}
+    result: Record
+    variants:
+    - when: {op: volumes}
+      effects: [read_external]
+      result: {items: List<Record>, count: Number}
+    - when: {op: scan}
+      effects: [write_external]
+      required: [path]
+    - when: {op: summary}
+      effects: [read_external]
+      result: {items: List<Record>}
+    - when: {op: set}
+      effects: [write_external]
+      required: [note]
+    - when: {op: detail}
+      effects: [read_external]
+      result: {items: List<Record>}
+가족신문관리:
+  description: 가족신문 앱. USB 폰 사진으로 초안 조판·편집, 미리보기 후 발행, 판 목록·방명록·업로드·설정 관리. create는 미발행 초안 교체. family_news.md 참조.
+  file: family_news.py
+  interpreter: python
+  timeout: 180
+  callable_contract:
+    version: 1
+    adapter: {protocol: registered-json/1}
+    params: {op: Text, edition_id: Text, file: Text, photo_limit: "Number|Text", days: "Number|Text", force: Bool, title: Text, public_base: Text}
+    required: []
+    defaults: {op: status}
+    enums: {op: [status, create, photos, remove_photo, publish, detail, delete, comments, uploads, config]}
+    effects: [unknown]
+    read_resources: {family_news: []}
+    write_resources: {family_news: []}
+    result: {items: List<Record>}
+    variants:
+    - when: {op: status}
+      effects: [read_external]
+      result: {items: List<Record>, drafts: List<Record>, published: List<Record>, paper: Record, settings: Record, building: Record, message: Text}
+    - when: {op: create}
+      effects: [write_external]
+      result: {building: Bool, edition_id: Text, message: Text}
+    - when: {op: photos}
+      effects: [read_external]
+    - when: {op: remove_photo}
+      required: [file]
+      effects: [write_external]
+    - when: {op: publish}
+      effects: [write_external]
+      result: {items: List<Record>, public_url: Text, message: Text}
+    - when: {op: detail}
+      required: [edition_id]
+      effects: [read_external]
+    - when: {op: delete}
+      required: [edition_id]
+      effects: [write_external]
+    - when: {op: comments}
+      effects: [read_external]
+    - when: {op: uploads}
+      effects: [read_external]
+    - when: {op: config}
+      effects: [write_external]

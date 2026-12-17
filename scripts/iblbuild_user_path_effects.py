@@ -45,8 +45,6 @@ EFFECT_ALLOW: dict[str, str] = {
     "guest-helper/handler._finish_visual":
         "캡처는 내부 outputs/limb_screens/<손발> 에 쓴다 — 입력 target 은 경로가 아니라 손발 이름(경로 키 이름 겹침).",
     "guest-helper/handler._prune_screens": "같은 내부 캡처 폴더에서 screen_* 오래된 장만 정리한다.",
-    "family-news/handler._fn_remove_photo":
-        "판 저장소(_EDITIONS/<판>/photos) 안 자기 사본을, 판 데이터에 실제 있는 이름일 때만 지운다(remove_photo op).",
 }
 
 _NAME_ATTRS = {"name", "stem", "suffix", "suffixes"}

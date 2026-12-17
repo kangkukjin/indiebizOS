@@ -151,7 +151,7 @@ def _PHONE_PACKAGES = phoneManifest.packages
 // 등록부에서 폰 앱용으로 표시한 모듈만 Chaquopy의 APK 코드 경로에 넣는다.
 def appPython = tasks.register('bundlePhoneAppScripts', Sync) {
     into layout.buildDirectory.dir('generated/phoneAppPython/indiebiz_app_scripts')
-    from("${_ROOT}/data/scripts") { include phoneManifest.app_scripts.values() as List }
+    from("${_ROOT}/data/scripts") { include (phoneManifest.app_scripts.values() + phoneManifest.local_scripts.values()) as List }
 }
 tasks.matching { it.name.startsWith('merge') && it.name.endsWith('PythonSources') }.configureEach {
     dependsOn appPython
@@ -246,6 +246,13 @@ tasks.register('bundleIndiebizBase', Zip) {
     // 폰서도 로드 → 폰 네이티브 앱에 이 계기들이 뜬다(파일은 @맥 으로 PC 에서 당겨옴).
     from("${_ROOT}/data/instruments") {
         into 'data/instruments'
+    }
+    if (phoneManifest.local_scripts) {
+        // 의존성 검사 원본과 계약. 실행은 APK의 indiebiz_app_scripts 모듈만 사용.
+        from("${_ROOT}/data/scripts") { into 'data/scripts'; include phoneManifest.local_scripts.values() as List }
+        from("${_ROOT}/data/bodies/android.scripts.yaml") { into 'data/scripts'; rename { 'registry.yaml' } }
+        from("${_ROOT}/data/idioms") { into 'data/idioms'; include phoneManifest.local_idioms.values() as List }
+        from("${_ROOT}/data/bodies/android.idioms.json") { into 'data/idioms'; rename { 'installed.json' } }
     }
     // Fixed installed Android control verifier; requests carry hashes, never executable source.
     from("${_ROOT}/data/scripts/android_control.py") { into 'data/scripts' }

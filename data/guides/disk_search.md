@@ -20,7 +20,7 @@
 | **glob 패턴** (`*.md`, `**/*.tsx`) | `[self:file_find]{pattern·path}` | 같은 액션의 glob 모드 — 이름 패턴·재귀. path로 검색 루트(절대/`~`/상대) |
 | **파일 *내용*** (텍스트·코드) | `[self:grep]{pattern·path·include}` | 기본 정규식(`a\|b` OR 됨), `regex:false`면 리터럴 |
 | **파일 읽기** | `[self:read]{path·format·pages·offset·limit}` | 텍스트/PDF/DOCX/XLSX/HWP·HWPX/PPTX/EPUB 통합 |
-| **디스크 용량** | `[self:storage]{op: scan→summary}` · 여유공간=`[sense:host]` | 폴더·확장자별 롤업은 scan 선행 |
+| **디스크 용량** | `[fn:디스크용량분석]{경로:"."}` · 여유공간=`[sense:host]` | 폴더·확장자별 롤업은 scan 선행 |
 
 - **파일 찾기는 `file_find` 하나** — 메타(search_term/kind/크기)든 glob 패턴이든. 내용은 `grep`. 헷갈리면: "무슨 파일인지"는 file_find, "그 안에 무슨 말이 있는지"는 grep.
 - 비색인 경로(외장·특수 위치)는 라이브 walk 폴백이 돈다 — 되지만 느리다.
@@ -61,3 +61,12 @@
 > 실행 에이전트가 턴 종료 후 덧붙인다.
 - 2026-09-03 실측: 포식 기억을 쓰는 지점은 backend 전체에서 증류의 note_map 호출뿐(주인모델 쪽은 2026-09-18 은퇴) — 디스크 열거가 아니라 대화 턴 종료 후 경량 모델이 user_message[:300]+ai_response[:1400]만 보고 최대 6건 증류한다(폴더를 훑어서 생기지 않음).
 - 2026-09-03 실측: 실측 누적 속도: 74일간 맥 전체 폴더 정체 30건(하루 0.41건), vault는 루트 한 줄 1건·하위 30여 주제 폴더 0건 — §1의 '먼저 recall'은 이미 다녀온 경로에만 걸린다.
+
+## 디스크 색인과 폴더 주석
+
+PC와 Android 모두 실행하는 기기의 색인을 사용한다. 상대 경로는 현재 프로젝트 기준이다.
+
+- `[fn:디스크용량분석]{경로:"."}`은 스캔 후 용량을 집계한다. `items`는 확장자별, `folders`는 바로 아래 폴더별이다. `source_complete`와 `errors`로 누락을 확인한다.
+- `[self:script]{id:"디스크관리",args:{op:"volumes"}}`로 스캔 목록을 본다. 새 색인은 `op:"scan",path:"."`, 기존 색인 조회는 `op:"summary",root_path:"."`를 쓴다. 하위 경로는 가장 깊은 스캔에 연결되며 경로·volume_name 생략 시 전체 볼륨 집계다.
+- 스캔 범위 안에서 `[fn:폴더주석관리]{경로:".",메모:"작업 자료"}`는 저장 후 다시 읽는다. 메모를 생략하면 조회만 한다.
+- `[self:script]{id:"디스크관리",args:{op:"set",path:".",note:"작업 자료"}}`로 추가·수정한다. folder_path 및 root_path를 지정할 수도 있다. `op:"detail"`은 root_path 아래 주석, 경로 생략 시 전체 주석을 읽는다.

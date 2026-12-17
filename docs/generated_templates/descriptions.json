@@ -88,10 +88,6 @@
       "name": "Data Ops",
       "description": "통화 변환자 9동사 (filter/sort/take/select/dedup/groupby/join/union/merge) — 순수 변환. `group: transform`, `scope: workspace`, `runs_on: anywhere`. 파이프(`>>`·`&`)와 같은 닫힌 계급. + 표준 코어 문서 emitter `table:structure`·`table:document` (2026-07-03 media_producer서 이관)"
     },
-    "family-news": {
-      "name": "Family News",
-      "description": "가족신문 `[others:family_news]` — 폰(USB) 사진으로 판 조판→`/n/<5자>` 누적 발행, 방명록·가족 사진 업로드"
-    },
     "finance-record": {
       "name": "Finance Record",
       "description": "재무 원장 `[self:finance]{op}` — 소비(지출·수입 거래)와 소유(자산·부채)를 **주체(owner) 축**(개인/회사)으로 한 원장에. 폰 결제 알림 수거(`op:sync`)·다형 입력 적재(`ingest_engine` 공용). 2026-08-14 `[self:spend]` 흡수"
@@ -146,7 +142,7 @@
     },
     "pc-manager": {
       "name": "PC Manager",
-      "description": "PC 파일 탐색, 외장하드 관리, 저장소 스캔"
+      "description": "호스트 상태·포식 기억과 디스크관리 스크립트의 저장소 색인"
     },
     "photo-manager": {
       "name": "Photo Manager",

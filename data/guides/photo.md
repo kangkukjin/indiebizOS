@@ -127,4 +127,4 @@ items 의 `path` 는 **폰 안의 경로**(`/storage/emulated/0/…`)라 PC 의 
 - [`photo-manager/guide.md`](../packages/installed/tools/photo-manager/guide.md) — 스캔 DB 스키마·직접 SQL
 - `[table:groupby]`·`[table:chart]` — 타임라인·통계 조합
 - `[limbs:show_map]` — GPS 사진 지도 표시
-- `[others:family_news]` — USB 폰 사진으로 가족신문 조판(같은 adb 경로를 쓰는 이웃 어휘)
+- `[fn:가족신문초안만들기]` — PC에서 USB 폰 사진으로 가족신문 조판(family_news.md)

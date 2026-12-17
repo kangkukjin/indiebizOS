@@ -122,7 +122,7 @@ see_also: [architecture.md, ibl.md]
 - 주소록 메타데이터(이웃·연락처·사업·아이템·문서·지침)만 대상. 메시지/글 내용은 릴레이/Gmail 수렴이라 제외.
 - 인증: `remote_access_guard`가 외부(터널) 요청에 launcher 세션 강제, localhost(데스크탑) 통과.
 - 스냅샷 교환의 공통 골격(봉투/직접 페이로드 판별, merge→export 순서, `InvalidSyncPayload`)은 `backend/services/sync_exchange.py`(2026-09-11 `be8bf2b6`) — 도메인 LWW·tombstone·이미지 규칙은 `api_business`·`api_finance`·`api_health` 각자 소유.
-- 트리거: `[self:phone_sync]` IBL 액션(맥 주도 USB adb) 또는 폰 `phone_api` 직접 호출.
+- 트리거: `[fn:폰주소록동기화]` 또는 `[self:script]{id:"폰동기화"}`(맥 주도 USB adb) 또는 폰 `phone_api` 직접 호출.
 - ※ IndieNet 전용 REST(`/indienet/*`)는 제거됨 — 커뮤니티/메신저는 IBL 계기(others:feed/board/messages/nostr)로만 접근.
 
 ### 메시지 관리 (/business/messages)
@@ -453,12 +453,12 @@ PYTHONPATH=backend .venv/bin/python3 scripts/migrate_forage_evidence.py --backup
 
 <!-- IBL_STATS:START -->
 - `backend/`: 서버 소스 코드 — **층=디렉토리**(2026-08-05 물리 이동). 의존은 아래→위 한 방향:
-  `base`(120) → `datastore`(98) → `ibl`(114) → `cognition`(97) → `services`(118) → `surface`(106). `.py` 총 720개(test 제외).
+  `base`(120) → `datastore`(98) → `ibl`(114) → `cognition`(97) → `services`(119) → `surface`(106). `.py` 총 721개(test 제외).
   - ★**모듈 이름은 평면**(`import ibl_engine`) — `backend/boot_paths.py` 가 층 경로를 `sys.path` 에 얹는다.
   - 새 backend 모듈 = 층 폴더 바로 아래에 둔다. `scripts/check_backend_layers.py`가 실제 경로에서 소속을 파생하며 동명·중첩·잘못된 위치를 거절한다. 독립 스크립트는 맨 위에 `import boot_paths`.
   - 층 밖 공용: `backend/common/`(33) · `backend/providers/`(16, AI 프로바이더 스트리밍) · `backend/channels/`(4) · `backend/drivers/`(3)
 - `data/`: 시스템 설정 및 데이터
-- `data/packages/installed/tools/`: 기본 도구 패키지 (**46개** — op 분기 **33개**가 `_OP_DISPATCHERS` 표준)
+- `data/packages/installed/tools/`: 기본 도구 패키지 (**45개** — op 분기 **32개**가 `_OP_DISPATCHERS` 표준)
 - `data/packages/installed/extensions/`: 백엔드 코어 모듈 (**5개**)
 - `data/api_registry.yaml`: 내부 API 연결 정의 45개. 공개 어휘는 코어·패키지의 `ibl_actions.yaml` 소스에서 빌드하며 API 연결 정의가 런타임에 액션을 추가하지 않는다.
 - `data/scripts/`: **등록 스크립트**(`registry.yaml` + `<이름>.py`) — `[self:script]{op: run}` 이 id 로만 실행. 어휘가 아니라 *절차*의 거처

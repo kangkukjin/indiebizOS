@@ -743,7 +743,9 @@ async def handle_chat_message_stream(client_id: str, data: dict):
                 })
                 continue
 
-            if event_type == "text":
+            if event_type == "async_question":
+                await manager.send_message(client_id, event)
+            elif event_type == "text":
                 # 텍스트 청크 전송
                 await manager.send_message(client_id, {
                     "type": "stream_chunk",
@@ -1105,7 +1107,9 @@ async def handle_system_ai_chat_stream(client_id: str, data: dict):
 
             event_type = event.get("type")
 
-            if event_type == "text":
+            if event_type == "async_question":
+                await manager.send_message(client_id, event)
+            elif event_type == "text":
                 await manager.send_message(client_id, {
                     "type": "stream_chunk",
                     "content": event.get("content", ""),

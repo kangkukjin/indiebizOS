@@ -243,17 +243,22 @@
       merged.sort(function(a,b){return Number(a.id)-Number(b.id);});chatRows=merged;
       if(!before)chatRunning=!!(d.turn&&d.turn.state==="running");
       chatLoaded=true;chatControls();
-      if(!before)getConversation().questionPanel($("chatQuestions"),d.panels&&d.panels.question,
-        chatRunning||chatPending[id],function(message,created){
-          if(chatId!==id||chatGeneration!==generation||chatPending[id]||chatRunning)return;
-          var body={target:"system_ai",message:message,panel_action:"answer",revision:d.revision};
-          if(created){body.question_created_at=created;body.request_id="question-"+created;}
+      var panel=getConversation().sessionQuestion(d);
+      if(!before)getConversation().questionPanel($("chatQuestions"),panel,
+        (chatRunning&&!(panel&&panel.turnId))||chatPending[id],function(message){
+          if(chatId!==id||chatGeneration!==generation||chatPending[id]||(chatRunning&&!panel.turnId))return;
+          var request=getConversation().questionRequest(panel,chatRunning,d.revision,message);
+          request.body.target="system_ai";
           chatPending[id]=true;chatControls();$("chatQuestions").refreshAnswer(true);
-          sessionApi("POST","/"+encodeURIComponent(id)+"/messages",body,function(code,result){
+          sessionApi("POST","/"+encodeURIComponent(id)+request.path,request.body,function(code,result){
             delete chatPending[id];
             if(id!==chatId||generation!==chatGeneration)return;
             chatControls();
             if(code<200||code>=300){chatError(code,result);if($("chatQuestions").refreshAnswer)$("chatQuestions").refreshAnswer(false);return;}
+            if(request.path==="/steer"&&(!result||!result.accepted)){
+              chatError(code,{detail:result&&result.reason});if($("chatQuestions").refreshAnswer)$("chatQuestions").refreshAnswer(false);return;
+            }
+            $("chatError").textContent="";
             getConversation().questionPanel($("chatQuestions"),null);readChat();
           });
         });

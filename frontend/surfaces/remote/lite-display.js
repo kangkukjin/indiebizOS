@@ -13,7 +13,7 @@
   }
 
 function renderLiteMessages(host){
-var $=host.$,esc=host.esc,chatRows=getConversation().withInterim(host.rows,host.data),chatRunning=host.running,d=host.data,i;
+var $=host.$,esc=host.esc,chatRows=getConversation().withInterim(host.rows,host.data,true),chatRunning=host.running,d=host.data,i;
       var log=$("chatlog");log.innerHTML="";
       for(i=0;i<chatRows.length;i++){
         var r=chatRows[i],div=document.createElement("div");div.className="msg "+(r.role==="user"?"user":"ai")+(r.isInterim?" interim":"");

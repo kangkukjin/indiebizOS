@@ -85,12 +85,13 @@ export function useConversationSession(id: string, target: SessionTarget, active
   if (e.type === 'tool_result') { const tool = [...tools].reverse().find(t => e.id ? t.id === e.id : t.name === e.name && t.status === 'running');
    if (tool) Object.assign(tool, { result:e.result, isError:e.is_error, status:'done', progress:undefined }); if (e.todos) todos = e.todos; }
   if (e.type === 'thinking') thinking = e.content || '';
-  if (e.questions) questions = e.questions;
+  if (e.type !== 'async_question' && e.questions) questions = e.questions;
  }
  const todoPanel = snapshot?.panels?.todo;
  if (todoPanel?.session_id === id && todoPanel.turn_id === snapshot?.turn?.id
      && todoPanel.revision === (snapshot?.revision || 0) && todoPanel.todos) todos = todoPanel.todos;
- if (snapshot?.panels?.question) questions = snapshot.panels.question.status === 'pending' ? snapshot.panels.question.questions || [] : [];
+ const panel = getConversation().sessionQuestion(snapshot);
+ if (panel || snapshot?.panels?.question) questions = panel?.questions || [];
  const running = snapshot?.turn?.state === 'running';
  // 진행 좌표는 실행 중인 마지막 도구(보통 execute_ibl)에 단다. 시각은 서버의 경과(age_s)를 클라이언트 시계로 옮긴다.
  const prog = snapshot?.turn?.progress;
@@ -115,7 +116,8 @@ export function useConversationSession(id: string, target: SessionTarget, active
    try {await sessionCall(`/${id}/cancel`,targetRef.current,'POST',{pending_id:requestId});await load();}
    catch(e){ setError((e as Error).message); }
   },
-  loading:sending || running, canSteer:running && !sending, streamingContent:running ? snapshot?.turn?.stream_content : '',
+  loading:sending || running, canSteer:running && !sending, asyncQuestionId:panel?.turnId ? panel.created_at : undefined,
+  streamingContent:running ? snapshot?.turn?.stream_content : '',
   // 새 요청 접수/첨부 처리 중에는 아직 이전 턴의 snapshot이 남아 있다.
   toolHistory:running ? tools : [], thinkingText:running ? thinking : '', todos:sending && !running ? [] : todos, questions, planMode:snapshot?.panels?.plan_mode,
   error:sendError || error || failure?.message || failure?.content || (snapshot?.turn?.state === 'interrupted' ? '앱 재시작으로 실행이 중단됐습니다. 기록을 확인하고 이어서 요청하세요.' : undefined),
@@ -167,12 +169,17 @@ export function useConversationSession(id: string, target: SessionTarget, active
    } catch(e) { setSendError((e as Error).message); return false; } finally { pending.current = false; setSending(false); }
   },
   respondToPanel:async (action,message) => {
-   if (pending.current || running) return false;
-   pending.current = true;setSending(true);
-   const created = action==='answer' && snapshot?.panels?.question?.created_at;
-   const identity = created ? {question_created_at:created,request_id:'question-'+created,revision:snapshot?.revision} : {};
-   try {await sessionCall(`/${id}/messages`,targetRef.current,'POST',{message,panel_action:action,...identity});await load().catch(e => setError((e as Error).message));return true;}
-   catch(e) {setError((e as Error).message);return false;} finally {pending.current=false;setSending(false);}
+   const answer = action === 'answer' && panel;
+   if (pending.current || (running && !answer?.turnId)) return false;
+   pending.current = true;setSending(true);setSendError('');
+   try {
+    const {path,body} = answer ? getConversation().questionRequest(answer,running,snapshot?.revision,message)
+     : {path:'/messages',body:{message,panel_action:action}};
+    const result = await sessionCall<{accepted?:boolean;reason?:string}>(`/${id}${path}`,targetRef.current,'POST',body);
+    if (path === '/steer' && !result.accepted) throw Error(result.reason || '추가 지시가 접수되지 않았습니다.');
+    await load().catch(e => setError((e as Error).message));
+    return true;
+   } catch(e) {setSendError((e as Error).message);return false;} finally {pending.current=false;setSending(false);}
   },
   cancel:async () => { try { await sessionCall(`/${id}/cancel`,targetRef.current,'POST',{turn_id:snapshot?.turn?.id}); await load(); } catch(e) { setError((e as Error).message); } }
  };

@@ -17,6 +17,7 @@ export interface ChatSession {
   thinkingText?: string;
   todos?: TodoItem[];
   questions?: QuestionItem[];
+  asyncQuestionId?: string;
   planMode?: PlanModeState;
   error?: string;
   hasOlder?: boolean;

@@ -110,3 +110,113 @@ def test_pending_question_restores_and_answers(surface):
         assert contents.index('먼저 자료를') < contents.index('기간 선택') < contents.index('자료를 모았습니다.') < contents.index('완료')
         assert not errors
         browser.close()
+
+
+@pytest.mark.parametrize('lite,active', [(False, True), (False, False), (True, True)])
+def test_async_question_answers_original_turn(tmp_path, monkeypatch, lite, active):
+    """실행 중에는 해당 턴으로 조향하고, 완료 뒤에는 같은 대화에서 이어간다."""
+    import threading
+    from types import SimpleNamespace
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    import api_chat_sessions as api
+    import system_ai_core as core
+    import system_ai_memory as memory
+    import steer_inbox
+    from conversation_handoff import Handoff
+    from launcher_lite import lite_html
+    from launcher_surface_remote import launcher_html
+    from thread_context import get_current_task_id
+
+    monkeypatch.setattr(memory, 'MEMORY_DB_PATH', tmp_path / 'system.db')
+    monkeypatch.setattr(memory, '_ckpt_schedule', None)
+    monkeypatch.setattr(memory, '_ckpt_apply', None)
+    release = threading.Event()
+    answered = threading.Event()
+    received, sent = [], []
+
+    class Runner:
+        ai = SimpleNamespace(get_last_tool_images=lambda: [])
+
+        def cognitive_stream(self, message, *args, **kwargs):
+            if message == '확인해 줘':
+                task = get_current_task_id()
+                with steer_inbox.task_scope(['system_ai'], task, Handoff().record):
+                    yield {'type': 'async_question', 'request_id': 'question-abc',
+                           'questions': [{'question': '화면을 바꿀까요?',
+                                          'options': [{'label': '열기'}, {'label': '유지'}]}]}
+                    yield {'type': 'text', 'content': '다른 설정도 확인 중입니다.'}
+                    if active:
+                        assert release.wait(15)
+                        received.extend(steer_inbox.drain('system_ai', task))
+                        answered.set()
+                    yield {'type': 'final', 'content': '확인했습니다.'}
+            else:
+                received.append(message)
+                answered.set()
+                yield {'type': 'final', 'content': '이어갑니다.'}
+
+    monkeypatch.setattr(core, '_resolve_system_ai_config', lambda: {'provider': 'ollama'})
+    monkeypatch.setattr(core, 'get_system_ai_runner', Runner)
+    app = FastAPI()
+    app.include_router(api.router)
+    with source_build():
+        html = lite_html() if lite else launcher_html()
+    with TestClient(app) as client, sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(viewport={'width': 375, 'height': 720})
+        sid = client.post('/chat-sessions', json={}).json()['id']
+        url = '/chat-sessions/' + sid
+        tid = client.post(url + '/messages', json={'message': '확인해 줘'}).json()['turn_id']
+
+        def route_request(route):
+            req = route.request
+            path = urlsplit(req.url).path
+            if path in ('/launcher/app', '/launcher/lite'):
+                return route.fulfill(content_type='text/html', body=html)
+            if path in ('/chat-sessions', url, url + '/steer', url + '/messages'):
+                if req.method == 'POST':
+                    sent.append((path, req.post_data_json))
+                    if active and len(sent) == 1:
+                        return route.fulfill(json={'accepted': False, 'reason': '다시 시도'})
+                    reply = client.post(path, json=req.post_data_json)
+                    release.set()
+                else:
+                    reply = client.get(path)
+                return route.fulfill(status=reply.status_code, json=reply.json())
+            route.fulfill(json={'has_password': False} if path == '/launcher/config' else {})
+
+        page.route('**/*', route_request)
+        try:
+            page.goto('https://fixture.test/launcher/' + ('lite' if lite else 'app'))
+            if not lite:
+                expect(page.locator('#apBrowse')).to_contain_text('시스템 AI')
+                page.evaluate('apPickSystem()')
+            box = page.locator('#chatQuestions' if lite else '#apQuestions')
+            expect(box).to_contain_text('화면을 바꿀까요?')
+            expect(box.locator('button')).to_be_disabled()
+            draft = page.locator('#cmsg' if lite else '#apInput')
+            draft.fill('별도 초안')
+            choice = box.get_by_label('유지')
+            choice.check()
+            if not lite:
+                page.evaluate('apSessionSnapshot(apSessionContext,apSessionContext.id)')
+            expect(choice).to_be_checked()
+            box.locator('button').click()
+            if active:
+                expect(page.locator('#chatError' if lite else '#apSessionError')).to_contain_text('다시 시도')
+                expect(choice).to_be_checked()
+                box.locator('button').click()
+                assert sent[0] == sent[1]
+            expect(box.locator('button')).to_have_count(0)
+            expect(draft).to_have_value('별도 초안')
+            expect(page.locator('#chatlog' if lite else '#apMsgs')).to_contain_text('유지')
+            path, body = sent[-1]
+            assert path == url + ('/steer' if active else '/messages')
+            assert body['turn_id' if active else 'after_turn_id'] == tid
+            assert body['request_id'] == 'question-abc'
+            assert answered.wait(3)
+            assert received == ['[질문 답변]\n화면을 바꿀까요?\n유지']
+        finally:
+            release.set()
+            browser.close()

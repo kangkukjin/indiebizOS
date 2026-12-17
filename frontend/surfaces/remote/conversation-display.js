@@ -4,8 +4,9 @@ function apSessionControls(s){
  document.getElementById('apVoiceControls').hidden=Boolean(IS_PHONE)||!s.id||!s.loaded;
  const item=s.items.find(x=>x.id===s.id),pending=s.pending.has(s.id);
  const id=s.id,generation=s.generation;
- getConversation().questionPanel(document.getElementById('apQuestions'),s.snapshot?.panels?.question,
-  pending||s.running,(message,created)=>apAnswerQuestion(s,id,generation,message,created));
+ const panel=getConversation().sessionQuestion(s.snapshot);
+ getConversation().questionPanel(document.getElementById('apQuestions'),panel,
+  pending||(s.running&&!panel?.turnId),(message,created)=>apAnswerQuestion(s,id,generation,message,created));
  document.getElementById('apSend').disabled=!s.id||!s.loaded||(s.running&&!s.snapshot?.continuity)||pending;
  document.getElementById('apSessionStop').hidden=!s.running;
  document.getElementById('apSessionOlder').hidden=!s.older;
@@ -39,7 +40,7 @@ function apRenderSessionMessages(s,prepend=false){
  const follow=!s.rendered||height-top-box.clientHeight<100;
  const signature=JSON.stringify([s.messages,s.snapshot?.turn,s.snapshot?.events]);if(signature===s.signature)return;s.signature=signature;
  box.replaceChildren();let day=null;
- for(const row of getConversation().withInterim(s.messages,s.snapshot)){
+ for(const row of getConversation().withInterim(s.messages,s.snapshot,true)){
   const next=apSessionDay(row.timestamp);
   if(next!==day){day=next;const sep=document.createElement('div');sep.className='ap-hist-sep';sep.textContent=day||'날짜 미상';box.append(sep)}
   const bubble=apAddMsg(row.role,row.content,apImgObjs(row.images));

@@ -46,6 +46,30 @@ def test_response_ids_resume_duplicates_and_partial_lines(tmp_path):
     assert ledger.turn_usage["input_tokens"] == 200
 
 
+def test_async_question_is_scoped_to_current_turn_and_emitted_once(tmp_path, monkeypatch):
+    from providers import get_provider
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    provider = get_provider("codex", api_key="", model="m", system_prompt="")
+    item = {"type": "AgentMessage", "delivery": "async", "id": "call_a",
+            "questions": [{"title": "바꿀까요?", "options": ["예", "아니요"]}, {"title": "언제?"}]}
+    payload = {"type": "item_completed", "thread_id": "thread", "turn_id": "now", "item": item}
+    path = _file(tmp_path, _row("event_msg", {"type": "task_started", "turn_id": "now"})
+                 + _row("event_msg", dict(payload, turn_id="before"))
+                 + _row("event_msg", dict(payload, thread_id="other"))
+                 + _row("event_msg", dict(payload, item=dict(item, delivery="normal")))
+                 + _row("event_msg", dict(payload, item=dict(item, questions=[None]))))
+    assert not provider._translate_stream_event({"type": "thread.started", "thread_id": "thread"}, "", 0)
+    plain = {"type": "item.completed", "item": {"type": "agent_message", "text": "바꿀까요?\n- 예\n- 아니요"}}
+    assert [e["type"] for e, _ in provider._translate_stream_event(plain, "", 0)] == ["text"]
+    with path.open("a") as stream:
+        stream.write(_row("event_msg", payload) * 2)
+    [(question, acc)] = provider._translate_stream_event({"type": "item.started"}, "", 0)
+    assert acc is None and question["type"] == "async_question"
+    assert question["questions"] == [{"question": "바꿀까요?", "options": [{"label": "예"}, {"label": "아니요"}]},
+                                     {"question": "언제?", "options": []}]
+    assert not provider._translate_stream_event({"type": "item.started"}, "", 0)
+
+
 def test_provider_records_real_rounds_and_turn_cost(tmp_path, monkeypatch):
     import episode_logger as el
     from providers import get_provider

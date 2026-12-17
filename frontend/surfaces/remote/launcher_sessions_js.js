@@ -79,16 +79,15 @@ function apTaskPanel(s,id,d){
  }
 }
 async function apAnswerQuestion(s,id,generation,message,created){
- if(!apSessionLive(s,id)||s.generation!==generation||s.running||s.pending.has(id))return;
+ if(!apSessionLive(s,id)||s.generation!==generation||s.pending.has(id))return;
  // 패널 응답은 별도 초안이다. 작성 중인 일반 메시지와 첨부, 음성 작업을 끌고 가지 않는다.
- const panel=s.snapshot?.panels?.question;
- if(panel?.status!=='pending'||panel.created_at!==created)return;
+ const panel=getConversation().sessionQuestion(s.snapshot);
+ if(panel?.status!=='pending'||panel.created_at!==created||(s.running&&!panel.turnId))return;
  s.pending.add(id);apSessionControls(s);
  try{
-  await apTaskRequest(s,id)('/messages','POST',{
-   message,panel_action:'answer',revision:s.snapshot.revision,
-   ...(created?{question_created_at:created,request_id:'question-'+created}:{})
-  });
+  const {path,body}=getConversation().questionRequest(panel,s.running,s.snapshot.revision,message);
+  const result=await apTaskRequest(s,id)(path,'POST',{...body,session_id:id});
+  if(path==='/steer'&&!result.accepted)throw Error(result.reason||'추가 지시가 접수되지 않았습니다.');
   if(!apSessionLive(s,id)||s.generation!==generation)return;
   apSessionError(s,'answer',null,generation);
   await apSessionSnapshot(s,id);

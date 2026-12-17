@@ -32,6 +32,7 @@ def test_session_workspace_in_browser(tmp_path):
         'timestamp':f'2026-10-{13 if i <= 2 else 14}T01:00:00Z','images':[]} for i in range(1,51)] + records['old']
     turns, sent, steering, steer_requests = {}, [], {}, []
     panels = {}
+    events = {}
     steering_mode = {'reject': False, 'drop': False}
     def api(route):
         request = route.request
@@ -77,7 +78,7 @@ def test_session_workspace_in_browser(tmp_path):
             else:
                 before=int(parse_qs(urlparse(request.url).query).get('before',['999999'])[0])
                 rows=[r for r in records[sid] if int(r['id']) < before]
-                result={'messages':rows[-50:],'has_older':len(rows)>50,'events':[], 'turn':turns.get(sid),'panels':panels.get(sid, {}),
+                result={'messages':rows[-50:],'has_older':len(rows)>50,'events':events.get(sid, []), 'turn':turns.get(sid),'panels':panels.get(sid, {}),
                         'steering':steering.get(sid, [])}
         route.fulfill(status=200,content_type='application/json',body=json.dumps(result),headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'})
     try:
@@ -168,6 +169,16 @@ def test_session_workspace_in_browser(tmp_path):
                 expect(page.get_by_text('출처도 표시해줘',exact=True)).to_be_visible()
                 assert len(sent) == 1
                 second.close()
+                events['new1'] = [{'type':'async_question','request_id':'question-a','turn_id':'turn-new1',
+                                   'questions':[{'question':'표시 방식은?', 'options':[{'label':'각주'}]}]}]
+                page.get_by_label('각주', exact=True).check()
+                page.get_by_role('button',name='응답 제출').click()
+                expect(page.get_by_text('[질문 답변]',exact=False)).to_have_count(1)
+                assert steer_requests[-1][1]['request_id'] == 'question-a'
+                assert steer_requests[-1][1]['message'] == '[질문 답변]\n표시 방식은?\n각주'
+                events['new1'].append({'type':'handoff.steer.accepted','source':'user',**steering['new1'][-1]})
+                expect(page.get_by_role('button',name='응답 제출')).to_have_count(0)
+                expect(page.get_by_text('[질문 답변]',exact=False)).to_have_count(1)
                 # 접수 뒤 HTTP 응답만 유실되고 실행까지 끝나도 원래 신원으로 확인한다.
                 steering_mode['drop'] = True
                 textbox.fill('결론은 세 줄로');textbox.press('Enter')

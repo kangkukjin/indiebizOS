@@ -913,6 +913,8 @@ class CodexProvider(CliSubprocessProvider):
                     "turn_id": response["turn_id"], "observed_at": response["timestamp"],
                     "accounting": "response_boundary_only", "source": "codex_rollout",
                 })
+            # stdout보다 늦게 기록된 질문도 다음 조회에서 한 번 전달한다.
+            out.extend((question, None) for question in self._response_ledger.take_questions())
 
         if etype == "item.started":
             item = event.get("item") or {}

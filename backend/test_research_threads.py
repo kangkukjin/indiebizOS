@@ -293,6 +293,43 @@ def test_chat_tools_are_persistent_paired_and_thread_scoped(tmp_path, monkeypatc
     assert service.chat_activity(reopened, b, run)['tool_activities'] == []
 
 
+def test_async_questions_stay_with_the_research_run(tmp_path, monkeypatch):
+    import research_threads as service
+    import runtime_work
+    import steer_inbox
+    import thread_context
+    from research_store import ResearchStore
+    store = ResearchStore(tmp_path, 'ask')
+    a, b = (store.create_thread(title)['id'] for title in ('교육', '경제'))
+    run, _ = store.begin_run(a, '검색', 'first')
+    questions = [{'question': '연도는?', 'options': [{'label': '올해'}]}]
+
+    def stream(*args):
+        with steer_inbox.task_scope([f'research:{store.uid}:{a}'], run):
+            yield dict(type='async_question', request_id='question-a', questions=questions)
+            assert service.chat_activity(store, a, run)['questions'] == questions
+            with pytest.raises(ValueError, match='최신 질문'):
+                service.steer(store, b, '올해', 'question-a', [])
+            assert service.steer(store, a, '올해', 'question-a', [])['steered']
+            assert 'questions' not in service.chat_activity(store, a, run)
+            yield dict(type='async_question', request_id='question-b', questions=questions)
+            yield dict(type='final', content='완료')
+
+    monkeypatch.setattr(service, '_run_stream', stream)
+    monkeypatch.setattr(service, '_summarize', None)
+    snapshot = thread_context.snapshot()
+    try:
+        service._work(store, a, run, '검색', threading.Event(), runtime_work.reserve('research-chat'), snapshot)
+    finally:
+        thread_context.restore(snapshot)
+    assert service.chat_activity(store, a, run)['async_question_id'] == 'question-b'
+    assert service.steer(store, a, '올해', 'question-a', [])['steered']
+    assert service.steer(store, a, '작년', 'question-b', []) is None
+    store.begin_run(a, '새 작업', 'next')
+    with pytest.raises(ValueError, match='최신 질문'):
+        service.steer(store, a, '작년', 'question-b', [])
+
+
 def test_steering_reuses_active_agent_inbox_and_retry_does_not_duplicate(tmp_path):
     import research_threads as service
     import steer_inbox

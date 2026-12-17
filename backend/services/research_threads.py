@@ -1,6 +1,7 @@
 """연구 대화 실행과 IBL 입구. 모델 호출은 부팅 시 주입한다."""
 import json
 import threading
+from contextlib import nullcontext
 from pathlib import Path
 
 import task_receipts
@@ -112,7 +113,7 @@ def _work(store, tid, run, message, cancel, lease, snapshot):
                         finish_review(final, event['evaluation'])
                 elif kind == 'error':
                     failure = str(event.get('content') or event.get('error') or '실행 실패')
-                elif kind in {'tool_start', 'tool_result', 'cognition', 'thinking'}:
+                elif kind in {'tool_start', 'tool_result', 'cognition', 'thinking', 'async_question'}:
                     from research_capture import sanitize
                     with store.connect(True) as db:
                         store.check_epoch(db)
@@ -237,6 +238,9 @@ def project_operation(params):
             item['status_label'] = labels.get(item['status'], item['status'])
             if item['role'] == 'assistant':
                 item.update(chat_activity(store, tid, item['run_id']))
+                if item['status'] not in ('running', 'completed'):
+                    item.pop('questions', None)
+                    item.pop('async_question_id', None)
             for attachment in item['attachments']:
                 attachment['path'] = store.material_path(attachment['blob'], attachment['mime'])
         return {**out, **thread, 'perspective_history': perspective_history, 'materials': materials, 'citations': [dict(c, version_ref=c['version_id']) for m in out['items'] for c in m['citations']], 'project_ref': store.uid,
@@ -275,11 +279,14 @@ def project_operation(params):
         return store.messages(tid, cursor or None, limit, params.get('query') or '')
     if op == 'thread_send':
         request = params.get('request_id') or identifier()
-        steered = steer(store, tid, str(params.get('message') or ''), request, params.get('attachments'))
-        if steered is not None:
-            return steered
-        attachments = prepare_attachments(store, tid, params.get('attachments') or [], request)
-        return start(store, tid, str(params.get('message') or ''), request, attachments)
+        message = str(params.get('message') or '')
+        # 질문 확인과 후속 실행 사이에 다른 start가 끼어들 수 없게 한다.
+        with _lock if request.startswith('question-') else nullcontext():
+            steered = steer(store, tid, message, request, params.get('attachments'))
+            if steered is not None:
+                return steered
+            attachments = prepare_attachments(store, tid, params.get('attachments') or [], request)
+            return start(store, tid, message, request, attachments)
     if op == 'thread_cancel':
         run = thread['active_run']
         return cancel_task(task_receipts.ref('research', run, store.uid)) if run else {'items': [], 'message': '진행 중인 실행이 없습니다'}
@@ -358,13 +365,18 @@ def prepare_attachments(store, tid, attachments, request):
 
 def chat_activity(store, tid, run):
     """대화 재개 때도 공통 채팅 도구 패널을 복원한다. 원문 자료의 정본은 자료실이다."""
-    tools, out = [], {}
+    tools, out, pending = [], {}, {}
     with store.connect() as db:
         events = db.execute("SELECT kind,payload FROM research_events WHERE thread_id=? AND run_id=? "
-                            "AND kind IN ('tool_start','tool_result','cognition','thinking','partial_result','interim_text') ORDER BY sequence", (tid, run))
+                            "AND kind IN ('tool_start','tool_result','cognition','thinking','partial_result',"
+                            "'interim_text','async_question','chat.steer') ORDER BY sequence", (tid, run))
         for row in events:
             event = json.loads(row['payload'])
-            if row['kind'] == 'interim_text':
+            if row['kind'] == 'async_question' and event.get('request_id') and event.get('questions'):
+                pending[event['request_id']] = event['questions']
+            elif row['kind'] == 'chat.steer':
+                pending.pop(event.get('request_id'), None)
+            elif row['kind'] == 'interim_text':
                 out.setdefault('interim', []).append(event['content'])
             elif row['kind'] == 'partial_result':
                 tools[:] = [t for t in tools if t.get('id') != event['id']]
@@ -398,6 +410,8 @@ def chat_activity(store, tid, run):
                 out['cognition'] = {k: event.get(k) for k in ('decision', 'score', 'action', 'criteria')}
             elif row['kind'] == 'thinking':
                 out['thinking'] = event.get('content', '')
+    if pending:
+        out['async_question_id'], out['questions'] = next(iter(pending.items()))
     return {**out, 'tool_activities': tools}
 
 
@@ -415,10 +429,18 @@ def steer(store, tid, message, request, attachments):
                 return {'success': True, 'steered': True, 'items': []}
         thread = store.thread(tid, db)
         run = thread['active_run']
-        if not run:
-            return None
         # 원래 전송의 재접수는 begin_run의 기존 멱등 경로가 처리한다.
         if db.execute('SELECT 1 FROM tasks WHERE requester_channel=?', ('research:' + tid + ':' + request,)).fetchone():
+            return None
+        if request.startswith('question-'):
+            latest = db.execute("SELECT research_run,research_status FROM messages WHERE thread_id=? "
+                                "AND research_role='assistant' ORDER BY id DESC LIMIT 1", (tid,)).fetchone()
+            if (attachments or not latest or latest['research_status'] not in ('running', 'completed')
+                    or not db.execute("SELECT 1 FROM research_events WHERE thread_id=? AND run_id=? "
+                                      "AND kind='async_question' AND json_extract(payload,'$.request_id')=?",
+                                      (tid, latest['research_run'], request)).fetchone()):
+                raise ValueError('이 대화의 최신 질문을 확인해 주세요.')
+        if not run:
             return None
         if attachments:
             raise ValueError('작업 중에는 텍스트로 방향을 수정할 수 있습니다. 파일은 현재 응답 완료 후 보내세요')

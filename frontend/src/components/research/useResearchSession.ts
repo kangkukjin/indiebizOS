@@ -45,7 +45,7 @@ export function useResearchSession(project: string, thread: string, visible: boo
     void tick();
     return () => { alive = false; clearTimeout(timer); sequence.current++; };
   }, [load, visible]);
-  const send: ChatSession['send'] = async (text, files, actionHint) => {
+  const send = async (text: string, files: File[], actionHint: string | null, questionId?: string) => {
     if (!visible || busy) return false;
     setBusy(true); setError('');
     const requestedAt = performance.now();
@@ -54,7 +54,7 @@ export function useResearchSession(project: string, thread: string, visible: boo
       const message = actionHint ? `${text}\n\n[선택한 IBL 액션: ${actionHint}]` : text;
       const signature = JSON.stringify([message, attachments]);
       if (pending.current?.signature !== signature) pending.current = { signature, id: crypto.randomUUID() };
-      const receipt = await researchCall(project, 'thread_send', { thread_ref: thread, message, attachments, request_id: pending.current.id }) as { task_ref?: { task_id?: string } };
+      const receipt = await researchCall(project, 'thread_send', { thread_ref: thread, message, attachments, request_id: questionId || pending.current.id }) as { task_ref?: { task_id?: string } };
       if (receipt.task_ref?.task_id) {
         const start = `indiebiz:request:${receipt.task_ref.task_id}`;
         if (!performance.getEntriesByName(start).length) performance.mark(start, { startTime: requestedAt });
@@ -87,9 +87,14 @@ export function useResearchSession(project: string, thread: string, visible: boo
   if (streaming?.cognition) messages.push({ id: `cognition-${streaming.id}`, role: 'assistant', content: '', timestamp: new Date(), cognition: streaming.cognition });
   const latest = data?.items.at(-1);
   const panel = latest?.role === 'assistant' && latest.status !== 'running' ? latest : undefined;
+  const question = streaming?.async_question_id ? streaming : panel;
   return { messages, loading: busy || !!data?.active_run, canSteer: !!data?.active_run && !busy, streamingContent: streaming?.content,
     toolHistory: streaming?.tool_activities as ToolActivity[] | undefined, thinkingText: streaming?.thinking,
-    todos: streaming?.todos || panel?.todos, questions: panel?.questions || [],
+    todos: streaming?.todos || panel?.todos, questions: question?.questions || [],
+    asyncQuestionId: question?.async_question_id,
+    respondToPanel: question?.async_question_id
+      ? (action, message) => send(message, [], null, action === 'answer' ? question.async_question_id : undefined)
+      : undefined,
     planMode: panel?.plan_mode || { active: false, phase: null }, error: error || loadError,
     hasOlder: !!data?.next_cursor, loadOlder, send, cancel };
 }

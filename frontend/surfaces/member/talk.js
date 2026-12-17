@@ -188,6 +188,11 @@ const tracking = new Set(), uploadPaths = new WeakMap();
 let waitingBox, observedTask, awaitingReply;
 const defaultPrompt = $('message').placeholder;
 function markQuestion(element) {
+  if (awaitingReply?.questionKey) {
+    const box = awaitingReply;
+    getConversation().questionPanel(box,null);
+    box.append(linked(box.questionText));
+  }
   awaitingReply?.classList.remove('question');
   awaitingReply = element;
   element?.classList.add('question');
@@ -195,7 +200,6 @@ function markQuestion(element) {
   if (element) scrollDown();
 }
 function showQuestion(task, restored = false) {
-  // 회원 질문은 선택지 대신 에이전트의 마지막 발화로 저장된다.
   const text = task.response || task.detail;
   if (!text) return;
   const last = log[log.length - 1];
@@ -217,7 +221,35 @@ function showQuestion(task, restored = false) {
     if (task.turn_id === lastTask) void open();
     return;
   }
-  if (task.turn_id === lastTask) markQuestion(element);
+  if (task.turn_id !== lastTask || task.next_turn_id) return;
+  markQuestion(element);
+  if (!task.questions?.length) return;
+  const ticket = epoch, turn = task.turn_id;
+  element.questionText = text;
+  getConversation().questionPanel(element, {
+    status:'pending', created_at:turn, questions:task.questions
+  }, false, async message => {
+    if (ticket !== epoch || lastTask !== turn || element !== awaitingReply || sending) return;
+    sending = $('sendButton').disabled = true;
+    attachmentControls();
+    element.refreshAnswer(true);
+    try {
+      const result = await call('/m/talk/messages', {key:device.key, conversation, message,
+        request_id:'answer-'+turn, after_turn_id:turn});
+      if (ticket !== epoch || lastTask !== turn) return;
+      wrote('user','me',message);
+      await accepted(result,ticket);
+    } catch (error) {
+      if (ticket === epoch && !lost(error)) bubble('note error',error.message);
+    } finally {
+      if (ticket === epoch) {
+        sending = $('sendButton').disabled = false;
+        attachmentControls();
+        element.refreshAnswer?.(false);
+      }
+    }
+  });
+  scrollDown();
 }
 // 새 대화 직후 새로고침하면 비동기 IndexedDB 쓰기가 끝나지 않을 수 있다.
 const selectionKey = () => 'talk-selection:' + device.requestId;

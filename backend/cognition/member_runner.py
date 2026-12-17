@@ -20,8 +20,11 @@ class MemberRunner(AgentRunner):
                                '기기가 성공을 확인하면 그 결과로 답변을 마친다. 다른 요구나 후속 단계가 있으면 생략.'}
             properties['code']['description'] = '현재 회원 카탈로그에 있는 액션만 실행한다. 예: [sense:search]{source:"ddg",query:"AI news",limit:5}. describe는 계약 조회이며 code를 함께 주면 조회 성공 후 한 번 실행한다.'
         tools = [tool] if tool else []
-        tools.append({"name": "ask_user_question", "description": "작업에 필요한 정보가 빠졌을 때 클라이언트에게 질문하고 현재 턴을 끝낸다. 다음 답변은 같은 작업에서 이어진다.",
-                      "input_schema": {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"]}})
+        tools.append({"name": "ask_user_question", "description": "작업에 필요한 정보를 회원에게 묻고 현재 턴을 끝낸다. 선택지는 options에 담는다. 다음 답변은 같은 작업에서 이어진다.",
+                      "input_schema": {"type": "object", "properties": {
+                          "question": {"type": "string"},
+                          "options": {"type": "array", "items": {"type": "string"}},
+                          "multiSelect": {"type": "boolean"}}, "required": ["question"]}})
         import member_runtime
         if (member_runtime.current() or {}).get("shell_available", False):
             tools.append({"name": "run_command", "description": "회원의 선택한 PC 작업 폴더에서 명령 실행. 로컬 승인 필요. 허브에서는 실행하지 않는다.",
@@ -143,7 +146,15 @@ class MemberRunner(AgentRunner):
             question = str(tool_input.get("question") or "").strip()
             if not question or len(question) > 4000:
                 return json.dumps({"success": False, "error": "질문은 1~4000자여야 합니다"})
-            member_runtime.current()["input_required"] = question
+            options = tool_input.get("options", [])
+            if (not isinstance(options, list) or not all(isinstance(s, str) and s.strip() for s in options)
+                    or not isinstance(tool_input.get("multiSelect", False), bool)):
+                return json.dumps({"success": False, "error": "options에는 선택지 문자열 목록을 넣으세요."})
+            state = member_runtime.current()
+            if options:
+                state["questions"] = [{"question": question, "options": [{"label": s} for s in options],
+                                       "multiSelect": tool_input.get("multiSelect", False)}]
+            state["input_required"] = question
             return json.dumps({"success": True, "input_required": question}, ensure_ascii=False)
         if tool_name == "run_javascript":
             import member_runtime

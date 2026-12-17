@@ -126,7 +126,8 @@ function apPickThread(i){
 /* 연구 대화 기록 — 실행 중이면 진행 중 답(running)도 함께 온다. */
 async function apResearchMsgs(){
   const d=await apResearch(apChat.projectId,'thread_messages',{thread_ref:apChat.threadRef,limit:40});
-  return {items:(d.items||[]).map(m=>({id:m.id,role:m.role==='user'?'user':'assistant',status:m.status,questions:m.questions,interim:m.interim,
+  return {items:(d.items||[]).map(m=>({id:m.id,role:m.role==='user'?'user':'assistant',status:m.status,
+    questions:m.questions,async_question_id:m.async_question_id,interim:m.status==='running'?[]:m.interim,
     content:m.content||'',statusLabel:m.status!=='running'?m.status_label:''})), active:!!d.active_run};
 }
 /* 에이전트 생성/삭제 — POST/DELETE /projects/{id}/agents 는 catch-all 로 맥 (패리티) */
@@ -346,13 +347,16 @@ async function apLoadHistory(){
       const history=await apResearchMsgs();
       if(chat!==apChat||apSessionContext)return;
       convs=getConversation().withInterim(history.items);
-      if(!history.active)apResearchQuestion(chat,convs[convs.length-1]);
+      apResearchQuestion(chat,history.items.at(-1));
     }else return;
     if(!convs.length) return;  // 이력 없으면 안내문 유지
     const c=document.getElementById('apMsgs'); c.innerHTML='';
     convs.forEach(m=>{
       const bubble=apAddMsg(m.role,m.content,apImgObjs(m.images),{statusLabel:m.statusLabel});
       if(m.isInterim)bubble.parentElement.classList.add('interim');
+      else if(apChat.type==='research' && m.role==='assistant' && m.status==='running'){
+        void apWatchResearch(apChat,bubble,m.id-1);
+      }
     });
     const sep=document.createElement('div'); sep.className='ap-hist-sep'; sep.textContent='― 여기부터 새 대화 ―';
     c.appendChild(sep); c.scrollTop=c.scrollHeight;
@@ -422,12 +426,25 @@ async function apPollAssistant(baselineId,bub,statusUrl){
 }
 /* 연구 대화 전송 — 접수 뒤 대화 기록을 폴링해 실행이 끝나면 마지막 답을 보여 준다(최대 ~10분). */
 function apResearchQuestion(chat,last){
-  const panel=last?.role==='assistant' && last.status!=='running'
-    ? {status:'pending',created_at:String(last.id),questions:last.questions} : null;
+  const request=last?.async_question_id;
+  const panel=last?.role==='assistant' && (request||last.status!=='running')
+    ? {status:'pending',created_at:request||String(last.id),questions:last.questions} : null;
   const box=document.getElementById('apQuestions');
-  getConversation().questionPanel(box,panel,false,async message=>{
+  getConversation().questionPanel(box,panel,!!chat.answering,async message=>{
     const btn=document.getElementById('apSend');
-    if(chat!==apChat||btn.disabled)return;
+    if(chat!==apChat||chat.answering)return;
+    if(request){
+      chat.answering=true;box.refreshAnswer(true);
+      try{
+        await apResearch(chat.projectId,'thread_send',{thread_ref:chat.threadRef,message,request_id:request});
+        if(chat!==apChat)return;
+        getConversation().questionPanel(box,null);
+        await apLoadHistory();
+      }catch(e){if(chat===apChat)apAddMsg('assistant','오류: '+e.message,[])}
+      finally{chat.answering=false;if(chat===apChat)box.refreshAnswer?.(false)}
+      return;
+    }
+    if(btn.disabled)return;
     btn.disabled=true;box.refreshAnswer(true);
     apAddMsg('user',message,[]);
     const bubble=apAddMsg('assistant','…',[],{pending:true});
@@ -444,20 +461,24 @@ async function apResearchSend(message,bub,questionId){
     await apLoadHistory();return;
   }
   const request_id=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():String(Date.now())+Math.random();
-  await apResearch(apChat.projectId,'thread_send',{thread_ref:apChat.threadRef,message:message,request_id:request_id});
+  const receipt=await apResearch(chat.projectId,'thread_send',{thread_ref:chat.threadRef,message,request_id});
   if(chat!==apChat)return;
   getConversation().questionPanel(document.getElementById('apQuestions'),null);
+  if(receipt.steered){await apLoadHistory();return}
+  await apWatchResearch(chat,bub,before);
+}
+async function apWatchResearch(chat,bub,before){
   const dots=['조사 중…','조사 중… ·','조사 중… · ·','조사 중… · · ·'];
   const deadline=Date.now()+10*60*1000;
   for(let i=0;Date.now()<deadline;i++){
     await apSleep(i<6?1500:3000);
-    if(chat!==apChat)return;
+    if(chat!==apChat||!bub.isConnected)return;
     let v; try{ v=await apResearchMsgs(); }catch(e){ continue; }
-    if(chat!==apChat)return;
+    if(chat!==apChat||!bub.isConnected)return;
     const fresh=v.items.filter(m=>m.role==='assistant'&&m.id>before);
     const last=fresh[fresh.length-1];
+    if(last)apResearchQuestion(chat,last);
     if(!v.active&&last){
-      apResearchQuestion(chat,last);
       for(const row of getConversation().withInterim([last])){
         if(!row.isInterim)continue;
         const element=apAddMsg('assistant',row.content,[]).parentElement;
@@ -479,7 +500,12 @@ async function apSend(){
   apAddMsg('user',msg||'(사진)',sendImgs.map(im=>({src:im.dataUrl}))); inp.value='';
   const btn=document.getElementById('apSend'); btn.disabled=true;
   const last=apAddMsg('assistant','…',[],{pending:true});
-  if(apChat.type==='research'){ try{ await apResearchSend(msg,last); }catch(e){ last.textContent='오류: '+e.message; } finally{ btn.disabled=false; } return; }
+  if(apChat.type==='research'){
+    const chat=apChat;
+    try{ await apResearchSend(msg,last); }catch(e){ last.textContent='오류: '+e.message; }
+    finally{ if(chat===apChat)btn.disabled=false; }
+    return;
+  }
   try{
     // 시스템 AI·에이전트 공통: 영상 생성처럼 수 분짜리 작업이 Cloudflare 터널 100초 타임아웃(524)에
     // 걸려 "실패"로 보이던 문제 해결 — 백그라운드로 보내고(즉시 반환) 대화 DB를 폴링해 답을 받는다.

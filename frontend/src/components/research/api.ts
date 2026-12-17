@@ -10,6 +10,7 @@ export interface SavedAttachment { name: string; version_ref: string; mime: stri
 export interface ResearchMessage {
   id: number; run_id?: string; display_order?: number; content: string; role: 'user' | 'assistant'; message_time: string;
   status: string; tool_activities?: ToolActivity[]; cognition?: CognitionInfo; thinking?: string; todos?: TodoItem[]; questions?: QuestionItem[]; plan_mode?: PlanModeState;
+  async_question_id?: string;
   interim?: string[]; status_label: string; attachments: SavedAttachment[];
   evaluation?: import('../chat/types').ReviewOutcome;
   submissions?: import('../chat/types').ChatMessage['reviewedArtifacts'];

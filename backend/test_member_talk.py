@@ -200,6 +200,30 @@ def _until(post, turn, state):
     raise AssertionError(value)
 
 
+def test_member_choice_is_bound_to_latest_turn_and_conversation(turns, monkeypatch):
+    post, release, calls, manager = turns
+    questions = [{'question': '방식은?', 'options': [{'label': '요약'}]}]
+    original = manager.turn
+    monkeypatch.setattr(manager, 'turn', lambda *args, **kw: dict(
+        success=True, response='방식은?', input_required='방식은?', questions=questions))
+    _, first = post('/m/talk/messages', conversation='talk-1', message='조사', request_id='first')
+    tid = first['turn_id']
+    assert _until(post, tid, 'waiting_input')['questions'] == questions
+    member_talk.TURNS.clear()
+    assert post('/m/talk/state', conversation='talk-1')[1]['questions'] == questions
+    monkeypatch.setattr(manager, 'turn', original)
+    release.set()
+    params = dict(message='요약', request_id='answer-' + tid, after_turn_id=tid)
+    assert post('/m/talk/messages', conversation='talk-2', **params)[0] == 409
+    _, second = post('/m/talk/messages', conversation='talk-1', **params)
+    _until(post, second['turn_id'], 'completed')
+    assert post('/m/talk/messages', conversation='talk-1', **params)[1]['turn_id'] == second['turn_id']
+    assert 'questions' not in post('/m/talk/state', turn_id=tid)[1]
+    params['request_id'] = 'stale'
+    assert post('/m/talk/messages', conversation='talk-1', **params)[0] == 409
+    assert len(calls) == 1
+
+
 def test_turn_is_accepted_then_read_by_state(turns):
     post, release, calls, _ = turns
     code, first = post('/m/talk/messages', conversation='talk-1', message='날씨', request_id='r1')

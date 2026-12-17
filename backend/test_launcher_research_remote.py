@@ -43,13 +43,25 @@ def test_research_project_shows_topics_and_chats_by_topic():
                 data = {'success': True, 'items': [] if inputs['archived'] else threads, 'next_cursor': None}
             elif op == 'thread_messages':
                 items = messages.get(inputs['thread_ref'], [])
-                if state['running']:  # 접수 다음 조회에서 실행을 끝낸다
-                    state['running'] = False
+                if state['running'] and items[-1]['role'] == 'user':
+                    items.append({'id': 4, 'role': 'assistant', 'content': '조사 중', 'status': 'running',
+                                  'async_question_id': 'question-a',
+                                  'questions': [{'question': '연도는?', 'options': [{'label': '올해'}]}]})
+                if state.get('finish') == 'steered':
+                    items[-1].pop('async_question_id')
+                    items[-1].pop('questions')
+                    state['finish'] = 'done'
+                elif state.get('finish') == 'done':
+                    state.update(running=False, finish=None)
+                    items.pop()
                     items.append({'id': 4, 'role': 'assistant', 'content': '새 답변', 'interim': ['자료 비교 중', '새 답변'], 'status': 'complete', 'status_label': ''})
-                data = {'success': True, 'items': items, 'next_cursor': None, 'active_run': None}
+                data = {'success': True, 'items': items, 'next_cursor': None, 'active_run': 'run' if state['running'] else None}
             elif op == 'thread_send':
-                messages['t1'].append({'id': 3, 'role': 'user', 'content': inputs['message'], 'status': 'complete', 'status_label': ''})
-                state['running'] = True
+                if state['running']:
+                    state['finish'] = 'steered'
+                else:
+                    messages['t1'].append({'id': 3, 'role': 'user', 'content': inputs['message'], 'status': 'complete', 'status_label': ''})
+                    state['running'] = True
                 data = {'success': True, 'items': []}
             elif op == 'thread_create':
                 threads.append({'id': 't3', 'title': inputs['title'], 'updated_label': '방금'})
@@ -76,12 +88,17 @@ def test_research_project_shows_topics_and_chats_by_topic():
         expect(page.locator('#apQuestions')).to_contain_text('어떤 주제인가요?')
         page.locator('#apInput').fill('다음 질문')
         page.locator('#apSend').click()
+        page.locator('#apQuestions').get_by_label('올해').check()
+        page.locator('#apInput').fill('미전송 초안')
+        page.locator('#apQuestions').get_by_role('button', name='응답 제출').click()
+        expect(page.locator('#apInput')).to_have_value('미전송 초안')
         expect(page.locator('#apMsgs')).to_contain_text('새 답변', timeout=15000)
         expect(page.locator('#apQuestions')).to_be_empty()
         expect(page.locator('#apMsgs .interim')).to_have_count(1)
         expect(page.locator('#apMsgs .interim')).to_contain_text('자료 비교 중')
         sent = [c for c in calls if c['op'] == 'thread_send']
-        assert len(sent) == 1 and sent[0]['thread_ref'] == 't1' and sent[0]['message'] == '다음 질문'
+        assert len(sent) == 2 and sent[0]['thread_ref'] == 't1' and sent[0]['message'] == '다음 질문'
+        assert sent[1]['request_id'] == 'question-a' and sent[1]['message'] == '[질문 답변]\n연도는?\n올해'
         # 뒤로 가면 같은 프로젝트의 주제 목록으로 돌아오고 새 주제를 만들 수 있다
         page.evaluate('apExitChat()')
         expect(browse).to_contain_text('주제 2')

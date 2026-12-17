@@ -33,13 +33,26 @@ def test_session_workspace_in_browser(tmp_path):
     turns, sent, steering, steer_requests = {}, [], {}, []
     panels = {}
     events = {}
+    research_answers = []
     steering_mode = {'reject': False, 'drop': False}
     def api(route):
         request = route.request
         path = urlparse(request.url).path
         body = request.post_data_json if request.post_data else {}
         result = {}
-        if path == '/chat-sessions':
+        if path == '/ibl/execute' and body.get('inputs', {}).get('project_ref') == 'research-fixture':
+            inputs = body['inputs']
+            if inputs['op'] == 'thread_send':
+                research_answers.append(inputs)
+                result = {'success': True, 'steered': True}
+            elif inputs['op'] == 'thread_messages':
+                message = dict(id=1, role='assistant', status='running', content='조사 중', attachments=[],
+                               run_id='run', message_time='2026-10-16T01:00:00Z')
+                if not research_answers:
+                    message.update(async_question_id='question-research',
+                                   questions=[{'question':'기간은?', 'options':[{'label':'지난달'}]}])
+                result = {'success': True, 'active_run':'run', 'items':[message]}
+        elif path == '/chat-sessions':
             if request.method == 'POST':
                 item = next((i for i in items if not records[i['id']] and i['id'] not in turns), None)
                 if item is None:
@@ -287,6 +300,22 @@ def test_session_workspace_in_browser(tmp_path):
                 assert '어떻게 할까요?\n작성만 해주세요' in page.evaluate('fixtureReply')
                 expect(page.get_by_role('complementary',name='대화 세션')).to_have_count(0)
                 expect(page.get_by_role('button',name='새 세션',exact=True)).not_to_be_visible()
+                page.evaluate("""async () => {
+                  const {useResearchSession}=await import('/src/components/research/useResearchSession.ts');
+                  const changed=()=>{};
+                  function Topic(){
+                    const session=useResearchSession('research-fixture','topic',true,changed);
+                    return fixtureReact.createElement(fixtureChat,{chatTarget:{type:'session',id:'topic',title:'연구 주제'},session});
+                  }
+                  fixtureRoot.render(fixtureReact.createElement(Topic));
+                }""")
+                page.get_by_label('지난달', exact=True).check(timeout=10000)
+                page.get_by_role('button',name='응답 제출').click()
+                expect(page.get_by_role('button',name='응답 제출')).to_have_count(0)
+                assert len(research_answers) == 1
+                assert research_answers[0]['request_id'] == 'question-research'
+                assert research_answers[0]['thread_ref'] == 'topic'
+                assert research_answers[0]['message'] == '[질문 답변]\n기간은?\n지난달'
             finally: browser.close()
     finally:
         server.terminate()

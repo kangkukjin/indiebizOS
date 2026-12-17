@@ -78,7 +78,7 @@ def admit(db, device, chat, key, digest, after, prepare, replace=""):
     if after and not active:
         prev = db.execute("SELECT turn,state FROM talk_receipts WHERE device=? AND chat=? "
                           "AND turn IS NOT NULL ORDER BY seq DESC LIMIT 1", (device, chat)).fetchone()
-        if not prev or prev['turn'] != after or prev['state'] != 'completed':
+        if not prev or prev['turn'] != after or prev['state'] not in ('completed', 'waiting_input'):
             raise ValueError("선행 작업이 바뀌었습니다. 상태를 확인해 주세요.")
     if active and len(pending(db, device, chat)) >= 5:
         raise ValueError("대기 중인 요청이 많습니다.")
@@ -104,8 +104,11 @@ def finish(row, result, allowed):
             task = row['id']
             db.execute("INSERT OR IGNORE INTO conversations VALUES(?,?,?,?,?)",
                        (task, row['message'], row['response'], time.time(), chat))
-        db.execute("UPDATE talk_receipts SET state=?,task=coalesce(?,task),notice=?,payload='' WHERE turn=?",
-                   (row['state'], task, notice, row['id']))
+        # 원래 요청과 첨부는 비우고, 응답을 기다리는 동안 공개 질문만 보관한다.
+        panel = (json.dumps({"questions": result["questions"]}, ensure_ascii=False)
+                 if row['state'] == 'waiting_input' and result.get("questions") else '')
+        db.execute("UPDATE talk_receipts SET state=?,task=coalesce(?,task),notice=?,payload=? WHERE turn=?",
+                   (row['state'], task, notice, panel, row['id']))
         if row.get('stop_requested'):
             return  # 보류 처리는 취소 접수 때 끝났다. 새 턴의 대기열을 건드리지 않는다.
         if row['state'] != 'completed' or not allowed or result.get('memory_saved') is False:
@@ -155,12 +158,16 @@ def status(rec, turn, chat, restore=False):
             "ORDER BY seq LIMIT 1", (device, row['chat'], row['seq'])).fetchone() if turn else None
         from conversation_sessions import interim_texts
         interim = interim_texts(db, {row['turn']: full})
+        read_payload = restore or (row['state'] == 'waiting_input' and not following)
+        payload = json.loads(row['payload']) if read_payload and row['payload'] else {}
         return {"conversation": row['chat'], "turn_id": row['turn'], "state": row['state'],
                 "interim": interim.get(row['turn'], []),
                 "next_turn_id": following[0] if following else "",
                 "response": full, "attachments": row['attachments'], "image_read": bool(row['image_read']),
                 "pending": pending(db, device, row['chat']), "continuity": 1,
-                "question": json.loads(row['payload'])['message'] if restore and row['payload'] else ''}
+                **({"questions": payload['questions']} if row['state'] == 'waiting_input'
+                   and not following and payload.get('questions') else {}),
+                "question": payload.get('message', '') if restore else ''}
 
 
 def cancel_pending(rec, chat, key):

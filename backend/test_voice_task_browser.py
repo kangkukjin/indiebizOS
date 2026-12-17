@@ -44,6 +44,9 @@ async def _member_status_after_reload(hub, monkeypatch):
                 store.finish(binding)
             if args[4] == '날짜 정하기':
                 return dict(success=True, input_required='언제가 좋을까요?', response='언제가 좋을까요?')
+            if args[4] == '방법 정하기':
+                return dict(success=True, input_required='어떻게 할까요?', response='어떻게 할까요?',
+                            questions=[{'question':'어떻게 할까요?', 'options':[{'label':'유지'}, {'label':'변경'}]}])
             release.wait(12)
             return {'success':True,'response':answer if args[4]=='분석 요청' else '답변 '+args[4]}
 
@@ -257,6 +260,24 @@ async def _member_status_after_reload(hub, monkeypatch):
             await expect(page.locator('#log')).to_contain_text('답변 내일')
             await expect(page.locator('.agent.question')).to_have_count(0)
             assert calls[-2:] == ['날짜 정하기', '내일']
+            await page.fill('#message', '방법 정하기')
+            await page.click('#sendButton')
+            panel = page.locator('.agent.question')
+            await expect(panel.get_by_role('radio')).to_have_count(2)
+            member_talk.TURNS.clear()
+            await page.reload()
+            await expect(panel.get_by_role('button', name='응답 제출')).to_be_disabled()
+            await page.fill('#message', '다른 초안')
+            await panel.get_by_label('유지').check()
+            lose_receipt = True
+            await panel.get_by_role('button').click()
+            await expect(panel.get_by_role('button')).to_be_enabled()
+            await expect(panel.get_by_label('유지')).to_be_checked()
+            await panel.get_by_role('button').click()
+            await expect(panel).to_have_count(0)
+            await expect(page.locator('#message')).to_have_value('다른 초안')
+            assert submissions[-2] == submissions[-1]
+            assert calls[-2:] == ['방법 정하기', '[질문 답변]\n어떻게 할까요?\n유지']
             assert not errors
         finally:
             release.set()

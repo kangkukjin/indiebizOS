@@ -164,6 +164,38 @@ def test_clarification_releases_worker_and_resumes_only_same_conversation(tmp_pa
     assert seen[2][1] == []
 
 
+@pytest.mark.parametrize('native', [False, True])
+def test_member_choices_end_turn_and_resume_in_same_chat(tmp_path, monkeypatch, native):
+    import member_bridge
+    from member_runner import MemberRunner
+    from member_session import MemberSession, MemberSessionManager
+    questions = [{'question': '어느 범위?', 'options': [{'label': '이번 달'}, {'label': '지난 달'}]}]
+
+    class Runner:
+        config = {}
+
+        def cognitive_stream(self, message, history, **kwargs):
+            if message == '시작':
+                if native:
+                    yield {'type': 'async_question', 'questions': questions}
+                else:
+                    MemberRunner._member_tool(self, 'ask_user_question',
+                                              {'question': '어느 범위?', 'options': ['이번 달', '지난 달']})
+                    yield {'type': 'tool_result'}
+                pytest.fail('질문 뒤에 실행이 계속됨')
+            assert history[-1]['content'] == '어느 범위?'
+            yield {'type': 'final', 'content': '처리 완료'}
+
+    monkeypatch.setattr(member_bridge, 'connected', lambda _: False)
+    monkeypatch.setattr(MemberSession, '_ensure_runner', lambda self: setattr(self, 'runner', Runner()))
+    mgr = MemberSessionManager(tmp_path)
+    result = mgr.turn('a', 'd', 4, 'a', '시작', local_task_id='one')
+    assert result['input_required'] == '어느 범위?'
+    assert result['questions'][0]['options'] == questions[0]['options']
+    assert not mgr.active['a']
+    assert mgr.turn('a', 'd', 4, 'a', '지난 달', local_task_id='one')['success']
+
+
 def test_old_browser_poll_cannot_consume_new_generation_job():
     import phone_jobs
     device = 'qa-client-generation-test'

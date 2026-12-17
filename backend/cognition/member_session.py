@@ -393,7 +393,11 @@ class MemberSessionManager:
                                     # Providers may label a budget stop as user
                                     # cancellation; preserve the actual reason.
                                     event = {**event, "content": limited['reason']}
-                                question = mr.current().get("input_required")
+                                # 회원은 질문에서 실행을 닫고 같은 대화의 다음 요청으로 답한다.
+                                if event.get("type") == "async_question" and event.get("questions") and not state.get("input_required"):
+                                    state["questions"] = event["questions"]
+                                    state["input_required"] = "\n\n".join(q["question"] for q in event["questions"])
+                                question = state.get("input_required")
                                 if question:
                                     from providers.base import read_turn_tokens
                                     yield {"type": "_turn_meta", "turn_tokens": read_turn_tokens(), "clarify": True}
@@ -446,7 +450,9 @@ class MemberSessionManager:
                         "error_type": "cancelled" if s.cancel.is_set() else result.get("error_type"),
                         "error": "작업을 중단했습니다" if s.cancel.is_set() else result.get("error"), "memory_saved": saved,
                         "session": s.id, "task_id": task_id, "tokens": tokens, "app_result": result.get("app_result"),
-                        "files": mr.current().get("delivered_files", []), "input_required": mr.current().get("input_required"), "sources": mr.current().get("research_sources", []), "turns_today": self.turns_today(nid)}
+                        "files": state.get("delivered_files", []), "input_required": state.get("input_required"),
+                        **({"questions": state["questions"]} if state.get("questions") else {}),
+                        "sources": state.get("research_sources", []), "turns_today": self.turns_today(nid)}
         except ClientWorkflowError as exc:
             return {"success": False, "error_type": "input", "error": str(exc)}
         except Exception as exc:

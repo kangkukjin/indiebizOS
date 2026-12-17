@@ -22,6 +22,7 @@ import threading
 import time
 from pathlib import Path
 
+from face_gate import _check_secret
 from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
@@ -94,7 +95,7 @@ async def like(request: Request, x_showcase_secret: str = Header(default=""),
     #   톱레벨로 올리면 순환이 된다. 임포트 위치가 아니라 방향이 이유다.
     import portal_base
     import portal_warehouse
-    portal_base._check_secret(x_showcase_secret)
+    _check_secret(x_showcase_secret)
     core = portal_base._core()
     viewer, level = portal_warehouse._viewer_level(core, request)
     try:

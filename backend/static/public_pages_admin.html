@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>공개 면</title>
+<style>
+  :root{color-scheme:light dark;--line:#8884;--mute:#888;--warn:#c0392b;--ok:#1e8e3e}
+  body{overflow-wrap:anywhere;font-family:system-ui,-apple-system,sans-serif;margin:0;padding:1rem 1.2rem 3rem;max-width:52rem;line-height:1.5}
+  h1{font-size:1.2rem;margin:.2rem 0 .2rem}
+  h2{font-size:1rem;margin:1.6rem 0 .5rem}
+  p.lead{color:var(--mute);margin:.2rem 0 1rem;font-size:.9rem}
+  .card{border:1px solid var(--line);border-radius:.6rem;padding:.7rem .9rem;margin:.5rem 0}
+  .row{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}
+  .grow{flex:1;min-width:12rem}
+  .mute{color:var(--mute);font-size:.85rem}
+  .warn{color:var(--warn)} .ok{color:var(--ok)}
+  button{font:inherit;padding:.35rem .8rem;border-radius:.5rem;border:1px solid var(--line);background:transparent;cursor:pointer}
+  button.primary{background:#2563eb;color:#fff;border-color:#2563eb}
+  button:disabled{opacity:.45;cursor:default}
+  select,input[type=text],input[type=number]{font:inherit;padding:.3rem .5rem;border-radius:.4rem;border:1px solid var(--line);background:transparent;color:inherit}
+  pre{white-space:pre-wrap;word-break:break-all;background:#8881;border-radius:.4rem;padding:.4rem .6rem;margin:.3rem 0;font-size:.8rem}
+  ul{margin:.2rem 0;padding-left:1.2rem}
+  label.chk{display:inline-flex;gap:.3rem;align-items:center;margin-right:.8rem}
+  details{margin:.7rem 0} summary{cursor:pointer}
+  input[type=number]{width:5rem}
+  select{max-width:100%}
+  .options{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:.5rem;margin:.6rem 0}
+  .options label{display:flex;justify-content:space-between;align-items:center}
+  a{color:#2563eb}
+</style>
+</head>
+<body>
+<h1>공개 면</h1>
+<p class="lead">앱의 화면 하나를 로그인 없이 누구나 볼 수 있는 주소로 엽니다. 방문자는 여기서 고른 모드의 동작만 부를 수 있습니다. 여는 것과 닫는 것은 이 화면에서만 합니다.</p>
+
+<h2>열려 있는 면</h2>
+<div id="pages"></div>
+
+<h2>새 면 열기</h2>
+<div class="card">
+  <div class="row">
+    <select id="app"></select>
+    <span id="modes"></span>
+  </div>
+  <div class="row" style="margin-top:.6rem">
+    <label class="chk"><input type="checkbox" id="images">방문자 사진 허용</label>
+    <button id="btnPreview">무엇이 열리는지 보기</button>
+    <span id="msg" class="mute"></span>
+  </div>
+  <div id="preview"></div>
+</div>
+
+<script>
+var STATE = {pages: [], candidates: []}, SEEN = null;
+function $(id){ return document.getElementById(id); }
+function el(tag, attrs, kids){
+  var e = document.createElement(tag), k;
+  for (k in (attrs || {})) { if (k === 'text') e.textContent = attrs[k]; else if (k === 'class') e.className = attrs[k]; else e.setAttribute(k, attrs[k]); }
+  (kids || []).forEach(function(c){ e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+  return e;
+}
+function api(path, body){
+  var opt = body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
+  opt.credentials = 'same-origin';
+  return fetch(path, opt).then(function(r){
+    return r.json().catch(function(){ return {}; }).then(function(d){
+      if (!r.ok) throw new Error(d.error || d.detail || ('HTTP ' + r.status));
+      return d;
+    });
+  });
+}
+function resourceLine(pair){ return pair[0] + ' : ' + pair[1]; }
+
+function showError(e){ alert(e.message); }
+function limitInputs(box, page){
+  const labels={guest_daily:'한 사람당 하루 요청', guest_write_daily:'한 사람당 하루 쓰기',
+    global_daily:'전체 하루 요청', write_interval_sec:'쓰기 간격(초)'};
+  const grid=el('div',{class:'options'}), inputs={};
+  for(const key of Object.keys(labels)){
+    const input=el('input',{type:'number', min:0, max:100000, required:'', value:page[key]});
+    inputs[key]=input;
+    grid.appendChild(el('label',{},[labels[key], input]));
+  }
+  box.append(grid, el('p',{class:'mute',text:'0은 제한 없음입니다. 사진 올리기도 쓰기 1회에 포함됩니다.'}));
+  return function(){
+    const values={};
+    for(const [key,input] of Object.entries(inputs)){
+      if(!input.reportValidity()) return null;
+      values[key]=input.valueAsNumber;
+    }
+    return values;
+  };
+}
+function settings(p){
+  const box=el('details',{},[el('summary',{text:'한도와 글쓴이 차단'})]);
+  const read=limitInputs(box,p), save=el('button',{text:'한도 저장'});
+  save.onclick=()=>{
+    const values=read();
+    if(values) api('/pub/admin/limits',{slug:p.slug,...values}).then(refresh).catch(showError);
+  };
+  const mark=el('input',{type:'text',placeholder:'글의 _by 표식 12자리',maxlength:12});
+  const change=(value,block)=>api('/pub/admin/block',{slug:p.slug,mark:value,block}).then(refresh).catch(showError);
+  const add=el('button',{text:'쓰기 차단'});
+  add.onclick=()=>change(mark.value.trim(),true);
+  box.append(save,el('h2',{text:'차단한 글쓴이'}),el('div',{class:'row'},[mark,add]));
+  for(const value of p.blocked||[]){
+    const remove=el('button',{text:'차단 해제'});
+    remove.onclick=()=>change(value,false);
+    box.appendChild(el('p',{class:'row'},[el('code',{text:value}),remove]));
+  }
+  return box;
+}
+
+function drawPages(){
+  var box = $('pages'); box.textContent = '';
+  if (!STATE.pages.length) { box.appendChild(el('p', {class: 'mute', text: '열려 있는 면이 없습니다.'})); return; }
+  STATE.pages.forEach(function(p){
+    var close = el('button', {text: '닫기'});
+    close.onclick = function(){
+      if (!confirm('"' + p.title + '" 면을 닫습니다. 주소가 더는 열리지 않습니다.')) return;
+      api('/pub/admin/close', {slug: p.slug}).then(refresh).catch(function(e){ alert(e.message); });
+    };
+    var head = el('div', {class: 'row'}, [
+      el('div', {class: 'grow'}, [
+        el('strong', {text: p.title}), ' ',
+        el('span', {class: 'mute', text: p.app + ' · ' + p.modes.join(', ')}),
+        el('div', {}, [el('a', {href: p.url, target: '_blank', rel: 'noopener', text: p.url})]),
+        el('div', {class: 'mute', text: '오늘 ' + p.usage_today + '회 · 방문자 하루 ' + p.guest_daily + '회 · 전체 하루 ' + p.global_daily + '회 · ' + p.opened_at + ' 열림'})
+      ]), close]);
+    var card = el('div', {class: 'card'}, [head]);
+    if (p.missing) {
+      card.appendChild(el('p',{class:'warn', text:'앱이나 모드가 사라져 다시 열 수 없습니다.'}));
+      box.appendChild(card);
+      return;
+    }
+    if (p.stale){
+      const review=el('button',{text:'달라진 것 보고 다시 열기'}), diff=el('div');
+      review.onclick=()=>api('/pub/admin/review',{slug:p.slug}).then(d=>drawPreview(d,diff,p)).catch(showError);
+      card.append(el('p',{class:'warn', text:'앱의 동작이 달라져 지금은 닫혀 있습니다.'}),review,diff);
+    }
+    if(p.images) card.appendChild(el('div',{text:'방문자 사진 허용'}));
+    card.appendChild(settings(p));
+    var g = p.grant || {}, lines = (g.write || []).map(function(x){ return '쓰기 — ' + resourceLine(x); })
+      .concat((g.read || []).map(function(x){ return '읽기 — ' + resourceLine(x); }));
+    if (lines.length) card.appendChild(el('div', {class: 'mute'}, [el('span', {text: '방문자에게 연 것'}), el('ul', {}, lines.map(function(t){ return el('li', {text: t}); }))]));
+    box.appendChild(card);
+  });
+}
+
+function drawModes(){
+  var cur = STATE.candidates.filter(function(c){ return c.app === $('app').value; })[0];
+  var box = $('modes'); box.textContent = '';
+  ((cur && cur.modes) || []).forEach(function(name){
+    var cb = el('input', {type: 'checkbox', value: name});
+    cb.onchange = function(){ $('preview').textContent = ''; SEEN = null; };
+    box.appendChild(el('label', {class: 'chk'}, [cb, name]));
+  });
+  $('preview').textContent = ''; SEEN = null;
+}
+function pickedModes(){
+  return Array.prototype.slice.call($('modes').querySelectorAll('input:checked')).map(function(c){ return c.value; });
+}
+
+function drawPreview(d,box=$('preview'),page=null){
+  box.textContent = '';
+  if(d.changes){
+    const c=d.changes;
+    for(const [heading,lines] of [['새 문장',c.added],['사라진 문장',c.removed],
+          ['새로 열리는 쓰기', (c.new_resources.write||[]).map(resourceLine)],
+          ['새로 열리는 읽기', (c.new_resources.read||[]).map(resourceLine)]]){
+      if(lines.length) box.append(el('h2',{text:heading}),el('pre',{text:lines.join('\n')}));
+    }
+  }
+  if(d.images) box.appendChild(el('p',{class:'warn',text:'방문자가 사진을 올릴 수 있습니다. 삭제 후에도 캐시에 최대 하루 남습니다.'}));
+  box.appendChild(el('h2', {text: '방문자가 부를 수 있게 되는 동작 ' + d.sentences.length + '개'}));
+  d.sentences.forEach(function(s){
+    var card = el('div', {class: 'card'}, [
+      el('div', {}, [el('strong', {text: s.mode}), ' ', el('span', {class: s.openable ? 'ok' : 'warn', text: s.openable ? '열 수 있음' : '열 수 없음'})]),
+      el('pre', {text: s.text})]);
+    if (s.why) card.appendChild(el('div', {class: 'warn', text: s.why}));
+    if (s.writes.length) card.appendChild(el('div', {class: 'mute', text: '쓰는 곳: ' + s.writes.join(' · ')}));
+    if (s.reads.length) card.appendChild(el('div', {class: 'mute', text: '읽는 곳: ' + s.reads.join(' · ')}));
+    box.appendChild(card);
+  });
+  if (!d.ok) { box.appendChild(el('p', {class: 'warn', text: d.error + ' 열 수 없는 동작이 든 모드를 빼면 나머지는 열 수 있습니다.'})); return; }
+  var g = d.grant, lines = g.write.map(function(x){ return '쓰기 — ' + resourceLine(x); }).concat(g.read.map(function(x){ return '읽기 — ' + resourceLine(x); }));
+  box.appendChild(el('h2', {text: '이 면을 열면 방문자에게 열리는 내 자원'}));
+  box.appendChild(lines.length ? el('ul', {}, lines.map(function(t){ return el('li', {text: t}); }))
+                               : el('p', {class: 'mute', text: '없습니다 — 바깥 정보를 읽는 동작뿐입니다.'}));
+  if(page){
+    const reopen=el('button',{class:'primary',text:'같은 주소로 다시 열기'});
+    reopen.onclick=()=>{
+      if(!confirm('변경된 동작과 자원을 승인하고 같은 주소로 다시 열까요?')) return;
+      api('/pub/admin/reopen',{slug:page.slug,digest:d.digest}).then(refresh).catch(showError);
+    };
+    box.appendChild(reopen);
+    return;
+  }
+  const title=el('input',{type:'text',value:d.name,maxlength:60});
+  const read=limitInputs(box,STATE.defaults);
+  const open=el('button',{class:'primary',text:'이 면을 연다'});
+  open.onclick=()=>{
+    const values=read();
+    if(!values || !confirm('"'+title.value+'" 면을 엽니다. 주소를 아는 누구나 위 동작을 부를 수 있습니다.')) return;
+    open.disabled=true;
+    api('/pub/admin/open',{app:d.app,modes:d.modes,title:title.value,digest:d.digest,images:d.images,...values})
+      .then(refresh).catch(e=>{open.disabled=false;showError(e);});
+  };
+  box.appendChild(el('div',{class:'row'},[el('label',{},['제목 ',title]),open]));
+}
+
+function refresh(){
+  return api('/pub/admin/state').then(function(d){
+    STATE = d; drawPages();
+    var sel = $('app'), keep = sel.value; sel.textContent = '';
+    d.candidates.forEach(function(c){ sel.appendChild(el('option', {value: c.app, text: (c.icon ? c.icon + ' ' : '') + c.name})); });
+    if (keep) sel.value = keep;
+    $('images').checked=false; drawModes();
+  });
+}
+$('app').onchange = drawModes;
+$('images').onchange = ()=>{ $('preview').textContent=''; SEEN=null; };
+$('btnPreview').onclick = function(){
+  var modes = pickedModes();
+  if (!modes.length) { $('msg').textContent = '모드를 하나 이상 고르세요.'; return; }
+  $('msg').textContent = '확인하는 중…';
+  const choice={app:$('app').value,modes,images:$('images').checked};
+  SEEN=choice;
+  api('/pub/admin/preview', choice)
+    .then(function(d){ $('msg').textContent = ''; if(SEEN!==choice)return; drawPreview(d); })
+    .catch(function(e){ $('msg').textContent = e.message; });
+};
+refresh().catch(function(e){ $('pages').textContent = e.message; });
+</script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+[
+  {
+    "alias": "원장행더하기",
+    "intent": "JSON 원장의 배열에 새 행 하나를 더할 때. max_items를 주면 최근 그 수만큼만 남긴다. 키 칸에 지금 가장 큰 번호 다음 번호를 매기고 revision 1과 created_at을 붙인다. 행에 적어 준 키 값은 쓰지 않는다. 원장 파일이 없으면 만든다. 키는 숫자여야 하며 읽기와 쓰기 사이는 잠기지 않는다.",
+    "source_file": "ledger_row_add.ibl",
+    "nodes": "self,table",
+    "category": "phrase",
+    "source": "manual_seed",
+    "difficulty": 2,
+    "returns": "Record",
+    "topic": "원장",
+    "tags": "manual,ledger,app"
+  },
+  {
+    "alias": "원장행지우기",
+    "intent": "JSON 원장의 배열에서 키 값이 같은 행 하나를 지울 때. 판을 주면 그 행의 revision과 같을 때만 지우고, null이면 대조하지 않는다. 행을 하나로 찾지 못하거나 판이 다르면 원장을 그대로 두고 실패한다. 읽기와 쓰기 사이는 잠기지 않는다.",
+    "source_file": "ledger_row_delete.ibl",
+    "nodes": "self,table",
+    "category": "phrase",
+    "source": "manual_seed",
+    "difficulty": 2,
+    "returns": "Record",
+    "topic": "원장",
+    "tags": "manual,ledger,app"
+  },
+  {
+    "alias": "원장행고치기",
+    "intent": "JSON 원장의 배열에서 키 값이 같은 행 하나의 칸을 고칠 때. 바꿈에 적은 칸만 덮고 키 칸은 바뀌지 않는다. 판을 주면 그 행의 revision과 같을 때만 고치고 revision을 1 올리며, null이면 대조하지 않는다. 고친 행은 배열 끝으로 간다. 읽기와 쓰기 사이는 잠기지 않는다.",
+    "source_file": "ledger_row_edit.ibl",
+    "nodes": "self,table",
+    "category": "phrase",
+    "source": "manual_seed",
+    "difficulty": 2,
+    "returns": "Record",
+    "topic": "원장",
+    "tags": "manual,ledger,app"
+  }
+]

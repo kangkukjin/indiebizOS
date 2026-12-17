@@ -34,7 +34,11 @@ def render_all():
     from launcher_lite import lite_html, lite_display
     from launcher_surface_remote import remote_display
     from surface_display import launcher_display
+    from surface_app_shell import build_shell
     pages = dict(remote=launcher_html(), phone=phone_html(), lite=lite_html())
+    pages['app-shell.js'] = subprocess.check_output(
+        ['node', str(ROOT / 'frontend/scripts/ui-catalog.mjs'), '--app-shell'],
+        input=build_shell(), cwd=ROOT, text=True)
     displays = {
         'lite': lite_display(),
         'remote': remote_display(),
@@ -48,7 +52,7 @@ def render_all():
 
 
 def artifact_name(name):
-    return name if name.endswith('.json') else name + '.html'
+    return name if name.endswith(('.json', '.js')) else name + '.html'
 
 
 def build(store, activate=False, check=False, expected=None):

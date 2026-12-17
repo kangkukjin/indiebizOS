@@ -12,11 +12,11 @@
 """
 
 from runtime_utils import get_installed_packages_root
-import os
 import sys
 import importlib.util
 from pathlib import Path
 
+from face_gate import _check_secret
 from fastapi import APIRouter, HTTPException, Header, Request, Form, File, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 
@@ -24,27 +24,6 @@ router = APIRouter(prefix="/bulletin", tags=["bulletin"])
 
 _ROOT = Path(__file__).resolve().parent.parent.parent
 _PKG = get_installed_packages_root() / "tools" / "bulletin"
-
-
-def _read_env(name: str) -> str:
-    v = os.environ.get(name, "")
-    if v:
-        return v
-    envp = _ROOT / ".env"
-    if envp.exists():
-        try:
-            for line in envp.read_text(encoding="utf-8").splitlines():
-                if line.strip().startswith(name + "="):
-                    return line.split("=", 1)[1].strip().strip('"').strip("'")
-        except Exception:
-            pass
-    return ""
-
-
-def _check_secret(secret_header: str) -> None:
-    secret = _read_env("SHOWCASE_ORIGIN_SECRET")
-    if not secret or secret_header != secret:
-        raise HTTPException(status_code=403, detail="forbidden")
 
 
 def _load(name: str, key: str):
@@ -132,7 +111,7 @@ async def post(slug: str, request: Request,
 
     image_bytes = None
     if image is not None and getattr(image, "filename", "") and b.get("allow_images", True):
-        image_bytes = await image.read()
+        image_bytes = await image.read(c.IMG_MAX_BYTES + 1)
         if image_bytes and len(image_bytes) > c.IMG_MAX_BYTES:
             raise HTTPException(status_code=413, detail="image too large")
         if not image_bytes:

@@ -18,6 +18,7 @@ nodes:
           required: []
           result: Text
           effects: [read_external]
+          read_resources: {clock: []}   # 시계 — 읽기만 있는 영역이라 어느 것과도 겹치지 않는다
           nondeterministic: true
           per_run: true
           adapter:
@@ -1093,6 +1094,10 @@ nodes:
         returns: items
         columns_from: data   # 반환 열은 액션이 아니라 읽는 데이터(파일·원장·시트)가 정한다 — 정적 검사기는 fixture 열을 이 액션의 열로 쓰지 않는다(2026-09-05)
         side_effect: true     # append/upsert/set 이 원장을 쓴다 — 통화(returns)와 안전은 다른 축
+        # 원장 파일 하나가 자원이다. 상대 path 를 저장소 루트에서 푼다(ledger_ops._target_path) — base: root 로 정체도 같은 기준.
+        # items_file(append/upsert 의 입력 파일)도 같은 기준으로 읽는다 — 주지 않은 호출은 그 파일을 건드리지 않는다.
+        read_resources: {file: [{param: path, base: root}, {param: items_file, base: root, optional: true}]}
+        write_resources: {file: {param: path, base: root}}
         fixture: '[self:ledger]{op: "select", path: "data/guide_db.json", target: "guides", fields: ["id"], limit: 3}'
         description: JSON 원장 원자 갱신·조회 (op 분기) — 반복 작업의 상태(커버리지·순회 큐·판정)를 스키마 관문과 함께 지키는 {items} 통화의 저장 반쪽. 등록 스크립트에서 승격(2026-09-04 언어 개정).
         group: system

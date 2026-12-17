@@ -710,6 +710,16 @@ def is_public_remote_path(method: str, path: str) -> bool:
     # 정기보고 발행 면(/report/page)도 자체 X-Showcase-Secret 게이트 보유(읽기 전용).
     if method == "GET" and path.startswith("/report/page/"):
         return True
+    # 공개 면(/pub/page·run)도 자체 X-Showcase-Secret 게이트 보유 — 면은 등록부의 한 줄이라 여기에 면마다 줄이
+    # 늘지 않는다. 주인 화면(/pub/admin*)은 의도적으로 미등록(원격에서는 런처 세션 뒤).
+    if method == "GET" and (path.startswith("/pub/page/") or
+                            re.fullmatch(r"/pub/shell/[a-f0-9]{64}\.js", path) or
+                            re.fullmatch(r"/pub/blob/[a-z0-9]{6}/[a-f0-9]{32}", path)):
+        return True
+    if method == "POST" and re.fullmatch(r"/pub/blob/[a-z0-9]{6}", path):
+        return True
+    if method == "POST" and path.startswith("/pub/run/"):
+        return True
     return False
 
 # === API 엔드포인트 ===

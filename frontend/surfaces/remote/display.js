@@ -98,7 +98,8 @@ function renderPrim(p,vi,data){
         if(href) body+='<a href="'+href+'" target="_blank" style="font-size:12px" onclick="event.stopPropagation();return openWebOverlay(this.href)">'+esc(c.link.label||'상세 →')+'</a>';
       }
       if(c.image){
-        const img=tpl(c.image,it);
+        const src=tpl(c.image,it);
+        const img=src.startsWith('blob/') && !/^blob\/[0-9a-f]{32}$/.test(src) ? '' : src.replace(/"/g,'&quot;');
         // wide: 16:9 가로 썸네일을 위에 크게(유튜브 모바일 홈 카드) — 데스크탑 파리티
         if(c.wide) return '<div class="card" style="margin:0"'+click+'>'+(img?'<img src="'+img+'" loading="lazy" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;background:var(--bg3)">':'<div style="width:100%;aspect-ratio:16/9;border-radius:10px;background:var(--bg3)"></div>')+'<div style="margin-top:8px">'+body+'</div></div>';
         return '<div class="card bookcard"'+click+'>'+(img?'<img src="'+img+'" loading="lazy">':'<img>')+'<div>'+body+'</div></div>';

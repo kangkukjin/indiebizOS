@@ -84,6 +84,7 @@ export interface IblHealthStatusItem {
 }
 
 export interface DashboardStatus {
+  public_pages?: number;
   ibl_health: {
     checked_at: string | null;
     healthy: boolean | null;   // null = 미점검

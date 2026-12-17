@@ -4,14 +4,11 @@ api_portal.py 1903줄 분할(2026-08-05 감사 부채 ⑨)에서 갈라져 나�
 **모든 포털 라우트가 공유하는 것**뿐이다: Worker 시크릿 검증, portal_core/portal_html
 지연 로더, 뷰어(쿠키→회원) 해소, 로그인 쿠키 굽기.
 
-★`_check_secret` 이 여기 사는 것이 이 분할의 핵심 불변식이다 — 공개 라우트가 세션 없이
-통과하는 근거가 이 함수 하나이고, scripts/check_public_routes.py 가 라우트마다 이 이름의
-호출을 찾는다(이름으로 인정하므로 import 해서 직접 부르면 된다. 헬퍼로 한 겹 더 감싸면
-그 가드가 못 따라갈 수 있다).
+★시크릿 검증(`_check_secret`)과 방문자 IP(`_client_ip`)의 주인은 face_gate 다(2026-12-17 수렴 —
+공개 서빙 다섯 모듈의 복붙을 한 벌로). 포털 라우트는 face_gate 에서 직접 가져다 부른다.
 """
 
 from runtime_utils import get_installed_packages_root
-import os
 from pathlib import Path
 
 from fastapi import HTTPException, Request
@@ -20,27 +17,6 @@ _ROOT = Path(__file__).resolve().parent.parent.parent
 _PKG = get_installed_packages_root() / "tools" / "community-portal"
 
 _COOKIE_MAX_AGE = 365 * 24 * 3600
-
-
-def _read_env(name: str) -> str:
-    v = os.environ.get(name, "")
-    if v:
-        return v
-    envp = _ROOT / ".env"
-    if envp.exists():
-        try:
-            for line in envp.read_text(encoding="utf-8").splitlines():
-                if line.strip().startswith(name + "="):
-                    return line.split("=", 1)[1].strip().strip('"').strip("'")
-        except Exception:
-            pass
-    return ""
-
-
-def _check_secret(secret_header: str) -> None:
-    secret = _read_env("SHOWCASE_ORIGIN_SECRET")
-    if not secret or secret_header != secret:
-        raise HTTPException(status_code=403, detail="forbidden")
 
 
 def _core():
@@ -82,10 +58,6 @@ def _portal_or_404(core, state: dict, slug: str) -> dict:
 def _viewer(core, portal: dict, request: Request, slug: str):
     key = request.cookies.get(f"pk_{slug}", "")
     return core.find_member(portal, key=key) if key else None
-
-
-def _client_ip(request: Request, x_client_ip: str) -> str:
-    return x_client_ip or (request.client.host if request.client else "")
 
 
 def _set_session(resp, slug: str, key: str, persistent: bool = True):

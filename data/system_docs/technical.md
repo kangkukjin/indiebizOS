@@ -198,7 +198,8 @@ Tool Use 기반 단일 AI 호출로 판단/검색/발송 통합
 
 ### 공개 표면 서빙 (브라우저 → Cloudflare Worker → 터널 → 허브)
 공유 `X-Showcase-Secret` + `is_public_remote_path` 화이트리스트.
-- `/h/<slug>/` 개인 포털(api_portal) · `/s/<slug>/` 공개 파일(api_showcase — 동영상 스트리밍 트랜스코드·`/sub` 자막) · `/n/<slug>/` 가족신문(api_family_news) · `/b/<slug>/` 게시판(api_bulletin) · `/r/<slug>/` 정기보고(api_report, 볼 때 렌더)
+- `/h/<slug>/` 개인 포털(api_portal) · `/s/<slug>/` 공개 파일(api_showcase — 동영상 스트리밍 트랜스코드·`/sub` 자막) · `/n/<slug>/` 가족신문(api_family_news) · `/b/<slug>/` 게시판(api_bulletin) · `/r/<slug>/` 정기보고(api_report, 볼 때 렌더) · `/p/<slug>/` 공개 면(api_public_page — 선언형 앱의 모드를 익명 방문자에게 연 것. 면 = 등록부 `data/public_pages.json` 의 한 줄, 관문 = `public_pages.authorize`, 주인 화면 `/pub/admin`). 시크릿 검증은 `face_gate._check_secret` 한 벌
+- 공개 면·포털 계기는 `scripts/build_surfaces.py`로 묶은 공용 앱 셸 `/p/_shell/<sha256>.js`를 쓴다. 화면은 no-store, 셸은 immutable이다. 공개 사진은 `/p/<slug>/blob`에 올리고 `blob/<id>`에서 본다. `face_media`가 사진의 메타데이터를 제거한다. 사진은 `data/public_pages_blobs/<slug>/`에 보관하며 다음 업로드 때 24시간이 지난 미참조 파일을 정리한다. 캐시에 최대 하루 더 남을 수 있다. `data/public_pages_usage.json`은 오늘의 표식별 한도와 14일 합계를 기록한다.
 - 창고(노드 맨 주소): `GET /` 사람 페이지 · `GET /manifest` 기계 얼굴(JSON) · `GET /f?path=` 파일 · 쿠키 로그인. **이게 계약의 전부.**
 - 몸의 주소는 `origin_host()`가 실제 서빙 얼굴에서 파생(권위=`public_face.provider`), 발급은 `cdn_provision.provision_cdn`(터널+Worker+R2 캐시).
 
@@ -452,7 +453,7 @@ PYTHONPATH=backend .venv/bin/python3 scripts/migrate_forage_evidence.py --backup
 
 <!-- IBL_STATS:START -->
 - `backend/`: 서버 소스 코드 — **층=디렉토리**(2026-08-05 물리 이동). 의존은 아래→위 한 방향:
-  `base`(120) → `datastore`(98) → `ibl`(112) → `cognition`(97) → `services`(118) → `surface`(101). `.py` 총 713개(test 제외).
+  `base`(120) → `datastore`(98) → `ibl`(113) → `cognition`(97) → `services`(118) → `surface`(106). `.py` 총 719개(test 제외).
   - ★**모듈 이름은 평면**(`import ibl_engine`) — `backend/boot_paths.py` 가 층 경로를 `sys.path` 에 얹는다.
   - 새 backend 모듈 = 층 폴더 바로 아래에 둔다. `scripts/check_backend_layers.py`가 실제 경로에서 소속을 파생하며 동명·중첩·잘못된 위치를 거절한다. 독립 스크립트는 맨 위에 `import boot_paths`.
   - 층 밖 공용: `backend/common/`(33) · `backend/providers/`(16, AI 프로바이더 스트리밍) · `backend/channels/`(4) · `backend/drivers/`(3)

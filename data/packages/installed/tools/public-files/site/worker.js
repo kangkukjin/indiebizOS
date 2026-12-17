@@ -86,6 +86,66 @@ function macReportUrl(env, sub) {
   return `${env.ORIGIN_BASE.replace(/\/$/, "")}/report/${sub}`;
 }
 
+// 공개 면(/p/) 프록시 — 면은 맥의 등록부 한 줄이다(면이 늘어도 이 Worker 는 그대로). 화면은 등록부·앱 선언을
+// 따라 바뀌고 실행 결과는 요청마다 다르므로 no-store. 클라이언트 IP(한도 회계)와 JSON 본문 통과.
+async function proxyPub(env, request, sub) {
+  if (!env.ORIGIN_BASE || !env.SHOWCASE_SECRET) return new Response("origin 미설정", { status: 500 });
+  const headers = { "X-Showcase-Secret": env.SHOWCASE_SECRET };
+  const ct = request.headers.get("content-type");
+  if (ct) headers["Content-Type"] = ct;
+  const ip = request.headers.get("cf-connecting-ip");
+  if (ip) headers["X-Client-Ip"] = ip;
+  const init = { method: request.method, headers };
+  if (request.method === "POST") {
+    const max = sub.startsWith("blob/") ? 20 * 1024 * 1024 : 65536;
+    if (Number(request.headers.get("content-length")) > max) return new Response("too large", {status:413});
+    if (request.body) {
+      const chunks = [], reader = request.body.getReader();
+      let size = 0;
+      for (;;) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > max) { await reader.cancel(); return new Response("too large", {status:413}); }
+        chunks.push(value);
+      }
+      init.body = new Blob(chunks);
+    }
+  }
+  let r;
+  try {
+    r = await fetch(`${env.ORIGIN_BASE.replace(/\/$/, "")}/pub/${sub}`, init);
+  } catch (e) {
+    return new Response("맥 접근 불가", { status: 503 });
+  }
+  const rct = r.headers.get("content-type") || "text/plain; charset=utf-8";
+  return new Response(r.body, {
+    status: r.status,
+    headers: { "content-type": rct, "cache-control": "no-store" },
+  });
+}
+
+// 성공한 불변 자산만 R2에 보관한다. 사진은 최초 적재 시각부터 최대 하루다.
+async function publicAsset(env, ctx, request, sub, shell) {
+  const key = "cache/pub/" + sub;
+  const cached = await env.BUCKET.get(key);
+  const age = cached ? Math.max(0, Math.ceil((Date.now() - cached.uploaded.getTime()) / 1000)) : 0;
+  const headers = {
+    "content-type": shell ? "application/javascript; charset=utf-8" : "image/jpeg",
+    "cache-control": shell ? "public, max-age=31536000, immutable" : "public, max-age=" + Math.max(0, 86400-age),
+    "x-content-type-options": "nosniff",
+  };
+  if (cached && (shell || age < 86400)) return new Response(cached.body, {headers});
+  const r = await proxyPub(env, request, sub);
+  if (r.status !== 200) return r;
+  if (!r.headers.get("content-type")?.startsWith(shell ? "application/javascript" : "image/jpeg"))
+    return new Response("unexpected content", {status:502});
+  const bytes = await r.arrayBuffer();
+  ctx.waitUntil(env.BUCKET.put(key, bytes, {httpMetadata:{contentType:headers["content-type"]}}).catch(()=>{}));
+  if (!shell) headers["cache-control"] = "public, max-age=86400";
+  return new Response(bytes, {headers});
+}
+
 // 정기보고 발행 면 프록시 — 요청 시 최신 보고서를 렌더하므로 no-store(엣지 stale 금지). 읽기 전용.
 async function proxyReport(env, request, sub) {
   if (!env.ORIGIN_BASE || !env.SHOWCASE_SECRET) return new Response("origin 미설정", { status: 500 });
@@ -434,6 +494,32 @@ export default {
         const key = `cache/bulletin/${encodeURIComponent(pid)}`;
         const macAbs = macBulletinUrl(env, `media/${encodeURIComponent(bslug)}/${encodeURIComponent(pid)}`);
         return serveCached(env, ctx, key, "image/jpeg", request, macAbs, true);
+      }
+      return new Response("not found", { status: 404 });
+    }
+
+    // 공개 면 — p/<slug>/ (화면) · p/<slug>/run (방문자 실행 관문, POST). 선언형 앱 하나를 방문자에게 연 것.
+    if (path.startsWith("p/")) {
+      const pp = path.split("/");             // ["p", slug, ...rest]
+      const pslug = pp[1] || "";
+      const prest = pp.slice(2);
+      if (!pslug) return serveIndex(env);
+      if (pslug === "_shell" && request.method === "GET" && prest.length === 1 && /^[a-f0-9]{64}\.js$/.test(prest[0]))
+        return publicAsset(env, ctx, request, "shell/" + prest[0], true);
+      if (prest[0] === "blob" && /^[a-z0-9]{6}$/.test(pslug)) {
+        if (request.method === "POST" && prest.length === 1)
+          return proxyPub(env, request, "blob/" + pslug);
+        if (request.method === "GET" && prest.length === 2 && /^[a-f0-9]{32}$/.test(prest[1]))
+          return publicAsset(env, ctx, request, "blob/" + pslug + "/" + prest[1], false);
+      }
+      if (prest.length === 0 && !url.pathname.endsWith("/")) {
+        return Response.redirect(`${url.origin}/p/${pslug}/`, 301);
+      }
+      if (request.method === "GET" && (prest.length === 0 || (prest.length === 1 && prest[0] === ""))) {
+        return proxyPub(env, request, `page/${encodeURIComponent(pslug)}`);
+      }
+      if (prest[0] === "run" && prest.length === 1 && request.method === "POST") {
+        return proxyPub(env, request, `run/${encodeURIComponent(pslug)}`);
       }
       return new Response("not found", { status: 404 });
     }

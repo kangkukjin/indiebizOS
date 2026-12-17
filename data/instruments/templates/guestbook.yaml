@@ -1,0 +1,47 @@
+# 방명록형 공개 앱. __APP_ID__ · __APP_NAME__ · __LEDGER_PATH__ 를 바꿔 복사한다.
+# 관리용 짝은 같은 원장의 ledger.yaml 사본이다. 그 앱의 목록에는 '{_by}'를 표시하되
+# 관리 모드는 공개하지 않는다. 차단할 때 이 표식을 공개 면 카드에 붙인다.
+# 사진은 공개 면에서 켜야 보이는 선택 입력이다. 행에는 id만, 방문자 카드는 blob/<id>,
+# 관리 앱의 card.image 는 '/pub/admin/blob/<슬러그>/{photo}'를 쓴다.
+# 사진 올리기도 쓰기 한 번이다. 기본 간격 8초 뒤 글을 등록할 수 있다.
+instrument: __APP_ID__
+edition: 2
+icon: 📖
+name: __APP_NAME__
+modes:
+  - name: 글 목록
+    auto_run: true
+    run_label: 새로고침
+    action: |
+      #!ibl edition=2
+      $전 = [self:ledger]{op:"select", path:"__LEDGER_PATH__", target:"rows", fields:["name","notes","created_at","photo"]} ?? {items:[]}
+      $목록 = $전.items >> [table:sort]{by:"created_at", descending:true}
+      return {items:$목록}
+    view:
+      - type: card_list
+        from: items
+        empty: 아직 글이 없습니다. 첫 글을 남겨 주세요.
+        card:
+          title: '{name}'
+          image: 'blob/{photo}'
+          lines: ['{notes}', '{created_at}']
+  - name: 글쓰기
+    auto_run: true
+    inputs:
+      - {key: photo, type: file, label: 사진, accept: 'image/jpeg,image/png,image/gif,image/webp'}
+    run_label: 양식 초기화
+    action: |
+      #!ibl edition=2
+      return {name:"", notes:""}
+    view:
+      - type: form
+        title: 방명록에 글 남기기
+        fields:
+          - {key: name, label: 이름, type: text}
+          - {key: notes, label: 본문, type: textarea}
+        button: 글 등록
+        action: |
+          #!ibl edition=2
+          assert f"${name}" != "" and f"${notes}" != "", "이름과 본문을 적으세요."
+          $저장 = [fn:원장행더하기]{원장:"__LEDGER_PATH__", 자리:"rows", 키:"id", max_items:5000, 행:{name:$name, notes:$notes, photo:f"${photo}", _by:$principal.mark}}
+          return {count:$저장.count}

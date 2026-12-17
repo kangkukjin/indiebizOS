@@ -179,6 +179,22 @@ export function registerBoundaryMessages(catalog, memory, native, system) {
     memory.en[id] ||= { source: entry.source, text: entry.en, forms: entry.plurals?.en };
   }
 }
+function remoteBootstrap(remoteBundle) {
+  const encoded = JSON.stringify(remoteBundle).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  return `window.__ui=(${createUI.toString()})(${encoded},window);\nwindow.__uiContent=function(value){if(value&&typeof value==='object'&&value.ui){const span=document.createElement('span');span.dataset.uiText=value.ui;span.textContent=window.__ui.text(value.ui);return span.outerHTML;}const span=document.createElement('span');span.textContent=String(value==null?'':value);return span.innerHTML;};window.__uiSetText=function(el,id){const span=document.createElement('span');span.setAttribute('data-ui-text',id);span.textContent=window.__ui.text(id);el.replaceChildren(span);};\ndocument.addEventListener('DOMContentLoaded',function(){(${mountRemote.toString()})(window.__ui,document);});`;
+}
+
+// 앱 전용 정적 문구만 담는다. 계기 목록이나 다른 앱의 이름·선언은 공유 자산으로 나가지 않는다.
+export function compileAppShell(raw) {
+  const catalog = collector();
+  const js = compileRemoteJS(sourceText(raw), catalog);
+  const {languages, messages} = readJSON(path.join(i18n, 'catalog.json'));
+  for (const id of Object.keys(catalog.messages)) {
+    if (messages[id]) catalog.messages[id] = messages[id];
+  }
+  return remoteBootstrap({languages, messages: catalog.messages}) + '\n' + js;
+}
+
 export async function buildCatalog({ translate = translateBatch } = {}) {
   const catalog = collector();
   for (const file of files(path.join(root, 'frontend/src'))) {
@@ -238,8 +254,7 @@ export async function buildCatalog({ translate = translateBatch } = {}) {
   writeJSON(path.join(i18n, 'catalog.json'), bundle);
   // Only remote messages are embedded in the remote shell. Escape the script boundary independently of HTML.
   const remoteBundle = { languages, instruments: bundle.instruments, messages: Object.fromEntries(Object.entries(bundle.messages).filter(([, m]) => m.context.startsWith('remote:') || m.context === 'system:metadata' || m.context === 'system:message' || m.context === 'conversation')) };
-  const encoded = JSON.stringify(remoteBundle).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
-  const bootstrap = `<script>window.__ui=(${createUI.toString()})(${encoded},window);\nwindow.__uiContent=function(value){if(value&&typeof value==='object'&&value.ui){const span=document.createElement('span');span.dataset.uiText=value.ui;span.textContent=window.__ui.text(value.ui);return span.outerHTML;}const span=document.createElement('span');span.textContent=String(value==null?'':value);return span.innerHTML;};window.__uiSetText=function(el,id){const span=document.createElement('span');span.setAttribute('data-ui-text',id);span.textContent=window.__ui.text(id);el.replaceChildren(span);};\ndocument.addEventListener('DOMContentLoaded',function(){(${mountRemote.toString()})(window.__ui,document);});</script>`;
+  const bootstrap = '<script>' + remoteBootstrap(remoteBundle) + '</script>';
   const html = remote.replace('</head>', () => bootstrap + '</head>');
   writeJSON(path.join(i18n, 'remote.json'), { source_hash: createHash('sha256').update(raw).digest('hex'), html, display_code: displayCode, display_messages: remoteBundle.messages });
   const xrayBundle = { languages, messages: Object.fromEntries(Object.entries(bundle.messages).filter(([, m]) => m.context.startsWith('xray:') || m.context.startsWith('system:'))) };
@@ -306,6 +321,9 @@ export function requireCompleteTranslations(stats, { bundled = false } = {}) {
   throw error;
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try { await buildCatalog(); }
+  try {
+    if (process.argv.includes('--app-shell')) process.stdout.write(compileAppShell(fs.readFileSync(0, 'utf8')));
+    else await buildCatalog();
+  }
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }

@@ -158,6 +158,13 @@ def check_view_renderers(root: Path) -> list[str]:
 
     desktop_types = _extract(dtext)
     remote_types = _extract(rtext)
+    if (root / "backend/surface/surface_app_shell.py").is_file():
+        from surface_assets import source_build
+        from surface_app_shell import build_shell
+        with source_build():
+            bundled = _extract(build_shell())
+        for missing in sorted(APP_VIEW_TYPES - bundled):
+            issues.append(f"공개 면·포털 셸에 뷰 {missing!r} 렌더러 누락")
     thresh = max(1, int(len(APP_VIEW_TYPES) * 0.7))
     if (len(desktop_types & APP_VIEW_TYPES) < thresh
             or len(remote_types & APP_VIEW_TYPES) < thresh):
@@ -628,7 +635,7 @@ def _validate_app_block(blabel: str, blk: dict, qualified_set: set, inherited: d
                 issues.append(f"{blabel}: app.inputs[{j}] select 는 정적 options 또는 options_action 필수")
     if edition == 2:
         input_keys.add("item")  # 행·드릴 컨텍스트 레코드 — 렌더러가 inputs.item 으로 싣는다
-        input_keys.add("principal")  # 보고 있는 주체 {kind, level, id}(읽기 전용 표시·분기용, ② 권한 연결) — 판정은 서버 문맥의 principal
+        input_keys.add("principal")  # 보고 있는 주체 {kind, level, id, mark(공개 면)}(읽기 전용 표시·분기용, ② 권한 연결) — 판정은 서버 문맥의 principal
     for t in _app_action_templates(blk):
         # 값 뒤에 붙은 대괄호는 조각내기($t[0:10]·$r.name[a:b])이지 액션 호출이 아니다 — 노드는 글자로 시작하고 값에 붙지 않는다.
         for ref_node, ref_action in re.findall(r"(?<![\w\]\)])\[([^\W\d]\w*):(\w+)\]", t):
@@ -1040,7 +1047,9 @@ def check_app_templates_edition2(data: dict, root: Path) -> tuple[list[str], lis
                         if re.search(r"\$\{?item\b", t):
                             types["item"] = Type("Record", (), open=True)
                         if re.search(r"\$\{?principal\b", t):
-                            types["principal"] = Type("Record", (("kind", Type("Text")), ("level", UNKNOWN), ("id", Type("Text"))), open=False)
+                            types["principal"] = Type("Record", (
+                                ("kind", Type("Text")), ("level", UNKNOWN), ("id", Type("Text")),
+                                ("mark", Type("Text"))), open=False)
                         checked[t] = compile_program(t, registry, {}, defs, input_types=types).issues
                 except Exception as exc:  # noqa: BLE001 — 파서 Fault 포함
                     issues.append(f"{label}: 판본 2 파싱/컴파일 실패 — {type(exc).__name__}: {str(exc)[:160]} ({t!r})")

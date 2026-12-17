@@ -6214,6 +6214,8 @@ nodes:
           result: Text
           effects:
           - read_external
+          read_resources:
+            clock: []
           nondeterministic: true
           per_run: true
           adapter:
@@ -7456,6 +7458,17 @@ nodes:
         returns: items
         columns_from: data
         side_effect: true
+        read_resources:
+          file:
+          - param: path
+            base: root
+          - param: items_file
+            base: root
+            optional: true
+        write_resources:
+          file:
+            param: path
+            base: root
         fixture: '[self:ledger]{op: "select", path: "data/guide_db.json", target: "guides", fields: ["id"], limit: 3}'
         description: JSON 원장 원자 갱신·조회 (op 분기) — 반복 작업의 상태(커버리지·순회 큐·판정)를 스키마 관문과 함께 지키는 {items} 통화의 저장 반쪽. 등록 스크립트에서 승격(2026-09-04 언어 개정).
         group: system

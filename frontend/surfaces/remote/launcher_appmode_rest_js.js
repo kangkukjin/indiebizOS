@@ -71,7 +71,8 @@ function setMode(i,presentationOnly=false){
   CUR.filterVal=(mode.filter&&mode.filter.items)?((mode.filter.items.find(x=>x.default)||mode.filter.items[0]||{}).value):null;
   let h='';
   if(mode.note) h+='<div class="note">'+esc(mode.note)+'</div>';
-  const inputs=(mode.inputs||[]).filter(inp=>inp.scope!=='instrument');
+  const inputs=(mode.inputs||[]).filter(inp=>inp.scope!=='instrument' &&
+    (inp.type!=='file'||!window.__PORTAL||window.__PORTAL.upload));
   if(inputs.length || mode.action){
     h+='<div class="row" style="flex-wrap:wrap">'+inputs.map(inp=>{
       if(inp.type==='select')
@@ -153,20 +154,33 @@ function selChanged(key){
 function chipRun(key,val){ const el=document.getElementById('in_'+key); if(el) el.value=val; runMode(); }
 /* file 프리미티브 업로드 — 성공 시 hidden in_KEY 에 서버 절대경로(핸들러가 그대로 연다) */
 async function _upFileObj(key,f,el){
-  if(!f) return;
+  if(!f || (window.__PORTAL && !window.__PORTAL.upload)) return;
   const btn=document.getElementById('infb_'+key), lab=document.getElementById('infl_'+key), hid=document.getElementById('in_'+key);
   if(btn){ btn.disabled=true; btn.textContent='올리는 중…'; }
+  if(hid) hid.dataset.busy='1';
   try{
-    const r=await fetch('/launcher/upload?name='+encodeURIComponent(f.name),{method:'POST',body:f});
+    const r=await fetch(window.__PORTAL ? window.__PORTAL.upload : '/launcher/upload?name='+encodeURIComponent(f.name),{method:'POST',body:f});
     const d=await r.json();
-    if(d&&d.success&&d.path){ if(hid) hid.value=d.path; if(lab) lab.textContent=f.name; }
+    if(d&&d.success&&d.path){ if(hid) hid.value=d.path; if(lab) lab.textContent=f.name;
+      if(window.__PORTAL && hid){
+        const ready=Date.now()+1000*Number(window.__PORTAL.interval||0);
+        hid.dataset.ready=String(ready);
+        const show=()=>{
+          if(!lab || !lab.isConnected || hid.dataset.ready!==String(ready)) return;
+          const seconds=Math.ceil((ready-Date.now())/1000);
+          lab.textContent=seconds>0 ? seconds+'초 후 등록 가능' : f.name;
+          if(seconds>0) setTimeout(show,500);
+        };
+        show();
+      } }
     else{ if(hid) hid.value=''; if(lab) lab.textContent=''; if(el) el.value=''; alert((d&&d.error)||'업로드 실패'); }
   }catch(e){ if(hid) hid.value=''; if(lab) lab.textContent=''; if(el) el.value=''; alert('업로드 실패 (네트워크)'); }
+  if(hid) delete hid.dataset.busy;
   if(btn){ btn.disabled=false; btn.textContent=btn.getAttribute('data-label')||'파일'; }
 }
 function upFile(key,el){ _upFileObj(key, el.files&&el.files[0], el); }
 /* 드래그&드롭 — 현재 모드에 file 입력이 있으면 화면 어디에나 끌어다 놓으면 그 입력으로 업로드 */
-function _dropFileKey(){ const m=(typeof CUR!=='undefined')&&CUR&&CUR.mode; if(!m) return null; const inp=(m.inputs||[]).find(i=>i.type==='file'); return inp?inp.key:null; }
+function _dropFileKey(){ if(window.__PORTAL&&!window.__PORTAL.upload) return null; const m=(typeof CUR!=='undefined')&&CUR&&CUR.mode; if(!m) return null; const inp=(m.inputs||[]).find(i=>i.type==='file'); return inp?inp.key:null; }
 let _dragDepth=0;
 function _dropOverlay(show){
   let o=document.getElementById('dropOverlay');

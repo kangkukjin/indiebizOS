@@ -1,0 +1,23 @@
+# 공개 면 — 앱의 화면 하나를 로그인 없이 누구나 볼 수 있는 주소로 여는 주인 화면.
+# 어휘 없음: 여는 것·닫는 것은 사람이 이 화면에서 한다(공개는 밖을 향한 행위 — 에이전트 턴이 낱말로 열지 않는다).
+# 화면 = backend/static/public_pages_admin.html, 통로 = backend/surface/api_public_page.py 의 /pub/admin*.
+# 설계: docs/PUBLIC_PAGE_GENERAL_PATH_DESIGN_2026_12_17.md
+instrument: public_pages
+icon: 🌐
+name: 공개 면
+order: 32
+phone_render: false
+web_app: /pub/admin
+edition: 2
+modes:
+  # 웹 화면을 띄우지 못하는 표면이 대신 보이는 한 줄(낱말 없음). 화면 자체는 web_app 이다.
+  - name: 공개 면
+    auto_run: true
+    action: |
+      #!ibl edition=2
+      return {items: [{title: "공개 면은 웹 화면에서 열고 닫습니다"}]}
+    view:
+      - type: card_list
+        from: items
+        card:
+          title: '{title}'

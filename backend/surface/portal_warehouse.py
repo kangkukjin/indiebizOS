@@ -22,7 +22,8 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Header, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response, FileResponse
 
-from portal_base import _ROOT, _check_secret, _core
+from face_gate import _check_secret
+from portal_base import _ROOT, _core
 from runtime_utils import WAREHOUSE_DIRNAME
 from warehouse_paths import public_file, safe_rel
 

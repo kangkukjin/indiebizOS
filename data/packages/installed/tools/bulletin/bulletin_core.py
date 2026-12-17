@@ -16,7 +16,6 @@ portal_core 선례).
 건드리지 않게 — 경합 최소화).
 """
 
-import io
 import os
 import re
 import sys
@@ -67,12 +66,8 @@ BODY_MAX = 4000
 _TITLE_MAX = 60
 POST_MIN_INTERVAL_S = 8            # 같은 IP 연속 글쓰기 간격
 POSTS_CAP = 5000                   # 게시판당 보관 글 수(최신 유지)
-IMG_MAX_BYTES = 20 * 1024 * 1024
-IMG_MAX_DIM = 1600                 # 첨부 이미지 최대 변(px)
+from face_media import IMG_MAX_BYTES, jpeg
 _BOARD_CAP = 100
-
-# 이미지 매직바이트 (JPEG/PNG/GIF/WebP·RIFF/HEIC·HEIF ftyp)
-_IMG_MAGIC = [b"\xff\xd8\xff", b"\x89PNG", b"GIF8", b"RIFF"]
 
 _DEFAULT_SETTINGS = {
     "public_base": "",       # 공개 사이트 base URL (게시판 주소 조립용) — showcase 와 같은 Worker
@@ -258,37 +253,9 @@ def _save_posts(board_id: str, posts: list):
         pass
 
 
-def looks_image(head: bytes) -> bool:
-    if any(head.startswith(m) for m in _IMG_MAGIC):
-        return True
-    if len(head) > 12 and head[4:8] == b"ftyp":   # HEIC/HEIF/AVIF
-        return True
-    return False
-
-
-def _strip_and_downscale(data: bytes) -> bytes:
-    """PIL 재인코딩으로 EXIF(위치 포함) 전부 제거 + 최대 변 다운스케일 → JPEG.
-
-    처리 불가한 포맷은 예외를 올린다(호출측이 이미지 거부, 텍스트 글은 살림) —
-    공개 게시판이라 메타데이터 유출을 절대 남기지 않는다."""
-    from PIL import Image, ImageOps
-    im = Image.open(io.BytesIO(data))
-    im = ImageOps.exif_transpose(im)   # 회전 방향 반영 후 EXIF 폐기
-    if im.mode not in ("RGB", "L"):
-        im = im.convert("RGB")
-    im.thumbnail((IMG_MAX_DIM, IMG_MAX_DIM))
-    out = io.BytesIO()
-    im.save(out, "JPEG", quality=85)
-    return out.getvalue()
-
-
 def save_post_image(board_id: str, data: bytes) -> str:
     """이미지 바이트 → 게시판 img/ 에 EXIF 제거본 저장, 파일명 반환. 실패 시 예외."""
-    if len(data) < 100 or not looks_image(data[:16]):
-        raise ValueError("이미지가 아닙니다.")
-    if len(data) > IMG_MAX_BYTES:
-        raise ValueError("이미지가 너무 큽니다.")
-    clean = _strip_and_downscale(data)
+    clean = jpeg(data, allow_heif=True)
     img_dir = _board_dir(board_id) / "img"
     img_dir.mkdir(parents=True, exist_ok=True)
     fname = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{secrets.token_hex(3)}.jpg"

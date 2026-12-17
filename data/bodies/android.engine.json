@@ -412,6 +412,7 @@
     "ibl/reusable_search",
     "ibl/reusable_usage",
     "ibl/script_mutation",
+    "ibl/surface_reach",
     "ibl/tool_batch",
     "ibl/tool_context",
     "ibl/tool_loader",
@@ -579,6 +580,7 @@
     "surface/api_process_sessions",
     "surface/api_projects",
     "surface/api_prompt_composition",
+    "surface/api_public_page",
     "surface/api_remote_process",
     "surface/api_report",
     "surface/api_resident_pcs",
@@ -596,6 +598,8 @@
     "surface/api_websocket",
     "surface/api_xray",
     "surface/conversation_entry",
+    "surface/face_gate",
+    "surface/face_media",
     "surface/face_provision",
     "surface/launcher_app_appmode",
     "surface/launcher_app_autopilot",
@@ -622,8 +626,10 @@
     "surface/portal_gate",
     "surface/portal_warehouse",
     "surface/public_face",
+    "surface/public_pages",
     "surface/record_app_page",
     "surface/response_images",
+    "surface/surface_app_shell",
     "surface/surface_assets",
     "surface/surface_display",
     "surface/surface_pwa",
@@ -664,8 +670,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 653,
-    "engine": 627,
+    "total": 659,
+    "engine": 633,
     "blocklist": 26
   }
 }

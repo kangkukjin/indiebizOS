@@ -380,6 +380,8 @@ pylibs/
 data/bulletin/
 data/family_news/
 data/portal_audit.jsonl
+data/public_pages_audit.jsonl*
+data/public_pages_blobs/
 data/*.lock
 공유창고/
 data/warehouse.json
@@ -485,6 +487,7 @@ data/ibl_runs/
 !data/idioms/homepage_seeds.json
 !data/idioms/search_then_extract_seeds.json
 !data/idioms/capability_change_seeds.json
+!data/idioms/ledger_rows_seeds.json
 
 # Shared lease for managed Python installs and direct-library workers.
 data/runtime/python-environment.lock

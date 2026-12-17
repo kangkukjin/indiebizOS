@@ -310,7 +310,8 @@ async function cpLoad(kind,background=false){
     if(generation!==cpGenerations[kind]||!cpVisible()) return;
     box.innerHTML=cpRender(kind,data);
     if(kind==='members') cpMemberCount(data.requests.length);
-    if(kind==='status') document.getElementById('cpHealthSummary').textContent=cpHealthLabel(data.ibl_health||{});
+    if(kind==='status') document.getElementById('cpHealthSummary').textContent=cpHealthLabel(data.ibl_health||{})+
+      (data.public_pages==null?'':' · 열려 있는 공개 면 '+data.public_pages+'개');
   }catch(e){
     if(generation!==cpGenerations[kind]||!cpVisible()) return;
     box.innerHTML='<p role="alert" class="cp-error">불러오지 못했습니다 — '+esc(e.message)+'</p>'+

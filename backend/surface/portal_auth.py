@@ -15,8 +15,9 @@ import json
 from fastapi import APIRouter, HTTPException, Header, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
+from face_gate import _check_secret, _client_ip
 from portal_base import (
-    _COOKIE_MAX_AGE, _check_secret, _client_ip, _core, _portal_or_404,
+    _COOKIE_MAX_AGE, _core, _portal_or_404,
     _renderer, _set_session, _viewer,
 )
 

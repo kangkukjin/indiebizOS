@@ -14,7 +14,8 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Header, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response, FileResponse
 
-from portal_base import _ROOT, _check_secret, _core, _portal_or_404, _renderer, _viewer
+from face_gate import _check_secret
+from portal_base import _ROOT, _core, _portal_or_404, _renderer, _viewer
 
 router = APIRouter()
 

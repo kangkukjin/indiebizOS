@@ -11,11 +11,11 @@ outputs/ai_trend_reports/*.md 로 쌓은 마크다운을, 클릭하면 항상 �
 파일명이 ..._YYYY-MM-DD.md 라 사전순 정렬 = 시간순 → 맨 뒤가 최신.
 """
 
-import os
 import re
 import json
 from pathlib import Path
 
+from face_gate import _check_secret
 from fastapi import APIRouter, HTTPException, Header
 from fastapi.responses import HTMLResponse
 
@@ -25,27 +25,6 @@ router = APIRouter(prefix="/report", tags=["report"])
 
 _ROOT = Path(__file__).resolve().parent.parent.parent
 _CONFIG = _ROOT / "data" / "report_publish.json"
-
-
-def _read_env(name: str) -> str:
-    v = os.environ.get(name, "")
-    if v:
-        return v
-    envp = _ROOT / ".env"
-    if envp.exists():
-        try:
-            for line in envp.read_text(encoding="utf-8").splitlines():
-                if line.strip().startswith(name + "="):
-                    return line.split("=", 1)[1].strip().strip('"').strip("'")
-        except Exception:
-            pass
-    return ""
-
-
-def _check_secret(secret_header: str) -> None:
-    secret = _read_env("SHOWCASE_ORIGIN_SECRET")
-    if not secret or secret_header != secret:
-        raise HTTPException(status_code=403, detail="forbidden")
 
 
 def _reports() -> list:

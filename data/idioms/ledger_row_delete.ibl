@@ -1,0 +1,10 @@
+#!ibl edition=2
+[def:원장행지우기]($원장,$자리,$키,$값,$판) {
+  $전 = [self:ledger]{op:"select",path:$원장,target:$자리}
+  $대상 = $전.items >> [table:filter]{where:($행)=>get($행,$키)==$값}
+  assert len($대상)==1, "지울 행을 하나로 찾지 못했습니다.", {found:len($대상)}
+  assert $판==null or get($대상[0],"revision")==$판, "그 사이 행이 바뀌었습니다. 다시 읽고 시도하세요.", {revision:get($대상[0],"revision")}
+  $남음 = $전.items >> [table:filter]{where:($행)=>get($행,$키)!=$값}
+  $쓴 = [self:ledger]{op:"set",path:$원장,target:$자리,value:$남음}
+  return {path:$쓴.path,removed:$대상[0],count:len($남음)}
+}

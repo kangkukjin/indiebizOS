@@ -6,8 +6,11 @@
 
 ★실행 게이트가 이 시스템에서 가장 위험한 표면이다 — 범용 /ibl/execute 직결 금지가 전부:
 계기 `app:` 블록이 선언한 *템플릿의 인스턴스*만 통과시키고(리터럴 파라미터 일치 강제·
-`$key`/`{field}` 자리만 값 허용·파이프/병렬 거부·self/others 노드 하드 거부), 3중 일일
+`$key`/`{field}` 자리만 값 허용·파이프/병렬 거부·self/others 노드 거부), 3중 일일
 한도와 감사로그를 건다. 화이트리스트 판정은 portal_core 단일 소스.
+노드 거부는 글자가 아니라 **문장이 닿는 낱말**로 본다(2026-12-17, backend/ibl/surface_reach.py) — `[fn:이름]`
+뒤의 낱말까지 푼다. 닫힌 노드에 닿는 문장은 주인이 그 자원을 열어 준 경우에만 통과하며, 여는 통로는 아직 없다
+(설계 docs/PUBLIC_PAGE_GENERAL_PATH_DESIGN_2026_12_17.md 1단계).
 
 렌더러를 포크하지 않는다(계기 페이지는 런처 셸을 매개변수화해 재사용) — 포크하는 순간
 데스크탑/원격/포털 셋이 되고, 그게 감사 ④가 방금 없앤 부류다.
@@ -23,9 +26,8 @@ import threading
 from fastapi import APIRouter, HTTPException, Header, Request
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 
-from portal_base import (
-    _check_secret, _client_ip, _core, _portal_or_404, _renderer, _viewer,
-)
+from face_gate import _check_secret, _client_ip
+from portal_base import _core, _portal_or_404, _renderer, _viewer
 
 router = APIRouter()
 
@@ -57,12 +59,9 @@ def instrument_page(slug: str, iid: str, request: Request,
     inst = core.portal_instrument(iid)
     if not inst:
         raise HTTPException(status_code=404, detail="no such instrument")
-    from api_launcher_web import get_launcher_webapp_html
+    from surface_app_shell import app_html
     payload = {"exec": f"/h/{slug}/tool/{iid}", "instrument": inst, "home": f"/h/{slug}/"}
-    inject = ("<script>window.__PORTAL="
-              + json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
-              + "</script>")
-    html = get_launcher_webapp_html().replace("</head>", inject + "\n</head>", 1)
+    html = app_html(payload)
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 

@@ -37,12 +37,13 @@ apply_public_base() 가 표면 상태 4곳(공개파일·포털·가족신문·�
 
 import json
 import os
+import re
 import threading
 from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, HTTPException
 from fastapi.responses import (FileResponse, JSONResponse, PlainTextResponse,
                                RedirectResponse, StreamingResponse)
 from pydantic import BaseModel
@@ -175,6 +176,23 @@ def _map(method: str, path: str, query: dict, raw_query: str):
             return {"target": f"/report/page/{_enc(slug)}", "cache": "no-store"}
         return {"status": 404}
 
+    # ── 공개 면 /p/<slug>/... — 면은 등록부의 한 줄(api_public_page). 면이 늘어도 이 지도는 그대로다 ──
+    if head == "p" and len(parts) >= 2 and parts[1]:
+        slug, rest = parts[1], parts[2:]
+        if slug == "_shell" and method == "GET" and len(rest) == 1 and re.fullmatch(r"[a-f0-9]{64}\.js", rest[0]):
+            return {"target": f"/pub/shell/{rest[0]}", "cache": "public, max-age=31536000, immutable"}
+        if not rest and method == "GET":
+            return {"redirect": f"/p/{_enc(slug)}/"}
+        if rest == [""] and method == "GET":
+            return {"target": f"/pub/page/{_enc(slug)}", "cache": "no-store"}
+        if rest == ["run"] and method == "POST":
+            return {"target": f"/pub/run/{_enc(slug)}", "cache": "no-store"}
+        if rest == ["blob"] and method == "POST":
+            return {"target": f"/pub/blob/{_enc(slug)}", "cache": "no-store"}
+        if len(rest) == 2 and rest[0] == "blob" and method == "GET" and re.fullmatch("[a-f0-9]{32}", rest[1]):
+            return {"target": f"/pub/blob/{_enc(slug)}/{rest[1]}", "cache": "public, max-age=86400"}
+        return {"status": 404}
+
     # ── 루트 창고 얼굴 (Worker 루트 경로들) ──
     if path == "":
         return {"target": "/portal/home", "cache": "no-store"}
@@ -284,13 +302,20 @@ async def _proxy(request: Request, target: str, cache: str):
     if ip:
         headers["X-Client-Ip"] = ip
 
-    body = await request.body() if request.method in ("POST", "PUT", "PATCH") else None
+    if target.startswith("/pub/") and request.method == "POST":
+        from face_media import read_limited, IMG_MAX_BYTES
+        try:
+            body = await read_limited(request, IMG_MAX_BYTES if target.startswith("/pub/blob/") else 65536)
+        except HTTPException as e:
+            return PlainTextResponse(e.detail, status_code=e.status_code)
+    else:
+        body = await request.body() if request.method in ("POST", "PUT", "PATCH") else None
     client = _get_client()
     req = client.build_request(request.method, target, headers=headers, content=body)
     resp = await client.send(req, stream=True)
 
     out_headers = {"content-type": resp.headers.get("content-type", "text/plain; charset=utf-8"),
-                   "cache-control": cache}
+                   "cache-control": cache if resp.status_code < 400 else "no-store"}
     if resp.headers.get("x-transcode-live"):
         out_headers["cache-control"] = "no-store"   # 트랜스코드 생방송 — 캐시 금지
     for name in _PASS_RESP_HEADERS:

@@ -20,5 +20,8 @@
   "잘라각각종합": "retirement_11.ibl",
   "덜어내고요지만": "retirement_12.ibl",
   "AI시대출처뉴스갱신": "retirement_14.ibl",
-  "능력변경완료": "capability_change.ibl"
+  "능력변경완료": "capability_change.ibl",
+  "원장행지우기": "ledger_row_delete.ibl",
+  "원장행고치기": "ledger_row_edit.ibl",
+  "원장행더하기": "ledger_row_add.ibl"
 }

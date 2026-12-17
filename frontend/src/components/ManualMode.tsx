@@ -437,6 +437,9 @@ export default function ManualMode() {
               <Stethoscope size={14} className="shrink-0" /> 시스템 상태
               {/* 폰 접속상태 — PC(맥)에선 이게 제일 중요해 접힌 줄에 상시 표시 */}
               <NodePresence />
+              {dashboard?.public_pages != null && (
+                <span className="text-xs font-normal">열려 있는 공개 면 {dashboard.public_pages}개</span>
+              )}
               {/* 재기동 제어자 부재 — 평소엔 비어 있고, 워커만 살아남았을 때만 켜진다(2026-10-26) */}
               <ControllerPresence />
               {dashboard && (

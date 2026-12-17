@@ -14,7 +14,8 @@ import api_showcase
 
 @pytest.fixture
 def gallery(tmp_path, monkeypatch):
-    monkeypatch.setattr(api_showcase, "_read_env", lambda name: "fixture-secret")
+    import face_gate
+    monkeypatch.setattr(face_gate, "_read_env", lambda name: "fixture-secret")
     monkeypatch.setattr(api_showcase, "_load_state", lambda: {
         "folders": [{"id": "folder", "path": str(tmp_path), "mode": "files"}],
         "baskets": [{"slug": "gallery", "folder_ids": ["folder"]}],

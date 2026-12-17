@@ -638,6 +638,7 @@ from api_portal import router as portal_router
 from api_warehouse_feed import router as warehouse_feed_router
 from api_bulletin import router as bulletin_router
 from api_report import router as report_router
+from api_public_page import router as public_page_router
 from api_launcher_web import router as launcher_web_router
 from api_tunnel import router as tunnel_router, auto_start_if_enabled as tunnel_auto_start
 from face_provision import router as face_provision_router
@@ -708,6 +709,7 @@ from warehouse_likes import router as warehouse_likes_router
 app.include_router(warehouse_likes_router, tags=["portal"])  # 창고 파일 좋아요 (/portal/like)
 app.include_router(bulletin_router, tags=["bulletin"])
 app.include_router(report_router, tags=["report"])
+app.include_router(public_page_router)
 app.include_router(launcher_web_router, tags=["launcher-web"])
 app.include_router(tunnel_router, tags=["tunnel"])
 app.include_router(face_provision_router, tags=["tunnel-provision"])  # 로컬 전용 — is_public_remote_path 등록 금지

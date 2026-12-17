@@ -347,7 +347,22 @@ async function composeSend(btn){
 async function formSave(vi,btn){
   const p=activeView()[vi]; if(!p) return;
   const vals={}; (p.fields||[]).forEach(f=>{ const el=document.getElementById('ff_'+vi+'_'+f.key); if(el) vals[f.key]=el.value; });
-  btn.disabled=true; try{ await dispatchAction(p.action,vals); }catch(e){ alert('저장 실패: '+e.message); } finally{ btn.disabled=false; }
+  const files=window.__PORTAL?.upload ? (CUR.mode.inputs||[]).filter(i=>i.type==='file') : [];
+  const controls=files.map(i=>['in_','inf_','infl_'].map(prefix=>document.getElementById(prefix+i.key)));
+  if(controls.some(([field])=>field && (field.dataset.busy || Number(field.dataset.ready)>Date.now()))){
+    alert('사진 업로드 후 잠시 기다려 주세요.'); return;
+  }
+  btn.disabled=true;
+  try{
+    if(await dispatchAction(p.action,vals) && window.__PORTAL){
+      for(const [field,input,label] of controls){
+        if(field){ field.value=''; delete field.dataset.ready; }
+        if(input) input.value='';
+        if(label) label.textContent='';
+      }
+      toast('등록했습니다.');
+    }
+  }catch(e){ alert('저장 실패: '+e.message); } finally{ btn.disabled=false; }
 }
 /* images 필드 — 첨부 이미지 제거(드릴 데이터 컨텍스트로 remove_image). 추가는 데스크탑 전용. */
 async function imgRemove(vi,fi,encPath){

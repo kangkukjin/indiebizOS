@@ -299,6 +299,8 @@ fixture(2.5)도 패키지 `ibl_actions.yaml` 의 액션 필드라, 재빌드가 
 ## 선택 단계: 앱 표면 노출 (`app:` 블록)
 
 > **먼저 판별**: 화면이 아래 뷰 어휘로 그려지면 선언형 `app:` 블록(표면별 코드 0줄, 원격·폰 파리티). 뷰 어휘를 넘으면(캔버스·그리기·특수 인터랙션) 커스텀 React 계기 — `custom_app_instrument.md`(인라인 `el`, `project_id:'앱모드'`).
+>
+> **앱의 동작과 저장**: `action:` 은 낱말뿐 아니라 관용구(`[fn:이름]{…}`)도 부른다. 앱이 제 자료를 가지면 저장소를 새로 짜기 전에 `custom_app_instrument.md` 철칙 0 의 '앱이 제 자료를 가질 때'를 본다.
 
 액션을 **앱 모드 계기(GUI)**로도 쓰게 하려면 src 액션 정의에 `app:` 블록을 단다 — 그러면 데스크탑(`GenericInstrument.tsx`)과 원격 런처에 **계기로 자동 등장**한다(표면별 코드 0줄, `GET /launcher/instruments` 파생).
 

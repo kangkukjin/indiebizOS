@@ -24,6 +24,8 @@ import importlib.util
 from pathlib import Path
 from datetime import datetime
 
+from face_gate import _check_secret, _client_ip
+from face_media import looks_image, read_limited
 from fastapi import APIRouter, HTTPException, Header, Query, Request
 from fastapi.responses import FileResponse, Response, HTMLResponse, JSONResponse
 
@@ -46,31 +48,6 @@ _UPLOADS_DIR_CAP = 2 * 1024 * 1024 * 1024   # 업로드 폴더 총량 상한 (�
 
 _WRITE_LOCK = threading.Lock()
 _LAST_POST_BY_IP: dict = {}
-
-# 이미지 매직바이트 (JPEG/PNG/GIF/WebP/HEIC·HEIF)
-_IMG_MAGIC = [b"\xff\xd8\xff", b"\x89PNG", b"GIF8", b"RIFF"]
-
-
-def _read_env(name: str) -> str:
-    v = os.environ.get(name, "")
-    if v:
-        return v
-    envp = _ROOT / ".env"
-    if envp.exists():
-        try:
-            for line in envp.read_text(encoding="utf-8").splitlines():
-                if line.strip().startswith(name + "="):
-                    return line.split("=", 1)[1].strip().strip('"').strip("'")
-        except Exception:
-            pass
-    return ""
-
-
-def _check_secret(secret_header: str) -> None:
-    secret = _read_env("SHOWCASE_ORIGIN_SECRET")
-    if not secret or secret_header != secret:
-        raise HTTPException(status_code=403, detail="forbidden")
-
 
 def _load_state() -> dict:
     try:
@@ -192,7 +169,7 @@ async def gb_post(slug: str, request: Request, x_showcase_secret: str = Header(d
         raise HTTPException(status_code=400, detail="name/msg required")
     if edition and not any(e["id"] == edition for e in state.get("editions", [])):
         edition = ""
-    ip = x_client_ip or (request.client.host if request.client else "")
+    ip = _client_ip(request, x_client_ip)
     now = time.time()
     if ip and now - _LAST_POST_BY_IP.get(ip, 0) < _GB_MIN_INTERVAL_S:
         raise HTTPException(status_code=429, detail="too fast")
@@ -223,15 +200,6 @@ def _dir_size(p: Path) -> int:
     return total
 
 
-def _looks_image(head: bytes, filename: str) -> bool:
-    if any(head.startswith(m) for m in _IMG_MAGIC):
-        return True
-    # HEIC/HEIF/AVIF: ftyp 박스 (offset 4)
-    if len(head) > 12 and head[4:8] == b"ftyp":
-        return True
-    return False
-
-
 @router.post("/upload/{slug}")
 async def upload(slug: str, request: Request, name: str = Query(default=""),
                  filename: str = Query(default="photo.jpg"), edition: str = Query(default=""),
@@ -243,13 +211,8 @@ async def upload(slug: str, request: Request, name: str = Query(default=""),
     name = name.strip()[:_NAME_MAX]
     if not name:
         raise HTTPException(status_code=400, detail="name required")
-    cl = request.headers.get("content-length")
-    if cl and int(cl) > _UPLOAD_MAX_BYTES:
-        raise HTTPException(status_code=413, detail="too large")
-    body = await request.body()
-    if len(body) > _UPLOAD_MAX_BYTES:
-        raise HTTPException(status_code=413, detail="too large")
-    if len(body) < 100 or not _looks_image(body[:16], filename):
+    body = await read_limited(request, _UPLOAD_MAX_BYTES)
+    if len(body) < 100 or not looks_image(body[:16], allow_heif=True):
         raise HTTPException(status_code=400, detail="not an image")
     _UPLOADS.mkdir(parents=True, exist_ok=True)
     if _dir_size(_UPLOADS) + len(body) > _UPLOADS_DIR_CAP:
@@ -261,7 +224,7 @@ async def upload(slug: str, request: Request, name: str = Query(default=""),
     fname = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{secrets.token_hex(3)}{ext}"
     (_UPLOADS / fname).write_bytes(body)
 
-    ip = x_client_ip or (request.client.host if request.client else "")
+    ip = _client_ip(request, x_client_ip)
     entry = {"file": fname, "name": name, "edition": edition[:40],
              "at": datetime.now().strftime("%Y-%m-%d %H:%M"), "ip": ip, "used_in": None}
     with _WRITE_LOCK:

@@ -1344,7 +1344,8 @@ def world_pulse_dashboard():
         disk = ss.get("disk_free_gb")
     except Exception as e:
         logger.debug(f"[Dashboard] self_state 수집 실패: {e}")
-    return {"ibl_health": ibl, "services": services, "disk_free_gb": disk}
+    from public_pages import open_count
+    return {"public_pages": open_count(), "ibl_health": ibl, "services": services, "disk_free_gb": disk}
 
 
 @router.post("/world-pulse/ibl-health-check")

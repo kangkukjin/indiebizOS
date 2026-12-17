@@ -166,14 +166,23 @@ def validate_resources(resources, params):
     for realm, item in resources.items():
         if isinstance(item, str):
             names = [item]
+        elif isinstance(item, list) and realm == 'file':
+            # 파일을 여럿 건드리는 낱말(쓰는 장부 + 읽어 들이는 입력 파일) — 선언을 하나씩 늘어놓는다.
+            if not item or any(not isinstance(one, (str, dict)) for one in item):
+                raise ValueError('파일 자원 목록은 인자 또는 {param,…} 선언을 하나 이상 늘어놓습니다.')
+            for one in item:
+                validate_resources({realm: one}, params)
+            continue
         elif isinstance(item, list) and realm != 'file':
             names = item  # 빈 목록 = 열쇠 없는 자원 — 그 영역 전체(등록부·목록 같은 한 덩어리 저장소)
-        elif isinstance(item, dict) and realm == 'file' and set(item) <= {'param', 'fallback', 'parent', 'optional'}:
+        elif isinstance(item, dict) and realm == 'file' and set(item) <= {'param', 'fallback', 'parent', 'optional', 'base'}:
             names = [item.get('param')] + ([item['fallback']] if 'fallback' in item else [])
             if any(name in item and type(item[name]) is not bool for name in ('parent', 'optional')):
                 raise ValueError('자원 parent·optional은 Bool입니다.')
+            if item.get('base', 'root') != 'root':
+                raise ValueError("자원 base는 'root'(상대 경로를 저장소 루트 기준으로 푸는 낱말)만 있습니다.")
         else:
-            raise ValueError('파일 자원은 인자 또는 {param,fallback,parent,optional}, 외부 자원은 인자 또는 인자 목록(빈 목록=영역 전체)입니다.')
+            raise ValueError('파일 자원은 인자 또는 {param,fallback,parent,optional,base}, 외부 자원은 인자 또는 인자 목록(빈 목록=영역 전체)입니다.')
         if any(not isinstance(n, str) or n not in params for n in names):
             raise ValueError('자원은 선언된 인자를 참조해야 합니다.')
 
@@ -220,6 +229,13 @@ def resource_values(declaration, args, identity=None, *, allow_bare=True, nested
     from ibl_v2_ir import digest
     result = []
     for realm, item in declaration.items():
+        if realm == 'file' and isinstance(item, list):
+            for one in item:  # 파일 여럿 — 하나라도 모르면 전체가 미정
+                part = resource_values({realm: one}, args, identity, allow_bare=allow_bare, nested=nested)
+                if part is None:
+                    return None
+                result.extend(part)
+            continue
         if isinstance(item, list):
             values = {k: v for k in item for present, v in [_resource_argument(args, k, nested)] if present}
             # 열쇠 인자를 선언했는데 하나도 주지 않은 호출은 그 영역의 어느 것을 건드릴지 모른다(미정).
@@ -241,6 +257,11 @@ def resource_values(declaration, args, identity=None, *, allow_bare=True, nested
         if realm == 'file' and '.' in key and not os.path.isabs(value):
             # 중첩 부품은 제 작업 폴더에서 돈다 — 상대 경로가 어느 파일인지는 그 부품만 안다.
             return None
+        if realm == 'file' and isinstance(item, dict) and item.get('base') == 'root':
+            # 상대 경로를 프로젝트 폴더가 아니라 저장소 루트에서 푸는 낱말(원장) — 정체도 같은 기준으로 잡는다.
+            # 기준이 어긋난 선언은 같은 파일을 다른 자원으로 보아 경합을 허용한다.
+            from runtime_utils import get_base_path, expand_body_path
+            value = os.path.join(str(get_base_path()), expand_body_path(value))
         if realm == 'file' and '/' not in value and not allow_bare:
             return None  # A bare output may be redirected by the output-path policy.
         value = identity(realm, value) if identity else value

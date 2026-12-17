@@ -73,7 +73,6 @@ _CONTACT_MAX = 60
 _MEMBER_CAP = 500
 _JOIN_MIN_INTERVAL_S = 30
 _AUDIT_MAX_BYTES = 5 * 1024 * 1024
-_PARAM_VALUE_MAX = 400
 
 # 노드 축 유도(핸드오프 §1.4): 사적/몸/발신 노드가 낀 계기는 진열 목록 밖.
 FORBIDDEN_NODES = {"self", "others", "limbs"}
@@ -496,6 +495,55 @@ def _action_heads(obj) -> set:
     return set(re.findall(r"\[(\w+):(\w+)\]", blob))
 
 
+# 관문이 기본으로 닫는 노드 — 이 노드의 낱말에 닿는 문장은 주인이 그 자원을 열어 준 경우에만 통과한다.
+# (진열 축 FORBIDDEN_NODES 와 다르다: limbs 는 진열에서 빠지지만 수동 승인 예외(ytmusic)의 문장은 관문을 지난다.)
+GATE_CLOSED_NODES = {"self", "others"}
+
+
+def _app_project_path() -> str:
+    """회원 실행 게이트가 문장을 돌리는 프로젝트 폴더(앱모드) — 파일 자원의 정체가 이 기준으로 잡힌다."""
+    try:
+        from project_manager import ProjectManager
+        p = ProjectManager().get_project_path("앱모드")
+        if p is not None:
+            return str(p)
+    except Exception:
+        pass
+    return str(_ROOT / "projects" / "앱모드")
+
+
+def _idiom_reach(obj, stop_nodes=()):
+    """관용구를 부르는 문장이 **닿는** 잎 낱말 — 글자에는 `[fn:이름]` 뿐이라 본문을 풀어야 보인다.
+    반환 (닿는 (node, action) 집합, 판정 못 한 문장이 있었나). 판정은 backend 의 surface_reach 한 곳.
+    stop_nodes: 이 노드에 닿는 문장을 하나 찾으면 거기서 멈춘다 — 진열 여부는 하나면 정해지고, 관용구를 푸는
+    컴파일은 싸지 않다(실측: 관용구 호출 28개인 계기 하나에 11초)."""
+    import surface_reach
+    heads, unjudged = set(), False
+    project = _app_project_path()
+    stop = set(stop_nodes)
+
+    def _walk(o):
+        nonlocal unjudged
+        if stop and (unjudged or {n for n, _ in heads} & stop):
+            return
+        if isinstance(o, str):
+            if "[fn:" in o:
+                found = surface_reach.reach(o, project)
+                if not found["ok"]:
+                    unjudged = True
+                heads.update(tuple(leaf["action"].split(":", 1)) for leaf in found["leaves"]
+                             if ":" in leaf["action"])
+        elif isinstance(o, dict):
+            for v in o.values():
+                _walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                _walk(v)
+
+    _walk(obj)
+    return heads, unjudged
+
+
 def _derive_all_instruments() -> list:
     """api_launcher_web 의 매니페스트 파생 재사용(포크 금지). backend 프로세스 안에서 호출됨."""
     from api_launcher_web import _derive_instruments
@@ -538,7 +586,11 @@ def listable_universe(state: dict) -> list:
         heads = _action_heads(pinst)
         if not heads:
             continue
-        nodes = {n for n, _ in heads}
+        # 관용구 뒤의 낱말까지 본다 — `[fn:이름]` 은 글자로는 어느 노드에도 속하지 않는다.
+        reached, unjudged = _idiom_reach(pinst, FORBIDDEN_NODES)
+        if unjudged and iid not in MANUAL_LISTABLE:
+            continue  # 무엇에 닿는지 판정하지 못한 문장이 있는 계기 — 다이얼 자체가 없음
+        nodes = {n for n, _ in heads | reached}
         if iid in FORBIDDEN_INSTRUMENTS:
             continue  # 몸-대상 조회(집 PC 상태 등) — 다이얼 자체가 없음
         if iid in MANUAL_LISTABLE:
@@ -578,6 +630,15 @@ def listable_universe(state: dict) -> list:
                             "name": b.get("title", b["slug"]), "kind": "content",
                             "url": f"/b/{b['slug']}/", "default": dict(_CONTENT_DEFAULT)})
     except Exception:
+        pass
+    try:
+        import public_pages
+        for page in public_pages.load()["pages"]:
+            if page.get("enabled") and public_pages.page_manifest(page) is not None:
+                slug = page["slug"]
+                out.append({"key": f"page:{slug}", "icon": "📄", "name": page["title"],
+                            "kind": "content", "url": f"/p/{slug}/", "default": dict(_CONTENT_DEFAULT)})
+    except (ImportError, OSError, ValueError, KeyError):
         pass
     # 정기보고 발행 면 — /r/<slug>/ 는 항상 그 폴더 최신 보고서를 렌더(앱 아닌 산출물 링크).
     try:
@@ -649,61 +710,18 @@ def collect_templates(inst: dict) -> list:
     return out
 
 
-_AI_CALL_ACTIONS_CACHE = None
-
-
-def _ai_call_actions():
-    """ai_call: true 액션 집합 — 레지스트리 파생(캐시). 실패 시 보수 폴백(몸의 어휘 이름).
-
-    포털 대여 계기에서 AI 낱말은 기본 금지(2026-08-19 판정 3): 손님 클릭 1회=기어 실행 축
-    모델 비용이고, 포털 한도는 횟수 회계지 토큰 회계가 아니다(tune "익명=공개 프록시화 금지"
-    부류). 개방하려면 회원 전용+강화 한도+토큰 회계를 조건으로 별도 판정."""
-    global _AI_CALL_ACTIONS_CACHE
-    if _AI_CALL_ACTIONS_CACHE is None:
-        acts = set()
-        try:
-            from ibl_access import load_nodes_raw
-            for nn, nd in ((load_nodes_raw() or {}).get("nodes", {}) or {}).items():
-                for an, ad in ((nd or {}).get("actions") or {}).items():
-                    if isinstance(ad, dict) and ad.get("ai_call"):
-                        acts.add((nn, an))
-        except Exception:
-            acts = {("table", "ai"), ("table", "brief"), ("self", "struct")}
-        _AI_CALL_ACTIONS_CACHE = acts
-    return _AI_CALL_ACTIONS_CACHE
-
-
-def _portal_scalar(v) -> bool:
-    return isinstance(v, (str, int, float, bool)) and (not isinstance(v, str) or len(v) <= _PARAM_VALUE_MAX)
-
-
-def template_allowed(code: str, inputs, declared, templates: list):
+def template_allowed(code: str, inputs, declared, templates: list, grant: dict = None):
     """판본 2 표면 요청(2026-10-05 ①) — code 는 선언 템플릿 **원문과 글자 그대로** 같아야 하고(치환 없음),
     inputs·declared_inputs 는 그 템플릿이 참조하는 `$이름` 안이어야 한다. 치환된 인스턴스를 템플릿에 역대조하던
     구형 action_allowed(2026-10-05 은퇴)보다 강한 검사다 — 고정 인자(op·경로)는 원문 그대로 묶인다.
-    노드(self/others)·AI 낱말 금지는 구형과 같다."""
-    text = (code or "").strip()
-    if text not in {t.strip() for t in templates}:
-        return False, "이 계기에 선언되지 않은 동작입니다"
-    if not isinstance(inputs, dict) or not isinstance(declared, list):
-        return False, "허용되지 않는 형식입니다"
-    names = set(re.findall(r"\$\{?([A-Za-z_]\w*)", text))
-    if (set(declared) | set(inputs)) - names:
-        return False, "선언되지 않은 입력입니다"
-    for k, v in inputs.items():
-        if k == "item":
-            if not isinstance(v, dict) or len(json.dumps(v, ensure_ascii=False)) > 4000 \
-                    or not all(_portal_scalar(x) or (isinstance(x, dict) and all(_portal_scalar(y) for y in x.values()))
-                               for x in v.values()):
-                return False, "허용되지 않는 행 입력 형식입니다"
-        elif not _portal_scalar(v):
-            return False, "입력이 너무 길거나 허용되지 않는 형식입니다"
-    for node, action in re.findall(r"\[(\w+):(\w+)\]", text):
-        if node in {"self", "others"}:
-            return False, "허용되지 않는 동작입니다"
-        if (node, action) in _ai_call_actions():
-            return False, "허용되지 않는 동작입니다 (AI 호출 동작은 포털에서 제공되지 않습니다)"
-    return True, ""
+
+    판정은 backend 의 surface_reach.request_allowed 한 곳이다(공개 면과 같은 관문 — 원문 일치·입력 검사·닿는 낱말).
+    닫힌 노드(self/others)·AI 낱말은 **글자가 아니라 문장이 닿는 낱말**로 본다(2026-12-17):
+    `[fn:이름]` 뒤의 낱말도 여기서 걸린다. grant = 주인이 이 문장에 열어 준 자원({read, write} — 없으면 닫힌
+    노드에 닿는 문장은 전부 거절). 설계: docs/PUBLIC_PAGE_GENERAL_PATH_DESIGN_2026_12_17.md §3.3."""
+    import surface_reach
+    return surface_reach.request_allowed(code, inputs, declared, templates, closed_nodes=GATE_CLOSED_NODES,
+                                         grant=grant, project_path=_app_project_path())
 
 
 class PortalDenied(Exception):

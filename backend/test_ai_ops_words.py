@@ -202,7 +202,9 @@ sys.path.insert(0, os.path.join(_PKG, "community-portal"))
 _pc = _load("_t_portal_core", os.path.join(_PKG, "community-portal", "portal_core.py"))
 ok, why = _pc.template_allowed('[table:ai]{instruction: $q}', {"q": "x"}, ["q"], ['[table:ai]{instruction: $q}'])
 check("G1 포털 게이트 — AI 낱말 템플릿이 있어도 거부", not ok and "AI" in why)
-ok2, _ = _pc.template_allowed('[table:filter]{where: $q}', {"q": "a"}, ["q"], ['[table:filter]{where: $q}'])
+# 관문은 문장이 닿는 낱말로 판정한다(2026-12-17, surface_reach) — 컴파일되지 않는 문장은 판정 불가로 닫히므로
+# 회귀 표본은 실제로 도는 문장이어야 한다(옛 표본 `[table:filter]{where: $q}` 는 items 가 없어 실행도 못 했다).
+ok2, _ = _pc.template_allowed('[table:take]{items: [1, 2, 3], n: $n}', {"n": 2}, ["n"], ['[table:take]{items: [1, 2, 3], n: $n}'])
 check("G2 포털 게이트 — 결정론 낱말 회귀 무손상", ok2)
 
 import yaml as _yaml

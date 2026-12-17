@@ -1,0 +1,89 @@
+# 장부형 앱 틀 — 복사해서 고쳐 쓰는 출발점이다(그대로 쓰는 완성품이 아니다).
+#
+#   목록 · 검색 · 새 항목 · 고치기 · 지우기가 handler·스크립트 없이 선다.
+#   능력은 전부 기존 낱말([self:ledger]·[table:filter]·[table:sort])과
+#   원장 관용구(원장행더하기·원장행고치기·원장행지우기)다.
+#
+# 쓰는 법
+#   1. 이 파일을 data/instruments/<앱id>.yaml 로 복사한다(이 컴퓨터에서만 쓸 앱이면 <앱id>.local.yaml).
+#   2. 자리표를 바꾼다: __APP_ID__ · __APP_NAME__ · __LEDGER_PATH__ (원장 JSON 경로).
+#   3. 칸(name·notes)을 앱의 칸으로 바꾼다 — 폼 fields, 카드 lines, 행 레코드 세 군데가 같이 움직인다.
+#
+# 알아 둘 것
+#   · [self:ledger] 의 상대 경로는 저장소 루트 기준이다. 앱 자료는 projects/앱모드/outputs/<앱id>/ 아래에 둔다.
+#   · 비운 폼 칸은 '미지정'이라 인자에서 빠진다. 고치기에서 칸을 비워 지울 수 있게 하려면 f"${칸}" 으로 받는다(아래 고치기 폼).
+#   · 검색어처럼 식 안에서 쓰는 입력도 f"${q}" 로 먼저 받는다.
+#   · 원장 관용구는 읽기와 쓰기 사이가 잠기지 않는다. 여러 사람·여러 기기가 같이 쓰거나 승인·단계가 있으면
+#     이 틀이 아니라 [self:record](가이드 managed_records)다.
+#   · 표시 문자열은 여기 card.title·lines 에서 만든다. 저장 행에 화면용 문자열을 넣지 않는다.
+
+instrument: __APP_ID__
+edition: 2
+icon: 📒
+name: __APP_NAME__
+
+modes:
+  - name: 목록
+    auto_run: true
+    inputs:
+      - {key: q, type: text, placeholder: "이름 검색"}
+    run_label: 검색
+    action: |
+      #!ibl edition=2
+      $찾 = f"${q}"
+      $전 = [self:ledger]{op:"select", path:"__LEDGER_PATH__", target:"rows"} ?? {items:[]}
+      $보임 = $전.items >> [table:filter]{where:($행)=>$찾=="" or contains(get($행,"name",""),$찾)} >> [table:sort]{by:"id", descending:true}
+      return {items:$보임, count:len($보임)}
+    view:
+      - type: card_list
+        from: items
+        empty: 아직 항목이 없습니다. '새 항목'에서 더하세요.
+        card:
+          title: '{name}'
+          lines:
+            - '{notes}'
+        item_click:
+          action: |
+            #!ibl edition=2
+            $전 = [self:ledger]{op:"select", path:"__LEDGER_PATH__", target:"rows"}
+            $행 = $전.items >> [table:filter]{where:($줄)=>get($줄,"id")==$item.id}
+            assert len($행)==1, "항목을 다시 선택하세요."
+            return $행[0]
+          view:
+            - type: form
+              title: 고치기
+              fields:
+                - {key: name, label: 이름, type: text, value: '{name}'}
+                - {key: notes, label: 메모, type: textarea, value: '{notes}'}
+              button: 변경 저장
+              action: |
+                #!ibl edition=2
+                [fn:원장행고치기]{원장:"__LEDGER_PATH__", 자리:"rows", 키:"id", 값:$item.id, 바꿈:{name:f"${name}", notes:f"${notes}"}, 판:$item.revision}
+            - type: list_action
+              from: "."
+              title: '{name}'
+              sub: 이 항목을 장부에서 지웁니다.
+              button:
+                label: 지우기
+                confirm: 이 항목을 지울까요?
+                refresh: true
+                action: |
+                  #!ibl edition=2
+                  [fn:원장행지우기]{원장:"__LEDGER_PATH__", 자리:"rows", 키:"id", 값:$item.id, 판:$item.revision}
+
+  - name: 새 항목
+    auto_run: true
+    action: |
+      #!ibl edition=2
+      return {name:"", notes:""}
+    view:
+      - type: form
+        title: 새 항목
+        fields:
+          - {key: name, label: 이름, type: text}
+          - {key: notes, label: 메모, type: textarea}
+        button: 더하기
+        action: |
+          #!ibl edition=2
+          assert f"${name}" != "", "이름을 적으세요."
+          [fn:원장행더하기]{원장:"__LEDGER_PATH__", 자리:"rows", 키:"id", 행:{name:$name, notes:$notes}}

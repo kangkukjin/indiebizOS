@@ -68,8 +68,11 @@
       "living_tv",
       "newspaper",
       "phone_control",
+      "public_pages",
       "report",
       "spreadsheet",
+      "templates/guestbook",
+      "templates/ledger",
       "templates/research"
     ],
     "scripts": [
@@ -156,6 +159,9 @@
       "android_control_sequence.ibl",
       "capability_change.ibl",
       "installed.json",
+      "ledger_row_add.ibl",
+      "ledger_row_delete.ibl",
+      "ledger_row_edit.ibl",
       "pc_control.ibl",
       "pc_control_check.ibl",
       "pc_control_execute.ibl",

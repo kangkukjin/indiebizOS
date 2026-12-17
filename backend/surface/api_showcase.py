@@ -21,6 +21,7 @@ import logging
 import tempfile
 from pathlib import Path
 
+from face_gate import _check_secret
 from fastapi import APIRouter, HTTPException, Header, Query
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
@@ -39,32 +40,11 @@ _EXCLUDE_DIRS = {"node_modules", ".git", "__pycache__", ".venv", "venv", ".Trash
 _THUMB_SIZE = 512
 
 
-def _read_env(name: str) -> str:
-    v = os.environ.get(name, "")
-    if v:
-        return v
-    envp = _ROOT / ".env"
-    if envp.exists():
-        try:
-            for line in envp.read_text(encoding="utf-8").splitlines():
-                if line.strip().startswith(name + "="):
-                    return line.split("=", 1)[1].strip().strip('"').strip("'")
-        except Exception:
-            pass
-    return ""
-
-
 def _load_state() -> dict:
     try:
         return json.loads(_STATE.read_text(encoding="utf-8"))
     except Exception:
         return {}
-
-
-def _check_secret(secret_header: str) -> None:
-    secret = _read_env("SHOWCASE_ORIGIN_SECRET")
-    if not secret or secret_header != secret:
-        raise HTTPException(status_code=403, detail="forbidden")
 
 
 def _basket(state: dict, slug: str) -> dict:

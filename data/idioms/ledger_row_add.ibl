@@ -1,0 +1,13 @@
+#!ibl edition=2
+[def:원장행더하기]($원장,$자리,$키,$행,$max_items=null) {
+  $전 = [self:ledger]{op:"select",path:$원장,target:$자리} ?? {items:[]}
+  $끝 = reduce($전.items,0,($누적,$줄)=>get($줄,$키,0)>$누적 ? get($줄,$키,0) : $누적)
+  $시각 = [self:time]
+  $새행 = {**$행,**from_entries([[$키,$끝+1]]),revision:1,created_at:$시각}
+  [if:$max_items==null] {
+    $추가 = [self:ledger]{op:"append",path:$원장,target:$자리,item:$새행}
+    return {path:$추가.path,row:$새행,count:$추가.count}
+  }
+  $쓴 = [self:ledger]{op:"append",path:$원장,target:$자리,item:$새행,max_items:$max_items}
+  return {path:$쓴.path,row:$새행,count:$쓴.count}
+}

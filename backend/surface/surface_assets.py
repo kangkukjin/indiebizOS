@@ -34,7 +34,7 @@ def asset_sources():
         if path.is_file() and path.suffix in {'.ts', '.tsx', '.css', '.json'}:
             sources['owner-input/' + path.relative_to(owner).as_posix()] = path
     for name in ('package-lock.json', 'scripts/owner-display.mjs', 'scripts/ui-compiler.mjs',
-                 'scripts/ui-static-values.mjs', 'i18n/catalog.json', 'i18n/runtime.mjs', 'electron/preload.js'):
+                 'scripts/ui-catalog.mjs', 'scripts/ui-static-values.mjs', 'i18n/catalog.json', 'i18n/runtime.mjs', 'electron/preload.js'):
         path = owner / name
         if path.is_file():
             sources['owner-input/' + name] = path

@@ -6,6 +6,7 @@ import pytest
 
 import boot_paths  # noqa: F401
 import clue_experience
+import clue_feedback
 import clue_learning
 import clue_memory
 import consciousness_agent
@@ -46,9 +47,12 @@ def env(tmp_path, monkeypatch):
 
     def respond(provider, payload, **kwargs):
         data = json.loads(payload)
-        if kwargs["system_prompt"].startswith(clue_learning.REVIEW):
+        if kwargs["system_prompt"].endswith(clue_feedback.REVIEW):
             assert data[0]["category"] == "clue_use"
-            return json.dumps({"accepted": [1] if mock.accept else []})
+            verdict, reason = ("full", "supported") if data[0]["after"] else ("decision_only", "missing_result")
+            if not mock.accept:
+                verdict, reason = "reject", "unrelated"
+            return json.dumps({"accepted": [], "uses": [dict(id=1, verdict=verdict, reason=reason)]})
         assert "choices" in data and ANSWER not in payload
         return json.dumps(dict(trials=[], judgments=[], uses=mock.uses))
 
@@ -253,4 +257,112 @@ def test_rollback_when_permission_expires_before_commit(tmp_path, env):
                                  turn="turn", step=1, entry=dict(kind="observe", text="확인", evidence="receipt",
                                  scope="조건", decision="applied", outcome="inconclusive", observed_at=now()),
                                  before=None, after=None, episode_id=3, answer_hash="a"*64, allowed=lambda: next(checks))
+    assert len(results(env)) == 1
+
+
+def review_events():
+    return [c.args[1] for c in episode_logger.record_trajectory_event.call_args_list
+            if c.args[0] == "clue.feedback.reviewed"]
+
+
+@pytest.mark.parametrize("source", ["map", "ending"])
+def test_executor_checkpoint_is_visible_to_selector_and_reviewer(tmp_path, env, source):
+    """선택 이후에 실행자가 점검에만 남긴 관측도 같은 차트 번호로 연결한다."""
+    env.uses = [use("pass", None)]
+    env.uses[0]["after"]["n"] = 2
+    with turn(tmp_path, principal.OWNER, "checkpoint"):
+        walk(env, single=True)
+        chart = execution_turn.current().chart.chart
+        if source == "map":
+            chart.add_map(dict(by="executor", learned=AFTER, round=1, rethink="계획은 근거 아님",
+                               verdict="KEEP", reason="유지", next="다음 시도"), 1)
+        else:
+            chart.set_ending(dict(returned=True, note=AFTER, stated="계획은 근거 아님"))
+        finish()
+        original, observation = results(env)
+        assert original["feedback"] == {"applied": 1, "pass": 1, "unpaired": 1}
+        assert observation["outcome"] == "pass"
+        selection, review = env.call_args_list
+        assert json.loads(selection.args[1])["observations"][-1] == dict(n=2, source=source, evidence=AFTER)
+        candidate = json.loads(review.args[1])[0]
+        assert "answer" not in candidate and "evidence를 가리고" not in review.kwargs["system_prompt"]
+        assert candidate["choice"]["n"] == 1 and candidate["choice"]["evidence"]
+        assert candidate["after"]["source"] == source and candidate["after"]["quote"] == AFTER
+        assert "계획은 근거 아님" not in review.args[1]
+        assert review_events() == [dict(id=1, step=1, before_step=None, after_step=2, after_source=source,
+                                        verdict="full", reason="supported")]
+
+
+def test_checkpoint_cannot_repeat_current_observation_or_promote_plan(tmp_path, env):
+    with turn(tmp_path, principal.OWNER, "combined"):
+        walk(env, single=True)
+        chart = execution_turn.current().chart.chart
+        step = chart.records[0]
+        chart.mark_round(step, 1)
+        chart.add_map(dict(by="executor", round=1, learned=step["evidence"] + "\n판단을 유지한 이유: " + AFTER), 1)
+        chart.add_map(dict(by="harness", round=2, learned=AFTER), 2)
+        chart.add_map(dict(by="executor", failed="timeout", round=3, learned=AFTER), 3)
+        chart.set_ending(dict(returned=True, note=step["evidence"], stated=AFTER))
+        chart.end(AFTER)
+        _, steps = clue_feedback.choices(execution_turn.current())
+        assert [s.number for s in steps] == [1]
+        assert AFTER not in steps[0].evidence
+
+
+def test_mixed_review_keeps_choice_but_discards_unconfirmed_comparison(tmp_path, env):
+    from test_clue_path_learning import SEEN, JUDGED, proposal
+
+    def respond(provider, payload, **kwargs):
+        data = json.loads(payload)
+        if not isinstance(data, list):
+            return json.dumps(dict(proposal(), uses=[use()]))
+        assert len(data) == 2 and data[1]["category"] == "clue_use"
+        assert data[0]["answer"] and data[1]["choice"]["judgment"]
+        return json.dumps(dict(accepted=[1], uses=[dict(id=2, verdict="decision_only", reason="different_test")]))
+
+    env.side_effect = respond
+    with turn(tmp_path, principal.OWNER, "mixed"):
+        chart = execution_chart.attach(execution_turn.current()).ensure_chart()
+        chart.add_step(dict(branch="검사", judgment="대조"), SEEN + BEFORE, "검토한다")
+        ref = read(env)["items"][0]["use_ref"]
+        chart.add_step(dict(branch="검사", judgment=f"{ref} {JUDGED}"), "적용 조건 확인", "기록을 본다")
+        chart.add_step(dict(branch="검사", judgment="후속 발견"), AFTER, "정리")
+        saved = finish()
+    assert len(saved) == 2 and env.call_count == 2
+    original, observation = results(env)
+    assert original["feedback"] == {"applied": 1, "inconclusive": 1, "unpaired": 1}
+    assert observation["baseline"] is None and observation["text"] != use()["text"]
+    assert observation["scope"] != use()["scope"]
+    assert review_events()[0]["reason"] == "different_test" and review_events()[0]["id"] == 2
+    with env.graph.transaction() as db:
+        assert tuple(db.execute("SELECT before_step,after_step FROM clue_use").fetchone()) == (None, None)
+
+
+@pytest.mark.parametrize("rows,reason", [
+    ([dict(id=1, verdict="reject", reason="plan_only")], "plan_only"),
+    ([dict(id=1, verdict="reject", reason="private-canary")], "invalid_review"),
+    ([dict(id=1, verdict="full", reason="supported")], "invalid_review"),
+    ([dict(id=1, verdict="decision_only", reason="missing_result")]*2, "invalid_review"),
+    ([dict(id=True, verdict="decision_only", reason="missing_result")], "missing_review"),
+    ([], "missing_review"),
+    (None, "review_unavailable"),
+])
+def test_rejection_diagnostics_are_bounded_and_fail_closed(tmp_path, env, rows, reason):
+    env.side_effect = [json.dumps(dict(trials=[], judgments=[], uses=[use(None, None)])),
+                       None if rows is None else json.dumps(dict(accepted=[], uses=rows))]
+    with turn(tmp_path, principal.OWNER, "unconfirmed"):
+        walk(env, single=True)
+        finish()
+    assert len(results(env)) == 1
+    assert review_events()[0]["verdict"] == "reject" and review_events()[0]["reason"] == reason
+    assert "private-canary" not in str(episode_logger.record_trajectory_event.call_args_list)
+
+
+def test_reference_without_choice_is_not_a_proposal(tmp_path, env):
+    with turn(tmp_path, principal.OWNER, "tag-only"):
+        chart = execution_chart.attach(execution_turn.current()).ensure_chart()
+        ref = read(env)["items"][0]["use_ref"]
+        chart.add_step(dict(branch="확인", judgment=ref), BEFORE, "상태를 본다")
+        finish()
+    env.assert_not_called()
     assert len(results(env)) == 1

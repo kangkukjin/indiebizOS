@@ -12,10 +12,10 @@ def records(name):
         return list(csv.DictReader(stream))
 
 
-def check(rows):
-    assert len(rows) == len(CONDITIONS) * len(TASKS)
+def check(rows, conditions=CONDITIONS):
+    assert len(rows) == len(conditions) * len(TASKS)
     assert {(r["task"], r["condition"]) for r in rows} == {
-        (task, c) for task in TASKS for c in CONDITIONS
+        (task, c) for task in TASKS for c in conditions
     }
     plans = {}
     for row in rows:
@@ -70,3 +70,11 @@ if __name__ == "__main__":
     print("연구 대화 연결 과제 제외")
     summarize([r for r in data if r["task"] != "chain"])
     routing()
+    applied = records("applied.csv")
+    check(applied, ("VV",))
+    for skip in (None, "chain"):
+        print("적용판 비교, 제외 과제", skip)
+        for field in ("passed", "direct", "describe", "models", "tokens", "uncached_out", "seconds"):
+            old = sum(float(r[field]) for r in data if r["condition"] == "AA" and r["task"] != skip)
+            new = sum(float(r[field]) for r in applied if r["task"] != skip)
+            print(field, round(old, 3), round(new, 3), f"{new/old-1:+.1%}" if old else "")

@@ -416,6 +416,7 @@ def _assemble_project_agent(sample: str, project_id: Optional[str]) -> Dict[str,
 
 def _assemble_consciousness(sample: str) -> Dict[str, Any]:
     from consciousness_agent import ConsciousnessAgent, get_world_pulse_text
+    from ibl_access import build_planning_environment
     from system_ai_memory import load_user_profile
 
     model = _model_info("consciousness")
@@ -433,7 +434,9 @@ def _assemble_consciousness(sample: str) -> Dict[str, Any]:
         _file_section("consciousness_prompt", "의식 프롬프트", "system", "data/common_prompts/consciousness_prompt.md"),
         _program_section(),
         _structure_section(),
-        _ibl_env_section(compact=True),
+        _section("ibl_environment", "계획용 액션·용도·op·관용구", "system", "dynamic",
+                 "ibl_access.build_planning_environment", build_planning_environment(),
+                 note="감독을 거칠 때는 이 부분을 시스템에서 빼고 tool_context로 전달한다."),
         _section("agent_block", "<agent> 역할 + 메모", "user", "memory",
                  "data/system_ai_role.txt (시스템 AI) 또는 agent_<이름>_role.txt / system_ai_memory 영구 메모",
                  _agent_block("시스템 AI", role, notes),
@@ -497,18 +500,19 @@ def _tools_block(tools: List[str]) -> str:
 
 def _assemble_supervisor(sample: str) -> Dict[str, Any]:
     import supervisor_runtime as SR
+    from ibl_access import planning_catalog
     model = _model_info("consciousness")
-    # 계획 단계의 시스템 프롬프트 = 의식 항목의 3조각 그대로. 본문은 '의식' 항목에서 보고 여기선 분량만.
+    # 계획용 어휘는 사용자 입력의 tool_context에 한 번만 들어간다.
     stack_chars = 0
     try:
         stack_chars = sum(len(x) for x in (
             _read(get_base_path() / "data" / "common_prompts" / "consciousness_prompt.md"),
-            _structure_section()["content"], _ibl_env_section(compact=True)["content"]))
+            _structure_section()["content"], _program_section()["content"]))
     except Exception:  # noqa: BLE001
         pass
     stack = _section("consciousness_stack", "[계획 단계] 의식 프롬프트 전체", "system", "dynamic",
-                     "consciousness_agent.ConsciousnessAgent._prompt (의식 항목과 동일 3조각)", "",
-                     note="계획(plan)·재규정(reframe) 단계는 '의식' 항목의 시스템 프롬프트를 그대로 쓰고 아래 계획 도구 지침을 덧붙인다. 본문은 '의식' 항목에서.")
+                     "consciousness_agent.ConsciousnessAgent._supervisor_prompt", "",
+                     note="계획·재규정은 의식 역할·시스템 구조·프로그램 변경 지침에 아래 계획 도구 지침을 덧붙인다.")
     stack.update(chars=stack_chars, tokens=int(stack_chars / 3.3), ref_agent="consciousness")
     sections = [
         stack,
@@ -525,8 +529,9 @@ def _assemble_supervisor(sample: str) -> Dict[str, Any]:
                  "elapsed·최근 사건 로그·evidence 색인·job 상태", "",
                  note="{\"trigger\": <사유>, ...state} — 턴마다 하네스가 채운다."),
         _section("tool_context", "tool_context (가용 액션·도구·관용구)", "user", "dynamic",
-                 "supervisor_runtime.tool_context — ibl_access.load_nodes_raw 필터 + 도구 설명 + 관용구 지도", "",
-                 note="계획·검토 단계 모두 입력 끝에 'tool_context=' JSON 으로 붙는다."),
+                 "supervisor_runtime.tool_context → ibl_access.planning_catalog",
+                 json.dumps(planning_catalog(), ensure_ascii=False),
+                 note="계획·재규정의 어휘 부분. 실제 호출에는 해당 작업 도구가 더해지고 검토에서는 용도·op와 관용구를 뺀다."),
     ]
     return {"model": model, "sections": sections, "assembled": {},
             "entry": "conscious_supervisor.ConsciousSupervisor.plan / review / reframe → supervisor_runtime.invoke"}

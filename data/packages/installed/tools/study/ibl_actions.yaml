@@ -1,6 +1,9 @@
 node: sense
 actions:
   paper:
+    planning_hint: '학술 논문 검색과 원문 저장'
+    execution_hint:
+      download: '(source:arxiv 또는 pubmed,id:논문번호 또는 PMC번호,filename?) → path'
     lands_on: hub
     path_audited: {at: "2026-12-10", impl: "dc515509da97b270"}  # 2026-12-10 회원 개방 감사: 검색은 원격 조회만. 내려받기(download)는 회원의 자리로 간다(ops.lands_on: body) — 허브는 턴 임시 폴더에 받아 회원 쓰기 봉투로 넘긴다(member_paper).
     limb_op: {op: write, path: "$filename"}     # download 가 회원의 자리에 놓는 봉투(경로는 변환기가 papers/<파일 이름>으로 정한다)

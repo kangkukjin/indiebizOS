@@ -311,6 +311,7 @@ nodes:
   others:
     actions:
       messages:
+        planning_hint: 'Gmail·Nostr 대화. unreplied는 미답신 수'
         aliases:
           neighbor_id: [contact, name, id]
         returns: items

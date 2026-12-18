@@ -189,7 +189,7 @@ if __name__ == "__main__":
 
 
 def test_brief_line_carries_the_result_shape(shapes):
-    """실행자·의식이 받는 것은 간략판이다 — 결과 모양이 전체판에만 있으면 아무에게도 닿지 않는다."""
+    """실행자가 받는 것은 간략판이다 — 결과 모양이 전체판에만 있으면 아무에게도 닿지 않는다."""
     fetch = {"description": "웹 수집", "callable_contract": _contract({"items": "List<Record>", "url": "Text"})}
     assert ibl_access.render_action_brief("sense", "fetch", fetch).startswith("[sense:fetch] 웹 수집 ⟨열: type·text·url")
     bare = {"description": "쓰기", "callable_contract": _contract("Record")}
@@ -201,9 +201,10 @@ def test_brief_line_of_data_shaped_word_names_declared_fields_not_another_ops_co
     runner = {"description": "파일 읽기", "columns_from": "data",
               "ops": {"default": "list", "values": {"list": "목록", "status": "상태"}},
               "callable_contract": _contract({"text": "Text", "blocks": "List<Record>", "data": "Unknown"})}
-    assert ibl_access.render_action_brief("self", "runner", runner) == "[self:runner] 파일 읽기 ⟨키: text·blocks·data⟩"
+    assert ibl_access.render_action_brief("self", "runner", runner) == (
+        "[self:runner] 파일 읽기 ⟨키: text·blocks·data⟩ 추가 op list,status")
     undeclared = {**runner, "callable_contract": _contract("Unknown")}
-    assert ibl_access.render_action_brief("self", "runner", undeclared) == "[self:runner] 파일 읽기"
+    assert ibl_access.render_action_brief("self", "runner", undeclared) == "[self:runner] 파일 읽기 추가 op list,status"
 
 
 def test_op_contract_keys_do_not_leak_across_modes(shapes):
@@ -215,7 +216,7 @@ def test_op_contract_keys_do_not_leak_across_modes(shapes):
     head, lookup, save = ibl_access.render_action_line("self", "receipt", config).splitlines()
     assert "task_ref" not in head and "items·count" in lookup and "items" not in save
     variants.append({"when": {"op": "save"}, "result": {"id": "Text"}})
-    assert ibl_access.render_action_brief("self", "receipt", config) == "[self:receipt] 관리"
+    assert ibl_access.render_action_brief("self", "receipt", config) == "[self:receipt] 관리 추가 op lookup,save"
     ops["default"] = "save"
     assert "task_ref" in ibl_access.render_action_brief("self", "receipt", config)
 

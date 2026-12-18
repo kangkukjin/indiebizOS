@@ -114,6 +114,7 @@
         - 명함
         - 다른기기
       chat_room:
+        planning_hint: '다자 채팅방·참가자·발언'
         # ⑩ 멀티채팅 채팅방(여러 에이전트가 한 방에서 말하는 곳) — multi_chat.db. 이웃 메신저(others:messages)와 다른 명사.
         open_params: false
         params: {op: string, room_id: string, name: string, description: string, project_id: string, agent_id: string,
@@ -184,6 +185,7 @@
         - 멀티채팅
         - 에이전트 회의
       warehouse:
+        planning_hint: '이웃 공유창고 피드와 개별 창고 탐색'
         # ⑩ 이웃 창고(공유창고 피드) — 조종실 창고 창(api_warehouse_feed)과 같은 함수(warehouse_ops). 내 창고 관리는 [self:warehouse].
         open_params: false
         params: {op: string, url: string, path: string, query: string, limit: integer, sort: string, min_level: integer,

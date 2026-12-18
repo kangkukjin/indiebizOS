@@ -2,6 +2,7 @@
     actions:
       # each는 현재 컴파일러·런타임의 코드 블록 조합이다.
       each:
+        execution_hint: 'parallel 1~8. map에서 on_error:"collect" → List<Result>, 실패한 자리도 보존.'
         open_params: true
         open_params_reason: 'each의 items·mode·on_error·parallel과 코드 블록은 ibl_v2_compile이 직접 검사한다.'
         target_description_edition: 2

@@ -81,38 +81,26 @@ def parse_decision(raw):
 
 def action_schema(qualified):
     """사전/실측 교재 한 벌에서 필요한 액션만 읽는다. 전체 사전을 반복 주입하지 않는다."""
-    from ibl_access import load_nodes_raw
-    from ibl_registry import self_can_run
+    from ibl_access import action_visible, load_nodes_raw
     from thread_context import get_allowed_nodes
     node, action = qualified.split(":", 1)
     config = load_nodes_raw()["nodes"][node]["actions"][action]
     allowed = get_allowed_nodes()
-    if ((allowed is not None and node not in allowed) or config.get("prompt_hidden")
-            or not self_can_run(node, action, config)):
+    if (allowed is not None and node not in allowed) or not action_visible(node, action, config):
         raise ValueError(f"현재 실행 환경에서 사용할 수 없는 액션: {qualified}")
     return {"action": qualified, "definition": config}
 
 
 def tool_context(controller, *, include_idioms=False):
-    from ibl_access import load_nodes_raw
-    from ibl_registry import self_can_run
+    from ibl_access import planning_catalog
     from thread_context import get_allowed_nodes
-    allowed = get_allowed_nodes()
-    nodes = {node: spec for node, spec in load_nodes_raw().get("nodes", {}).items()
-             if allowed is None or node in allowed}
-    names = [f"{node}:{action}" for node, spec in nodes.items()
-             for action, config in spec.get("actions", {}).items()
-             if not config.get("prompt_hidden") and self_can_run(node, action, config)]
-    context = {"available_actions": names,
-            "tools": [{"name": name, "description": spec.get("description", "")[:200]}
-                      for name, spec in controller.catalog.items() if name not in {"reframe", "supervision"}],
-            "schema_hint": "전체 스키마는 evidence id=tool:이름으로 조회. reframe은 실행자가 직접 호출한다."}
-    if include_idioms:
-        from ibl_access import idioms_map
-        context["available_idioms"] = idioms_map(set(nodes))
-        context["idiom_hint"] = ("반복 읽기·필터·누적이 있으면 지도에서 맞는 관용구를 검토하고 "
-                                "작업의 입력·출력과 의존 관계를 정리한다. "
-                                "단일 작업이나 서명이 맞지 않는 경우 억지로 사용하지 않는다.")
+
+    context = planning_catalog(get_allowed_nodes(), planning=include_idioms)
+    context["tools"] = [
+        {"name": name, "description": spec.get("description", "")[:200]}
+        for name, spec in controller.catalog.items() if name not in {"reframe", "supervision"}
+    ]
+    context["schema_hint"] = "전체 스키마는 evidence id=tool:이름으로 조회. reframe은 실행자가 직접 호출한다."
     return context
 
 

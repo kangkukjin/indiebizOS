@@ -52,6 +52,7 @@ nodes:
         implementation: consciousness_agent.oneshot_ai_call(role="background") — 모델은 기어가 분류 축으로 해소(세 프리셋 모두 경량 티어). 도구·다단계·대화맥락 없음.
         keywords: [질문, 물어봐, 요약, 개선, 설명, 변환, 답변, ask, ai, summarize, rewrite]
       read:
+        execution_hint: 'path 필수. 일반 글 → text. tail(끝 N줄), numbered:true(원래 줄번호와 탭). format:"json" → data.'
         callable_contract:
           version: 1
           read_resources: {file: path}
@@ -243,6 +244,7 @@ nodes:
         path_audited: {at: "2026-12-17", impl: "ef114223a2496fb1"}  # 회원 문서·스크립트 위임 경로 확인. 개인 등록부는 주인 쪽에서만 읽고 쓴다. 12-08 재감사: 프로젝트 경로는 로컬 등록 스크립트의 자식 환경에만 전달한다. 회원 문서 변환과 회원 기기 스크립트 위임 경로 확인.
         target_key: path
       list:
+        execution_hint: 'path, pattern?, hash:true → List 행(name,path,is_dir,sha256). 직속만.'
         callable_contract:
           version: 1
           per_run: true  # 목록의 새 항목·삭제·메타데이터는 이전 결과만으로 확인할 수 없다.
@@ -725,6 +727,7 @@ nodes:
                 - '{meta}'
                 - '{summary|opt:}'
       body:
+        planning_hint: '본체 변경 이력. 과거 요청과 실행 기록은 trajectory'
         returns: items
         result_guidance:
           - when: {op: trajectory, view: trace}
@@ -801,6 +804,9 @@ nodes:
         guides:
         - body.md
       document:
+        planning_hint: '기존 DOCX 문단 검사와 사본 편집'
+        execution_hint:
+          inspect: '(path,offset?,limit?) → items(block_id,text,editable), sha256'
         description: 기존 DOCX 의 문단 조회(inspect)와 사본 편집(edit) — 변경 추적·주석, 원본 보존. 문서앱 세션·스냅샷·저장은 [self:workspace](2026-10-05 흡수), 새 생성은 table:document, 양식은 self:fill.
         target_description: 'inspect: path·offset·limit → 문단 items(block_id/text/editable), 파일 sha256. edit: path·expected_sha256(조회 해시)·edits 배열([{block_id,old_string,new_string,comment?}])·output(새 docx 경로). track_changes 기본 true, author 기본 IndieBizOS. 한 문단당 한 교체, old_string 고유 일치 필수. 복합 필드·링크·기존 변경/주석 문단은 editable=false로 보호. 열린 문서의 초안·세션·저장은 [self:workspace] 로.'
         returns: items
@@ -891,6 +897,9 @@ nodes:
         keywords: [작업공간, 문서편집, 시트편집, 코딩, 세션, 스냅샷, 저장, 버전, workspace]
         guides: [workspace.md]
       sheet:
+        planning_hint: '기존 엑셀 파일의 행·범위·계산'
+        execution_hint:
+          find: '(path,sheet?,where:열값 객체?,limit 기본 50) → items(헤더 열과 _row 원래 행 번호)'
         returns: items
         pipe_in: true   # 앞 통화(_prev_result)를 읽는다 — 정적 검사 T3(죽은 이음매)의 소비자 선언 (2026-09-18)
         columns_from: data   # 반환 열은 액션이 아니라 읽는 데이터(파일·원장·시트)가 정한다 — 정적 검사기는 fixture 열을 이 액션의 열로 쓰지 않는다(2026-09-05)
@@ -1091,6 +1100,9 @@ nodes:
         - script.md
         - python_libraries.md
       ledger:
+        planning_hint: 'JSON 원장의 배열 조회와 원자적 갱신'
+        execution_hint:
+          select: '(path,target:배열 점 경로,where:열값 객체?,fields:열 목록?,limit?) → items,total,truncated'
         returns: items
         columns_from: data   # 반환 열은 액션이 아니라 읽는 데이터(파일·원장·시트)가 정한다 — 정적 검사기는 fixture 열을 이 액션의 열로 쓰지 않는다(2026-09-05)
         side_effect: true     # append/upsert/set 이 원장을 쓴다 — 통화(returns)와 안전은 다른 축
@@ -1141,6 +1153,10 @@ nodes:
   sense:
     actions:
       sqlite:
+        execution_hint:
+          query: '(path,query:SELECT,params:목록?) → items,columns'
+          tables: '(path) → items(name,rows)'
+          schema: '(path,table) → items(name,type 등)'
         # 자원 선언 없음(2026-12-05, 일부러): 핸들러가 상대 path 를 저장소 루트 기준으로 푼다(sqlite_ops._db_path).
         # `file` 영역의 정체는 project_path 기준이라 같은 글자의 상대 경로가 다른 파일을 가리킨다 — 틀린 선언은
         # 경합을 허용하므로 적지 않는다. 쓰기가 낀 병렬에서는 순차로 돈다.

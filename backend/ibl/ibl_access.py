@@ -20,6 +20,7 @@ import os
 import json
 import yaml
 import logging
+import re
 from vocabulary_state import inventory_scope
 from pathlib import Path
 from typing import List, Optional, Set, Dict
@@ -121,8 +122,7 @@ CATALOG_LEGEND = (
     "(dormant: 키이름) = API 키가 없어 휴면 중."
 )
 
-# 간략판(compact) 범례 — 간략판의 줄은 `[노드:액션] 설명` 과 결과 모양뿐이다. 전체판 범례는 간략판에 없는
-# 표기(`노드:액션 ::`·`.op` 줄·⟨인자⟩·⟨동반⟩)를 설명하므로 따로 둔다(2026-12-10).
+# 실행자는 간략판에서 호출 모양과 관측된 반환을 구분한다.
 COMPACT_LEGEND = (
     "# 표기법: '[노드:액션] 설명' = 액션 한 줄(그 꼴 그대로 [노드:액션]{...} 로 호출). "
     "⟨열: a·b⟩ = 실측 반환 행의 열 이름 — 뒤에 붙일 filter/sort/select/compute 의 필드명은 이걸 쓴다. "
@@ -130,7 +130,9 @@ COMPACT_LEGEND = (
     "op 가 있는 낱말의 표기는 op 를 생략했을 때(기본 op)의 것이다. "
     "'| x=y: c·d' = 그 인자에 따라 열이 달라진다(앞자리=기본값의 열), 'x=y: +c·d' = 기본 열에 c·d 가 더 붙는다. "
     "끝의 … = 더 있다. 표기가 없는 줄은 관측이 없거나 op·자료마다 모양이 다른 낱말이다 — "
-    "인자·op·그 밖의 모양은 describe 로 본다."
+    "괄호는 인자 안내(?는 선택)이고 호출은 중괄호다. 추가 op는 설명에서 생략한 동작이다. "
+    "계획의 상세 확인 지시는 먼저 이 교재와 대조한다. 인자와 반환 필드가 분명하면 바로 작성하고 "
+    "불명확한 부분만 describe로 조회한다. 이름을 지어내지 않는다. 권한·승인·실제 결과 확인은 유지한다."
 )
 
 # R3: 이름이 자명한 op 는 설명을 방출하지 않는다(이름만) — 데이터(ops.values)는 그대로,
@@ -474,14 +476,46 @@ def render_action_line(node_name: str, action_name: str, action_config, indent: 
     return "\n".join(lines)
 
 
-def render_action_brief(node, action, config):
-    """능력 이름·용도와 결과 모양은 상시 노출, 긴 인자 계약과 op 는 필요할 때 조회한다.
+def _teaching_ops(node, action, config):
+    """회원에게 닫은 개별 op는 두 교재 모두에서 제외한다."""
+    from ibl_ops import op_names
+    from member_profile import entry, is_member_principal
 
-    결과 모양(2026-12-10): 실행자·의식이 받는 것은 이 간략판이다. 없는 낱말을 지어낸 실패는 거의 없고
-    결과 필드를 지어낸 실패가 한 달 176건이었는데, 그 필드 이름이 이 줄에 없었다."""
+    names = op_names(config)
+    if names and is_member_principal():
+        return [name for name in names if entry(node, action, op=name) is not None]
+    return names
+
+
+def _execution_notes(config, description, names):
+    """op 이름은 선언에서 보충한다. 분기별 예시는 그 동작에만 붙인다."""
+    hint = config.get("execution_hint")
+    if not names:
+        return _available_teaching(hint) if isinstance(hint, str) else ""
+    shown = set(re.findall(r"[a-zA-Z_][a-zA-Z_0-9]*", description))
+    notes, missing = [], []
+    for name in names:
+        text = hint.get(name) if isinstance(hint, dict) else None
+        detail = _available_teaching(text) if isinstance(text, str) else ""
+        if detail:
+            notes.append(name + detail)
+        elif name not in shown:
+            missing.append(name)
+    if missing:
+        notes.append("추가 op " + ",".join(missing))
+    return " · ".join(notes)
+
+
+def render_action_brief(node, action, config):
+    """실행자에게 설명, 결과 모양, 짧은 사용법과 op 이름을 한 줄로 전달한다."""
     if not isinstance(config, dict):
         return f"[{node}:{action}] {str(config)[:180]}"
+    from ibl_ops import op_names, op_desc
+    names = _teaching_ops(node, action, config)
     description = " ".join(str(config.get("description", "")).split())
+    if len(names) != len(op_names(config)):
+        # 기본 설명은 주인 전용 분기까지 열거할 수 있다.
+        description = " · ".join(f"{op} {op_desc(config, op)}" for op in names)
     per_op = _op_result_keys(config)
     if len(per_op) == 1:
         op, keys = next(iter(per_op.items()))
@@ -493,8 +527,9 @@ def render_action_brief(node, action, config):
     if not shape and isinstance(declared, dict) and declared:
         # 관측을 싣지 않는 낱말(열을 자료가 정하는 self:read 등)도 선언이 이름 붙인 결과 필드는 있다.
         shape = " ⟨키: " + _shown_keys(list(declared)) + "⟩"
-    return (f"[{node}:{action}] {description[:220]}" + ("… (describe로 상세 조회)" if len(description) > 220 else "")
-            + shape)
+    head = description[:220] + ("… (describe로 상세 조회)" if len(description) > 220 else "")
+    notes = _execution_notes(config, head, names)
+    return f"[{node}:{action}] {head}{shape}" + (f" {notes}" if notes else "")
 
 
 def _available_teaching(text, *, lines=False):
@@ -502,7 +537,6 @@ def _available_teaching(text, *, lines=False):
 
     남의 낱말을 가리키는 문장("웹은 limbs:browser.")은 그 낱말이 없으면 문장째 빠진다.
     """
-    import re
     from part_references import functions, named_words, unavailable, words
     from runtime_utils import get_base_path
     if ":" not in text:
@@ -516,6 +550,60 @@ def _available_teaching(text, *, lines=False):
     units = text.splitlines() if lines else re.split(r"(?<=[.!?])\s+", text)
     return ("\n" if lines else " ").join(
         unit for unit in units if not (named_words(unit) | words(unit, definitions)) & missing)
+
+
+def action_visible(node, action, config):
+    """계획·실행·상세 조회에서 같은 몸과 회원의 공개 범위를 쓴다."""
+    from ibl_registry import self_can_run
+    from member_profile import visible
+
+    return (not config.get("prompt_hidden") and self_can_run(node, action, config)
+            and visible(node, action, config))
+
+
+@inventory_scope(pinned=True)
+def planning_catalog(allowed=None, *, planning=True, expose_idioms=True):
+    """이름 목록은 그대로 두고 계획·재규정에만 구분이 필요한 용도와 op를 보탠다."""
+    from ibl_ops import default_op
+
+    nodes = {n: spec for n, spec in load_nodes_raw().get("nodes", {}).items()
+             if allowed is None or n in allowed}
+    names, hints = [], {}
+    for node, spec in nodes.items():
+        for action, config in spec.get("actions", {}).items():
+            if not action_visible(node, action, config):
+                continue
+            key = f"{node}:{action}"
+            names.append(key)
+            hint = config.get("planning_hint")
+            if not planning or not isinstance(hint, str):
+                continue
+            purpose = _available_teaching(hint)
+            if purpose:
+                default = default_op(config)
+                ops = ",".join(op + ("*" if op == default else "") for op in _teaching_ops(node, action, config))
+                hints[key] = purpose + (f" (op {ops})" if ops else "")
+    result = {"available_actions": names}
+    if hints:
+        result["action_hints"] = hints
+        result["action_hint"] = ("*는 기본 op. 대상과 용도에 맞는 행동, 다음 단계에 넘길 값과 "
+                                 "확인할 결과를 짚는다. 상세 조회는 불명확할 때만 권한다.")
+    if planning and expose_idioms:
+        result["available_idioms"] = idioms_map(set(nodes))
+        result["idiom_hint"] = ("반복 읽기·필터·누적이 있으면 지도에서 맞는 관용구를 검토하고 "
+                                "작업의 입력·출력과 의존 관계를 정리한다. "
+                                "단일 작업이나 서명이 맞지 않는 경우 억지로 사용하지 않는다.")
+    return result
+
+
+def build_planning_environment(allowed_nodes=None, *, expose_idioms=True):
+    """감독 도구가 없는 의식도 같은 계획용 사전을 읽는다."""
+    catalog = planning_catalog(resolve_allowed_nodes(allowed_nodes), expose_idioms=expose_idioms)
+    hints = catalog.get("action_hints", {})
+    lines = ["<ibl_actions>", catalog.get("action_hint", "")]
+    lines.extend(f"[{name}] {hints.get(name, '')}".rstrip() for name in catalog["available_actions"])
+    lines.extend(["</ibl_actions>", catalog.get("available_idioms", ""), catalog.get("idiom_hint", "")])
+    return "\n".join(filter(None, lines))
 
 
 @inventory_scope(pinned=True)
@@ -613,28 +701,8 @@ def build_environment(
             if isinstance(op_values, dict):
                 action_config = {**action_config, "ops": {**action_config["ops"], "values": {
                     op: _available_teaching(text) if isinstance(text, str) else text for op, text in op_values.items()}}}
-            # prompt_hidden: 에이전트 카탈로그에서만 숨김(실행은 ibl_engine이 별도 yaml 로드라 유지).
-            # 배관 액션(예: engines:icon — 앱 전용 호출, AI 어휘 밖)에 사용.
-            if action_config.get("prompt_hidden"):
+            if not action_visible(node_name, action_name, action_config):
                 continue
-            # 몸 소유-필터(몸 독립, 2026-07-22): 이 몸이 실행 못 하는 남의 어휘는
-            # 카탈로그에서 제외 — 학습·구사 대상이 아니다(맥=phone_only 제외, 폰=runnable만).
-            # 상대 능력은 이웃 몸 명함(냄새)으로 알고 [others:ask]{to, message}로 부탁한다.
-            # 실행 경로(ibl_engine)는 과도기 동안 유지 — 기존 계기·스케줄 호환.
-            try:
-                from ibl_registry import self_can_run
-                if not self_can_run(node_name, action_name, action_config):
-                    continue
-            except Exception:
-                raise
-            # 회원 프로파일 부재 층(2026-09-14): 회원 주체에서는 lands_on 을 선언하고 회원 프로파일에
-            # 열린 묶음의 액션만 카탈로그에 선다 — 나머지는 거절이 아니라 부재. 집행은 ibl_engine 의 관문.
-            try:
-                from member_profile import visible as _member_visible
-                if not _member_visible(node_name, action_name, action_config):
-                    continue
-            except ImportError:
-                pass
             key = action_config.get("group")
             if key:
                 grouped.setdefault(key, []).append((action_name, action_config))

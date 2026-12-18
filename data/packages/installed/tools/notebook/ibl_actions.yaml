@@ -5,6 +5,7 @@ nodes:
   self:
     actions:
       notebook:
+        planning_hint: '저장 문서 모음 안에서 근거를 인용해 답변'
         research_capture: false
         research_local: true
         returns: items

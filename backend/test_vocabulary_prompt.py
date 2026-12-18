@@ -120,7 +120,7 @@ def test_held_consciousness_instance_refreshes_without_role_file_change(prompt_b
     agent = object.__new__(ConsciousnessAgent)
     agent._load_prompt()
     before = agent._prompt
-    # 의식은 실행자와 같은 간략판을 받는다(2026-12-10) — 낱말 줄이 `[노드:액션] 설명` 꼴이다.
+    # 도구 없는 의식에도 현재 사용 가능한 이름만 남는다.
     assert "[sense:awake]" in before
     set_package_active("awake", False, authority=HUMAN_AUTHORITY)
     agent._reload_prompt_if_changed()
@@ -155,6 +155,53 @@ def test_supervisor_catalog_and_contract_follow_activation(prompt_box, monkeypat
     assert tool_context(controller)["available_actions"] == []
     with pytest.raises(ValueError, match="사용할 수 없는"):
         action_schema("sense:awake")
+
+
+def test_plans_and_execution_use_distinct_notes_from_the_same_action(prompt_box, monkeypatch):
+    import ibl_access as access
+    import thread_context
+    from supervisor_runtime import tool_context
+
+    monkeypatch.setattr(thread_context, "get_allowed_nodes", lambda: {"sense"})
+    data = access.load_nodes_raw()
+    actions = data["nodes"]["sense"]["actions"]
+    for key in ("awake", "asleep"):
+        config = actions[key]
+        monkeypatch.setitem(config, "planning_hint", f"{key} 대상 구분")
+        monkeypatch.setitem(config, "ops", {"default": "scan", "values": {"scan": "찾기", "save": "저장"}})
+        monkeypatch.setitem(config, "execution_hint", {"scan": "(needle) → items(match)"})
+    controller = SimpleNamespace(catalog={})
+    plan = tool_context(controller, include_idioms=True)
+    assert plan["action_hints"] == {"sense:awake": "awake 대상 구분 (op scan*,save)"}
+    assert "needle" not in str(plan)
+    assert "action_hints" not in tool_context(controller)
+    plain = access.build_planning_environment(expose_idioms=False)
+    assert "[sense:awake] awake 대상 구분 (op scan*,save)" in plain
+    assert "needle" not in plain and "asleep 대상" not in plain
+    executor = access.build_environment(compact=True, expose_idioms=False)
+    assert "scan(needle) → items(match) · 추가 op save" in executor
+    assert "대상 구분" not in executor and "불명확한 부분만 describe" in executor
+    monkeypatch.setattr(thread_context, "get_allowed_nodes", lambda: set())
+    restricted = tool_context(controller, include_idioms=True)
+    assert restricted["available_actions"] == [] and "action_hints" not in restricted
+
+
+def test_member_catalog_omits_owner_only_operations(prompt_box, monkeypatch):
+    import ibl_access as access
+    import member_profile
+
+    cfg = access.load_nodes_raw()["nodes"]["sense"]["actions"]["awake"]
+    monkeypatch.setitem(cfg, "planning_hint", "선택")
+    monkeypatch.setitem(cfg, "description", "scan,erase")
+    monkeypatch.setitem(cfg, "ops", {"values": {"scan": "조회", "erase": "삭제"}})
+    monkeypatch.setitem(cfg, "execution_hint", {"erase": "(secret)"})
+    monkeypatch.setattr(member_profile, "visible", lambda n, a, c: a == "awake")
+    monkeypatch.setattr(member_profile, "is_member_principal", lambda: True)
+    monkeypatch.setattr(member_profile, "entry", lambda n, a, op: None if op == "erase" else {})
+    for text in (access.build_planning_environment(expose_idioms=False),
+                 access.build_environment(compact=True, expose_idioms=False)):
+        assert "scan" in text and "erase" not in text and "secret" not in text
+        assert "[sense:base]" not in text
 
 
 if __name__ == "__main__":

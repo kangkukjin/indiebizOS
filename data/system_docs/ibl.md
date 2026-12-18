@@ -673,7 +673,15 @@ IBL의 진짜 엔진은 액션 목록이 아니라 `>>`(순차) `&`(병렬 — �
 | **사전** | `description` + `ops.values` + `params` | 카탈로그에서 무엇이 가능하고 어떻게 부르는가 |
 | **관측** | `ibl_param_shapes.json` + fixture 반환 shape | 어떤 인자와 반환 열을 실제로 쓰는가 |
 
-`target_description`과 `tool_json.input_schema`에 인자를 자세히 적어도 그것만으로 에이전트의 IBL 카탈로그에 인자명이 실리는 것은 아니다. 런타임 카탈로그는 `ibl_access.render_action_line()`이 `description`·`ops.values`를 방출하고, `⟨인자: …⟩`는 실행 기록에서 **관측된 키**만 `ibl_param_sweep.py`가 만든다. 같은 규율로 `⟨동반: …⟩`(그 낱말 뒤에 실제로 이어진 낱말)은 `ibl_partner_sweep.py`가 만든다 — 선언이 아니라 흔적이라 새 액션은 첫 조합이 관측될 때까지 비어 있다. 따라서 새 op의 설명만 추가하면 AI는 존재는 보되 호출 모양을 몰라 범용 크롤·셸로 우회할 수 있다. 호출이 쓰는 인자는 `params`에 선언하고(`data/guides/new_action_checklist.md`), 계약 조회(`describe`)가 설명·인자·반환을 내는지 확인한다.
+`target_description`과 `tool_json.input_schema`에 인자를 자세히 적어도 그것만으로 에이전트의 IBL 카탈로그에 인자명이 실리는 것은 아니다. 전체판은 `ibl_access.render_action_line()`이 `description`·`ops.values`를 방출하고, `⟨인자: …⟩`는 실행 기록에서 **관측된 키**만 `ibl_param_sweep.py`가 만든다. 같은 규율로 `⟨동반: …⟩`(그 낱말 뒤에 실제로 이어진 낱말)은 `ibl_partner_sweep.py`가 만든다 — 선언이 아니라 흔적이라 새 액션은 첫 조합이 관측될 때까지 비어 있다. 따라서 새 op의 설명만 추가하면 AI는 존재는 보되 호출 모양을 몰라 범용 크롤·셸로 우회할 수 있다. 호출이 쓰는 인자는 `params`에 선언하고(`data/guides/new_action_checklist.md`), 계약 조회(`describe`)가 설명·인자·반환을 내는지 확인한다.
+
+### 역할별 교재
+
+같은 액션 선언에서 역할별로 다른 정보를 꺼낸다. 노드·액션·op와 실행 권한은 그대로 둔다.
+
+- 의식은 `ibl_access.planning_catalog`에서 사용 가능한 이름과 관용구를 읽는다. 이름만으로 대상이나 용도를 혼동하기 쉬운 액션에 `planning_hint`를 적으면, 계획·재규정 때 그 설명과 `ops.values`의 op 이름을 함께 보여준다. 별표는 선언된 기본값이다. 감독의 검토에는 이 설명과 관용구를 또 싣지 않는다. 감독 도구 없는 의식도 같은 계획용 사전을 쓰고 회원은 허용된 범위에서만 읽는다.
+- 실행자는 `render_action_brief`에서 기존 설명과 결과 모양, 설명에 빠진 op 이름을 읽는다. `execution_hint`는 필요한 인자·범위와 이어 쓸 반환 필드를 한 줄로 알려준다. 분기가 있으면 해당 op를 키로 삼는다. 교재만으로 분명하면 바로 작성하고 불명확한 계약만 `describe`로 확인한다. 권한·승인·실행 결과 검증은 유지한다.
+- 이 설명은 사용법을 고르는 보조 정보다. 이름과 호출 가능 여부는 원래 선언과 실행 환경이 정한다. [역할별 교재 비교 실험](../../docs/experiments/ibl_roles_2026_12_18/README.md)에서 의식에 전체 op를 제시하는 이득은 작아 혼동 영역에만 표시했다.
 
 ## 6. 가능성을 여는 세 가지 모드 — *큐레이션이 어디 있는가*로 고른다
 

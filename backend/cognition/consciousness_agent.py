@@ -202,19 +202,12 @@ class ConsciousnessAgent:
         if program:
             self._prompt += '\n\n<program_changes>\n' + program + '\n</program_changes>'
         self._supervisor_prompt = self._prompt  # 감독은 작업대로 필요한 스키마를 읽는다.
-        # IBL 환경 주입 — 도구 없는 호환 경로는 실행자가 받는 것과 같은 compact 판
-        # (12_ibl_compact.md + compact 카탈로그). 의식은 IBL 을 쓰지 않고 규정하므로, 실행자가
-        # 실제로 아는 능력만큼을 보고 상상실행한다(2026-12-10 사용자 결정, 전체판 91.8K → 28.6K).
-        # ★시스템 프롬프트(캐시 prefix)에 박히므로 비용은 캐시-읽기. 카탈로그가 바뀌면(/packages/reload)
-        #  reset_consciousness_agent 로 재빌드해 stale 방지(api_packages 가 호출).
+        # 감독은 tool_context로 같은 지도를 받는다. 호환 경로에만 본문으로 넣는다.
         try:
-            from ibl_access import build_environment
-            self._prompt += f"\n\n{build_environment(compact=True)}"
+            from ibl_access import build_planning_environment
+            self._prompt += "\n\n" + build_planning_environment()
         except Exception as e:
-            logger.warning(f"[ConsciousnessAgent] IBL 환경 주입 실패, 문법서 폴백: {e}")
-            ibl_only_path = base_path / "data" / "common_prompts" / "fragments" / "12_ibl_compact.md"
-            if ibl_only_path.exists():
-                self._prompt += f"\n\n{ibl_only_path.read_text(encoding='utf-8')}"
+            logger.warning(f"[ConsciousnessAgent] 계획용 어휘 조립 실패: {e}")
 
     def _default_prompt(self) -> str:
         """기본 프롬프트 (파일이 없을 때 폴백)"""

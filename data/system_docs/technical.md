@@ -495,7 +495,7 @@ PYTHONPATH=backend .venv/bin/python3 scripts/migrate_forage_evidence.py --backup
 
 **프래그먼트 (fragments/)**
 - `<git_operations>` - Git 작업 가이드
-- `12_ibl_only.md` - IBL 전체 교재(번역 명세 `ibl_translate.load_ibl_spec` 등). 실행자·의식이 받는 것은 압축판 `12_ibl_compact.md`
+- `12_ibl_only.md` - IBL 전체 교재(번역 명세 `ibl_translate.load_ibl_spec` 등). 실행자는 `12_ibl_compact.md`와 호출·반환 안내를 받는다. 의식은 같은 사전의 이름과 선택한 용도·op를 계획 단계의 `tool_context`에서 읽고, 감독 도구가 없으면 `build_planning_environment`가 이를 본문으로 조립한다. [역할별 교재](ibl.md#역할별-교재)
 
 **히스토리 메시지 (providers/*.py)**
 - `<user_message>` - 사용자 메시지

@@ -129,6 +129,20 @@ def test_build_guard_catches_ghost_op_and_bad_values():
     assert "side_effect.list" in issues
 
 
+def test_role_hints_follow_declared_operations():
+    from iblbuild_validators import _check_teaching
+
+    cfg = {"planning_hint": "한 장소 탐색", "ops": {"values": {"list": "목록"}},
+           "execution_hint": {"list": "(path) → items"}}
+    assert not _check_teaching("n:a", cfg)
+    assert not _check_teaching("n:b", {"execution_hint": "path 필수"})
+    cfg["execution_hint"] = {"missing": "없는 동작"}
+    assert "execution_hint.missing" in str(_check_teaching("n:a", cfg))
+    for field, value in [("planning_hint", {}), ("execution_hint", "잘못된 형식"),
+                         ("execution_hint", {"list": "두\n줄"})]:
+        assert _check_teaching("n:a", {**cfg, field: value})
+
+
 def test_build_guard_catches_contradiction():
     from iblbuild_validators import _check_op_axis
     a = _action(ops_extra={"returns": {"delete": "effect"},

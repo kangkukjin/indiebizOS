@@ -2448,6 +2448,9 @@ nodes:
                   href: '{url}'
                   label: 공고 상세 →
       paper:
+        planning_hint: 학술 논문 검색과 원문 저장
+        execution_hint:
+          download: (source:arxiv 또는 pubmed,id:논문번호 또는 PMC번호,filename?) → path
         lands_on: hub
         path_audited:
           at: '2026-12-10'
@@ -2612,6 +2615,10 @@ nodes:
         - 공저자
         - researcher
       sqlite:
+        execution_hint:
+          query: (path,query:SELECT,params:목록?) → items,columns
+          tables: (path) → items(name,rows)
+          schema: (path,table) → items(name,type 등)
         returns: items
         columns_from: data
         side_effect: false
@@ -3054,6 +3061,7 @@ nodes:
   self:
     actions:
       recent_chats:
+        planning_hint: 최근 메시지 미리보기·상대별 조회
         open_params: false
         params:
           limit: integer
@@ -3073,6 +3081,7 @@ nodes:
         - 대화이력
         - 이전
       manage_events:
+        planning_hint: 캘린더 일정과 실행 예약
         read_resources:
           calendar: []
         write_resources:
@@ -3311,6 +3320,7 @@ nodes:
         - 지연실행
         - 반복
       goal:
+        planning_hint: 목표별 시도와 평가 이력
         open_params: false
         params:
           op: string
@@ -3442,6 +3452,7 @@ nodes:
         - 통지
         - 메시지
       workflow:
+        planning_hint: 재사용 관용구·스크립트 탐색과 실행
         open_params: true
         open_params_reason: 관리 op마다 인자가 다르고 run의 params는 호출할 함수의 명시 인자 Record다. 함수 계약은 code의 [def:이름](명시 인자)와 [fn:이름]{인자} 호출이 소유한다.
         params:
@@ -3539,6 +3550,7 @@ nodes:
         - 워크플로우 삭제
         - 파이프라인 저장
       trigger:
+        planning_hint: 예약·파일 변경·웹훅 등의 자동화와 발동 이력
         open_params: false
         params:
           op: string
@@ -3663,6 +3675,10 @@ nodes:
         - 다운로드
         - 파일받기
       task:
+        planning_hint: 접수증으로 긴 작업 관찰·제어. 접수 뒤 종료 상태와 결과 확인
+        execution_hint:
+          status: (ref:접수증 객체) → state,terminal,failure,result,task_ref. failed도 조회 성공
+          wait: (ref,timeout?) → 종료·시간 초과와 성공 여부를 구분
         lands_on: hub
         resource_scope: member_private
         path_audited:
@@ -3837,6 +3853,11 @@ nodes:
         - wait
         - 취소
       project:
+        planning_hint: 런처와 연구 주제 대화. project_ref로 찾은 thread_ref를 메시지 조회에 전달
+        execution_hint:
+          thread_list: (project_ref,query?,archived?) → items(title,thread_ref)
+          thread_search: (project_ref,query,thread_ref?) → 대화 미지정 시 전체 검색 items(thread_title,thread_ref,content,role)
+          thread_messages: (project_ref,thread_ref,cursor?,limit 1~100) → items(role,content,id), next_cursor
         open_params: false
         research_capture: false
         research_local: true
@@ -4037,6 +4058,7 @@ nodes:
         - 휴지통
         - 복구
       warehouse:
+        planning_hint: 내 공유창고의 파일·공개 등급
         open_params: false
         params:
           op: string
@@ -4095,6 +4117,11 @@ nodes:
         - 공유창고 관리
         - 창고에 넣기
       media:
+        planning_hint: 미디어 코덱·자막과 변환 작업. 변환 접수증 task_ref 전달
+        execution_hint:
+          probe: (path) → container,duration,video_codec,audio_codec,subtitle_tracks
+          subtitle: (path:자막 파일 또는 동영상+track) → vtt
+          subtitles: (path:동영상) → items,embedded
         open_params: false
         params:
           op: string
@@ -4142,6 +4169,9 @@ nodes:
         - 자막
         - ffprobe
       package:
+        planning_hint: 도구 패키지와 활성 상태. 설치·활성 변경은 사람 승인
+        execution_hint:
+          list: ' → items(package_id,installed,active,action_count), installed와 available 별도'
         open_params: false
         params:
           op: string
@@ -5355,6 +5385,7 @@ nodes:
         - 메모리 삭제
         - 메모리 읽기
       notebook:
+        planning_hint: 저장 문서 모음 안에서 근거를 인용해 답변
         research_capture: false
         research_local: true
         returns: items
@@ -5946,6 +5977,7 @@ nodes:
         - summarize
         - rewrite
       read:
+        execution_hint: path 필수. 일반 글 → text. tail(끝 N줄), numbered:true(원래 줄번호와 탭). format:"json" → data.
         callable_contract:
           version: 1
           read_resources:
@@ -6145,6 +6177,7 @@ nodes:
           impl: ef114223a2496fb1
         target_key: path
       list:
+        execution_hint: path, pattern?, hash:true → List 행(name,path,is_dir,sha256). 직속만.
         callable_contract:
           version: 1
           per_run: true
@@ -6717,6 +6750,7 @@ nodes:
                 - '{meta}'
                 - '{summary|opt:}'
       body:
+        planning_hint: 본체 변경 이력. 과거 요청과 실행 기록은 trajectory
         returns: items
         result_guidance:
         - when:
@@ -6794,6 +6828,9 @@ nodes:
         guides:
         - body.md
       document:
+        planning_hint: 기존 DOCX 문단 검사와 사본 편집
+        execution_hint:
+          inspect: (path,offset?,limit?) → items(block_id,text,editable), sha256
         description: 기존 DOCX 의 문단 조회(inspect)와 사본 편집(edit) — 변경 추적·주석, 원본 보존. 문서앱 세션·스냅샷·저장은 [self:workspace](2026-10-05 흡수), 새 생성은 table:document, 양식은 self:fill.
         target_description: 'inspect: path·offset·limit → 문단 items(block_id/text/editable), 파일 sha256. edit: path·expected_sha256(조회 해시)·edits 배열([{block_id,old_string,new_string,comment?}])·output(새 docx 경로). track_changes 기본 true, author 기본 IndieBizOS. 한 문단당 한 교체, old_string 고유 일치 필수. 복합 필드·링크·기존 변경/주석 문단은 editable=false로 보호. 열린 문서의 초안·세션·저장은 [self:workspace] 로.'
         returns: items
@@ -6913,6 +6950,9 @@ nodes:
         guides:
         - workspace.md
       sheet:
+        planning_hint: 기존 엑셀 파일의 행·범위·계산
+        execution_hint:
+          find: (path,sheet?,where:열값 객체?,limit 기본 50) → items(헤더 열과 _row 원래 행 번호)
         returns: items
         pipe_in: true
         columns_from: data
@@ -7139,6 +7179,9 @@ nodes:
         - script.md
         - python_libraries.md
       ledger:
+        planning_hint: JSON 원장의 배열 조회와 원자적 갱신
+        execution_hint:
+          select: (path,target:배열 점 경로,where:열값 객체?,fields:열 목록?,limit?) → items,total,truncated
         returns: items
         columns_from: data
         side_effect: true
@@ -8335,6 +8378,7 @@ nodes:
         - 명함
         - 다른기기
       chat_room:
+        planning_hint: 다자 채팅방·참가자·발언
         open_params: false
         params:
           op: string
@@ -8430,6 +8474,7 @@ nodes:
         - 멀티채팅
         - 에이전트 회의
       warehouse:
+        planning_hint: 이웃 공유창고 피드와 개별 창고 탐색
         open_params: false
         params:
           op: string
@@ -8973,6 +9018,7 @@ nodes:
         - 구독
         - 저자
       messages:
+        planning_hint: Gmail·Nostr 대화. unreplied는 미답신 수
         aliases:
           neighbor_id:
           - contact
@@ -9538,6 +9584,7 @@ nodes:
   table:
     actions:
       each:
+        execution_hint: parallel 1~8. map에서 on_error:"collect" → List<Result>, 실패한 자리도 보존.
         open_params: true
         open_params_reason: each의 items·mode·on_error·parallel과 코드 블록은 ibl_v2_compile이 직접 검사한다.
         target_description_edition: 2

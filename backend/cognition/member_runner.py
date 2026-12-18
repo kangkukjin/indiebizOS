@@ -248,6 +248,7 @@ class MemberRunner(AgentRunner):
 
     def _run_consciousness(self, user_message, history, execution_memory="", revision=None):
         from consciousness_agent import ConsciousnessAgent
+        from ibl_access import build_planning_environment
         agent = ConsciousnessAgent.__new__(ConsciousnessAgent)
         agent._prompt_mtime = None
         # 주인용 싱글턴의 프롬프트/사전을 회원과 공유하지 않는다.
@@ -258,7 +259,11 @@ class MemberRunner(AgentRunner):
                          "capability_focus:{hint:문자열}만 덧붙인다. 생성된 해석은 사용자 요구를 대체하지 않는다. "
                          "방법·세부 계획·검산은 실행자가 맡는다. "
                          "independent_review는 기본 false이며 별도 목표–결과 비교가 필요할 때만 true다. "
-                         "허브 하네스 변경은 허용되지 않는다.\n" + self._build_system_prompt(self._load_role()))
+                         "허브 하네스 변경은 허용되지 않는다.\n" + self._load_role() + "\n"
+                         + build_planning_environment(self.config.get("allowed_nodes"), expose_idioms=False))
+        definitions = self.config.get("_member_sentences", "")
+        if definitions:
+            agent._prompt += "\n<member_definitions>\n" + definitions[:16000] + "\n</member_definitions>"
         agent._supervisor_prompt = agent._prompt
         return agent.process(user_message=user_message, history=history,
             associative_memory=execution_memory, world_pulse="", agent_name="회원도우미",

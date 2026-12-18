@@ -252,6 +252,31 @@ def _check_op_axis(qualified: str, action: dict, ops: dict, values: dict) -> lis
     return issues
 
 
+def _check_teaching(qualified: str, action: dict) -> list[str]:
+    """선택 교재는 짧은 한 줄이며 op별 설명의 키는 선언에 묶인다."""
+    from ibl_ops import op_values
+
+    issues = []
+    for key in ("planning_hint", "execution_hint"):
+        if key not in action:
+            continue
+        hint = action[key]
+        if key == "execution_hint" and op_values(action):
+            if not isinstance(hint, dict) or not hint:
+                issues.append(f"{qualified}: {key}는 op별 설명 매핑이어야 함")
+                continue
+            for op in hint:
+                if op not in op_values(action):
+                    issues.append(f"{qualified}: {key}.{op} — ops.values에 없는 op")
+            texts = hint.values()
+        else:
+            texts = [hint]
+        for text in texts:
+            if not isinstance(text, str) or not text.strip() or len(text.splitlines()) != 1:
+                issues.append(f"{qualified}: {key}의 설명은 비어 있지 않은 문자열 한 줄이어야 함")
+    return issues
+
+
 def _check_action(
     qualified: str,
     action: dict,
@@ -1080,6 +1105,7 @@ def validate(data: dict, root: Path) -> list[str]:
                 continue
             qualified = f"{node_name}:{action_name}"
             issues.extend(_check_action(qualified, action, tool_index))
+            issues.extend(_check_teaching(qualified, action))
     issues.extend(validate_app_blocks(data))
     issues.extend(validate_standalone_instruments(data))
     issues.extend(validate_runs_on(data))

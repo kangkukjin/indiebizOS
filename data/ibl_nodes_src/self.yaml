@@ -1,6 +1,7 @@
   self:
     actions:
       recent_chats:
+        planning_hint: '최근 메시지 미리보기·상대별 조회'
         # 닫힌 인자 계약(2026-09-29 78회차 F78-2) — 드라이버(sqlite_driver._handle_memory)가 읽는 키는 limit·agent 뿐이다.
         # 옛 선언은 params 가 비어 계약이 열렸고, days·query·since 가 경고 0으로 무시돼 "지난 7일 중 전세 얘기만"이
         # 전체 최근 대화로 돌아왔다(T03). 기간·낱말 필터는 이 액션의 일이 아니다 — 받은 행을 거르는 자리를 안내한다.
@@ -21,6 +22,7 @@
         - 대화이력
         - 이전
       manage_events:
+        planning_hint: '캘린더 일정과 실행 예약'
         # 자원 선언(2026-12-05): 일정 원장(calendar_events.json)은 한 덩어리 — 변이는 전역 잠금 아래 원자 교체로 저장된다.
         read_resources: {calendar: []}
         write_resources: {calendar: []}
@@ -220,6 +222,7 @@
         - 지연실행
         - 반복
       goal:
+        planning_hint: '목표별 시도와 평가 이력'
         # 닫힌 인자 계약(2026-09-29 78회차 F78-2 census) — 구현이 실제로 읽는 키. 밖의 인자는 check·실행이 UNKNOWN_ARGUMENT.
         open_params: false
         params: {op: string, goal_id: string, status: string, reason: string, task_id: string,
@@ -315,6 +318,7 @@
         - 통지
         - 메시지
       workflow:
+        planning_hint: '재사용 관용구·스크립트 탐색과 실행'
         open_params: true
         open_params_reason: '관리 op마다 인자가 다르고 run의 params는 호출할 함수의 명시 인자 Record다. 함수 계약은 code의 [def:이름](명시 인자)와 [fn:이름]{인자} 호출이 소유한다.'
         params:
@@ -385,6 +389,7 @@
         - 워크플로우 삭제
         - 파이프라인 저장
       trigger:
+        planning_hint: '예약·파일 변경·웹훅 등의 자동화와 발동 이력'
         open_params: false
         params:
           op: string
@@ -500,6 +505,10 @@
         - 다운로드
         - 파일받기
       task:
+        planning_hint: '접수증으로 긴 작업 관찰·제어. 접수 뒤 종료 상태와 결과 확인'
+        execution_hint:
+          status: '(ref:접수증 객체) → state,terminal,failure,result,task_ref. failed도 조회 성공'
+          wait: '(ref,timeout?) → 종료·시간 초과와 성공 여부를 구분'
         lands_on: hub
         resource_scope: member_private
         path_audited:
@@ -607,6 +616,11 @@
         - wait
         - 취소
       project:
+        planning_hint: '런처와 연구 주제 대화. project_ref로 찾은 thread_ref를 메시지 조회에 전달'
+        execution_hint:
+          thread_list: '(project_ref,query?,archived?) → items(title,thread_ref)'
+          thread_search: '(project_ref,query,thread_ref?) → 대화 미지정 시 전체 검색 items(thread_title,thread_ref,content,role)'
+          thread_messages: '(project_ref,thread_ref,cursor?,limit 1~100) → items(role,content,id), next_cursor'
         # ⑩ 몸의 명사 생애주기(2026-10-05): 런처 항목(프로젝트)은 파일이 아니라 projects.json 의 행 — 파일 낱말이 닿지 못해
         # 매니저·런처가 REST 로만 열려 있었다. 구현은 조종실 라우트와 같은 project_manager 함수(ibl_launcher_ops).
         open_params: false
@@ -784,6 +798,7 @@
         - 휴지통
         - 복구
       warehouse:
+        planning_hint: '내 공유창고의 파일·공개 등급'
         # ⑩ 내 창고(공유창고 레벨 0~4) 관리 — 공개면 관리창(portal_admin)과 같은 함수(warehouse_admin). 이웃 창고는 [others:warehouse].
         open_params: false
         params: {op: string, level: integer, name: string, new_name: string, dest: string, dest_level: integer, paths: array, path: string, all: boolean}
@@ -830,6 +845,11 @@
         - 공유창고 관리
         - 창고에 넣기
       media:
+        planning_hint: '미디어 코덱·자막과 변환 작업. 변환 접수증 task_ref 전달'
+        execution_hint:
+          probe: '(path) → container,duration,video_codec,audio_codec,subtitle_tracks'
+          subtitle: '(path:자막 파일 또는 동영상+track) → vtt'
+          subtitles: '(path:동영상) → items,embedded'
         # ⑩ 미디어 파일 탐침·변환·HLS·자막 — NAS 라우트(api_nas)와 같은 함수(media_ops). 변환·사다리는 ③ 접수증(task_ref).
         open_params: false
         params: {op: string, path: string, dst: string, track: integer, smi_class: string}
@@ -872,6 +892,9 @@
         - 자막
         - ffprobe
       package:
+        planning_hint: '도구 패키지와 활성 상태. 설치·활성 변경은 사람 승인'
+        execution_hint:
+          list: ' → items(package_id,installed,active,action_count), installed와 available 별도'
         # 닫힌 인자 계약(2026-09-29 78회차 F78-2 census) — 구현이 실제로 읽는 키. 밖의 인자는 check·실행이 UNKNOWN_ARGUMENT.
         open_params: false
         params: {op: string, package_id: string, profile: string, cascade: boolean}

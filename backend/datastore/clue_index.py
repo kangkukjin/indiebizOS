@@ -65,6 +65,29 @@ def card(row):
     return {k: row[k] for k in ("id", "title", "revision", "summary", "state", "last_verified")}
 
 
+def feedback_counts(db, node=None):
+    """호출자가 _audience를 설정한 연결에서 유효한 선택별 관측만 센다."""
+    usage = {}
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='clue_use'").fetchone():
+        return usage
+    query = """SELECT u.node,u.basis_key,e.payload FROM clue_use u
+        JOIN node n ON n.id=u.node
+        JOIN event e ON e.node=u.node AND e.key=u.key
+        JOIN event b ON b.node=u.node AND b.key=u.basis_key
+        WHERE n.state IN ('active','conflict') AND e.state IN ('active','conflict') AND b.state='active'"""
+    if node is not None:
+        query += " AND u.node=?"
+    for target, basis, payload in db.execute(query, (node,) if node is not None else ()):
+        event = json.loads(payload)
+        stats = usage.setdefault((target, basis), {})
+        previous, current = event["baseline"], event["outcome"]
+        change = ("unpaired" if not previous else "unchanged" if previous == current
+                  else "improved" if current == "pass" else "worsened")
+        for label in (event["decision"], current, change):
+            stats[label] = stats.get(label, 0) + 1
+    return usage
+
+
 def read(db, row, event_key=None, cursor=None):
     offset = 0
     if cursor:
@@ -75,7 +98,8 @@ def read(db, row, event_key=None, cursor=None):
     events = []
     size = 0
     for r in db.execute("""SELECT payload,state FROM event WHERE node=?
-            ORDER BY key=? DESC,state='conflict' DESC,seq DESC LIMIT -1 OFFSET ?""", (row["id"], event_key, offset)):
+            ORDER BY key=? DESC, json_extract(payload,'$.kind')='observe'
+            AND json_extract(payload,'$.basis_key') IS NOT NULL, state='conflict' DESC,seq DESC LIMIT -1 OFFSET ?""", (row["id"], event_key, offset)):
         if events and size + len(r["payload"]) > 2400:
             break
         size += len(r["payload"])
@@ -85,6 +109,11 @@ def read(db, row, event_key=None, cursor=None):
         size = 0
     require(events, "unavailable")
     next_page = ".".join((row["id"], row["revision"], event_key or "", str(offset+len(events)))) if size else None
+    usage = feedback_counts(db, row["id"])
+    for item in events:
+        key = (row["id"], item["key"])
+        if key in usage:
+            item["feedback"] = usage[key]
     return result(items=events, **card(row), summary_stale=bool(row["summary_stale"]),
                   truncated=bool(next_page), complete=not next_page, next=next_page)
 

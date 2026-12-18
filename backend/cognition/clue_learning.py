@@ -6,6 +6,7 @@ import logging
 from pathlib import Path
 import re
 
+import clue_feedback
 import execution_turn
 import research_context
 import runtime_utils
@@ -355,7 +356,10 @@ def _approve(binding, cases, rejected):
         return set()
     try:
         payload = [dict(case, id=i) for i, case in enumerate(cases, 1)]
-        obj = _json(_background(binding, REVIEW, payload))
+        prompt = REVIEW
+        if any(case.get("category") == "clue_use" for case in cases):
+            prompt += clue_feedback.REVIEW
+        obj = _json(_background(binding, prompt, payload))
         fields(obj, "accepted")
         require(isinstance(obj["accepted"], list) and len(obj["accepted"]) <= len(cases))
         approved = {_index(n, len(cases)) for n in obj["accepted"]}
@@ -680,7 +684,7 @@ def walked_path(binding):
     limit = max(1500, min(PATH_RECORD, PATH_TOTAL // len(texts)))
     passages = []
     for text in texts:
-        text = redact(text).strip()
+        text = clue_feedback.strip_refs(redact(text)).strip()
         if len(text) > limit:
             text = text[:limit] + "\n" + GAP
         if len(text.replace(GAP, "").strip()) < 24:
@@ -706,9 +710,8 @@ def _trial(item, passages, observed_at):
     return trial, dict(original=_excerpt(passage.text, item["quote"]), text=trial["text"], scope=trial["scope"])
 
 
-def _parse_path(raw, passages, observed_at, rejected):
-    obj = _json(raw)
-    fields(obj, "trials judgments")
+def _parse_path(obj, passages, observed_at, rejected):
+    fields(obj, "trials judgments", "uses")
     for key, limit in (("trials", 5), ("judgments", 2)):
         require(isinstance(obj[key], list))
         if len(obj[key]) > limit:
@@ -745,6 +748,9 @@ class Walked:
     episode_id: object
     answer_hash: str
     observed_at: str
+    turn: str
+    matches: tuple
+    steps: tuple
 
 
 def learn_from_path(final, query, *, background=False):
@@ -768,12 +774,19 @@ def learn_from_path(final, query, *, background=False):
         if _unsettled(final, research_context.current(), answer):
             return _path_skipped("unsettled")
         passages, why = walked_path(binding)
-        if not passages:
+        matches, steps = (clue_feedback.choices(binding) if passages or why == "single_step"
+                          else ((), ()))
+        if getattr(binding, "clue_reads", None):
+            from episode_logger import record_trajectory_event
+            record_trajectory_event("clue.feedback.read", {"claims": len(binding.clue_reads),
+                                                           "choices": len(matches)})
+        if not passages and not (matches and why == "single_step"):
             return _path_skipped(why)
         from clue_events import now
         from episode_logger import current_trajectory_identity
         job = Walked(origin, tuple(passages), current_trajectory_identity().get("episode_id"),
-                     digest(answer.encode()), now())
+                     digest(answer.encode()), now(),
+                     digest(encode([origin.creator, origin.executor, binding.task]).encode()), matches, steps)
         if background:
             from clue_worker import submit
             return submit(binding, _process_path, job)
@@ -800,15 +813,23 @@ def _process_path(binding, job, allowed):
     rejected = Counter()
     payload = {"steps": [dict(step=i, text=p.text) for i, p in enumerate(job.passages, 1)]}
     try:
-        trials, cases = _parse_path(_background(binding, EXPERIENCE, payload), job.passages,
-                                    job.observed_at, rejected)
+        prompt = EXPERIENCE + clue_feedback.extend(payload, job.matches, job.steps)
+        obj = _json(_background(binding, prompt, payload))
+        trials, cases = _parse_path(obj, job.passages, job.observed_at, rejected)
+        uses = clue_feedback.proposals(obj.get("uses", []), job, rejected)
     except Exception as exc:
         record_trajectory_event("clue.experience.skipped", {"reason": "selection_failed"})
         log.warning("경험 단서 선별 생략 (%s)", type(exc).__name__)
         return
     if not allowed():
         return
-    approved = _approve(binding, [proof for _, _, proof in cases], rejected)
+    proofs = [proof for _, _, proof in cases] + [use[-1] for use in uses]
+    approved = _approve(binding, proofs, rejected)
+    if job.matches and allowed():
+        accepted = [use for i, use in enumerate(uses, len(cases)) if i in approved]
+        record_trajectory_event("clue.feedback.selected", {"proposed": len(uses), "approved": len(accepted)})
+        if accepted:
+            clue_feedback.save(store(), job, accepted, allowed)
     judgments = [(entry, parents) for i, (entry, parents, _) in enumerate(cases) if i in approved]
     record_trajectory_event("clue.experience.selected", {
         "steps": len(job.passages), "trials": len(trials), "judgments": len(judgments),

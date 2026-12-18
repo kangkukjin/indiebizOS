@@ -222,4 +222,4 @@ indiebizOS/
 ```
 <!-- CODEBASE_MAP:END -->
 
-<!-- SELF_IMAGE:START -->**현 상태 = 6노드 146 액션(sense 37·self 55·limbs 11·others 16·engines 5·table 22)·45 도구 패키지 + 5 extensions·backend .py 726(test 제외)**<!-- SELF_IMAGE:END -->
+<!-- SELF_IMAGE:START -->**현 상태 = 6노드 146 액션(sense 37·self 55·limbs 11·others 16·engines 5·table 22)·45 도구 패키지 + 5 extensions·backend .py 727(test 제외)**<!-- SELF_IMAGE:END -->

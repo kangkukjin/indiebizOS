@@ -134,6 +134,7 @@
     "cognition/chart_reply",
     "cognition/checked_program_sources",
     "cognition/client_workflows",
+    "cognition/clue_feedback",
     "cognition/clue_learning",
     "cognition/clue_memory",
     "cognition/clue_sections",
@@ -677,8 +678,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 666,
-    "engine": 640,
+    "total": 667,
+    "engine": 641,
     "blocklist": 26
   }
 }

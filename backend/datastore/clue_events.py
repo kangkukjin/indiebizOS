@@ -218,7 +218,8 @@ def project(events, blocked=(), subjects=None):
                 last_summary = k
             active[k] = e
             if e["kind"] == "observe" and e["outcome"] != "inconclusive":
-                group = ((subjects or {}).get(k), e.get("subject"), e.get("predicate"), e["scope"])
+                group = ((subjects or {}).get(k), e.get("subject"), e.get("predicate"), e["scope"],
+                         e.get("basis_key"), e.get("decision") if "basis_key" in e else None)
                 outcomes.setdefault(group, {}).setdefault(e["outcome"], []).append(k)
                 identity = group, e["evidence"], e["outcome"]
                 if identity in duplicate:
@@ -236,7 +237,9 @@ def project(events, blocked=(), subjects=None):
                     statuses.setdefault(key, "conflict")
     if events[-1]["kind"] == "retire":
         state = "retired"
-    summary = active.get(last_summary) or (claims[-1] if claims else {})
+    # 후속 적용 기록이 원래 경험의 요약을 밀어내지 않는다.
+    primary = [e for e in claims if not (e["kind"] == "observe" and "basis_key" in e)]
+    summary = active.get(last_summary) or (primary[-1] if primary else {})
     text = summary.get("text", "")[:180]
     if conflicts:
         text = "같은 조건에서 통과와 실패가 모두 관측됨 · " + active[conflicts[0]["fail"][0]]["scope"][:120]

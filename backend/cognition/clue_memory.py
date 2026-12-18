@@ -62,6 +62,9 @@ def lookup(payload):
     answer = store().call(payload, reader=origin.reader, automatic=True)
     if learning_origin() != origin:
         return unavailable
+    if answer.pop("_private_read", False):
+        from clue_feedback import offer
+        offer(answer, origin)
     from episode_logger import record_trajectory_event
     metrics = {"op": payload["op"], "status": answer["status"], "hits": len(answer["items"])}
     if payload["op"] == "search":

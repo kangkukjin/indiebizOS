@@ -167,7 +167,12 @@ class ClueStore:
                     if k:
                         self.event(db, row["id"], k, active=False)
                     if op == "read":
-                        return clue_index.read(db, row, k, q.get("cursor"))
+                        answer = clue_index.read(db, row, k, q.get("cursor"))
+                        if (automatic and isinstance(reader, str) and reader and
+                                (row["identity"] or "").startswith("private/" + digest(reader.encode()) + "/")
+                                and row["state"] in ("active", "conflict")):
+                            answer["_private_read"] = True
+                        return answer
                     return clue_index.expand(db, row["id"], k, q.get("query", ""))
             if op == "capture":
                 try:
@@ -339,6 +344,54 @@ class ClueStore:
         """한 대상의 새 관측을 합친다. 안정된 대상 식별자는 생산자가 정하며 제목으로 추측하지 않는다."""
         with self.transaction(write=True) as db:
             return self._learn(db, identity, observation, origin, verified)
+
+    def learn_feedback(self, node, basis, revision, *, origin, turn, step, entry, before, after,
+                       episode_id, answer_hash, allowed):
+        """검토된 선택 하나. 원문 대신 사건·걸음·판본·근거 지문만 같은 거래에 남긴다."""
+        require(isinstance(origin, Origin) and not origin.work_kind and allowed(), "unavailable")
+        require(type(step) is int and step > 0 and turn and entry["kind"] == "observe")
+        require(entry["outcome"] == (after["outcome"] if after else "inconclusive"))
+        require(not after or (after["n"] > step and after["outcome"] in ("pass", "fail")))
+        require(not before or (after and 0 < before["n"] <= step and before["outcome"] in ("pass", "fail")))
+        key = digest(encode(["use", turn, node, basis, step]).encode())
+        observation = validate(entry)
+        observation["basis_key"] = basis  # 내부에서만 붙인다. 원 주장 철회가 이 관측에도 전파된다.
+        observation["baseline"] = before["outcome"] if before else None
+        with self.transaction(write=True) as db:
+            self._audience(db, origin.reader)
+            row = self.node(db, node)
+            require((row["identity"] or "").startswith("private/" + digest(origin.creator.encode()) + "/")
+                    and row["state"] in ("active", "conflict"), "unavailable")
+            require(self.event(db, node, basis)["kind"] in ("capture", "claim"), "invalid_basis")
+            # 가시성 확인 뒤 쓰기에는 원본 표를 쓴다. BEGIN IMMEDIATE 안에서 판본도 대조한다.
+            db.execute("DROP VIEW temp.posting")
+            db.execute("DROP VIEW temp.node")
+            old = self.receipt(db, "append", node, key)
+            if old["saved"]:
+                original = self.event(db, node, key)
+                require(all(original.get(k) == v for k, v in observation.items() if k != "observed_at"),
+                        "key_conflict")
+                return None
+            if row["revision"] != revision:
+                # 같은 턴에 한 낱장의 다른 선택을 이미 저장했을 때만 연속 추가한다.
+                prior = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='clue_use'").fetchone()
+                require(prior and db.execute("""SELECT 1 FROM clue_use WHERE node=? AND turn=?
+                    AND read_revision=? AND saved_revision=?""", (node, turn, revision, row["revision"])).fetchone(),
+                        "revision_conflict")
+            require(allowed(), "cancelled")
+            saved = self._write(db, dict(op="append", id=node, key=key, expected_revision=row["revision"]),
+                                observation, origin)
+            db.execute("""CREATE TABLE IF NOT EXISTS clue_use(
+                node TEXT, key TEXT, basis_key TEXT, turn TEXT, read_revision TEXT, saved_revision TEXT,
+                choice_step INTEGER, before_step INTEGER, after_step INTEGER, PRIMARY KEY(node,key))""")
+            db.execute("INSERT INTO clue_use VALUES(?,?,?,?,?,?,?,?,?)",
+                       (node, key, basis, turn, revision, saved["revision"], step,
+                        before and before["n"], after and after["n"]))
+            self._link_episode(db, [saved], origin, episode_id, answer_hash)
+            require(allowed(), "cancelled")
+            return dict(step=step, decision=entry["decision"], outcome=entry["outcome"],
+                        baseline=observation["baseline"], before_step=before and before["n"],
+                        after_step=after and after["n"])
 
     def learn_reading(self, facts, judgments, *, origin, verified, private,
                       episode_id=None, answer_hash="", public_facts=(), correction=None, selection=None):

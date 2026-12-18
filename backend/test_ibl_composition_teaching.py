@@ -53,10 +53,39 @@ def current(monkeypatch, tmp_path):
     return execute
 
 
-@pytest.mark.parametrize('name', list(EXAMPLES))
+QUESTION_EXAMPLES = {'ask_form': '주제', 'wait_form': '이름'}
+
+
+@pytest.mark.parametrize('name', [n for n in EXAMPLES if n not in QUESTION_EXAMPLES])
 def test_guide_programs_execute(name, current):
     out = current(EXAMPLES[name])
     assert out['success'], out
+
+
+@pytest.mark.parametrize('name,field', QUESTION_EXAMPLES.items())
+def test_guide_question_resumes_with_the_answer(name, field, installed_functions, tmp_path, monkeypatch):
+    import ibl_questions
+    import ibl_run_journal
+    from ibl_v2_entry import handle_request
+
+    monkeypatch.setenv('INDIEBIZ_RUNTIME_STATE_DIR', str(tmp_path))
+    monkeypatch.setattr(ibl_questions, '_notify', lambda title: None)
+    monkeypatch.setattr('notify_dispatch.notify_user', lambda *a, **kw: True)
+    # 모듈이 먼저 읽어 둔 질문 조회 경로도 해당 시험의 실행 원장과 맞춘다.
+    monkeypatch.setattr(ibl_questions, 'runs_root', ibl_run_journal.runs_root)
+    request = {'edition': 2, 'code': EXAMPLES[name]}
+    first = handle_request(request, str(tmp_path))
+    assert first.get('suspended'), first
+    q, = ibl_questions.opened()
+    assert q['task_ref'] == first['waiting']['task_ref']
+    ibl_questions.answer(q['task_ref'], {field: '관측'}, channel='local')
+    result = handle_request({**request, 'resume': first['resume']}, str(tmp_path))
+    assert result['success'], result
+    if name == 'wait_form':
+        assert result['value']['title'] == '관측' and result['value']['started']
+    else:
+        assert result['value'] == '관측'
+    assert not ibl_questions.opened()
 
 
 def test_catch_report_preserves_typed_original_without_repeating_work(current):
@@ -274,9 +303,9 @@ def test_guide_is_reachable_from_actual_prompt_and_old_links():
         prompt = build_environment(allowed_set={'table', 'self'},
                                    expose_idioms=False, compact=compact)
         assert 'read_guide(query="ibl_composition.md")' in prompt
-    assert set(EXAMPLES) == {'pipeline', 'container_record', 'compose', 'empty', 'catch', 'catch_json_report', 'retry', 'chunk', 'join_time', 'unary_group', 'loop_accumulate', 'builtin_callable', 'optional_file', 'local_decomposition', 'document_completion', 'value_revision', 'pure_list_transform', 'group_best', 'record_key_aliases', 'flat_record_identity', 'exact_key_groups'}
+    assert set(EXAMPLES) == {'pipeline', 'container_record', 'compose', 'empty', 'catch', 'catch_json_report', 'retry', 'chunk', 'join_time', 'unary_group', 'loop_accumulate', 'builtin_callable', 'optional_file', 'local_decomposition', 'document_completion', 'value_revision', 'pure_list_transform', 'group_best', 'record_key_aliases', 'flat_record_identity', 'exact_key_groups', *QUESTION_EXAMPLES}
     assert sum(len(re.findall(r'```ibl\n', guide.read_text())) for guide in GUIDES) == len(EXAMPLES)
-    assert {'join_time', 'unary_group', 'document_completion'} == set(
+    assert {'join_time', 'unary_group', 'document_completion', *QUESTION_EXAMPLES} == set(
         re.findall(r'<!-- example:(\w+) -->', TOOLS_GUIDE.read_text()))
 
 

@@ -36,7 +36,9 @@ def test_only_deep_research_activates_and_mcp_cannot_cross_project(workspace):
         assert 'self:notebook' in guidance and JUDGMENT_ROLE in guidance
         assert JUDGMENT_ROLE in QUESTIONS_ROLE
         command = compile_user_command('연구해', framing)
-        assert 'chart={branch' not in command    # 연구 턴은 판단을 연구 질문에 적는다. 차트에 걸음을 쓰라고 하지 않는다
+        assert '질문에 대한 판단은 연구 질문에 저장한다' in command
+        assert 'chart={branch:방법의 이름' in command and '질문의 답은 걸음에 되풀이하지 않는다' in command
+        assert 'chart={branch:길의 이름이나 번호' not in command
         assert 'reframe(kind=chart)로 문제공간차트를 읽고' in command   # 막혔을 때 읽는 법은 일반 턴과 같다
         ctx = dict(current())
         with adopt_execution('agent', 'task', str(path)):

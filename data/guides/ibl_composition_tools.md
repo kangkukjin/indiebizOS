@@ -116,6 +116,7 @@ stdout은 진단, 결과 파일은 값이다. 수정·재현·권한은 [Script 
 
 다음 프로그램을 어떻게 짤지 묻는 일에는 `ask_user_question`을 쓴다. 이미 짠 프로그램에 사람이 값을 넣으면 될 때는 다음처럼 한다.
 
+<!-- example:ask_form -->
 ```ibl
 #!ibl edition=2
 $답 = [fn:물어받기]{title:"무엇을 살펴볼까요?",fields:[{key:"주제",type:"text",required:true}],within:"2h"}
@@ -126,6 +127,7 @@ return $답.주제
 
 묻고 나서 다른 일을 먼저 하거나 기한·거절에 대비하려면 두 호출을 나눈다.
 
+<!-- example:wait_form -->
 ```ibl
 #!ibl edition=2
 $q = [self:ask_user]{title:"표제",fields:[{key:"이름",type:"text",required:true}],within:"30m"}

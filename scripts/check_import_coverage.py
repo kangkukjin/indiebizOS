@@ -61,6 +61,9 @@ EXTERNAL_RUNTIME_IMPORTS = {
     # Android 네이티브 능력 확인 뒤에만 import. 앱의 main/python/indiebiz_android.py가
     # 제공하는 Chaquopy 브리지이며 데스크톱 .venv에 설치하는 배포판이 아니다.
     "backend/services/phone_native_control.py": {"indiebiz_android"},
+    # 폰 몸(detect_body kind == "phone")일 때만 import. 앱의 main/python/
+    # indiebiz_app_scripts 가 제공하는 폰 스크립트 실행기이며 데스크톱 .venv 배포판이 아니다.
+    "data/packages/installed/tools/system_essentials/handler.py": {"indiebiz_app_scripts"},
 }
 
 # ── 허용목록 ────────────────────────────────────────────────────────────────

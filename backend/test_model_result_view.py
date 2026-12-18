@@ -510,3 +510,74 @@ def test_reuse_teaching_text_is_dropped_only_when_it_is_the_runtime_hint(tmp_pat
     assert shown["continuation"]["already_read"] == [{"run_id": "earlier-run", "calls": 3, "actions": ["sense:crawl"]}]
     assert ("hint" not in shown["continuation"]) is dropped
     assert "다른 함수로 새로 짠 프로그램" in REUSE_HINT
+
+
+def test_partial_reply_keeps_recovery_fields_and_original_paths(tmp_path, monkeypatch):
+    from tool_failure_results import collect, fields
+
+    store = TurnStore(tmp_path / "evidence")
+    monkeypatch.setattr(view, "evidence_store", lambda: store)
+    body = {"success": False, "items": ["원문" * 500] * 4, "errors": ["failed" * 90]}
+    diagnostic = {"code": "TOOL", "kind": "partial", "has_partial": True,
+                  "partial": body, "details": {"tool_result": deepcopy(body)}}
+    raw = {"edition": 2, "success": False, "diagnostic": diagnostic, "source_complete": False}
+    before = deepcopy(raw)
+    shown = view.project_result(raw)
+    assert before == raw
+    reports, _ = collect(shown)
+    [(path, failure)] = reports
+    reply = failure["details"]["tool_result"]
+    assert fields(reply) == fields(body)
+    assert reply["items"] == {"$model_same_as": ["diagnostic", "partial", "items"]}
+    assert reply["errors"] == body["errors"] and reply["success"] is False
+    assert failure["partial"] == body and "diagnostic_details_preview" not in shown
+    for key in (path, ["diagnostic", "partial"]):
+        page = view.read_result({"id": shown["result_ref"]["id"], "path": key})
+        assert json.loads(page["text"]) == body
+
+
+@pytest.mark.parametrize("case", ["different", "masked", "partial_preview", "other_details"])
+def test_partial_fold_requires_intact_identical_reply(tmp_path, monkeypatch, case):
+    store = TurnStore(tmp_path / "evidence")
+    monkeypatch.setattr(view, "evidence_store", lambda: store)
+    body = {"items": ["문" * 3500], "status": 1}
+    details = {"tool_result": deepcopy(body)}
+    if case == "different":
+        details["tool_result"]["status"] = True
+    elif case == "masked":
+        body["api_key"] = details["tool_result"]["api_key"] = "sk-" + "Ab3" * 12
+    elif case == "partial_preview":
+        body["items"] = details["tool_result"]["items"] = ["문" * 70000]
+    else:
+        details["successful_indices"] = [2]
+    raw = {"edition": 2, "success": False,
+           "diagnostic": {"has_partial": True, "partial": body, "details": details}}
+    shown = view.project_result(raw)
+    assert "$model_same_as" not in json.dumps(shown)
+    assert "diagnostic_details_preview" in shown
+    if case == "masked":
+        assert body["api_key"] not in json.dumps(shown)
+
+
+def test_model_serialization_and_preview_page_defaults(tmp_path, monkeypatch):
+    import system_tools_ibl
+    import ibl_v2_entry
+    import thread_context
+
+    store = TurnStore(tmp_path / "evidence")
+    monkeypatch.setattr(view, "evidence_store", lambda: store)
+    monkeypatch.setattr(thread_context, "get_call_channel", lambda: "agent")
+    text = '가  나 : , "다"\n' * 8000
+    raw = envelope({"text": text})
+    monkeypatch.setattr(ibl_v2_entry, "handle_request", lambda *a, **kw: deepcopy(raw))
+    packet = system_tools_ibl._execute_ibl_unified_impl({"code": "return 1"}, str(tmp_path))
+    shown = json.loads(packet)
+    assert packet == view.model_result_json(shown)
+    assert '"success": true' in packet
+    assert len(packet) < len(json.dumps(shown, ensure_ascii=False))
+    change = shown["_preview"]["changes"][0]
+    args = change["read_args"]
+    assert args == {"id": shown["result_ref"]["id"], "path": change["path"]}
+    first = view.read_result(args)
+    assert first == view.read_result({**args, "limit": view.DEFAULT_LIMIT, "offset": 0})
+    assert first["text"] + view.read_result(first["next_read"])["text"] == text

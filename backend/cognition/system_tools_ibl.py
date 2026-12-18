@@ -357,6 +357,9 @@ def _execute_ibl_unified_impl(tool_input: dict, project_path: str, agent_id: str
             _offer_checked_code(_v2, code, _checked_request)
         _shown = _v2 if tool_input.get("check") else _preview_boundary(_v2, tool_input)
         _offer_code_revision(_shown, code, _checked_request)
+        if not tool_input.get("check") and isinstance(_shown, dict) and "result_ref" in _shown:
+            from model_result_view import model_result_json
+            return model_result_json(_shown)
         return json.dumps(_shown, ensure_ascii=False)
 
 

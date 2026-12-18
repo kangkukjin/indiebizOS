@@ -1078,6 +1078,39 @@ def _sources_first(out, result):
     return {**head, "incomplete_sources": note, **{k: v for k, v in out.items() if k not in head}}
 
 
+def model_result_json(shown):
+    """모델 표시 사본의 직렬화와 크기 관측에만 사용한다."""
+    # 채팅과 실행 로그의 실패 표지("success": false)는 키와 값 사이 공백까지 보존한다.
+    return json.dumps(shown, ensure_ascii=False, separators=(",", ": "))
+
+
+def _fold_partial_reply(out, issues_chars):
+    """온전한 partial과 같은 생산자 응답에서 큰 목록만 한 번 표시한다.
+
+    복구 관측은 details.tool_result의 필드 이름을 사용한다. 원문 경로,
+    성공 여부와 오류 목록을 유지하고, 더 작고 온전히 들어갈 때만 접는다.
+    """
+    from ibl_honesty import HONESTY_KEYS
+
+    diagnostic = out.get("diagnostic")
+    if not isinstance(diagnostic, dict) or not diagnostic.get("has_partial") or "partial_preview" in out:
+        return
+    partial = diagnostic.get("partial")
+    details = diagnostic.get("details")
+    if not isinstance(partial, dict) or not isinstance(details, dict) or set(details) != {"tool_result"}:
+        return
+    if model_result_json(partial) != model_result_json(details["tool_result"]):
+        return
+    reply = dict(partial)
+    for key, value in partial.items():
+        if isinstance(value, list) and key not in HONESTY_KEYS and len(model_result_json(value)) >= 400:
+            reply[key] = {"$model_same_as": ["diagnostic", "partial", key]}
+    folded = {"tool_result": reply}
+    if len(json.dumps(folded, ensure_ascii=False)) <= issues_chars and (
+            len(model_result_json(folded)) < len(model_result_json(details))):
+        out["diagnostic"] = {**diagnostic, "details": folded}
+
+
 def project_v2_result(result):
     """Typed values keep their meaning; verbose execution evidence stays on disk."""
     raw = json.dumps(result, ensure_ascii=False, default=str)
@@ -1128,6 +1161,9 @@ def project_v2_result(result):
             out["diagnostic"] = {**diagnostic, "partial": shown}
             if preview:
                 out["partial_preview"] = preview
+        if not images and not ref.get("masked_paths"):
+            _fold_partial_reply(out, policy["issues_chars"])
+        diagnostic = out.get("diagnostic")
         if isinstance(diagnostic, dict) and isinstance(diagnostic.get("details"), dict):
             shown, preview = preview_value(diagnostic["details"], policy["issues_chars"],
                                           ref["id"], path=["diagnostic", "details"])
@@ -1173,7 +1209,7 @@ def project_v2_result(result):
     from reusable_usage import projected
     projected(result, out)
     record_trajectory_event("context.result_projected", {
-        "raw_chars": len(raw), "model_chars": len(json.dumps(text_view, ensure_ascii=False)),
+        "raw_chars": len(raw), "model_chars": len(model_result_json(text_view)),
         "image_count": len(images), "evidence_id": ref["id"]})
     from execution_situation import current, active_call_id
     situation = current()

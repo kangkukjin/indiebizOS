@@ -57,8 +57,7 @@ def preview_value(value, budget, ref_id, *, path=None):
         changes += 1
         if len(notices) < 16:
             notices.append({"path": where, "kind": kind, "shown": shown, "total": total,
-                            "read_args": {"id": ref_id, "path": where,
-                                          "offset": 0, "limit": DEFAULT_LIMIT}})
+                            "read_args": {"id": ref_id, "path": where}})
 
     def visit(item, cap, where, depth):
         size = _size(item)

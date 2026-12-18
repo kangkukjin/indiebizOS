@@ -264,7 +264,7 @@ class PromptBuilder:
     # ── 프로젝트 폴더 포식 기억 (2026-09-05, 사용자 판정 "주입 쪽으로") ─────────────
     # 프로젝트 에이전트에게 프로젝트 폴더는 곧 cwd 다 — 코딩 하네스가 CLAUDE.md 를 매번 올리듯
     # 그 폴더의 포식 기억 문서(정본: data/forage_surveys/mac/<경로>/memory.md)를 안정 프롬프트에
-    # 통째로 싣는다. 09-03 "자동 주입 금지" 판정은 *여러 폴더 중 고르는 선택기*를 금한 것이고,
+    # 기계용 근거와 연결 식별자를 접어 싣는다. 09-03 "자동 주입 금지" 판정은 *여러 폴더 중 고르는 선택기*를 금한 것이고,
     # 여기엔 고를 판단이 없다(폴더 하나 고정). 조상 문서(워크스페이스·저장소)는 싣지 않는다 —
     # 그건 [self:forage]{op:"recall", locus} 의 inherit 몫. 문서가 없으면 아무것도 안 싣는다
     # (시스템 AI 는 project_path 를 넘기지 않으므로 영향 없음). mtime 캐시라 문서가 바뀔 때만 재읽기.
@@ -288,34 +288,53 @@ class PromptBuilder:
         except Exception as e:  # noqa: BLE001
             print(f"[prompt] 프로젝트 포식 상속 조회 실패 (무시): {e}")
             return ""
-        out = []
+        groups = {}
+        count = 0
         for r in rows:
             loc = (r[0] or "").rstrip("/")
             if loc and loc != canon and canon.startswith(loc + "/"):
-                out.append(f"- [{r[1]}] {r[2]}  ‹{loc}›")
-            if len(out) >= 20:
-                break
-        return "\n".join(out)
+                groups.setdefault(loc, []).append(f"- [{r[1]}] {r[2]}")
+                count += 1
+                if count >= 20:
+                    break
+        # 가까운 조상 순서와 각 조상 안의 확신 순서를 유지한다.
+        return "\n".join(f"### {loc}\n" + "\n".join(lines) for loc, lines in groups.items())
 
     @staticmethod
     def _without_evidence(text: str) -> str:
-        """문서의 `## 근거` 절을 뺀 글. 그 절은 단언마다의 판본 지문(JSON)으로, 회상 때 기계가 원천의 변화를 대조하는
-        자료다 — 모델이 읽어 쓸 것이 없다. 이 주입(2026-09-05)은 그 절이 생기기(2026-10-18) 전에 "문서 통째"로
-        지어졌고, 뒤에 생긴 절이 그대로 따라 들어와 프로젝트 문서 22개 전부에서 평균 30%(13~44%)를 차지했다(2026-11-29 실측).
-        문서 자체는 건드리지 않는다. 단언 줄 끝의 표식(확신·시각·ref)은 사람과 에이전트가 고치는 줄이라 그대로 둔다.
-        절이 있던 자리에는 한 줄을 남긴다 — 파일에는 그 절이 있고 시스템이 관리한다는 것을 알아야, 문서를 통째로
-        다시 쓰는 일이 그 절을 지우지 않는다(지우면 단언의 ref 가 가리킬 근거가 없어 동기화가 거절된다)."""
+        """근거 JSON과 거기에 연결된 단언 끝의 식별자만 표시에서 생략한다."""
         try:
+            import forage_doc
+            import forage_evidence_doc as evidence
             import tree_doc
-            from forage_evidence_doc import SECTION
-            before, section, after = tree_doc.split_section(text, SECTION)
-        except Exception:  # noqa: BLE001 — 가르지 못하면 종전대로 통째
+        except ImportError:
             return text
+
+        before, section, after = tree_doc.split_section(text, evidence.SECTION)
         if not section:
             return text
-        note = (SECTION + "\n(단언마다의 판본 지문 — 시스템이 만들고 회상 때 대조한다. 여기에는 싣지 않았다. "
-                "문서 파일을 고칠 때는 파일에 있는 이 절을 그대로 둔다.)")
-        return before.rstrip("\n") + "\n\n" + note + "\n\n" + after.lstrip("\n")
+        note = evidence.SECTION + "\n(단언마다의 판본 지문과 ref는 원문에서 확인하고 편집할 때 그대로 둔다.)"
+        visible = before.rstrip("\n") + "\n\n" + note + "\n\n" + after.lstrip("\n")
+        head, claims, tail = tree_doc.split_section(visible, forage_doc.SECTION)
+        if not claims:
+            return visible
+        try:
+            records = evidence.parse(text)
+        except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+            # 구판·수정 중인 근거는 연결을 확인할 수 없으므로 표식을 유지한다.
+            return visible
+
+        def display(line: str) -> str:
+            match = forage_doc.LINE_RE.fullmatch(line)
+            if match and match[4]:
+                ref = evidence.REF_RE.search(match[4])
+                if ref and ref[1] in records:
+                    suffix = f" · ref:{ref[1]}›"
+                    if line.endswith(suffix):
+                        return line[:-len(suffix)] + "›"
+            return line
+
+        return head + "\n".join(display(line) for line in claims.split("\n")) + tail
 
     def _project_memory_block(self, project_path: str) -> str:
         if not project_path or project_path.strip() in (".", ""):
@@ -332,17 +351,17 @@ class PromptBuilder:
         text = self._read_cached(f"project_memory:{doc}", path).strip()
         if not text:
             return ""
-        text = self._without_evidence(text).strip()   # 상한(24KB)도 근거 절을 뺀 글로 잰다
+        text = self._without_evidence(text).strip()
         if len(text.encode("utf-8")) > self._PROJECT_MEMORY_MAX:   # 지침의 24KB 는 바이트 기준
             text = text.encode("utf-8")[: self._PROJECT_MEMORY_MAX].decode("utf-8", "ignore") + "\n… (문서가 정리 기준을 넘어 잘림 — 재조사 때 압축하라)"
         inherited = self._project_memory_inherited(project_path)
         if inherited:
             text += "\n\n## 상속 관습 (상위 폴더에서 물려받음 — ↓ 표식·기질)\n" + inherited
         return (
-            '<project_memory note="이 프로젝트 폴더의 포식 기억(정본 문서, 기계용 근거 절만 빼고 항상 실림) — 폴더에 무엇이 어디 사는지·'
+            '<project_memory note="이 프로젝트 폴더의 포식 기억(정본 문서, 근거·ref는 doc 원문 참조) — 폴더에 무엇이 어디 사는지·'
             '산출물 자리·규약·죽은 가지. 폴더·자료·산출물 질문은 검색보다 이것부터. 새로 안 것(예외·이사·틀린 단언)은 답만 하지 말고 '
             f'[self:forage]{{op: \"note\", locus: \"{project_path}\", kind: …, claim: \"<한 줄>\"}} 로 그 자리에서 남기고, '
-            '문서의 ## 갱신 기록 에 일시와 한 줄을 붙인다. 사용자가 고친 줄은 선언이다." '
+            '수정 전 doc 원문을 읽고 ## 갱신 기록 에 일시와 한 줄을 붙인다. 사용자가 고친 줄은 선언이다." '
             f'doc="{doc}">\n'
             + text + "\n</project_memory>"
         )

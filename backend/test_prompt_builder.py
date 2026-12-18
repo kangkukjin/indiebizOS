@@ -192,3 +192,51 @@ def test_project_memory_is_injected_without_the_machine_evidence_section(tmp_pat
     doc.write_text(body + big + "\n" + ledger, encoding="utf-8")
     block = builder._project_memory_block(str(tmp_path))
     assert "잘림" not in block and "- 2026-11-29 — 첫 조사" in block
+
+
+def test_project_memory_only_folds_linked_claim_ids(tmp_path, monkeypatch):
+    import forage_doc
+    import tree_doc
+    from prompt_builder import PromptBuilder
+
+    row = dict(locus=str(tmp_path), kind="convention", claim="확정본만 보관",
+               generalizes=True, surface_flag=True, confidence=0.8,
+               last_seen="2026-01-01", provenance=json.dumps({"sources": ["대장"]}))
+    section = forage_doc.render_section([row])
+    ref = json.loads(forage_doc.parse_section(section)[0]["provenance"])["claim_ref"]
+    other = "b" * 32
+    body = f"## 위치\n본문 · ref:{ref}›\n"
+    ledger = "## 갱신 기록\n- 정정. 사본도 남긴다.\n- 다음 조사\n"
+    raw = body + section + "\n" + ledger
+    doc = tmp_path / "memory.md"
+    doc.write_text(raw, encoding="utf-8")
+    monkeypatch.setattr(forage_doc, "doc_path_at", lambda *_: str(doc))
+    monkeypatch.setattr(PromptBuilder, "_project_memory_inherited", staticmethod(lambda _: ""))
+    block = PromptBuilder()._project_memory_block(str(tmp_path))
+    claims = tree_doc.split_section(block, forage_doc.SECTION)[1]
+    assert "↓? 확정본만 보관 ‹0.80 · 2026-01-01 · 대장›" in claims
+    assert ref not in claims and body in block and ledger.rstrip() in block
+    assert str(doc) in block and "claim_digest" not in block
+    assert doc.read_text(encoding="utf-8") == raw
+    assert forage_doc.parse_section(raw)[0]["claim"] == row["claim"]
+    orphan = section.replace(f"ref:{ref}", f"ref:{other}")
+    assert other in PromptBuilder._without_evidence(orphan)
+    assert ref in PromptBuilder._without_evidence(section.replace('"claims":', '"bad":'))
+
+
+def test_project_memory_inheritance_groups_only_selected_ancestors(tmp_path, monkeypatch):
+    from unittest.mock import MagicMock
+    import forage_memory
+    from prompt_builder import PromptBuilder
+
+    path = tmp_path / "parent" / "child"
+    rows = [(str(path), "convention", "self"), (str(path) + "2", "substrate", "peer"),
+            (str(path.parent), "convention", "near")]
+    rows += [(str(tmp_path), "substrate", f"rule{i}") for i in range(20)]
+    db = MagicMock()
+    db.execute.return_value.fetchall.return_value = rows
+    monkeypatch.setattr(forage_memory, "_connect", lambda: db)
+    lines = PromptBuilder._project_memory_inherited(str(path)).splitlines()
+    assert lines == [f"### {path.parent}", "- [convention] near", f"### {tmp_path}"] + [
+        f"- [substrate] rule{i}" for i in range(19)]
+    db.close.assert_called_once()

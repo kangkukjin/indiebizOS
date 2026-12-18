@@ -152,3 +152,40 @@ def followups(binding, origin, pulse_path):
             break
         found.append(str(ids[0]))
     return found
+
+
+def answer_for_episode(binding, agent, pulse_path, item):
+    """자동 제시할 같은 소유자·에이전트의 완료 답변. 번호만으로 대화나 판본을 추측하지 않는다."""
+    import principal
+    from logging_utils import mask_secrets
+
+    if not (binding and binding.turn_id and agent and principal.recall_allowed("associative")):
+        return ""
+    key = str(item["episode_id"])
+    try:
+        with readonly(pulse_path) as pulse:
+            row = pulse.execute("""SELECT task_id FROM episode_log
+                WHERE id=? AND started_at=? AND ended_at IS NOT NULL""",
+                                (key, item["started_at"])).fetchone()
+            if not row or not row[0]:
+                return ""
+            task = row[0]
+        with readonly(binding.db_path) as conn:
+            matches = conn.execute("""
+                SELECT l.session_id, l.turn_id
+                FROM conversation_task_links l
+                JOIN conversation_turns t ON t.id=l.turn_id AND t.session_id=l.session_id
+                JOIN conversation_sessions s ON s.id=l.session_id
+                JOIN execution_identity e ON e.task_id=l.task_id AND e.agent_key=? || '@session:' || s.id
+                WHERE l.task_id=? AND e.episode_id=? AND s.owner=? AND t.state='completed'
+                  AND t.id<>? LIMIT 2""", (agent, task, key, binding.owner, binding.turn_id)).fetchall()
+            if len(matches) != 1:
+                return ""
+            sid, turn = matches[0]
+            if _excluded_turns(conn, sid, [turn]):
+                return ""
+            if set(sessions.history_episodes(conn, sid, [turn]).get(turn, [])) != {key}:
+                return ""
+            return mask_secrets(_answer(conn, sid, turn))
+    except (OSError, sqlite3.Error, ValueError, TypeError, KeyError):
+        return ""

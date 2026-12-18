@@ -387,3 +387,55 @@ def test_recent_line_keeps_its_budget_and_the_note(inquiry, monkeypatch):
     assert "300" in block.ids and "최근 조사" in block.text and "같은 대화 후속 #301" in block.text
     assert block.meta["recent"]["episode_id"] == 300
     assert "'최근 조사' 줄은" in block.text
+
+
+@pytest.fixture
+def answer_turn(inquiry):
+    with sqlite3.connect(inquiry["pulse"]) as conn:
+        conn.execute("ALTER TABLE episode_log ADD COLUMN task_id TEXT")
+        conn.execute("UPDATE episode_log SET task_id='task302' WHERE id=302")
+    with sqlite3.connect(inquiry["db"].db_path) as conn:
+        conn.execute("UPDATE messages SET content=? WHERE content='일정입니다'",
+                     ("가능합니다. 단 <평일> & 오전에만 됩니다. " + "긴 설명" * 70,))
+    item = episode_recall._item(episode_recall._ledger(inquiry["pulse"])["302"], "다음 주 일정 알려줘")
+    return item
+
+
+def test_answer_preview_is_optional_and_keeps_candidates(inquiry, answer_turn, monkeypatch):
+    from types import SimpleNamespace
+    items = [answer_turn, dict(answer_turn, episode_id=301)]
+    monkeypatch.setattr(episode_recall, "search", lambda *a, **kw: {"items": items, "status": "ok"})
+    monkeypatch.setattr("thread_context.get_current_agent_id", lambda: "agent_001")
+    req = associative_recall.RecallRequest(SimpleNamespace(config={}), QUESTION, [])
+
+    def show():
+        block = associative_recall._episodes(req, None)
+        assert block.ids == ["302", "301"]
+        return ElementTree.fromstring(block.text).text
+
+    assert "가능합니다. 단 <평일> & 오전에만 됩니다.…" in show()
+    items[1].update(followups=[303], followup_excerpt="오후로 정정")
+    text = show()
+    assert "오후로 정정" in text and "가능합니다" not in text
+    assert not associative_recall._answer_excerpt("가능합니다.", 4)
+    assert not associative_recall._answer_excerpt("미완성" * 100, 500)
+
+
+def test_answer_is_bound_to_the_visible_completed_turn(inquiry, answer_turn, monkeypatch):
+    import recent_inquiry
+    from dataclasses import replace
+
+    def read(binding=sessions.current(), agent="agent_001", item=answer_turn):
+        return recent_inquiry.answer_for_episode(binding, agent, inquiry["pulse"], item)
+
+    assert read().startswith("가능합니다.")
+    assert not read(replace(sessions.current(), owner="other"))
+    assert not read(agent="another")
+    assert not read(item=dict(answer_turn, started_at="other"))
+    with monkeypatch.context() as m:
+        m.setattr(principal, "recall_allowed", lambda *a: False)
+        assert not read()
+    with sqlite3.connect(inquiry["db"].db_path) as conn:
+        conn.execute("""INSERT INTO conversation_hidden_messages(session_id,message_id)
+                        SELECT session_id,id FROM messages WHERE content LIKE '가능합니다%'""")
+    assert not read()

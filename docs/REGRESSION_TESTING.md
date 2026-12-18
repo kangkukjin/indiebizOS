@@ -286,6 +286,11 @@ Python 배포판 메타데이터를 이름 정렬·이름 읽기·버전 읽기�
   한 번 두고(시험이 끝난 뒤에 쓰는 작업자 스레드 — 회상 색인 동기화 등 — 도 실 저장소가 아니라 여기로
   온다), `isolated_runtime_stores`가 시험 단위로 새 디렉터리를 덮는다. 시험이 모듈 전역(`_LEDGER_PATH`·
   `script_ops._STATE` 등)을 직접 바꿨으면 그 값이 환경변수보다 앞선다.
+- **물려받는 신원 환경변수(2026-12-18, 에피소드 7685)**: 에이전트 턴 안에서 돌린 pytest 는 봉인 세대 워커와
+  CLI 턴의 신원 변수를 물려받는다. `INDIEBIZ_CODE_ROOT` 하나로 시험이 checkout 대신 봉인 세대의 어휘·패키지를
+  읽어 전수 회귀가 가짜 실패 91건을 냈고, `INDIEBIZOS_SUPERVISED`·`SITUATION` 은 감독 훅이 라이브 백엔드를
+  부르게 한다. `conftest.py` 맨 앞의 `RUNTIME_IDENTITY_ENV` 가 세션 시작에 이 변수들을 지운다. 주입 자리
+  (`restart_process.spawn`·`cli_provider._identity_env`)에 키를 더하면 `test_conftest_runtime_env.py` 가 목록 누락을 잡는다.
 - 실행 영수증 `data/ibl_runs`는 실 저장소 957MB·37K 파일 중 매 회귀 수십 디렉터리가 시험 산물이었고,
   자식 프로세스(MCP 대기자)가 만든 sqlite까지 환경변수 시임이 걷는다.
 - 남긴 것: `data/runtime/python-environment.lock`(환경 임대 잠금 파일, 데이터 아님),

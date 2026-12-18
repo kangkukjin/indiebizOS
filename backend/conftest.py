@@ -6,6 +6,26 @@ pytest 는 testpaths=backend 의 테스트 파일 곁(backend 루트)만 sys.pat
 import os
 import sys
 
+# 시험 세션은 라이브 워커도, 에이전트 턴도 아니다(2026-12-18, 에피소드 7685).
+# 에이전트가 턴 안에서 pytest 를 돌리면 워커·턴의 신원 환경변수를 물려받는다. INDIEBIZ_CODE_ROOT 하나로
+# in_generation() 이 참이 되어 시험 대상(checkout) 대신 봉인 세대의 어휘·패키지를 읽고(실측: 같은 35건이
+# 깨끗한 환경 전부 통과, 이 변수만 넣으면 20건 실패 — 전수 회귀 96실패 중 91건), INDIEBIZOS_SUPERVISED·
+# SITUATION 은 시험 중의 감독 훅이 라이브 백엔드(8765)를 부르게 한다. 시험은 저장소 기본값에서 시작하고,
+# 필요한 시험은 monkeypatch.setenv 로 스스로 준다. 목록은 주입하는 쪽(restart_process.spawn·
+# cli_provider._identity_env)과 test_conftest_runtime_env.py 가 맞춰 본다 — 주입 키를 더하면 여기에도.
+RUNTIME_IDENTITY_ENV = (
+    # 봉인 세대 워커(restart_process.spawn)
+    "INDIEBIZ_CODE_ROOT", "INDIEBIZ_SOURCE_ROOT", "INDIEBIZ_BASE_PATH", "INDIEBIZ_API_PORT",
+    "INDIEBIZ_RUNTIME_GENERATION", "INDIEBIZ_RUNTIME_DIGEST", "INDIEBIZ_RUNTIME_CONTROL",
+    "INDIEBIZ_MANAGED_WORKER",
+    # 에이전트 턴의 CLI 신원(cli_provider._identity_env)
+    "INDIEBIZ_RUNTIME_PARENT", "INDIEBIZOS_COMPLETION_CHANNEL", "INDIEBIZOS_PROJECT_PATH",
+    "INDIEBIZOS_AGENT_ID", "INDIEBIZOS_TASK_ID", "INDIEBIZOS_SITUATION", "INDIEBIZOS_SUPERVISED",
+    "INDIEBIZOS_TASK_ORIGIN", "INDIEBIZOS_EPISODE_ID", "INDIEBIZOS_PARENT_RUN_ID",
+)
+for _key in RUNTIME_IDENTITY_ENV:
+    os.environ.pop(_key, None)
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import boot_paths  # noqa: E402,F401
 

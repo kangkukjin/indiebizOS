@@ -1,4 +1,5 @@
 """Execution-local observations. No planning, polling, or business-success inference."""
+from collections import OrderedDict
 import copy
 import hashlib
 import json
@@ -251,7 +252,7 @@ class Situation:
         self.lock = threading.RLock()
         self.revision = 0
         self.records = {}
-        self.seen = set()
+        self.seen = OrderedDict()
         self.cursors = {}
         self.pending = {}
         self.source_cursors = {}
@@ -265,15 +266,30 @@ class Situation:
         self.native_calls = {}
         self.native_sequences = {}
         self.refreshers = {}
+        self.signals = {}
         self.delivery_ids = set()
         self.snapshot_ref = None
         self.pending_versions = {}
 
-    def watch(self, key, read):
+    def watch(self, key, read, *, signal=None, push_only=False):
         """Producer-owned local reads only. No network adapter or permanent polling thread."""
         with self.lock:
             if not self.closed:
-                self.refreshers[key] = read
+                if not push_only:
+                    self.refreshers[key] = read
+                if key in self.signals:
+                    self.signals.pop(key).close()
+                if signal is not None and len(self.signals) < 128:
+                    from execution_signals import Subscription
+
+                    def run():
+                        with self.lock:
+                            if self.closed or self.signals.get(key) is not sub:
+                                return
+                        read()
+
+                    sub = Subscription(signal, run, deferred=True)
+                    self.signals[key] = sub
 
     @optional_observation
     def feedback(self, event, **data):
@@ -312,7 +328,12 @@ class Situation:
                                      'restored_from': source_ref}
                 if reference:
                     self.records[key]['reference'] = {**reference, **(record.get('reference') or {})}
-                self.seen.update([record['first']['id'], row['id']])
+                cursor = snapshot.get('source_cursors', {}).get(key, row.get('source_cursor'))
+                if isinstance(cursor, int):
+                    self.source_cursors[key] = cursor
+                else:
+                    for ident in (record['first']['id'], row['id']):
+                        self._remember(ident)
             self.snapshot_ref = None
             self.persist('situation.restored', source_ref=source_ref, projection_revision=self.revision)
 
@@ -331,6 +352,11 @@ class Situation:
                  and isinstance(r['latest'].get('source_ref'), dict)}
         self.recovery.invalidate(stale - {None})
         return self.recovery.view()
+
+    def _remember(self, ident):
+        self.seen[ident] = None
+        if len(self.seen) > 4096:
+            self.seen.popitem(last=False)
 
     def observe(self, subject, facet, value, *, source, source_ref=None, source_cursor=None,
                 subject_revision=None, observed_at=None, basis='observed', relation=None,
@@ -353,12 +379,26 @@ class Situation:
             event_id = event_id or fingerprint([source, source_cursor, observed_at, signature])
             reobserved = bool(old and old.get('restored_from') and observed_at
                               and observed_at != old['latest']['observed_at'])
-            if event_id in self.seen and not reobserved:
-                return old
-            self.seen.add(event_id)
-            # An unchanged poll is not progress. Its original observation time remains visible.
-            if old and old['latest']['signature'] == signature and not reobserved:
-                return old
+            # 원천 순번은 내용 판본과 독립적이다. 같은 A(3) 뒤에 온 B(2)는 늦은 관측이다.
+            previous_cursor = self.source_cursors.get(key)
+            sequenced = isinstance(source_cursor, int)
+            ordered = sequenced and previous_cursor is not None
+            if sequenced:
+                if previous_cursor is None or source_cursor > previous_cursor:
+                    self.source_cursors[key] = source_cursor
+                    self.snapshot_ref = None
+                if old and any(old.get(slot, {}).get('id') == event_id and
+                               old[slot]['source_cursor'] == source_cursor and old[slot]['signature'] == signature
+                               for slot in ('latest', 'late', 'conflict')):
+                    return old
+            else:
+                if event_id in self.seen and not reobserved:
+                    return old
+                self._remember(event_id)
+            if old and old['latest']['signature'] == signature and (not reobserved or
+                                                                    (ordered and source_cursor <= previous_cursor)):
+                if not (ordered and source_cursor > previous_cursor and 'conflict' in old):
+                    return old
             now = time.time()
             row = {'id': event_id, 'subject': subject, 'facet': facet, 'value': value,
                    'source': source, 'source_ref': source_ref, 'source_cursor': source_cursor,
@@ -368,12 +408,10 @@ class Situation:
             self.revision += 1
             self.snapshot_ref = None
             # Only source-owned sequence numbers establish ordering. Reception is not causality.
-            previous_cursor = old['latest']['source_cursor'] if old else None
-            ordered = isinstance(source_cursor, int) and isinstance(previous_cursor, int)
             late = ordered and source_cursor < previous_cursor
             conflict = bool(old and ((ordered and source_cursor == previous_cursor) or
                                     (source_cursor is None and previous_cursor is not None)))
-            if old and not ordered:
+            if old and not ordered and previous_cursor is None:
                 def epoch(value):
                     try:
                         return float(value) if isinstance(value, (int, float)) else datetime.fromisoformat(value).timestamp()
@@ -399,12 +437,10 @@ class Situation:
             self.records[key] = record
             if basis == 'observed' and subject_revision is not None and not late:
                 self.recovery.invalidate_subject(subject, subject_revision)
-            if old and facet != 'recovery' and old['latest']['signature'] != row['signature']:
+            if old and not late and facet != 'recovery' and old['latest']['signature'] != row['signature']:
                 prior_ref = old['latest'].get('source_ref') or {}
                 if prior_ref.get('id'):
                     self.recovery.invalidate({prior_ref['id']})
-            if isinstance(source_cursor, int):
-                self.source_cursors[key] = max(source_cursor, self.source_cursors.get(key, 0))
             self.persist('situation.observed', projection_revision=self.revision, observation=row,
                          late=late, conflict=conflict)
             return copy.deepcopy(record)
@@ -652,5 +688,8 @@ class Situation:
                 self.closed = True
                 self.pending.clear()
                 self.pending_versions.clear()
+                for signal in self.signals.values():
+                    signal.close()
+                self.signals.clear()
                 self.refreshers.clear()
                 self.result_sources.clear()

@@ -1,0 +1,158 @@
+"""작업 중인 소비자만 깨우는 로컬 통지. 값과 권한은 항상 기존 소유자가 다시 확인한다."""
+from collections import defaultdict, deque
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+import logging
+import threading
+
+_lock = threading.Lock()
+_listeners = defaultdict(set)
+_queue = deque()
+_workers = 0
+
+
+def task_key(ref):
+    import principal
+    return ('task', principal.current().key(), str(ref['kind']), str(ref.get('owner') or ''), str(ref['task_id']))
+
+
+def task_changed(ref):
+    publish(task_key(ref))
+
+
+def publish(key):
+    """저장 확정 뒤 호출. 잠금 밖에서 대기 표시만 바꾸며 생산자에게 오류를 전파하지 않는다."""
+    with _lock:
+        listeners = tuple(_listeners.get(key, ()))
+    for sub in listeners:
+        try:
+            sub.notify()
+        except Exception:
+            logging.getLogger(__name__).exception('실행 변화 통지 실패')
+
+
+class Subscription:
+    """notify는 Event.set 등 짧은 깨우기 전용. 무거운 대조는 deferred로 병합한다."""
+    def __init__(self, key, notify, *, deferred=False):
+        self.key, self.callback = key, notify
+        self.deferred = deferred
+        self.closed = self.pending = self.again = False
+        with _lock:
+            _listeners[key].add(self)
+
+    def close(self):
+        with _lock:
+            if self.closed:
+                return
+            self.closed = True
+            group = _listeners[self.key]
+            group.discard(self)
+            if not group:
+                del _listeners[self.key]
+
+    def notify(self):
+        global _workers
+        if not self.deferred:
+            if not self.closed:
+                self.callback()
+            return
+        with _lock:
+            if self.closed:
+                return
+            if self.pending:
+                self.again = True
+                return
+            self.pending = True
+            _queue.append(self)
+            if _workers < 2:
+                worker = threading.Thread(target=_drain, name='execution-signals', daemon=True)
+                try:
+                    worker.start()
+                    _workers += 1
+                except RuntimeError:
+                    if not _workers:
+                        _queue.pop()
+                        self.pending = False
+                    logging.getLogger(__name__).warning('즉시 대조 작업자를 시작할 수 없습니다')
+
+
+def _drain():
+    global _workers
+    while True:
+        with _lock:
+            if not _queue:
+                _workers -= 1
+                return
+            sub = _queue.popleft()
+            sub.again = False
+        try:
+            if not sub.closed:
+                sub.callback()
+        except Exception:
+            logging.getLogger(__name__).exception('실행 변화 대조 실패')
+        finally:
+            with _lock:
+                if sub.again and not sub.closed:
+                    _queue.append(sub)
+                else:
+                    sub.pending = False
+
+
+@contextmanager
+def waiting(ref):
+    """조회 전에 등록한다. 조회 중 도착한 통지도 다음 sleep을 건너뛴다."""
+    changed = threading.Event()
+    sub = Subscription(task_key(ref), changed.set)
+
+    def pause(seconds):
+        changed.wait(seconds)
+        changed.clear()
+
+    try:
+        yield pause
+    finally:
+        sub.close()
+
+
+# 읽은 대상은 제공자가 정한다. 호출 인자·도구의 반환문·표시 화면에서 경로나 함수를 받지 않는다.
+_capture = ContextVar('execution_signal_capture', default=None)
+
+
+@dataclass(frozen=True)
+class Source:
+    key: tuple
+    label: str
+    revision: str
+    read: object
+    path: str = ''
+    read_value: object = None
+
+
+@contextmanager
+def capture(enabled):
+    batch = [] if enabled else None
+    token = _capture.set(batch)
+    try:
+        yield batch
+    finally:
+        _capture.reset(token)
+
+
+def offer(key, label, value, read):
+    """작은 로컬 상태의 필요한 속성만 비교한다. read는 무부작용 로컬 대조 전용이다."""
+    batch = _capture.get()
+    if batch is None or len(batch) >= 128:
+        return
+    from execution_situation import fingerprint
+
+    def revision():
+        current = read()
+        return fingerprint(current) if current is not None else None
+
+    batch.append(Source(key, label, fingerprint(value), revision, read_value=read))
+
+
+def capturing():
+    batch = _capture.get()
+    return batch is not None and len(batch) < 128

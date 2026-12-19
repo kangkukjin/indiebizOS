@@ -95,6 +95,29 @@ EVENT_TYPE_EMOJI = {
 # (2026-08-05 감사 ⑦ 후반부: 데이터층→서비스층 mixin import 가 매듭 -11 간선이었다).
 
 
+def _timing(event):
+    return {k: event.get(k) for k in ('date', 'time', 'repeat', 'enabled', 'weekdays', 'month', 'day', 'interval_hours')}
+
+
+def _event_sources(path, events):
+    from execution_signals import capturing, offer
+    if not capturing():
+        return
+
+    def read(identity):
+        with path.open(encoding='utf-8') as stream:
+            rows = json.load(stream)['events']
+        return next((_timing(row) for row in rows if row.get('id') == identity), None)
+
+    for row in events:
+        if not capturing():
+            break
+        identity = row.get('id')
+        if isinstance(identity, str) and identity:
+            offer(('calendar', str(path), identity), '일정 시각 · ' + str(row.get('title') or identity)[:80],
+                  _timing(row), lambda identity=identity: read(identity))
+
+
 class CalendarManagerBase:
     """통합 캘린더/스케줄러 관리자 — 저장·루프 골격 (실행 액션은 서브클래스가 제공)"""
 
@@ -203,6 +226,7 @@ class CalendarManagerBase:
         from part_references import schedule_view
         events = [schedule_view(e) for e in self.config.get("events", [])]
         if year is None and month is None:
+            _event_sources(self.config_path, events)
             return events
 
         result = []
@@ -241,6 +265,7 @@ class CalendarManagerBase:
                     if d.year == year:
                         result.append(evt)
 
+        _event_sources(self.config_path, result)
         return result
 
     @_locked
@@ -319,6 +344,8 @@ class CalendarManagerBase:
                             value = {**value, "pipeline": pin_source(value["pipeline"], value.get("edition"))}
                         evt[key] = value
                 self._save_config()
+                from execution_signals import publish
+                publish(('calendar', str(self.config_path), event_id))
                 return copy.deepcopy(evt)
         return None
 
@@ -408,6 +435,8 @@ class CalendarManagerBase:
         self.config["events"] = [e for e in events if e["id"] != event_id]
         if len(self.config["events"]) < original_len:
             self._save_config()
+            from execution_signals import publish
+            publish(('calendar', str(self.config_path), event_id))
             return True
         return False
 

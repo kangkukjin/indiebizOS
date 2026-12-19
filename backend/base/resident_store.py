@@ -141,9 +141,16 @@ def watch_reference(situation, subject, cursor=None):
 
 def _watch(situation, device, generation, jid, *, publish_result=True, known_cursor=None):
     subject = {'kind': 'resident_job', 'device': device, 'generation': generation, 'id': jid}
+    import threading
+    lock = threading.Lock()
     seen = [None]
 
     def refresh():
+        with lock:
+            if not situation.closed:
+                read()
+
+    def read():
         with phone_jobs._db() as db:
             row = db.execute('SELECT state,result,summary,request_id FROM resident_tasks WHERE id=? AND device=? AND generation=?',
                              (jid, device, generation)).fetchone()
@@ -179,7 +186,13 @@ def _watch(situation, device, generation, jid, *, publish_result=True, known_cur
                                  'op': summary.get('op'),
                                  'task_ref': {'kind': 'guestpc', 'task_id': jid},
                                  'result': result}, ref, 'resident:' + jid)
-    situation.watch('resident:' + jid, refresh)
+    situation.watch('resident:' + jid, refresh, signal=('resident', device, generation, jid))
+
+
+def _changed(device, generation, jid):
+    from execution_signals import publish, task_changed
+    publish(('resident', device, generation, jid))
+    task_changed({'kind': 'guestpc', 'task_id': jid})
 
 
 def find_request(rec, request_id):
@@ -198,7 +211,7 @@ def find_request(rec, request_id):
 def observe(rec, events):
     if len(events) > 64:
         raise ValueError("too_many_events")
-    acknowledged = []
+    acknowledged, changed = [], set()
     with phone_jobs._db() as db:
         schema(db)
         for event in events:
@@ -236,7 +249,11 @@ def observe(rec, events):
                 db.execute("UPDATE resident_tasks SET state=?,result=? WHERE id=?", (state, encoded, jid))
                 db.execute("UPDATE jobs SET state='completed',result=?,partial=NULL,updated=? WHERE id=?",
                            (encoded, time.time(), jid))
+            if kind in {'result', 'started'}:
+                changed.add(jid)
             acknowledged.append(eid)
+    for jid in changed:
+        _changed(rec['device_id'], rec['registration']['generation'], jid)
     phone_jobs._wake()
     return acknowledged
 
@@ -305,6 +322,7 @@ def cancel(jid, device=None):
         db.execute("UPDATE resident_tasks SET cancel_requested=1,state=? WHERE id=?",
                    ("cancelled" if pending else "cancel_requested", jid))
         _event(db, row["device"], jid, "cancel:" + jid, "cancel_requested", {"before_delivery": bool(pending)})
+    _changed(row['device'], row['generation'], jid)
     phone_jobs._wake()
     return True
 

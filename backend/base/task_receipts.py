@@ -29,6 +29,7 @@ import importlib.util
 import sys
 import threading
 import time
+from contextvars import ContextVar
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
@@ -40,6 +41,8 @@ TERMINAL = frozenset({SUCCEEDED, FAILED, CANCELLED, INTERRUPTED})
 LIVE = frozenset({QUEUED, RUNNING, WAITING_CHILDREN, CANCEL_REQUESTED})
 WAIT_MAX_SECONDS = 240      # self:script status 의 상한과 같다 — 더 긴 작업은 다시 wait 하거나 트리거에 맡긴다
 POLL_SECONDS = 1.0
+# 프로세스처럼 자체 Condition이 있는 어댑터가 사용할 수 있는 이번 대조의 대기 한도
+exit_wait_ms = ContextVar('task_exit_wait_ms', default=0)
 
 _LOCK = threading.Lock()
 _RESOLVE_LOCK = threading.Lock()   # 패키지 어댑터 첫 적재의 직렬화(_LOCK 과 따로 — 적재 중 register 가 _LOCK 을 잡는다)
@@ -314,25 +317,33 @@ def wait(r: dict, timeout: float = 60.0, poll: float = POLL_SECONDS, *, suspend=
         requested = 60.0
     limit = max(0.0, min(requested, WAIT_MAX_SECONDS))
     deadline = time.monotonic() + limit
-    while True:
-        v = status(r) if cursor is None else status(r, cursor=cursor)
-        if v["state"] == SUCCEEDED:
-            return {"success": True, **v}
-        if v["state"] in TERMINAL or v["state"] == UNKNOWN:
-            # Preserve adapter extensions as one observation across the fault
-            # boundary; copying selected fields loses new timing/evidence slots.
-            return {"success": False, **v, "task_observation": v, "error": _unfinished(v)}
-        left = deadline - time.monotonic()
-        if left <= 0:
-            if suspend:
-                return {"success": False, **v, "suspended": True,
-                        "error": "작업 완료를 기다립니다. 같은 실행 핸들로 이어갑니다."}
-            note = f"대기 {int(limit)}초가 끝났습니다 — 작업은 {v['state']} 상태로 계속됩니다(실패 아님). 같은 ref 로 다시 wait 하세요."
-            if requested > WAIT_MAX_SECONDS:
-                note += f" (timeout 상한 {WAIT_MAX_SECONDS}초로 줄임)"
-            _observe({**v, 'timed_out': True})
-            return {"success": True, **v, "timed_out": True, "note": note}
-        time.sleep(min(max(poll, 0.1), left))
+    from execution_signals import waiting
+    with waiting(r) as pause:
+        while True:
+            interval = min(max(poll, 0.1), max(0, deadline - time.monotonic()), 30)
+            next_read = time.monotonic() + interval
+            token = exit_wait_ms.set(int(interval * 1000))
+            try:
+                v = status(r) if cursor is None else status(r, cursor=cursor)
+            finally:
+                exit_wait_ms.reset(token)
+            if v["state"] == SUCCEEDED:
+                return {"success": True, **v}
+            if v["state"] in TERMINAL or v["state"] == UNKNOWN:
+                # Preserve adapter extensions as one observation across the fault
+                # boundary; copying selected fields loses new timing/evidence slots.
+                return {"success": False, **v, "task_observation": v, "error": _unfinished(v)}
+            left = deadline - time.monotonic()
+            if left <= 0:
+                if suspend:
+                    return {"success": False, **v, "suspended": True,
+                            "error": "작업 완료를 기다립니다. 같은 실행 핸들로 이어갑니다."}
+                note = f"대기 {int(limit)}초가 끝났습니다 — 작업은 {v['state']} 상태로 계속됩니다(실패 아님). 같은 ref 로 다시 wait 하세요."
+                if requested > WAIT_MAX_SECONDS:
+                    note += f" (timeout 상한 {WAIT_MAX_SECONDS}초로 줄임)"
+                _observe({**v, 'timed_out': True})
+                return {"success": True, **v, "timed_out": True, "note": note}
+            pause(max(0, min(next_read - time.monotonic(), left)))
 
 
 def _nothing_to_cancel(v: dict) -> str:

@@ -237,6 +237,8 @@ def _run(path, row):
         if binding:
             session_store.finish(binding, state, result if state == 'failed' else None)
         store.finish(path, task, state, result)
+        from execution_signals import task_changed
+        task_changed({'kind': 'delegation', 'owner': payload['owner'], 'task_id': task})
         # Finishing a last child may have released an ancestor's queued follow-up.
         with sessions.connection(path) as conn:
             waiting = [r[0] for r in conn.execute("SELECT DISTINCT worker_session FROM tasks WHERE worker_session IS NOT NULL AND status='queued'")]

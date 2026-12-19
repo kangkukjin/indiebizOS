@@ -12,6 +12,48 @@ import runtime_work
 
 _stop = threading.Event()
 _worker = None
+_changed = threading.Event()
+_guard = threading.Lock()
+_targets = set()
+_subscriptions = {}
+
+
+def _forget(wake):
+    with _guard:
+        old = _subscriptions.pop(wake, None)
+        if old:
+            old.close()
+        _targets.discard(wake)
+
+
+def _follow(wake, ref, *, initial=False):
+    """기존 재개 루프의 다음 대조를 앞당긴다. 새 권한이나 실행 요청은 만들지 않는다."""
+    from execution_signals import Subscription, task_key
+    if not ref or _stop.is_set() or not _worker or not _worker.is_alive():
+        return
+    key = task_key(ref)
+
+    def signal():
+        with _guard:
+            if not _stop.is_set() and _subscriptions.get(wake) is sub:
+                _targets.add(wake)
+                _changed.set()
+
+    with _guard:
+        if _stop.is_set():
+            return
+        old = _subscriptions.get(wake)
+        if old and old.key == key:
+            return
+        if old:
+            old.close()
+        if len(_subscriptions) >= 4096:
+            return  # 기존 순회로 대조한다
+        sub = Subscription(key, signal)
+        _subscriptions[wake] = sub
+    if initial:
+        signal()  # 마지막 상태 조회와 대기 등록 사이의 완료도 회수한다
+
 
 
 def remember(journal, request, project_path, agent_id, input_evidence=None):
@@ -51,6 +93,9 @@ def finished(journal, result, project_path):
     journal.db.execute('UPDATE continuation SET result=?', (json.dumps(stored, ensure_ascii=False),))
     journal.db.commit()
     wake = journal.root / (journal.run_id + '.wake')
+    if not result.get('suspended'):
+        from execution_signals import task_changed
+        task_changed(result['task_ref'])
     if result.get('suspended') and (result.get('diagnostic') or {}).get('code') == 'TASK_PENDING':
         if (result.get('waiting', {}).get('task_ref') or {}).get('kind') == 'question':
             saved = json.loads(journal.db.execute('SELECT request FROM continuation').fetchone()[0])
@@ -58,6 +103,9 @@ def finished(journal, result, project_path):
             journal.db.execute('UPDATE continuation SET request=?', (json.dumps(saved),))
             journal.db.commit()
         wake.touch(mode=0o600)
+        waiting = (result.get('waiting') or {}).get('task_ref')
+        if waiting and json.loads(journal.db.execute('SELECT request FROM continuation').fetchone()[0]).get('automatic'):
+            _follow(wake, waiting, initial=True)
         import member_runtime
         state = member_runtime.current()
         if state and state.get('program_project'):
@@ -72,7 +120,10 @@ def finished(journal, result, project_path):
         journal.db.execute('UPDATE continuation SET request=?', (json.dumps(saved),))
         journal.db.commit()
         wake.touch(mode=0o600)
+        if saved.get('automatic'):
+            _follow(wake, result['task_ref'], initial=True)
     elif wake.exists():
+        _forget(wake)
         saved = json.loads(journal.db.execute('SELECT request FROM continuation').fetchone()[0])
         _report_resume(saved, result, journal.run_id)
         wake.unlink(missing_ok=True)
@@ -199,7 +250,7 @@ def task_cancel(ref):
 
 
 @runtime_work.tracked('ibl-continuation', defer=True)
-def sweep():
+def sweep(targets=None):
     """Bounded scan of durable waits; journal file locks arbitrate manual resumes."""
     import task_receipts as T
     import principal
@@ -207,17 +258,29 @@ def sweep():
     from ibl_v2_ir import unpack
     from thread_context import snapshot, restore, set_allowed_nodes, actor_context
     from ibl_v2_entry import handle_request
-    for wake in runs_root().glob('*/*.wake'):
+    root = runs_root()
+    if targets is None:
+        with _guard:
+            stale = list(_subscriptions)
+        for wake in stale:
+            if not wake.exists():
+                _forget(wake)
+    for wake in (root.glob('*/*.wake') if targets is None else targets):
+        if targets is not None and (wake.parent.parent != root or not wake.is_file()):
+            _forget(wake)
+            continue
         path = wake.with_suffix('.sqlite')
         row = _read(path.absolute())
         if not row:
             continue
         saved, result = row
         if not saved.get('automatic'):
+            _forget(wake)
             continue
         if not result.get('suspended'):
             _report_resume(saved, result, path.stem)
             wake.unlink(missing_ok=True)
+            _forget(wake)
             continue
         diagnostic = result.get('diagnostic') or {}
         cancelled = path.with_suffix('.cancel').is_file()
@@ -226,6 +289,7 @@ def sweep():
         ref = (result.get('waiting') or {}).get('task_ref')
         import conversation_sessions as sessions
         binding = sessions.Binding(**saved['conversation']) if saved.get('conversation') else None
+        _follow(wake, result.get('task_ref') if diagnostic.get('code') == 'PART_PENDING' else ref)
         if diagnostic.get('code') == 'PART_PENDING':
             from ibl_run_parts import ready
             if not cancelled and not ready(path.absolute()):
@@ -256,6 +320,7 @@ def sweep():
                             with sqlite3.connect(path, timeout=10) as db:
                                 db.execute('UPDATE continuation SET result=?', (json.dumps(resumed),))
                             wake.unlink(missing_ok=True)
+                            _forget(wake)
                     except Timeout:
                         continue
                     # 사람의 답을 기다리던 실행이 정의·언어 구현의 변경으로 거절됐다. 답을 준 사람은 자리에 없다.
@@ -288,10 +353,24 @@ def start():
         return
     _stop.clear()
     def loop():
-        while not _stop.wait(2):
+        import time
+        deadline = time.monotonic() + 2
+        while not _stop.is_set():
+            _changed.wait(max(0, deadline - time.monotonic()))
+            if _stop.is_set():
+                break
+            with _guard:
+                targets = tuple(_targets)
+                _targets.clear()
+                _changed.clear()
             try:
-                sweep()
+                if time.monotonic() >= deadline:
+                    sweep()
+                    deadline = time.monotonic() + 2
+                elif targets:
+                    sweep(targets)
             except Exception as exc:
+                deadline = time.monotonic() + 2
                 import logging
                 logging.getLogger(__name__).warning('IBL continuation wakeup: %s', exc)
     _worker = threading.Thread(target=loop, name='ibl-continuations', daemon=True)
@@ -300,3 +379,9 @@ def start():
 
 def stop():
     _stop.set()
+    _changed.set()
+    with _guard:
+        for sub in _subscriptions.values():
+            sub.close()
+        _subscriptions.clear()
+        _targets.clear()

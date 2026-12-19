@@ -934,6 +934,7 @@ class Runtime(ExpressionEvaluator):
         from ibl_v2_component_runtime import observation_duties
         observation_obligations = observation_duties(self, key, args.value, eid)
         tool_evidence = {}
+        sources, stable_files = None, None
         external = contract["effects"] != ["pure"]
         read_only = (contract["effects"] == ["read_external"] or
                      (contract["effects"] == ["unknown"] and spec.reusable is not None
@@ -1105,7 +1106,9 @@ class Runtime(ExpressionEvaluator):
                         with bind_scope(self.commit_scope, observed_at, obligations=observation_obligations), invocation_scope(
                                 self.journal.run_id if self.journal else None, call_id, request_hash,
                                 reuse_run=self.reuse_run):
-                            value = spec.run(self, copy.deepcopy(args.value), **run_extra)
+                            from execution_signals import capture
+                            with capture(read_only and getattr(self, 'parts', None) is not None) as sources:
+                                value = spec.run(self, copy.deepcopy(args.value), **run_extra)
                     finally:
                         # 호출 뒤 첫 걸음은 바로 취소를 확인한다 — 호출 도중 들어온 취소가
                         # 간격에 가려 성공으로 끝나지 않게(걸음 간격 확인은 순수 계산 구간에만 적용된다).
@@ -1135,6 +1138,7 @@ class Runtime(ExpressionEvaluator):
                     if freshness:
                         stable = all(len(r) > 3 and r[3] is not None for r in freshness) and freshness == resource_state(footprint)
                         receipt['reuse_disabled'] = not stable
+                        stable_files = freshness if stable else None
                         tool_evidence = {**tool_evidence, 'source_snapshot': freshness,
                                          **({'incomplete': True, 'warning': '자료를 읽는 동안 원천이 변경되었거나 내용 지문을 확인하지 못했습니다.'} if not stable else {})}
                         receipt['evidence'] = tool_evidence
@@ -1192,6 +1196,9 @@ class Runtime(ExpressionEvaluator):
                 raise exc
         if tool_evidence:
             eid = self.event(node, "tool_evidence", [eid], **tool_evidence)
+        if sources or stable_files:
+            from ibl_signal_control import remember
+            remember(self, eid, sources, stable_files)
         if (contract.get('adapter', {}).get('protocol') == 'ibl-script/2' and isinstance(args.value.get('id'), str)
                 and args.value.get('op', 'run') == 'run'):
             self.event(node, 'capability_result', [eid], capability_id='script:' + args.value['id'], success=True)

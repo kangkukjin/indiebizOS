@@ -54,3 +54,34 @@ if __name__ == '__main__':
     import sys
     import pytest
     raise SystemExit(pytest.main([__file__, *sys.argv[1:]]))
+
+
+def test_other_worker_commit_marks_only_used_result_before_next_prepare(active, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+    import execution_signals
+    from situation_evidence import file_written
+    path = tmp_path / 'amount.json'
+    path.write_text('{"amount":10}')
+    inputs = {'source': str(path)}
+    registry = load_registry(str(Path(__file__).resolve().parents[1]))
+    plan = compile_program('$r=[self:read]{path:$source}; return $r.data.amount*2', registry, inputs)
+    out = Runtime(plan, inputs).run()
+    assert out['value'] == 20
+    key = ('file', str(path))
+    subject = active.situation
+    observed = threading.Event()
+    previous = subject.persist
+    def log(kind, **data):
+        previous(kind, **data)
+        if kind == 'situation.observed' and data['observation']['value'].get('scope') == 'managed_change':
+            observed.set()
+    subject.persist = log
+    path.write_text('{"amount":20}')
+    with ThreadPoolExecutor(1) as pool:
+        pool.submit(file_written, path, path.read_bytes()).result()
+    assert observed.wait(3)
+    row = next(r for r in subject.snapshot()['observations'] if r['latest']['facet'] == 'derived_result')
+    assert row['availability'] == 'needs_recheck'
+    subject.close()
+    assert key not in execution_signals._listeners

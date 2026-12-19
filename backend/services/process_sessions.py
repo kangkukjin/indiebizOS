@@ -321,8 +321,10 @@ def _execution_feedback(meta, result, folder=None):
 
 def task_status(ref):
     import task_receipts as T
+    exit_ms = T.exit_wait_ms.get()
     value = query(ref['task_id'], cursor=ref.get('_history_cursor'),
-                  limit_bytes=ref.get('_limit_bytes'), wait_ms=ref.get('_wait_ms'))
+                  limit_bytes=ref.get('_limit_bytes'), wait_ms=exit_ms or ref.get('_wait_ms'),
+                  until_exit=bool(exit_ms))
     return T.view(ref, value['state'], progress=value, result=value,
                   error=('exit code: ' + str(value['exit_code'])) if value['state'] == 'failed' else None,
                   accepted_at=value['accepted_at'], ended_at=value.get('ended_at'),

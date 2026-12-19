@@ -303,6 +303,9 @@ def save_snapshot(snapshot: Dict):
     date_key = snapshot.get("date", date.today().isoformat())
     db["snapshots"][date_key] = snapshot
     _save_db(db)
+    from execution_signals import publish
+    from world_pulse import PULSE_DB_PATH
+    publish(('world_snapshot', str(PULSE_DB_PATH), str(date_key)))
     logger.info(f"[WorldPulse] 스냅샷 저장: {date_key}")
 
 
@@ -314,6 +317,7 @@ def get_today_pulse() -> Optional[Dict]:
 
 def get_pulse_trend(days: int = 7) -> List[Dict]:
     """최근 N일간 스냅샷 반환 (날짜 내림차순)"""
+    from execution_signals import capturing, offer
     db = _load_db()
     snapshots = db.get("snapshots", {})
 
@@ -322,6 +326,12 @@ def get_pulse_trend(days: int = 7) -> List[Dict]:
         d = (date.today() - timedelta(days=i)).isoformat()
         if d in snapshots:
             result.append(snapshots[d])
+            if capturing():
+                from world_pulse import PULSE_DB_PATH
+
+                def read(day=d, path=PULSE_DB_PATH):
+                    return json.loads(path.read_text(encoding='utf-8'))['snapshots'].get(day)
+                offer(('world_snapshot', str(PULSE_DB_PATH), d), '세계 관측 · ' + d, snapshots[d], read)
 
     return result
 

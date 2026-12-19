@@ -317,14 +317,16 @@ def task_view(owner: str, task_id: str, agent_id: str = None):
 def wait_for_task(owner: str, task_id: str, timeout: float, agent_id: str = None, poll: float = POLL_SECONDS):
     """종료 상태가 되거나 timeout 이 끝날 때까지 기다린 뒤 현재 투영을 돌려준다(없으면 None)."""
     deadline = time.monotonic() + max(0.0, float(timeout or 0))
-    while True:
-        view = task_view(owner, task_id, agent_id)
-        if view is None or view["state"] in TERMINAL_STATES or view["state"] in RESTING_STATES:
-            return view
-        left = deadline - time.monotonic()
-        if left <= 0:
-            return view
-        time.sleep(min(poll, left))
+    from execution_signals import waiting
+    with waiting({'kind': KIND, 'task_id': task_id, 'owner': owner}) as pause:
+        while True:
+            view = task_view(owner, task_id, agent_id)
+            if view is None or view["state"] in TERMINAL_STATES or view["state"] in RESTING_STATES:
+                return view
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return view
+            pause(min(poll, left))
 
 
 # ── 접수증과 동기 대기 ──────────────────────────────────────────────────────────

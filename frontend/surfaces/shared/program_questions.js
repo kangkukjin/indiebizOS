@@ -122,9 +122,10 @@ function showProgramQuestion(q, submit, recurrenceOptions, inputType, refresh = 
 
 /* 서버의 부분 주소와 options로만 실행 중인 작업을 조향한다. */
 const PART_KIND = {row:'반복 행', branch:'병렬 가지', function:'함수 호출'};
-const PART_STATE = {accepted:'보류 요청됨', held:'보류 중', selected:'결정됨 · 합류 대기', joined:'합류함', released:'보류 풀림'};
+const PART_STATE = {watching:'자료 변경 확인 중', accepted:'보류 요청됨', held:'보류 중', selected:'결정됨 · 합류 대기', joined:'합류함', released:'보류 풀림'};
 const PART_RUN = {in_progress:'도는 중', waiting:'다음 호출 전 대기', done:'끝남', failed:'실패', unknown:''};
-const PART_REASON = {original_failed:'실패로 보류가 풀렸습니다', run_ended:'실행이 끝났습니다',
+const PART_REASON = {source_changed:'읽은 뒤 자료가 달라졌습니다', source_unavailable:'현재 자료를 확인할 수 없습니다',
+  original_failed:'실패로 보류가 풀렸습니다', run_ended:'실행이 끝났습니다',
   boundary_not_reached:'그 자리에 닿지 못했습니다', value_not_transportable:'옮길 수 없는 값입니다'};
 
 function partText(value) {
@@ -193,6 +194,28 @@ async function showProgramPart(post, run, partId) {
     box.querySelector('h2').textContent = (PART_KIND[part.kind] || '반복 행') + ' ' + part.row + (part.label ? ' · ' + part.label : '');
     questionElement(body, 'div', [PART_RUN[part.execution], PART_STATE[part.state] || '보류하지 않음',
       part.reason && PART_REASON[part.reason]].filter(Boolean).join(' · '), 'color:#776e62;font-size:13px');
+    if (part.signal) questionElement(body, 'p', '확인 대상 · ' + part.signal.label);
+    if (part.selection) {
+      const s = part.selection;
+      partBlock(body, '선별 조건', part.signal.predicate);
+      questionElement(body, 'p', s.total + '개 중 ' + s.indices.length + '개 선택 · 원래 행 번호 ' +
+        (s.indices.map(i => i + 1).join(', ') || '없음'));
+    }
+    if (part.sources?.length) {
+      const group = questionElement(body, 'div');
+      questionElement(group, 'p', '합류 전에 다시 확인할 자료를 고르세요. 바뀌면 이 결과만 보류합니다.');
+      const criterion = part.sources.some(s => s.filter)
+        ? partInput(group, '목록을 자동으로 다시 고를 때만 순수 IBL 조건을 입력하세요. $row는 원래 행, $current는 최신 기준입니다.',
+          'return $row.arrival <= $current.time') : null;
+      for (const source of part.sources) {
+        questionButton(group, source.label + ' 변경 시 보류', () =>
+          act('watch', {revision:part.revision, source_id:source.id}));
+        if (source.filter) questionButton(group, source.label + ' 기준으로 선별 후 합류', () => {
+          if (!criterion.value.trim()) { error.textContent = '목록 선별 조건을 입력하세요.'; return; }
+          void act('watch', {revision:part.revision, source_id:source.id, predicate:criterion.value});
+        });
+      }
+    }
     if ('item' in part) partBlock(body, '입력', part.item);
     const method = part.target?.control === 'definition';
     const formula = !part.target && part.completion?.some(s => s.required !== false);
@@ -204,7 +227,7 @@ async function showProgramPart(post, run, partId) {
       : '아직 실행 중입니다. 다음 호출 전 보류는 조향 가능한 호출이 없으면 반환할 때 적용됩니다.');
     if (part.choice) {
       const by = [part.decided_by, part.decided_at && new Date(part.decided_at * 1000).toLocaleString()].filter(Boolean);
-      questionElement(body, 'p', (part.choice === 'original' ? '원안 선택' : '수정본 선택') + ' · ' + by.join(' · '));
+      questionElement(body, 'p', (part.choice === 'original' ? '원안 선택' : part.choice === 'filtered' ? '조건으로 선별' : '수정본 선택') + ' · ' + by.join(' · '));
     }
     if (part.impact) {
       const impact = part.impact;
@@ -266,7 +289,7 @@ async function showProgramPart(post, run, partId) {
     if (options.includes('hold')) questionButton(actions, '결과 보류', () => act('hold', {revision:part.revision}), true);
     if (options.includes('hold:next_boundary')) questionButton(actions, '다음 호출 전 보류',
       () => act('hold', {revision:part.revision, at:'next_boundary'}));
-    if (['accepted','held','selected'].includes(part.state)) questionButton(actions, '새로고침', () => load());
+    if (part.execution === 'in_progress' || ['watching','accepted','held','selected'].includes(part.state)) questionButton(actions, '새로고침', () => load());
     if (options.includes('resolve:original')) questionButton(actions, '원안으로 계속', () => act('resolve', {revision:part.revision, choice:'original'}));
     questionButton(actions, '닫기', () => box.close());
   }

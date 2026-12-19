@@ -46,12 +46,47 @@ def observe_event(runtime, eid):
              source='ibl_runtime', source_ref=ref, relation=dependencies)
 
 
+def _follow_used_file(situation, dependency):
+    """실제로 사용한 파일의 관리 저장만 듣는다. 파일 감시기나 주기적인 조회는 만들지 않는다."""
+    import principal
+    if not principal.is_owner():
+        return
+    subject = dependency['subject']
+    path = subject['address']
+    key = ('file', path)
+
+    def refresh():
+        from ibl_signal_control import file_revision
+        from execution_situation import fingerprint
+        record_key = fingerprint([subject, 'version', 'file_io'])
+        with situation.lock:
+            observed = situation.records.get(record_key)
+        if not observed:
+            return
+        try:
+            revision = file_revision(path)
+        except OSError:
+            revision = None
+        with situation.lock:
+            # 다시 읽는 도중 더 새로운 주체 내 관측이 있었다면 그 관측을 유지한다.
+            if situation.closed or situation.records.get(record_key) is not observed:
+                return
+            if observed['latest']['subject_revision'] != revision:
+                situation.observe(subject, 'version', {'stable': revision is not None, 'scope': 'managed_change'},
+                                  source='file_io', subject_revision=revision, observed_at=time.time())
+
+    situation.watch(key, refresh, signal=key, push_only=True)
+
+
 @optional_observation
 def observe_result(runtime, binding):
-    if not current() or binding is None:
+    situation = current()
+    if not situation or binding is None:
         return
     dependencies = _sources(selected_events(runtime.trace, binding.evidence))
     if dependencies:
+        for dependency in dependencies[:128]:
+            _follow_used_file(situation, dependency)
         emit({'kind': 'ibl_result', 'run': _identity(runtime)}, 'derived_result',
              {'plan_hash': runtime.plan.fingerprint, 'dependencies_known': True},
              source='ibl_runtime', relation=dependencies,

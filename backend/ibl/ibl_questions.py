@@ -262,6 +262,8 @@ def answer(ref, values, *, decline=False, channel):
         state = tasks.CANCELLED if decline else tasks.SUCCEEDED
         db.execute('UPDATE questions SET state=?,ended=?,answer=?,channel=? WHERE id=?',
                    (state, time.time(), _serialize(result), channel, row['id']))
+    from execution_signals import task_changed
+    task_changed(ref)
     return {'success': True, 'state': state}
 
 

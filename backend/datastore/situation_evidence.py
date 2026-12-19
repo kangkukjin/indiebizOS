@@ -289,6 +289,9 @@ def source_published(evidence, ref):
 def file_written(path, data):
     """Called with the exact bytes just atomically committed, under the producer lock."""
     if not current():
+        from execution_signals import publish
+        from runtime_utils import file_resource_identity
+        publish(('file', file_resource_identity(path)))
         return
     import hashlib
     file_committed(path, hashlib.sha256(data).hexdigest(), len(data))
@@ -297,10 +300,12 @@ def file_written(path, data):
 @optional_observation
 def file_committed(path, revision, size=None):
     """Existing publication receipt; no filesystem read is added after the write."""
+    from execution_signals import publish
+    from runtime_utils import file_resource_identity
+    publish(('file', file_resource_identity(path)))
     if not current():
         return
     from source_observation import device_identity
-    from runtime_utils import file_resource_identity
     emit({'kind': 'file', 'device': device_identity(), 'address': file_resource_identity(path)},
          'version', {'write': 'committed', 'size': size}, source='file_io',
          subject_revision=revision, observed_at=time.time())

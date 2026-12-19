@@ -18,7 +18,7 @@ from ibl_v2_ir import Fault, digest, pack, unpack, projection
 
 PROTOCOL, PENDING = 'ibl-part/1', 'PART_PENDING'
 SAFE = {'pure', 'read_external', 'model'}
-UNDECIDED = {'accepted', 'held'}
+UNDECIDED = {'accepted', 'held', 'watching'}
 PREVIEW = 60000
 ROW_LIMIT_MAX = 200
 _LIVE, _GUARD = {}, threading.Lock()
@@ -33,6 +33,7 @@ class Owner:
     def __init__(self, runtime):
         self.runtime, self.lock = runtime, threading.RLock()
         self.index, self.index_left = {}, 100000
+        self.sources, self.source_count = {}, 0
         self.visited, self.failed = set(), set()
         self.joins, self.settled, self.overflow = {}, {}, False
         self.replay_all = bool(runtime.journal.part_history)
@@ -66,6 +67,7 @@ class Join:
         self.kind, self.specs = kind, specs
         self.parents = [f'{j.id}.{i}' for j, i in getattr(owner.runtime.local, 'part_chain', ())]
         self.cursors = {}
+        self.reads, self.guards = {}, {}
 
     def label(self, index):
         if self.kind == 'function':
@@ -75,7 +77,8 @@ class Join:
     def pending(self, part):
         index = part['index']
         return {'part_id': part['part_id'], 'index': index, 'row': index + 1,
-                'label': self.label(index), 'state': part['state'], 'kind': self.kind}
+                'label': self.label(index), 'state': part['state'], 'kind': self.kind,
+                **({'reason': part['reason']} if part.get('reason') else {})}
 
     def defer(self):
         """하위 부분에서 양보한 동안 이미 끝난 형제의 원안도 결정할 수 있게 남긴다."""
@@ -86,6 +89,10 @@ class Join:
             owner.settled[self.id] = 'held'
             db.execute('BEGIN IMMEDIATE')
             for part in _parts(db, self.id).values():
+                if part['state'] == 'watching':
+                    from ibl_signal_control import invalidate
+                    invalidate(db, self, part['index'], 'source_unavailable')
+                    part.update(state='accepted', reason='source_unavailable')
                 if part['state'] == 'held' and not part.get('target'):
                     pending.append(self.pending(part))
                 if part['state'] != 'accepted':
@@ -156,6 +163,10 @@ class Join:
             index, state = part['index'], part['state']
             if state == 'released':
                 continue
+            if state == 'watching':
+                from ibl_signal_control import check_before_join
+                check_before_join(self, db, part)
+                state = part['state']
             if part.get('target'):
                 if part['part_id'] not in self.owner.visited:
                     raise Fault('PART_CHANGED', '보류한 호출 경계에 도달하지 못했습니다.', self.node, kind='protocol')
@@ -175,13 +186,15 @@ class Join:
                 continue
             wire = _wire(binding.value)
             if wire is None:
+                if part.get('signal'):
+                    raise Fault('PART_CHANGED', '선택한 자료의 결과를 검증할 수 없습니다.', self.node, kind='protocol')
                 if part['original_hash'] is not None:
                     raise Fault('PART_CHANGED', '저장한 원안을 검증할 수 없습니다.', self.node, kind='protocol')
                 _event(db, part, 'released', {'reason': 'value_not_transportable'}, actor='runtime')
                 continue
             fingerprint = digest(wire)
             if part['original_hash'] is None:
-                if state == 'accepted' or (state == 'selected' and part['choice'] == 'original'):
+                if state == 'accepted' or (state == 'selected' and part['choice'] in ('original', 'filtered')):
                     snapshot(db, part, self, index, binding, wire)
             elif part['original_hash'] != fingerprint:
                 raise Fault('PART_CHANGED', f'보류한 {index + 1}번째 행의 원안이 다시 계산했을 때 달라졌습니다. '
@@ -196,6 +209,11 @@ class Join:
         # No value has reached the caller until the entire group can be assembled.
         for part, binding, fingerprint in decisions:
             index = part['index']
+            if binding is not None and part['choice'] == 'filtered':
+                from ibl_signal_control import selected_binding
+                inner = selected_binding(self, binding, part)
+                self.results[index] = (Binding(ResultValue(True, inner.value), inner.evidence, {'value': inner})
+                                       if self.collect else inner)
             if binding is not None and part['choice'] == 'candidate':
                 chosen = _body(db, part['candidates'][part['candidate_ref']]['seq'])
                 from ibl_v2_part_sources import rebuild
@@ -210,7 +228,8 @@ class Join:
                 self.results[index] = (Binding(ResultValue(True, inner.value), inner.evidence, {'value': inner})
                                        if self.collect else inner)
             if part['state'] != 'joined':
-                _event(db, part, 'joined', {'choice': part['choice'], 'original_hash': fingerprint}, actor='runtime')
+                _event(db, part, 'joined', {'choice': part['choice'], 'original_hash': fingerprint,
+                                            **({'selection': part['selection']} if 'selection' in part else {})}, actor='runtime')
         return pending
 
 
@@ -382,6 +401,9 @@ def joining(runtime, node, route, items, results, states, collect, *, specs=None
         with owner.lock:
             join.open = False
             owner.joins.pop(join.id, None)
+            for guard in join.guards.values():
+                guard.close()
+            join.guards.clear()
 
 
 # ── 기록 ────────────────────────────────────────────────────────────────────
@@ -406,10 +428,14 @@ def _parts(db, join_id=None):
         part['seq'] = seq
         if kind != 'held':
             part['rev'] = seq   # 판본은 결정이 바뀔 때만 넘어간다 — 원안을 남기는 것은 화면의 판본을 낡게 하지 않는다
-        if kind == 'hold':
-            part.update(state='accepted', requested_at=at, requested_by=actor, label=data.get('label'), rows=data.get('rows'),
+        if kind in ('hold', 'watch'):
+            if kind == 'watch':
+                part['signal'] = data['signal']
+            part.update(state='watching' if kind == 'watch' else 'accepted', requested_at=at, requested_by=actor, label=data.get('label'), rows=data.get('rows'),
                         kind=data.get('kind', 'row'), parents=data.get('parents', []), at=data.get('at', 'join'),
                         cursor=data.get('cursor', 0), input_hash=data.get('input_hash'), paused=data.get('paused', False))
+        elif kind == 'invalidated':
+            part.update(state='held' if part['snapshot_seq'] else 'accepted', reason=data['reason'])
         elif kind == 'deferred':
             part['paused'] = False
         elif kind == 'held':
@@ -426,7 +452,9 @@ def _parts(db, join_id=None):
         elif kind == 'applied':
             part['applied_at'] = at
         elif kind == 'joined':
-            part.update(state='joined', joined_at=at)
+            part.update(state='joined', joined_at=at, choice=data.get('choice', part.get('choice')))
+            if 'selection' in data:
+                part['selection'] = data['selection']
         elif kind == 'released':
             part.update(state='released', reason=data.get('reason'))
     return out
@@ -529,7 +557,7 @@ def _execution(join, index, part):
 def _options(state, live_join, ready, candidates):
     if state is None:
         return ['hold'] if live_join else []
-    if state not in UNDECIDED:
+    if state not in UNDECIDED or state == 'watching':
         return []
     return ['resolve:original'] + (['propose'] if ready else []) + (['resolve:candidate'] if candidates else [])
 
@@ -569,7 +597,7 @@ def summary(ref, db, meta):
     if not joins and not holds:
         return None
     return {'protocol': PROTOCOL, 'live': owner is not None, 'joins': joins, 'holds': holds,
-            'undecided': sum(p['state'] in UNDECIDED for p in parts.values())}
+            'undecided': sum(p['state'] in {'accepted', 'held'} for p in parts.values())}
 
 
 def _span(runtime, node):
@@ -701,6 +729,15 @@ def view(ref, db, meta, request):
                                   'checks': c['checks'], 'proposed_by': c['proposed_by'], 'proposed_at': c['at'],
                                   'source_ref': c.get('source_ref')} for c in part['candidates'].values()]
     out['options'] = _options(out['state'], paused or (join is not None and join.open), ready, part and part['candidates'])
+    if part and part.get('signal'):
+        out['signal'] = part['signal']
+        if 'selection' in part:
+            out['selection'] = part['selection']
+        elif join and part['state'] == 'watching' and index in join.guards:
+            selector = join.guards[index].selection
+            if selector:
+                out['selection'] = selector.latest
+        out['options'] = [o for o in out['options'] if o != 'resolve:original']
     if 'hold' in out['options'] and join and out['execution'] == 'in_progress':
         out['options'].append('hold:next_boundary')
     return {'part': out}
@@ -803,6 +840,8 @@ def steer(ref, payload, request_id, *, actor=None, human=False):
     fields = {'hold': {'part_id', 'revision', 'at'}, 'propose': {'part_id', 'revision', 'body', 'value', 'changes', 'definition',
                                                    'source_ref', 'source_path', 'field'},
               'resolve': {'part_id', 'revision', 'choice', 'candidate_ref'}}.get(op)
+    if human and op == 'watch':
+        fields = {'part_id', 'revision', 'source_id', 'predicate'}
     if fields is None or set(payload) - fields - {'protocol', 'op'} or not {'part_id', 'revision'} <= set(payload):
         raise ValueError('ibl-part/1 의 op는 hold(part_id,revision) · propose(part_id,revision,body·value·changes·definition·source_ref 중 하나) · '
                          'resolve(part_id,revision,choice[,candidate_ref]) 입니다')
@@ -855,7 +894,7 @@ def steer(ref, payload, request_id, *, actor=None, human=False):
         db.execute(_SCHEMA)
         if (again := _replayed(db, request_id, request_hash, ref)):
             return again
-        if op == 'hold':
+        if op in ('hold', 'watch'):
             _running(db, path, allow_waiting=owner is None)
             parts = _parts(db)
             part = parts.get(part_id)
@@ -892,13 +931,30 @@ def steer(ref, payload, request_id, *, actor=None, human=False):
             check_hold(db, parts, part_id, info['parents'])
             part = {'part_id': part_id, 'join_id': join_id, 'index': index}
             response = {'success': True, 'accepted': True, 'delivery': 'accepted', 'task_ref': ref}
-            seq = _event(db, part, 'hold', {**info, 'at': payload.get('at', 'join'), 'rows': rows, 'label': label}, actor=actor,
+            if op == 'watch':
+                from ibl_signal_control import available
+                if owner is None or not isinstance(payload.get('source_id'), str):
+                    raise ValueError('현재 열린 부분의 자료를 선택하세요')
+                if sum(len(opened.guards) for opened in owner.joins.values()) >= 128:
+                    raise ValueError('이번 실행에서 확인할 수 있는 동시 대상은 최대 128개입니다')
+                source = available(join, index).get(payload['source_id'])
+                if source is None:
+                    raise ValueError('선택한 자료가 이 부분의 읽기 근거와 다릅니다')
+                info['signal'] = {'id': payload['source_id'], 'label': source.label}
+                selection = None
+                if 'predicate' in payload:
+                    from ibl_signal_control import Selection
+                    selection = Selection(join, index, source, payload['predicate'])
+                    info['signal'].update(predicate=payload['predicate'], predicate_hash=digest(payload['predicate']))
+            seq = _event(db, part, op, {**info, 'at': payload.get('at', 'join'), 'rows': rows, 'label': label}, actor=actor,
                          request_id=request_id, request_hash=request_hash)
         else:
             part = _checked(db, meta, part_id, payload['revision'], path)
             if op == 'propose':
                 if 'source_ref' in payload and db.execute('SELECT status FROM lifecycle').fetchone()[0] != 'suspended':
                     raise ValueError('이 실행은 이미 재개되었습니다. 판본을 확인하세요')
+                if part.get('signal') and not provenance.get('source_ref') and digest(wire) == part['original_hash']:
+                    raise ValueError('변경 전 원안과 같은 값은 새 조회 근거가 필요합니다')
                 candidate_ref = digest([part_id, part['original_hash'], request_hash, wire, provenance])[:32]
                 seq = _event(db, part, 'candidate', {'candidate_ref': candidate_ref, 'checks': checks, 'value_hash': digest(wire),
                                                      'source_ref': provenance.get('source_ref'),
@@ -908,6 +964,8 @@ def steer(ref, payload, request_id, *, actor=None, human=False):
                 response = {'success': True, 'accepted': True, 'delivery': 'candidate', 'candidate_ref': candidate_ref,
                             'value': _bounded(unpack(wire)), 'checks': checks, 'task_ref': ref}
             else:
+                if part.get('signal') and payload['choice'] == 'original':
+                    raise ValueError('변경된 자료의 원안은 선택할 수 없습니다. 새 근거로 보완하세요')
                 if payload['choice'] == 'candidate' and payload['candidate_ref'] not in part['candidates']:
                     raise ValueError('이 부분의 후보가 아닙니다')
                 seq = _event(db, part, 'resolved', {'choice': payload['choice'],
@@ -919,6 +977,16 @@ def steer(ref, payload, request_id, *, actor=None, human=False):
         db.execute('UPDATE part_events SET response=? WHERE seq=?', (json.dumps(response, ensure_ascii=False), seq))
         if owner is None:
             path.with_suffix('.wake').touch(mode=0o600)   # 힌트 — 준비 여부는 깨우는 쪽이 원장에서 다시 본다
+    if op == 'watch':
+        from ibl_signal_control import Guard
+        with owner.lock:
+            if join.open:
+                guard = Guard(join, index, source, selection)
+                join.guards[index] = guard
+                guard.subscription.notify()
+    if owner is None and op == 'resolve':
+        from execution_signals import task_changed
+        task_changed(ref)
     return response
 
 
@@ -957,7 +1025,7 @@ def _running(db, path, allow_waiting=False):
 def _checked(db, meta, part_id, revision, path):
     _running(db, path, allow_waiting=True)
     part = _parts(db).get(part_id)
-    if part is None or part['state'] not in UNDECIDED:
+    if part is None or part['state'] not in UNDECIDED or part['state'] == 'watching':
         raise ValueError('보류 중인 부분이 아닙니다' if part is None or part['state'] is None
                          else f"이미 {part['state']} 상태인 부분입니다")
     if revision != _revision(meta, part_id, part['rev']):
@@ -999,13 +1067,25 @@ def human(ref, request, *, channel='local'):
         progress = task_status({**ref, '_view': observe}, any_actor=True).get('progress') or {}
         if progress.get('view_error'):
             raise ValueError(progress['view_error'])
+        part = progress.get('part')
+        owner = _LIVE.get(ref['task_id'])
+        if owner and part and 'hold' in part['options']:
+            from ibl_signal_control import available, can_filter
+            with owner.lock:
+                join = owner.joins.get(part['join_id'])
+                if join:
+                    index = part['row'] - 1
+                    part['sources'] = [{'id': k, 'label': s.label, 'filter': can_filter(join, index, s)}
+                                       for k, s in available(join, index).items()]
         return {k: progress[k] for k in ('part', 'rows', 'joined') if k in progress}
-    fields = ('op', 'part_id', 'revision', 'body', 'choice', 'candidate_ref', 'at', 'changes', 'definition',
+    fields = ('op', 'part_id', 'revision', 'source_id', 'predicate', 'body', 'choice', 'candidate_ref', 'at', 'changes', 'definition',
               'source_ref', 'source_path', 'field')
     payload = {'protocol': PROTOCOL, **{k: request[k] for k in fields if request.get(k) is not None}}
     if 'value' in request:
         payload['value'] = request['value']
-    return steer(ref, payload, request.get('request_id'), actor='human:' + channel, human=True)
+    # 합류와 경합해도 조건 저장과 구독 등록 사이에 실행기가 닫히지 않게 한다.
+    with _locked(_LIVE.get(ref.get('task_id')) if op == 'watch' else None):
+        return steer(ref, payload, request.get('request_id'), actor='human:' + channel, human=True)
 
 
 def waiting_runs():

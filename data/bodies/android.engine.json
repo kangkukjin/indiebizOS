@@ -33,6 +33,7 @@
     "base/episode_trace_reader",
     "base/execution_capacity",
     "base/execution_commit",
+    "base/execution_signals",
     "base/execution_situation",
     "base/execution_turn",
     "base/execution_workers",
@@ -362,6 +363,7 @@
     "ibl/ibl_scanner",
     "ibl/ibl_scheduled",
     "ibl/ibl_script_session",
+    "ibl/ibl_signal_control",
     "ibl/ibl_situation",
     "ibl/ibl_traceback",
     "ibl/ibl_translate",
@@ -678,8 +680,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 667,
-    "engine": 641,
+    "total": 669,
+    "engine": 643,
     "blocklist": 26
   }
 }

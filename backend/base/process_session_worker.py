@@ -188,7 +188,8 @@ class Worker:
         limit = max(1, min(int(request.get('limit_bytes') or 65536), 262144))
         deadline = time.monotonic() + min(max(float(request.get('wait_ms') or 0), 0), 30000) / 1000
         with self.condition:
-            while self.end <= cursor and self.meta['state'] == 'running' and time.monotonic() < deadline:
+            while ((request.get('until_exit') or self.end <= cursor)
+                   and self.meta['state'] == 'running' and time.monotonic() < deadline):
                 self.condition.wait(deadline - time.monotonic())
             value = snapshot(self.meta, self.events, self.end, cursor, limit)
             running = self.meta['state'] == 'running'

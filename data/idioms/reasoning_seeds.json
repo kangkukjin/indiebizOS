@@ -1,0 +1,74 @@
+[
+  {
+    "alias": "따라가기",
+    "source_file": "trace.ibl",
+    "intent": "순환을 피하며 대상별 첫 최단 경로를 찾을 때(trace).",
+    "category": "phrase",
+    "source": "manual_seed",
+    "topic": "관계 탐색"
+  },
+  {
+    "alias": "대응시키기",
+    "source_file": "align.ibl",
+    "intent": "서로 다른 체계의 역할을 짝짓고 누락·복수 후보를 찾을 때(align).",
+    "category": "phrase",
+    "source": "manual_seed",
+    "topic": "관계 탐색"
+  },
+  {
+    "alias": "모의실행하기",
+    "source_file": "simulate.ibl",
+    "intent": "행동 순서에 따른 상태 변화를 모의 계산할 때(simulate).",
+    "category": "phrase",
+    "source": "manual_seed",
+    "topic": "변화 분석"
+  },
+  {
+    "alias": "평소구하기",
+    "source_file": "baseline.ibl",
+    "intent": "관측별 비교집단 평균과 편차를 구할 때(baseline).",
+    "category": "phrase",
+    "source": "manual_seed",
+    "topic": "변화 분석"
+  },
+  {
+    "alias": "구간나누기",
+    "source_file": "segment.ibl",
+    "intent": "시간순 기록을 연속된 국면으로 나눌 때(segment).",
+    "category": "phrase",
+    "source": "manual_seed",
+    "topic": "변화 분석"
+  },
+  {
+    "alias": "최소화하기",
+    "source_file": "minimize.ibl",
+    "intent": "조건을 만족하는 최소 크기 부분집합과 동률을 찾을 때(minimize).",
+    "category": "phrase",
+    "source": "manual_seed",
+    "topic": "조건 탐색"
+  },
+  {
+    "alias": "절충안찾기",
+    "source_file": "frontier.ibl",
+    "intent": "여러 목표에서 다른 후보에 지배되지 않는 파레토 절충안을 찾을 때(frontier).",
+    "category": "phrase",
+    "source": "manual_seed",
+    "topic": "조건 탐색"
+  },
+  {
+    "alias": "일반화하기",
+    "source_file": "generalize.ibl",
+    "intent": "여러 사례의 공통 조건과 변수를 추출해 반례와 대조할 때(generalize).",
+    "category": "phrase",
+    "source": "manual_seed",
+    "topic": "개념 적용"
+  },
+  {
+    "alias": "구체화하기",
+    "source_file": "instantiate.ibl",
+    "intent": "일반화한 조건을 새 대상에 대입하고 불일치와 미확인을 구별할 때(instantiate).",
+    "category": "phrase",
+    "source": "manual_seed",
+    "topic": "개념 적용"
+  }
+]

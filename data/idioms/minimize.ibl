@@ -1,0 +1,15 @@
+#!ibl edition=2
+[def:최소화하기]($후보,$충족,$한도=10000) {
+  $방문 = 0
+  $번호 = enumerate($후보)
+  [repeat:len($후보)+1] {
+    $해 = $번호 >> [table:solve]{choose:$i,limit:$한도-$방문,where:($r)=>$충족(map($r.selection,($p)=>$p[1]))}
+    $방문 = $방문+$해.visited
+    assert $해.complete, "방문 한도 안에 최소 집합과 동률을 확정하지 못했습니다.", {방문:$방문,크기:$i}
+    [if:len($해.items)>0] {
+      $행 = map($해.items,($r)=>{선택:map($r.selection,($p)=>$p[1]),위치:map($r.selection,($p)=>$p[0])})
+      return {items:$행,최소:$i,방문:$방문}
+    }
+  }
+  return {items:[],최소:null,방문:$방문}
+}

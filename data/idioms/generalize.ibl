@@ -1,0 +1,14 @@
+#!ibl edition=2
+[def:일반화하기]($사례,$반례=[]) {
+  assert len($사례)>=2, "같은 역할을 같은 열로 맞춘 사례가 두 개 이상 필요합니다."
+  $전체 = reduce($사례,[],($a,$r)=>union($a,keys($r)))
+  $공통 = filter($전체,($k)=>all(map($사례,($r)=>get($r,$k)!=null)))
+  $고정 = filter($공통,($k)=>len(unique(map($사례,($r)=>get($r,$k))))==1)
+  $조건 = from_entries(map($고정,($k)=>[$k,get($사례[0],$k)]))
+  $검사 = $반례 >> [table:each]{
+    $다름 = filter($고정,($k)=>get($it,$k)!=null and get($it,$k)!=get($조건,$k))
+    $누락 = filter($공통,($k)=>get($it,$k)==null)
+    return {반례:$it,불일치:$다름,미확인:$누락,판정:len($다름)>0 ? "배제" : (len($누락)>0 ? "미확인" : "충돌")}
+  }
+  return {조건:$조건,변수:difference($공통,$고정),불완전:difference($전체,$공통),사례:$사례,반례검사:$검사}
+}

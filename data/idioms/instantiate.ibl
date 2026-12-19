@@ -1,0 +1,15 @@
+#!ibl edition=2
+[def:구체화하기]($개념,$대상) {
+  $고정 = keys($개념.조건)
+  $필수 = union($고정,$개념.변수)
+  assert len($필수)>0 and len(intersection($고정,$개념.변수))==0, "공통 구조가 비었거나 조건과 변수가 겹칩니다."
+  $주의 = filter($개념.반례검사,($r)=>$r.판정!="배제")
+  $결과 = $대상 >> [table:each]{
+    $누락 = filter($필수,($k)=>get($it,$k)==null)
+    $다름 = filter($고정,($k)=>get($it,$k)!=null and get($it,$k)!=get($개념.조건,$k))
+    $판정 = len($다름)>0 ? "불일치" : (len($누락)>0 or len($주의)>0 ? "미확인" : "일치")
+    $대입 = from_entries(map($개념.변수,($k)=>[$k,get($it,$k)]))
+    return {대상:$it,적용:{**$개념.조건,**$대입},판정:$판정,불일치:$다름,미확인:$누락}
+  }
+  return {items:$결과,주의반례:$주의}
+}

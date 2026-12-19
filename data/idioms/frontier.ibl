@@ -1,0 +1,8 @@
+#!ibl edition=2
+[def:절충안찾기]($후보,$점수) {
+  [if:len($후보)==0] { return [] }
+  $평가 = map($후보,($r)=>{후보:$r,점수:map($점수($r),($v)=>number($v))})
+  $수 = len($평가[0].점수)
+  assert $수>=2 and all(map($평가,($r)=>len($r.점수)==$수)), "모든 후보에 같은 순서로 두 개 이상 수치가 필요합니다."
+  return filter($평가,($a)=>not any(map($평가,($b)=>$a.점수!=$b.점수 and all(map(zip($a.점수,$b.점수),($p)=>$p[0]<=$p[1])))))
+}

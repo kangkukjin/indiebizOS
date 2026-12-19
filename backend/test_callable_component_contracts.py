@@ -86,6 +86,8 @@ def test_installed_functions_have_single_source_and_compile(monkeypatch, tmp_pat
         '폰주소록동기화', '디스크용량분석', '폴더주석관리', '가족신문초안만들기', '가족신문발행',
         '내음악찾기', '캐글대회찾기', '공개폴더목록', '게시판목록', '포털목록',
         '바꿔보기', '가르기',
+        '따라가기', '대응시키기', '모의실행하기', '평소구하기', '구간나누기',
+        '최소화하기', '절충안찾기', '일반화하기', '구체화하기',
         '원장행더하기', '원장행고치기', '원장행지우기',   # 앱이 제 자료를 가질 때의 원장 관용구(2026-12-17)
     } | {definition_name(p.read_text()) for p in (ROOT/'data/idioms').glob('retirement_*.ibl')}
     for name, source in library.items():

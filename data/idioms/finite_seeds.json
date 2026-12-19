@@ -14,13 +14,5 @@
     "category": "phrase",
     "source": "manual_seed",
     "topic": "조건 탐색"
-  },
-  {
-    "alias": "풀기",
-    "source_file": "solve.ibl",
-    "intent": "유한한 선택지에서 예산·일정·배치 등 여러 제약을 함께 만족하는 해를 찾을 때(solve).",
-    "category": "phrase",
-    "source": "manual_seed",
-    "topic": "조건 탐색"
   }
 ]

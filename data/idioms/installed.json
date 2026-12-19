@@ -37,6 +37,5 @@
   "원장행고치기": "ledger_row_edit.ibl",
   "원장행더하기": "ledger_row_add.ibl",
   "바꿔보기": "vary.ibl",
-  "가르기": "distinguish.ibl",
-  "풀기": "solve.ibl"
+  "가르기": "distinguish.ibl"
 }

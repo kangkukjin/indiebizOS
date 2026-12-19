@@ -1,6 +1,5 @@
 """Public finite-search contract, including composition and proof boundaries."""
 from itertools import combinations, product
-from pathlib import Path
 
 import boot_paths  # noqa: F401
 import pytest
@@ -8,6 +7,7 @@ import pytest
 from ibl_v2_adapters import load_registry
 from ibl_v2_compile import compile_program
 from ibl_v2_runtime import Runtime
+from ibl_v2_store import definitions
 
 
 @pytest.fixture(scope="module")
@@ -15,17 +15,12 @@ def registry():
     return load_registry()
 
 
-def run(registry, code, **inputs):
-    plan = compile_program(code, registry, inputs)
+def run(registry, code, *, library=None, **inputs):
+    plan = compile_program(code, registry, inputs, definitions=library)
     assert not plan.issues, [(i['code'], i['message']) for i in plan.issues]
     out = Runtime(plan, inputs).run()
     assert out['success'], out.get('diagnostic')
     return out['value']
-
-
-def idiom(name):
-    path = Path(__file__).resolve().parents[1] / "data/idioms" / (name + ".ibl")
-    return path.read_text().split("\n", 1)[1]
 
 
 @pytest.mark.parametrize("order", ["xyz", "zyx", "yzx"])
@@ -109,19 +104,20 @@ def test_large_binary_choice(registry):
     assert r['status'] == 'sat' and r['best'] == 0 and not r['optimal']
 
 
-def test_legacy_order_and_table_pipeline(registry):
-    r = run(registry, idiom("solve") + '''
-    $d={x:[1,1,2],y:[3,4]}
-    $legacy=[fn:풀기]{변수:$d,제약:($r)=>true,한도:2}
+def test_domain_order_and_table_pipeline(registry):
+    r = run(registry, '''
+    $d={y:[3,4],x:[1,1,2]}
+    $limited=[table:solve]{domains:$d,limit:3}
     $f=&[table:solve]
     $new=$d >> [table:solve]{where:($r)=>$r.x==2}
     $same=$f{domains:$d,where:($r)=>$r.x==2}
-    return {legacy:$legacy,equal:$new==$same,rows:$new >> [table:take]{n:1}}''')
-    assert r['legacy']['items'] == [{'x': 1, 'y': 3}, {'x': 2, 'y': 3}]
-    assert not r['legacy']['complete'] and r['equal'] and r['rows'] == [{'x': 2, 'y': 3}]
+    return {limited:$limited,equal:$new==$same,rows:$new >> [table:take]{n:1}}''')
+    assert r['limited']['items'] == [{'x': 1, 'y': 3}, {'x': 2, 'y': 3}]
+    assert r['limited']['checked'] == 2 and not r['limited']['complete']
+    assert r['equal'] and r['rows'] == [{'x': 2, 'y': 3}]
 
 
-def test_experiment_design(registry):
+def test_experiment_design(registry, installed_functions):
     # Independent oracle uses all unordered pairs, including uninformative cases.
     cases = [(s, p, c) for s, p, c in product([2, 4, 6, 8], range(1, 5), [1, 2, 4]) if c <= s]
 
@@ -134,7 +130,7 @@ def test_experiment_design(registry):
     plans = {(a, b): cost(*a) + cost(*b) for a, b in combinations(cases, 2)
              if sum(x != y for x, y in zip(a, b)) == 1 and cost(*a) + cost(*b) <= 36
              and len(set(zip(predictions(*a), predictions(*b)))) == 3}
-    code = idiom("vary") + idiom("distinguish") + '''
+    code = '''
     $cases=[fn:바꿔보기]{기준:{},변수:{s:[2,4,6,8],p:[1,2,3,4],c:[1,2,4]}}
       >> [table:filter]{where:($r)=>$r.c<=$r.s}
     $diff=$cases >> [fn:가르기]{예측:($r)=>{A:$r.s>=6,B:$r.s*$r.p>12,C:$r.c==4 and $r.p>=2}}
@@ -145,7 +141,7 @@ def test_experiment_design(registry):
     $all=$diff >> [table:solve]{choose:2,where:$test}
     $best=$diff >> [table:solve]{choose:2,where:$test,mode:"min",cost:$cost}
     return {n:len($cases),split:len($diff),plans:$all,opt:$best}'''
-    r = run(registry, code)
+    r = run(registry, code, library=definitions())
 
     def pairs(result):
         return {tuple(tuple(v['사례'][k] for k in 'spc') for v in row['selection'])

@@ -108,18 +108,6 @@
       "topic": "조건 탐색",
       "runtime_success_claimed": false,
       "seed_intent": "59점과 60점 중 60점 이상과 초과가 서로 다른 판정을 하는 점수를 찾아 줘."
-    },
-    {
-      "name": "풀기",
-      "source_edition": 2,
-      "source_sha256": "a348d15ade8eacc7a91959f997e3649df80202e49e5f5ea9b4f83ae50e725d44",
-      "inputs": "바꿔보기와 같은 변수별 허용값으로 [fn:풀기]{변수:$변수,제약:($r)=>조건1 and 조건2}. 제약은 Bool. 중복을 빼고 첫 변수부터 빠르게 바꿔 한도(기본 1000)까지 검사한다. status는 sat·unsat·unknown(미확인). complete가 거짓이면 items는 그때까지 찾은 해다.",
-      "example": "#!ibl edition=2\nreturn [fn:풀기]{변수:{x:[1,2],y:[2,3]},제약:($r)=>$r.x+$r.y==5}",
-      "returns": "Record",
-      "intent": "유한한 선택지에서 예산·일정·배치 등 여러 제약을 함께 만족하는 해를 찾을 때(solve).",
-      "topic": "조건 탐색",
-      "runtime_success_claimed": false,
-      "seed_intent": "x는 1 또는 2, y는 2 또는 3일 때 합이 5가 되는 배치를 찾아 줘."
     }
   ]
 }

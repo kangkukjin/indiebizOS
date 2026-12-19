@@ -183,6 +183,7 @@
       "capability_change.ibl",
       "contest_search.ibl",
       "disk_usage.ibl",
+      "distinguish.ibl",
       "family_news_draft.ibl",
       "family_news_publish.ibl",
       "folder_notes.ibl",
@@ -211,6 +212,8 @@
       "retirement_13.ibl",
       "retirement_14.ibl",
       "showcase_manage.ibl",
+      "solve.ibl",
+      "vary.ibl",
       "프로젝트재조사.yaml",
       "프로젝트재조사확인.yaml"
     ],

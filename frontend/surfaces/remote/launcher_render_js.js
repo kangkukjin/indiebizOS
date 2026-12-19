@@ -183,8 +183,8 @@ function _calDraw(){
   h+='</div>';
   if(c.sel){ const list=byDay[c.sel]||[]; c._dayList=list;
     h+='<div class="calpanel"><div class="step-label">'+y+'-'+pad2(m+1)+'-'+pad2(c.sel)+'</div>';
-    if(list.length) list.forEach((e,i)=>{ const tm=e.time?' <span class="muted" style="font-size:11px">'+esc(e.time)+'</span>':'';
-      const rl=(e.repeat&&e.repeat!=='none')?' <span class="muted" style="font-size:11px">'+(_CAL_REPEAT[e.repeat]||e.repeat)+'</span>':'';
+    if(list.length) list.forEach((e,i)=>{ const tm=e.time?' <span class="muted" style="font-size:0.6875rem">'+esc(e.time)+'</span>':'';
+      const rl=(e.repeat&&e.repeat!=='none')?' <span class="muted" style="font-size:0.6875rem">'+(_CAL_REPEAT[e.repeat]||e.repeat)+'</span>':'';
       h+='<div class="kv"><span class="k"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:'+_calColor(e,cf)+'"></span>'+esc(e.title||'')+tm+rl+'</span>'
       +(c.prim.delete_action?'<button class="linkbtn" onclick="_calDel('+i+')">삭제</button>':'')+'</div>'; });
     else h+='<p class="muted">일정 없음</p>';
@@ -192,8 +192,8 @@ function _calDraw(){
       h+='<div class="row" style="flex-wrap:wrap;margin-top:8px">'+fields.map(_calAddField).join('')+'<button class="go" onclick="_calAdd()">'+esc(c.prim.add.button||'추가')+'</button></div>'; }
     h+='</div>'; }
   const periodic=_cm.recurring;
-  if(periodic.length){ h+='<div style="margin-top:12px"><div class="muted" style="font-size:11px;margin-bottom:6px">정기 일정</div><div style="display:flex;flex-wrap:wrap;gap:6px">';
-    periodic.forEach(e=>{ h+='<span style="padding:4px 10px;border-radius:999px;border:1px solid var(--line);font-size:12px"><span style="display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:6px;background:'+_calColor(e,cf)+'"></span>'+esc(e.title||'')+' <span class="muted">'+(_CAL_REPEAT[e.repeat]||e.repeat)+(e.time?' '+esc(e.time):'')+'</span></span>'; });
+  if(periodic.length){ h+='<div style="margin-top:12px"><div class="muted" style="font-size:0.6875rem;margin-bottom:6px">정기 일정</div><div style="display:flex;flex-wrap:wrap;gap:6px">';
+    periodic.forEach(e=>{ h+='<span style="padding:4px 10px;border-radius:999px;border:1px solid var(--line);font-size:0.75rem"><span style="display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:6px;background:'+_calColor(e,cf)+'"></span>'+esc(e.title||'')+' <span class="muted">'+(_CAL_REPEAT[e.repeat]||e.repeat)+(e.time?' '+esc(e.time):'')+'</span></span>'; });
     h+='</div></div>'; }
   h+='</div>'; host.innerHTML=h;
 }
@@ -392,7 +392,7 @@ async function aiDockAsk(vi,fi,btn){
   const vals={}; (p.fields||[]).forEach(ff=>{ const el=document.getElementById('ff_'+vi+'_'+ff.key); if(el) vals[ff.key]=el.value; });
   vals.dock=instruction;
   const sug=document.getElementById('aid_sug_'+vi+'_'+fi);
-  btn.disabled=true; if(sug) sug.innerHTML='<div class="card muted" style="font-size:12px;margin-top:6px">AI가 생각 중…</div>';
+  btn.disabled=true; if(sug) sug.innerHTML='<div class="card muted" style="font-size:0.75rem;margin-top:6px">AI가 생각 중…</div>';
   try{
     const d=await ibl(actionRequest(CUR.mode,f.ai_dock.action,Object.assign({},gatherInputs(),VIEW_VARS||{},vals)));
     const text=(typeof d==='string')?d:String((d&&(d.result??d.text??d.answer??d.message??d.error))||'');
@@ -403,9 +403,9 @@ async function aiDockAsk(vi,fi,btn){
     if(!isErr&&modes.indexOf('replace')>=0) btns+='<button class="go" onclick="aiDockApply('+vi+','+fi+',\'replace\')">반영 (대체)</button>';
     if(!isErr&&modes.indexOf('append')>=0) btns+='<button class="linkbtn" style="padding:9px 13px;border:1px solid var(--line);border-radius:10px" onclick="aiDockApply('+vi+','+fi+',\'append\')">첨부</button>';
     btns+='<button class="linkbtn" style="padding:9px 13px" onclick="aiDockClose('+vi+','+fi+')">닫기</button>';
-    if(sug) sug.innerHTML='<div class="card" style="margin-top:6px"><div style="white-space:pre-wrap;font-size:13px;max-height:160px;overflow:auto">'+esc(text||'(빈 응답)')+'</div><div class="row" style="margin-top:6px">'+btns+'</div></div>';
+    if(sug) sug.innerHTML='<div class="card" style="margin-top:6px"><div style="white-space:pre-wrap;font-size:0.8125rem;max-height:160px;overflow:auto">'+esc(text||'(빈 응답)')+'</div><div class="row" style="margin-top:6px">'+btns+'</div></div>';
     if(inEl) inEl.value='';
-  }catch(e){ if(sug) sug.innerHTML='<div class="card muted" style="font-size:12px;margin-top:6px">⚠️ AI 응답 실패: '+esc(e.message)+'</div>'; }
+  }catch(e){ if(sug) sug.innerHTML='<div class="card muted" style="font-size:0.75rem;margin-top:6px">⚠️ AI 응답 실패: '+esc(e.message)+'</div>'; }
   finally{ btn.disabled=false; }
 }
 function aiDockApply(vi,fi,mode){
@@ -457,7 +457,7 @@ function rowItem(vi,ri){
 function toast(msg){
   let t=document.getElementById('toastMsg');
   if(!t){ t=document.createElement('div'); t.id='toastMsg';
-    t.style.cssText='position:fixed;left:50%;bottom:80px;transform:translateX(-50%);z-index:9999;background:#222;color:#fff;padding:10px 18px;border-radius:20px;font-size:14px;max-width:80%;text-align:center;box-shadow:0 2px 10px rgba(0,0,0,.5)';
+    t.style.cssText='position:fixed;left:50%;bottom:80px;transform:translateX(-50%);z-index:9999;background:#222;color:#fff;padding:10px 18px;border-radius:20px;font-size:0.875rem;max-width:80%;text-align:center;box-shadow:0 2px 10px rgba(0,0,0,.5)';
     document.body.appendChild(t); }
   t.textContent=msg; t.style.display='block';
   clearTimeout(t._h); t._h=setTimeout(()=>{t.style.display='none';},2600);

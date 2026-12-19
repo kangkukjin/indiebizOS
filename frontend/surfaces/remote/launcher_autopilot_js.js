@@ -225,7 +225,7 @@ async function apBrowseSchedules(){
     /* 달력은 앱 화면의 📅 일정(instrument id=calendar) — 스케줄에서 바로 넘어가는 길 */
     if(typeof loadInstruments==='function' && typeof INSTRUMENTS!=='undefined' && !INSTRUMENTS.length) await loadInstruments();
     const cal=apCalendarIndex()>=0 ? apCard('📅','달력으로 보기','일정 앱에서 날짜별로 보기·추가','apOpenCalendar()',true) : '';
-    if(!trigs.length){ box.innerHTML=cal+'<p class="muted" style="padding:24px;text-align:center;line-height:1.7">반복 스케줄이 없습니다.<br><span style="font-size:13px">시스템 AI에게 "매일 아침 9시에 뉴스 알려줘"처럼 말해 만들 수 있어요.</span></p>'; return; }
+    if(!trigs.length){ box.innerHTML=cal+'<p class="muted" style="padding:24px;text-align:center;line-height:1.7">반복 스케줄이 없습니다.<br><span style="font-size:0.8125rem">시스템 AI에게 "매일 아침 9시에 뉴스 알려줘"처럼 말해 만들 수 있어요.</span></p>'; return; }
     box.innerHTML=cal+'<h3>반복 스케줄 '+trigs.length+'</h3>'+trigs.map(t=>{
       const en=t.enabled!==false;
       return '<div class="ap-card"><span class="ic">'+(en?'⏰':'⏸️')+'</span>'+

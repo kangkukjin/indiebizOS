@@ -88,7 +88,7 @@ const chatMedia = (() => {
       const area = document.createElement('div');
       area.style.cssText = 'height:clamp(230px,36vh,330px);border-radius:12px;isolation:isolate;background:#e9eee9';
       const caption = document.createElement('div');
-      caption.style.cssText = 'font-size:13px;margin-top:5px;line-height:1.5';
+      caption.style.cssText = 'font-size:0.8125rem;margin-top:5px;line-height:1.5';
       caption.textContent = data.type === 'route_map' ? pins.map(p => p.name).filter(Boolean).join(' → ') : data.title || '';
       this.replaceChildren(area,caption);
       this.visible = new IntersectionObserver(entries => {

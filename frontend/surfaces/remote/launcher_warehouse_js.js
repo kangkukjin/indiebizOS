@@ -287,7 +287,7 @@ function wgRender(){
     +wgItems.map((c,i)=>{
       const shot = c.thumb
         ? '<img src="'+esc(c.thumb)+'" alt="" loading="lazy" style="width:100%;aspect-ratio:4/3;object-fit:cover;object-position:top;display:block;background:var(--bg3)">'
-        : '<div style="width:100%;aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;font-size:28px;background:var(--bg3)">📦</div>';
+        : '<div style="width:100%;aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;font-size:1.75rem;background:var(--bg3)">📦</div>';
       const views = (c.views!=null)? '<span class="cnt">👁 '+Number(c.views).toLocaleString()+'</span>' : '';
       const btn = c.registered
         ? '<button class="wf-go" disabled>등록됨</button>'
@@ -295,7 +295,7 @@ function wgRender(){
       return '<div style="border:1px solid var(--line);border-radius:11px;overflow:hidden;background:var(--bg2);display:flex;flex-direction:column">'
         +'<a href="'+esc(c.url)+'" target="_blank" rel="noopener" title="브라우저로 열어보기">'+shot+'</a>'
         +'<div style="padding:8px 9px;display:flex;flex-direction:column;gap:3px;flex:1">'
-        +'<div style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+esc(c.title||c.name)+'">'+esc(c.title||c.name)+'</div>'
+        +'<div style="font-size:0.75rem;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+esc(c.title||c.name)+'">'+esc(c.title||c.name)+'</div>'
         +'<div class="cnt" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(c.url.replace(/^https?:\/\//,''))+'</div>'
         +(c.desc?'<div class="cnt" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(c.desc)+'</div>':'')
         +'<div style="display:flex;align-items:center;gap:6px;margin-top:auto;padding-top:6px">'+views+'<span style="flex:1"></span>'+btn+'</div>'

@@ -82,7 +82,7 @@ function setMode(i,presentationOnly=false){
         return '<input type="hidden" id="in_'+esc(inp.key)+'">'
           +'<input type="file" id="inf_'+esc(inp.key)+'" style="display:none"'+(inp.accept?' accept="'+esc(inp.accept)+'"':'')+' onchange="upFile(\''+esc(inp.key)+'\',this)">'
           +'<button class="btn2" type="button" id="infb_'+esc(inp.key)+'" data-label="\ud83d\udcce '+esc(inp.label||'파일')+'" onclick="document.getElementById(\'inf_'+esc(inp.key)+'\').click()">\ud83d\udcce '+esc(inp.label||'파일')+'</button>'
-          +'<span class="muted" id="infl_'+esc(inp.key)+'" style="font-size:12px;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;align-self:center"></span>';
+          +'<span class="muted" id="infl_'+esc(inp.key)+'" style="font-size:0.75rem;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;align-self:center"></span>';
       return '<input class="field" style="min-width:0" id="in_'+esc(inp.key)+'" value="'+esc(loadInpVal(inst.id,mode.id,inp.key,inp.default))+'" placeholder="'+esc(inp.placeholder||'')+'" onchange="saveInpVals()" onkeydown="if(event.key===\'Enter\')runMode()">';
     }).join('')+'<button class="go" onclick="runMode()">'+esc(mode.run_label||'조회')+'</button></div>';
   }
@@ -187,7 +187,7 @@ function _dropOverlay(show){
   if(!o&&show){
     o=document.createElement('div'); o.id='dropOverlay';
     o.style.cssText='position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(74,64,53,.28);pointer-events:none';
-    o.innerHTML='<div style="padding:16px 26px;border-radius:16px;background:var(--bg2,#fff);border:2px dashed var(--line,#bbb);color:var(--txt,#333);font-size:17px">\ud83d\udcce 여기에 파일을 놓으세요</div>';
+    o.innerHTML='<div style="padding:16px 26px;border-radius:16px;background:var(--bg2,#fff);border:2px dashed var(--line,#bbb);color:var(--txt,#333);font-size:1.0625rem">\ud83d\udcce 여기에 파일을 놓으세요</div>';
     document.body.appendChild(o);
   }
   if(o) o.style.display=show?'flex':'none';
@@ -216,14 +216,14 @@ function _npBar(){
     // 컬럼: (1) 제목+정지 (2) 진행바 — 유한 길이(유튜브뮤직)일 때만 timeupdate 가 표시, 라이브(라디오)엔 숨김
     b.innerHTML='<div style="flex:1;display:flex;flex-direction:column;gap:6px;min-width:0">'
       +'<div style="display:flex;align-items:center;gap:10px">'
-      +'<span style="font-size:18px">\u266a</span>'
-      +'<span id="npTitle" style="flex:1;color:var(--txt);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>'
-      +'<button onclick="stopRadioStream()" style="background:var(--acc);color:#fff;border:none;border-radius:18px;padding:8px 18px;font-size:15px;font-weight:bold">\u25a0 \uc815\uc9c0</button>'
+      +'<span style="font-size:1.125rem">\u266a</span>'
+      +'<span id="npTitle" style="flex:1;color:var(--txt);font-size:0.875rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>'
+      +'<button onclick="stopRadioStream()" style="background:var(--acc);color:#fff;border:none;border-radius:18px;padding:8px 18px;font-size:0.9375rem;font-weight:bold">\u25a0 \uc815\uc9c0</button>'
       +'</div>'
       +'<div id="npSeekRow" style="display:none;align-items:center;gap:8px">'
-      +'<span id="npCur" style="color:var(--dim);font-size:11px;font-variant-numeric:tabular-nums;min-width:34px;text-align:right">0:00</span>'
+      +'<span id="npCur" style="color:var(--dim);font-size:0.6875rem;font-variant-numeric:tabular-nums;min-width:34px;text-align:right">0:00</span>'
       +'<input id="npSeek" type="range" min="0" max="100" value="0" step="1" style="flex:1;accent-color:var(--acc);cursor:pointer">'
-      +'<span id="npDur" style="color:var(--dim);font-size:11px;font-variant-numeric:tabular-nums;min-width:34px">0:00</span>'
+      +'<span id="npDur" style="color:var(--dim);font-size:0.6875rem;font-variant-numeric:tabular-nums;min-width:34px">0:00</span>'
       +'</div>'
       +'</div>';
     document.body.appendChild(b);
@@ -327,7 +327,7 @@ function playStream(idx){
   if(!ov){
     ov=document.createElement('div'); ov.id='streamOverlay';
     ov.style.cssText='position:fixed;inset:0;background:#000;z-index:9999;display:flex';
-    ov.innerHTML='<button onclick="closeStream()" style="position:absolute;top:12px;right:12px;z-index:2;background:rgba(0,0,0,.6);color:#fff;border:none;border-radius:20px;padding:8px 16px;font-size:16px">✕ 닫기</button><video id="streamVideo" controls autoplay playsinline muted style="width:100%;height:100%;object-fit:contain"></video>';
+    ov.innerHTML='<button onclick="closeStream()" style="position:absolute;top:12px;right:12px;z-index:2;background:rgba(0,0,0,.6);color:#fff;border:none;border-radius:20px;padding:8px 16px;font-size:1rem">✕ 닫기</button><video id="streamVideo" controls autoplay playsinline muted style="width:100%;height:100%;object-fit:contain"></video>';
     document.body.appendChild(ov);
   }
   ov.style.display='flex';
@@ -356,7 +356,7 @@ function openMediaFromEl(el){
     ov=document.createElement('div'); ov.id='mediaOverlay';
     ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.93);z-index:9999;display:flex;align-items:center;justify-content:center';
     ov.onclick=function(e){ if(e.target===ov||e.target.id==='mediaClose') closeMedia(); };
-    ov.innerHTML='<button id="mediaClose" style="position:absolute;top:12px;right:12px;background:rgba(0,0,0,.6);color:#fff;border:none;border-radius:20px;padding:8px 16px;font-size:16px">✕ 닫기</button><div id="mediaBody" style="max-width:100%;max-height:100%;display:flex;align-items:center;justify-content:center"></div>';
+    ov.innerHTML='<button id="mediaClose" style="position:absolute;top:12px;right:12px;background:rgba(0,0,0,.6);color:#fff;border:none;border-radius:20px;padding:8px 16px;font-size:1rem">✕ 닫기</button><div id="mediaBody" style="max-width:100%;max-height:100%;display:flex;align-items:center;justify-content:center"></div>';
     document.body.appendChild(ov);
   }
   document.getElementById('mediaBody').innerHTML = isVid

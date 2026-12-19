@@ -12,7 +12,7 @@ function questionDialog(title) {
   const box = questionElement(document.body, 'dialog', null,
     'width:min(460px,92vw);max-height:85dvh;overflow:auto;padding:22px;border:1px solid #ddd6cb;border-radius:16px;margin:auto;background:#fffdf9;color:#332f29;box-shadow:0 18px 65px #211c1740;font:15px/1.5 system-ui;overflow-wrap:anywhere');
   box.setAttribute('aria-label', title);
-  questionElement(box, 'h2', title, 'font-size:19px;line-height:1.4;margin:0 0 12px;font-weight:650');
+  questionElement(box, 'h2', title, 'font-size:1.1875rem;line-height:1.4;margin:0 0 12px;font-weight:650');
   box.addEventListener('close', () => box.remove());
   return box;
 }
@@ -71,7 +71,7 @@ function questionSummary(q) {
 function showProgramQuestion(q, submit, recurrenceOptions, inputType, refresh = null) {
   const box = questionDialog(q.title);
   box.dataset.question = q.task_ref.task_id;
-  questionElement(box, 'div', questionSummary(q), 'color:#776e62;font-size:13px');
+  questionElement(box, 'div', questionSummary(q), 'color:#776e62;font-size:0.8125rem');
   if (q.context) {
     const context = questionElement(box, 'div', null, 'white-space:pre-wrap;max-height:23vh;overflow:auto;background:#f5f2ed;padding:10px;margin:10px 0;border-radius:8px');
     if (Array.isArray(q.context)) q.context.forEach(row => questionElement(context, 'div',
@@ -133,13 +133,13 @@ function partText(value) {
 }
 
 function partBlock(parent, title, value) {
-  questionElement(parent, 'div', title, 'color:#776e62;font-size:13px;margin-top:12px');
+  questionElement(parent, 'div', title, 'color:#776e62;font-size:0.8125rem;margin-top:12px');
   return questionElement(parent, 'pre', partText(value),
     'white-space:pre-wrap;max-height:24vh;overflow:auto;background:#f5f2ed;padding:10px;margin:4px 0;border-radius:8px;font:13px/1.45 ui-monospace,monospace');
 }
 
 function partInput(parent, label, example) {
-  const wrap = questionElement(parent, 'label', label, 'display:block;margin:8px 0;font-size:13px');
+  const wrap = questionElement(parent, 'label', label, 'display:block;margin:8px 0;font-size:0.8125rem');
   const input = questionElement(wrap, 'input', null,
     'display:block;width:100%;box-sizing:border-box;background:white;color:#302c28;border:1px solid #cbc4ba;border-radius:8px;padding:9px');
   input.placeholder = example;
@@ -160,7 +160,7 @@ function partSupplement(body, part, act, error) {
   const group = questionElement(body, 'details', null, 'margin:14px 0');
   questionElement(group, 'summary', '추가 조회·답변·위임 결과 연결', 'cursor:pointer;color:#255b4f');
   partBlock(group, '이 부분의 판본 (part_context)', part.part_context);
-  questionElement(group, 'div', '이 판본으로 받은 결과를 선택합니다. 경로를 비우면 값 전체를 사용합니다.', 'font-size:13px');
+  questionElement(group, 'div', '이 판본으로 받은 결과를 선택합니다. 경로를 비우면 값 전체를 사용합니다.', 'font-size:0.8125rem');
   const ref = partInput(group, '결과 접수증 (task_ref)', '{"kind":"ibl_run","owner":"…","task_id":"…"}');
   const path = partInput(group, '가져올 경로', '["amount"]');
   const field = partInput(group, '원안에서 채울 경로', '["revenue"]');
@@ -193,7 +193,7 @@ async function showProgramPart(post, run, partId) {
     body.replaceChildren();
     box.querySelector('h2').textContent = (PART_KIND[part.kind] || '반복 행') + ' ' + part.row + (part.label ? ' · ' + part.label : '');
     questionElement(body, 'div', [PART_RUN[part.execution], PART_STATE[part.state] || '보류하지 않음',
-      part.reason && PART_REASON[part.reason]].filter(Boolean).join(' · '), 'color:#776e62;font-size:13px');
+      part.reason && PART_REASON[part.reason]].filter(Boolean).join(' · '), 'color:#776e62;font-size:0.8125rem');
     if (part.signal) questionElement(body, 'p', '확인 대상 · ' + part.signal.label);
     if (part.selection) {
       const s = part.selection;
@@ -231,9 +231,9 @@ async function showProgramPart(post, run, partId) {
     }
     if (part.impact) {
       const impact = part.impact;
-      questionElement(body, 'h3', '합류 후 영향', 'margin:14px 0 6px;font-size:16px');
+      questionElement(body, 'h3', '합류 후 영향', 'margin:14px 0 6px;font-size:1rem');
       if (impact.available_fields?.length) {
-        const label = questionElement(body, 'label', '영향을 확인할 칸', 'display:block;margin:8px 0;font-size:13px');
+        const label = questionElement(body, 'label', '영향을 확인할 칸', 'display:block;margin:8px 0;font-size:0.8125rem');
         const filter = questionElement(label, 'select', null,
           'display:block;max-width:100%;padding:7px;border:1px solid #cbc4ba;border-radius:8px;background:white;color:#302c28');
         questionElement(filter, 'option', '전체 결과');
@@ -246,7 +246,7 @@ async function showProgramPart(post, run, partId) {
       if (impact.computation_count) partBlock(body, '후속 계산 ' + impact.computation_count + '건',
         impact.computations.map(c => (c.line ? c.line + '줄 · ' : '') + c.kind).join('\n'));
       partEffects(body, impact.effects);
-      questionElement(body, 'div', '이전 호출을 다시 실행하지 않습니다. 정정은 별도 작업입니다.', 'font-size:13px;color:#776e62');
+      questionElement(body, 'div', '이전 호출을 다시 실행하지 않습니다. 정정은 별도 작업입니다.', 'font-size:0.8125rem;color:#776e62');
     }
     const sources = (part.evidence || []).filter(e => 'returned' in e);
     if (sources.length) partBlock(body, '받은 자료 ' + sources.length + '건', sources.map(e =>
@@ -257,7 +257,7 @@ async function showProgramPart(post, run, partId) {
       const help = method ? '함수 인자만 쓰는 순수 IBL 본문을 입력하세요.'
         : formula ? '$original을 사용하는 순수 IBL 본문을 입력하세요.'
         : part.target ? '바꿀 호출 인자를 JSON으로 입력하세요.' : '원안의 칸 이름과 종류를 유지해 JSON으로 수정하세요.';
-      questionElement(body, 'div', help, 'color:#776e62;font-size:13px;margin-top:14px');
+      questionElement(body, 'div', help, 'color:#776e62;font-size:0.8125rem;margin-top:14px');
       const edit = questionElement(body, 'textarea', null,
         'display:block;box-sizing:border-box;width:100%;min-height:120px;background:white;color:#302c28;border:1px solid #cbc4ba;border-radius:8px;padding:9px;font:13px/1.45 ui-monospace,monospace');
       edit.value = method ? (last?.value?.definition || '') : formula ? 'return $original'
@@ -280,7 +280,7 @@ async function showProgramPart(post, run, partId) {
       const selected = c.candidate_ref === part.candidate_ref;
       const note = c.checks.find(k => k.check === 'source')?.note;
       questionElement(body, 'div', [selected && '채택됨', c.proposed_by, c.proposed_at && new Date(c.proposed_at * 1000).toLocaleString(), note]
-        .filter(Boolean).join(' · '), 'font-size:13px;color:#255b4f');
+        .filter(Boolean).join(' · '), 'font-size:0.8125rem;color:#255b4f');
       if (c.source_ref) partBlock(body, '보완 근거', c.source_ref);
       if (options.includes('resolve:candidate')) questionButton(questionElement(body, 'div', null, 'display:flex;justify-content:flex-end'),
         '이 수정본 넣기', () => act('resolve', {revision:part.revision, choice:'candidate', candidate_ref:c.candidate_ref}), true);
@@ -302,7 +302,7 @@ async function showProgramRun(post, run) {
   const box = questionDialog('작업 부분 선택');
   questionElement(box, 'div', run.code, 'color:#776e62;font:12px/1.4 ui-monospace,monospace;max-height:4.4em;overflow:hidden');
   const receipt = questionElement(box, 'details');
-  questionElement(receipt, 'summary', '실행 접수증', 'cursor:pointer;font-size:13px');
+  questionElement(receipt, 'summary', '실행 접수증', 'cursor:pointer;font-size:0.8125rem');
   partBlock(receipt, 'task_ref', run.task_ref);
   const items = questionElement(box, 'div', null, 'display:grid;gap:6px;margin:12px 0 18px');
   questionButton(box, '닫기', () => box.close());
@@ -335,7 +335,7 @@ async function showProgramRun(post, run) {
           if (!page) continue;
         }
         questionElement(items, 'div', title + (join.failed ? ' · 실패 ' + join.failed : ''),
-          'color:#776e62;font-size:13px');
+          'color:#776e62;font-size:0.8125rem');
         for (const r of page.items) questionButton(items, r.row + '. ' + (r.label || '') + '\n' +
           ([PART_RUN[r.execution], PART_STATE[r.state]].filter(Boolean).join(' · ') || '보류하지 않음'), async () => {
           open = true;
@@ -369,7 +369,7 @@ function programQuestions(base, recurrenceOptions, inputType) {
   async function inbox() {
     const box = questionDialog('물음함');
     const items = questionElement(box, 'div', null, 'display:grid;gap:10px;margin-bottom:18px');
-    questionElement(box, 'h2', '실행 중인 작업', 'font-size:16px;line-height:1.4;margin:0 0 8px;font-weight:650');
+    questionElement(box, 'h2', '실행 중인 작업', 'font-size:1rem;line-height:1.4;margin:0 0 8px;font-weight:650');
     const runs = questionElement(box, 'div', null, 'display:grid;gap:10px;margin-bottom:18px');
     const history = questionElement(box, 'details', null, 'margin-bottom:18px');
     questionElement(history, 'summary', '접수증으로 지난 작업 보기', 'cursor:pointer;color:#255b4f');

@@ -9,27 +9,34 @@
 <style>
   * { -webkit-tap-highlight-color:transparent; }
   html, body { margin:0; padding:0; }
-  body { font-family:-apple-system,Helvetica,Arial,sans-serif; background:#111; color:#eee; font-size:16px; }
+  body { font-family:-apple-system,Helvetica,Arial,sans-serif; background:#111; color:#eee; font-size:1rem; }
   .hide { display:none !important; }
-  button { background:#2c2c2e; color:#eee; border:1px solid #444; border-radius:8px; padding:9px 13px; font-size:15px; }
+  button { background:#2c2c2e; color:#eee; border:1px solid #444; border-radius:8px; padding:9px 13px; font-size:0.9375rem; }
   button:active { background:#3a3a3c; }
   button.pri { background:#0a5fbd; border-color:#0a5fbd; color:#fff; }
-  input, textarea { -webkit-appearance:none; border:1px solid #444; border-radius:8px; background:#222; color:#eee; font-size:16px; padding:10px; }
+  input, textarea { -webkit-appearance:none; border:1px solid #444; border-radius:8px; background:#222; color:#eee; font-size:1rem; padding:10px; }
   /* 상단 바 — 구식 블록 레이아웃(float 없이 inline-block) */
-  .bar { position:fixed; top:0; left:0; right:0; background:#1c1c1e; border-bottom:1px solid #333; padding:7px 8px; z-index:5; }
+  .bar { position:-webkit-sticky; position:sticky; top:0; background:#1c1c1e; border-bottom:1px solid #333; padding:7px 8px; z-index:5; }
   .bar button { margin-right:6px; }
   .bar .tab.on { background:#0a5fbd; border-color:#0a5fbd; color:#fff; }
   .bar .right { position:absolute; right:8px; top:7px; }
-  .page { padding:58px 0 0; }
+  @media (max-width:620px) {
+    .bar .right { position:static; display:block; margin-top:5px; }
+    .bar button { margin:2px 0; padding:8px 5px; }
+  }
   /* 로그인 */
   .login { padding:80px 24px 0; text-align:center; }
   .login input { width:80%; max-width:280px; margin:12px 0; }
-  .err { color:#ff6b6b; font-size:14px; min-height:18px; }
+  .err { color:#ff6b6b; font-size:0.875rem; min-height:18px; }
   /* 자율주행(채팅) */
   #chatMenu { display:table;table-layout:fixed;width:100%;padding:8px;box-sizing:border-box; }
-  #chatTitle { display:table-cell;vertical-align:middle;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px; }
-  #chatMenuActions { display:table-cell;vertical-align:middle;width:228px;text-align:right;white-space:nowrap; }
-  #chatMenu button { padding:7px 4px;font-size:11px; }
+  #chatTitle { display:table-cell;vertical-align:middle;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.875rem; }
+  #chatMenuActions { display:table-cell;vertical-align:middle;width:15rem;text-align:right; }
+  #chatMenu button { padding:7px 4px;font-size:0.6875rem; }
+  @media (max-width:540px) {
+    #chatTitle, #chatMenuActions { display:block; width:auto; text-align:left; }
+    #chatMenu button { margin-top:4px; }
+  }
   #chatHistory { position:fixed; z-index:10; top:9%; left:3%; right:3%; bottom:9%; padding:16px; background:#222; border:1px solid #555; border-radius:12px; overflow:auto; }
   #chatHistory button.session { display:block; text-align:left; width:100%; margin:8px 0; }
   #chatError { padding:0 12px; word-wrap:break-word; }
@@ -46,30 +53,33 @@
   .msg.user { text-align:right; }
   .msg.user .bub { background:#0a5fbd; color:#fff; }
   .msg.ai .bub { background:#2c2c2e; }
-  .msg .who { font-size:11px; color:#888; margin:0 4px 2px; }
-  .wait { color:#9a9a9e; font-size:14px; padding:6px 12px; }
+  .msg .who { font-size:0.6875rem; color:#888; margin:0 4px 2px; }
+  .wait { color:#9a9a9e; font-size:0.875rem; padding:6px 12px; }
   .composer { position:fixed; left:0; right:0; bottom:0; background:#1c1c1e; border-top:1px solid #333; padding:8px; z-index:5; }
-  .composer textarea { width:70%; height:44px; vertical-align:bottom; margin:0; }
-  .composer button { height:46px; vertical-align:bottom; margin-left:6px; }
+  .composer textarea { box-sizing:border-box; width:68%; height:4rem; vertical-align:bottom; margin:0; }
+  .composer button { width:30%; min-height:46px; padding:9px 0; vertical-align:bottom; margin-left:2%; }
   /* 조종실 */
   #cockpit { padding:10px; padding-bottom:80px; }
-  #cockpit .lbl { font-size:12px; color:#9a9a9e; margin:14px 2px 5px; }
-  #cockpit input.intent { width:96%; }
-  #cockpit textarea.code { width:96%; height:74px; font-family:Menlo,monospace; font-size:14px; }
+  #cockpit .lbl { font-size:0.75rem; color:#9a9a9e; margin:14px 2px 5px; }
+  #cockpit input.intent { box-sizing:border-box; width:100%; }
+  #cockpit textarea.code { box-sizing:border-box; width:100%; height:74px; font-family:Menlo,monospace; font-size:0.875rem; }
   #cockpit .btns { margin-top:8px; }
-  .step { border:1px solid #333; border-radius:8px; padding:8px 10px; margin:6px 0; font-size:14px; }
-  .step .co { font-family:Menlo,monospace; font-size:13px; color:#8ec6ff; word-wrap:break-word; }
+  .step { border:1px solid #333; border-radius:8px; padding:8px 10px; margin:6px 0; font-size:0.875rem; }
+  .step .co { font-family:Menlo,monospace; font-size:0.8125rem; color:#8ec6ff; word-wrap:break-word; }
   .step .ef { color:#ccc; margin-top:3px; }
   .step .warn { color:#ffb454; margin-top:3px; }
   .step .bad { color:#ff6b6b; margin-top:3px; }
-  pre.result { background:#1a1a1c; border:1px solid #333; border-radius:8px; padding:10px; font-size:13px; white-space:pre-wrap; word-wrap:break-word; margin:8px 0; max-height:340px; overflow:auto; }
-  .item { border-bottom:1px solid #262628; padding:9px 4px; font-size:15px; }
-  .item .m { font-size:12px; color:#888; margin-top:2px; }
+  pre.result { background:#1a1a1c; border:1px solid #333; border-radius:8px; padding:10px; font-size:0.8125rem; white-space:pre-wrap; word-wrap:break-word; margin:8px 0; max-height:340px; overflow:auto; }
+  .item { border-bottom:1px solid #262628; padding:9px 4px; font-size:0.9375rem; }
+  .item .m { font-size:0.75rem; color:#888; margin-top:2px; }
+  #cpFont { margin-top:20px; padding-top:14px; border-top:1px solid #444; }
+  #cpFont button { min-height:44px; margin:8px 2px 0 0; }
+  #cpFont button[aria-pressed="true"] { background:#0a5fbd; border-color:#81bcff; color:white; font-weight:bold; }
   /* 창고 (읽기 전용) */
   #wh { padding-bottom:40px; }
   #wh .sub, #wh .lv { padding:8px 8px 4px; }
   #wh .sub button, #wh .lv button { margin-right:6px; }
-  #wh .lv button { padding:6px 10px; font-size:14px; }
+  #wh .lv button { padding:6px 10px; font-size:0.875rem; }
   #wh .sub .tab.on, #wh .lv .tab.on { background:#0a5fbd; border-color:#0a5fbd; color:#fff; }
   #wh .item { padding:9px 10px; }
   #wh .item a { color:#8ec6ff; text-decoration:none; word-wrap:break-word; }
@@ -79,7 +89,7 @@
 
 <div id="login" class="login">
   <h2>IndieBiz 런처</h2>
-  <p style="color:#9a9a9e;font-size:13px;">경량판 (구형 기기용)</p>
+  <p style="color:#9a9a9e;font-size:0.8125rem;">경량판 (구형 기기용)</p>
   <input id="pw" type="password" placeholder="비밀번호" autocomplete="current-password">
   <div><button id="loginBtn" class="pri">로그인</button></div>
   <p class="err" id="lerr"></p>
@@ -115,6 +125,15 @@
     <div id="steps"></div>
     <div class="lbl" id="resLbl" style="display:none;">결과</div>
     <div id="result"></div>
+    <div id="cpFont" role="group" aria-labelledby="cpFontLabel">
+      <strong id="cpFontLabel">글자 크기 (기본 16px)</strong><br>
+      <button type="button" value="14">14px</button>
+      <button type="button" value="16">16px</button>
+      <button type="button" value="18">18px</button>
+      <button type="button" value="20">20px</button>
+      <button type="button" value="22">22px</button>
+      <button type="button" value="24">24px</button>
+    </div>
   </div>
 
   <div id="wh" class="page hide">
@@ -130,6 +149,25 @@
   getConversation().arrange(document.getElementById('chatMenuActions'),{older:'chatOlder',history:'chatHistoryOpen',new:'chatNew'});
   function $(id){ return document.getElementById(id); }
   function esc(s){ return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+
+  // 구형 Safari에서도 저장소를 사용할 수 없으면 이 화면에서만 적용한다.
+  var fontKey = "launcher-chat-font-px", fontButtons = $("cpFont").getElementsByTagName("button");
+  function setFontSize(size){
+    document.documentElement.style.fontSize = size + "px";
+    for (var i = 0; i < fontButtons.length; i++){
+      fontButtons[i].setAttribute("aria-pressed", String(fontButtons[i].value === size));
+    }
+  }
+  var savedSize = "", initialSize = "16";
+  try { savedSize = localStorage.getItem(fontKey); } catch(e) {}
+  for (var f = 0; f < fontButtons.length; f++){
+    if (fontButtons[f].value === savedSize) initialSize = savedSize;
+    fontButtons[f].onclick = function(){
+      setFontSize(this.value);
+      try { localStorage.setItem(fontKey, this.value); } catch(e) {}
+    };
+  }
+  setFontSize(initialSize);
 
   var SID = null;
   try { SID = window.localStorage.getItem("launcher_lite_sid"); } catch(e) {}
@@ -398,7 +436,7 @@
       if (st !== 200 || !d){ whMsg("불러오기 실패 (" + st + ")"); return; }
       // ★응답 키는 counts 가 아니라 levels/level_labels 다 (2026-08-02 실측)
       var lv = d.levels || {}, lab = d.level_labels || {}, h = "", l, c, nm;
-      if (d.title) h += '<div class="lv" style="color:#9a9a9e;font-size:13px;">' + esc(d.title) + '</div>';
+      if (d.title) h += '<div class="lv" style="color:#9a9a9e;font-size:0.8125rem;">' + esc(d.title) + '</div>';
       h += '<div class="lv">';
       for (l = 0; l <= 4; l++){
         c = (lv[String(l)] == null) ? 0 : lv[String(l)];

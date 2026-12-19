@@ -52,8 +52,8 @@
            기본 접힘(지연 로드) — 폰 회선에서 열지도 않은 목록을 받지 않는다. -->
       <div id="mJournal" class="card" style="margin-bottom:12px">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-          <button id="jHeadBtn" onclick="jToggle()" style="background:none;border:none;padding:0;font-weight:700;font-size:14px;color:var(--txt);text-align:left">📊 주행기록</button>
-          <button id="jReloadBtn" onclick="jLoad()" style="display:none;font-size:11px;padding:4px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg3);color:var(--txt)">새로고침</button>
+          <button id="jHeadBtn" onclick="jToggle()" style="background:none;border:none;padding:0;font-weight:700;font-size:0.875rem;color:var(--txt);text-align:left">📊 주행기록</button>
+          <button id="jReloadBtn" onclick="jLoad()" style="display:none;font-size:0.6875rem;padding:4px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg3);color:var(--txt)">새로고침</button>
         </div>
         <div id="jBody" style="display:none;margin-top:10px"></div>
       </div>
@@ -162,4 +162,13 @@
         <div id="cpMembersBody"></div>
       </details>
     </div>
+    <footer id="cpFont" role="group" aria-labelledby="cpFontLabel" hidden>
+      <strong id="cpFontLabel">글자 크기 (기본 14px)</strong>
+      <button type="button" class="btn2" value="14">14px</button>
+      <button type="button" class="btn2" value="16">16px</button>
+      <button type="button" class="btn2" value="18">18px</button>
+      <button type="button" class="btn2" value="20">20px</button>
+      <button type="button" class="btn2" value="22">22px</button>
+      <button type="button" class="btn2" value="24">24px</button>
+    </footer>
   </div>

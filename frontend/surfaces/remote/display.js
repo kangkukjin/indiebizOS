@@ -53,7 +53,7 @@ function renderPrim(p,vi,data){
       const members=g.members;
       const header=p.label?tplWith(p.label,members[0]):g.key;
       const gdata={items:members};
-      return '<div style="margin-bottom:22px"><h3 style="font-size:17px;font-weight:700;color:var(--fg);'
+      return '<div style="margin-bottom:22px"><h3 style="font-size:1.0625rem;font-weight:700;color:var(--fg);'
         +'border-bottom:2px solid var(--bd);padding-bottom:6px;margin:0 0 12px">'+esc(header)+'</h3>'
         +inner.map((ip,j)=>renderPrim(ip,vi*100+gi*10+j,gdata)).join('')+'</div>';
     }).join('');
@@ -61,7 +61,7 @@ function renderPrim(p,vi,data){
   if(p.type==='metric'){
     const col=trendColor(p,data);
     return '<div class="card">'+(p.label?'<div class="muted">'+tpl(p.label,data)+'</div>':'')+
-      '<div class="big"'+(col?' style="color:'+col+'"':'')+'>'+tpl(p.big,data)+(p.unit?' <span style="font-size:14px">'+tpl(p.unit,data)+'</span>':'')+'</div>'+
+      '<div class="big"'+(col?' style="color:'+col+'"':'')+'>'+tpl(p.big,data)+(p.unit?' <span style="font-size:0.875rem">'+tpl(p.unit,data)+'</span>':'')+'</div>'+
       (p.sub?'<div'+(col?' style="color:'+col+'; font-weight:600"':' class="muted"')+'>'+tpl(p.sub,data)+'</div>':'')+'</div>';
   }
   /* ★kv 값은 tplWith(=이스케이프 없는 원문)로 만들어 kvVal 에 넘긴다 — kvVal 이 esc 를 하므로
@@ -95,7 +95,7 @@ function renderPrim(p,vi,data){
         const href=tpl(c.link.href,it);
         // 인앱 뷰어로 — href 는 남긴다(길게 누르기/가운데 클릭으로 새 탭도 그대로).
         // 제목은 this.href 에서 파생(속성 이스케이프 회피 — esc() 는 따옴표를 안 막는다).
-        if(href) body+='<a href="'+href+'" target="_blank" style="font-size:12px" onclick="event.stopPropagation();return openWebOverlay(this.href)">'+esc(c.link.label||'상세 →')+'</a>';
+        if(href) body+='<a href="'+href+'" target="_blank" style="font-size:0.75rem" onclick="event.stopPropagation();return openWebOverlay(this.href)">'+esc(c.link.label||'상세 →')+'</a>';
       }
       if(c.image){
         const src=tpl(c.image,it);
@@ -190,7 +190,7 @@ function renderPrim(p,vi,data){
   if(p.type==='engine'){
     // engine(2026-10-05) — 편집 엔진 표면은 데스크탑 계기가 연다. 원격/폰은 열람 강등: 원문이 있으면 보여주고 안내만.
     const text=jget(data,'text');
-    return '<div class="card muted" style="font-size:13px">편집 엔진 표면은 데스크탑 앱에서 열립니다 · 여기서는 열람만</div>'
+    return '<div class="card muted" style="font-size:0.8125rem">편집 엔진 표면은 데스크탑 앱에서 열립니다 · 여기서는 열람만</div>'
       +(text?'<pre class="result">'+esc(String(text))+'</pre>':'');
   }
   if(p.type==='blocks'){
@@ -203,7 +203,7 @@ function renderPrim(p,vi,data){
     let h='<div class="card">'+(p.title?'<div class="step-label">'+esc(tpl(p.title,data))+'</div>':'');
     (p.fields||[]).forEach((f,fi)=>{
       const val=tpl(f.value||'',data); const id='ff_'+vi+'_'+f.key;
-      h+='<div style="margin-bottom:8px"><label class="muted" style="display:block;font-size:11px;margin-bottom:3px">'+esc(f.label||'')+'</label>';
+      h+='<div style="margin-bottom:8px"><label class="muted" style="display:block;font-size:0.6875rem;margin-bottom:3px">'+esc(f.label||'')+'</label>';
       if(f.type==='select') h+='<select class="field" id="'+id+'">'+(f.options||[]).map(o=>'<option value="'+esc(String(o.value))+'"'+(String(o.value)===String(val)?' selected':'')+'>'+esc(o.label)+'</option>').join('')+'</select>';
       else if(f.type==='textarea'){ h+='<textarea class="field" id="'+id+'" rows="'+(f.rows||3)+'">'+esc(val)+'</textarea>';
         if(f.ai_dock){ h+='<div id="aid_sug_'+vi+'_'+fi+'"></div>'
@@ -218,9 +218,9 @@ function renderPrim(p,vi,data){
         h+='<div style="display:flex;flex-wrap:wrap;gap:8px">';
         arr.forEach(pth=>{ h+='<div style="position:relative">'
           +'<img src="'+API+'/image?path='+encodeURIComponent(pth)+'" style="width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line)">'
-          +(f.remove_action?'<button onclick="imgRemove('+vi+','+fi+',\''+encodeURIComponent(pth)+'\')" style="position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;background:#333;color:#fff;border:none;font-size:12px;line-height:1;cursor:pointer">×</button>':'')
+          +(f.remove_action?'<button onclick="imgRemove('+vi+','+fi+',\''+encodeURIComponent(pth)+'\')" style="position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;background:#333;color:#fff;border:none;font-size:0.75rem;line-height:1;cursor:pointer">×</button>':'')
           +'</div>'; });
-        if(!arr.length) h+='<span class="muted" style="font-size:12px">이미지 없음 (사진 추가는 데스크탑에서)</span>';
+        if(!arr.length) h+='<span class="muted" style="font-size:0.75rem">이미지 없음 (사진 추가는 데스크탑에서)</span>';
         h+='</div>';
       }
       else if(f.type==='recurrence') h+=_recurSelect(id,val);
@@ -228,7 +228,7 @@ function renderPrim(p,vi,data){
       else if(f.type==='folder') h+='<input class="field" id="'+id+'" value="'+esc(val)+'" placeholder="'+esc(f.placeholder||'폴더 경로 (선택은 데스크탑에서)')+'">';
       // files: 네이티브 다중 파일 선택은 데스크탑 전용(window.electron.selectFiles) — 원격은 안내만.
       // 입력을 그리지 않으므로 formSave 의 값 수집(if(el))에서 조용히 빠진다(images 와 같은 강등).
-      else if(f.type==='files') h+='<span class="muted" style="font-size:12px">파일 선택은 데스크탑에서</span>';
+      else if(f.type==='files') h+='<span class="muted" style="font-size:0.75rem">파일 선택은 데스크탑에서</span>';
       else h+='<input class="field" id="'+id+'" value="'+esc(val)+'" placeholder="'+esc(f.placeholder||'')+'">';
       h+='</div>';
     });
@@ -263,14 +263,14 @@ function renderPrim(p,vi,data){
     if(!sm) return '';
     const rows=sm.rows, w=sm.w, hh=sm.h, pts=sm.pts, fmt=fmtSpark;
     const col=trendColor(p,data)||'var(--acc)';
-    const lbl='position:absolute;right:0;font-size:10px;color:var(--dim);background:var(--bg2);padding:0 2px;border-radius:3px';
+    const lbl='position:absolute;right:0;font-size:0.625rem;color:var(--dim);background:var(--bg2);padding:0 2px;border-radius:3px';
     return '<div class="card"><div style="position:relative">'
       +'<div style="position:relative;height:64px">'
       +'<svg viewBox="0 0 '+w+' '+hh+'" style="width:100%;height:100%" preserveAspectRatio="none"><polyline points="'+pts+'" fill="none" stroke="'+col+'" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>'
       +'<span style="'+lbl+';top:0">'+esc(fmt(sm.mx))+'</span>'
       +'<span style="'+lbl+';bottom:0">'+esc(fmt(sm.mn))+'</span>'
       +'</div>'
-      +'<div style="display:flex;justify-content:space-between;font-size:10px;color:var(--dim);margin-top:4px"><span>'+esc(rows[0].x)+'</span><span>'+esc(rows[rows.length-1].x)+'</span></div>'
+      +'<div style="display:flex;justify-content:space-between;font-size:0.625rem;color:var(--dim);margin-top:4px"><span>'+esc(rows[0].x)+'</span><span>'+esc(rows[rows.length-1].x)+'</span></div>'
       +'</div></div>';
   }
   if(p.type==='list_action'){
@@ -294,7 +294,7 @@ function renderComposeBar(cmp){
   /* 어디로 보내는지는 항상 보인다 — 후보가 하나뿐이어도 칩으로 표시(고를 게 없을 뿐 숨길 이유는 없음) */
   if(opts.length>=2) sel='<select id="composeChannel" class="field chan" style="border-radius:22px">'
     +opts.map(o=>'<option value="'+esc(o.key)+'">'+esc(o.label)+'</option>').join('')+'</select>';
-  else if(opts.length===1) sel='<span class="muted chan" title="발신 채널" style="font-size:12px">'
+  else if(opts.length===1) sel='<span class="muted chan" title="발신 채널" style="font-size:0.75rem">'
     +esc(opts[0].label)+'</span>';
   /* 발신 채널(어디로 보내나)은 제 줄에 — 입력+전송과 한 줄로 묶으면 좁은 드릴 패널에서 넘친다 */
   return '<div class="composebar">'+(sel?'<div class="chanrow">'+sel+'</div>':'')+'<div class="sendrow">'+'<input id="composeInput" class="field" placeholder="'+esc(cmp.placeholder||'메시지 입력…')+'" '

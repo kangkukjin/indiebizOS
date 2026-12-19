@@ -169,16 +169,16 @@ function jRender(){
     const open=(jExpanded===ep.id), st=jLogs[ep.id];
     h+='<div style="padding:8px 0;border-bottom:1px solid var(--line)">';
     h+='<div style="display:flex;align-items:flex-start;gap:8px">';
-    h+='<button onclick="jToggleLog('+ep.id+')" title="이 주행의 실행기억(전체 로그)을 펼칩니다" style="flex:1;min-width:0;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;background:none;border:none;padding:0;font-size:13px;color:var(--txt)">';
+    h+='<button onclick="jToggleLog('+ep.id+')" title="이 주행의 실행기억(전체 로그)을 펼칩니다" style="flex:1;min-width:0;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;background:none;border:none;padding:0;font-size:0.8125rem;color:var(--txt)">';
     h+=(open?'▾ ':'▸ ')+esc(ep.user_message||'(요청 없음)')+'</button>';
-    h+='<button onclick="jAnalyze('+ep.id+')" title="이 주행을 시스템 AI로 분석 — 잘된 점·문제점·고칠 것" style="flex-shrink:0;font-size:11px;padding:4px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg3);color:var(--txt)">🔬 분석</button>';
+    h+='<button onclick="jAnalyze('+ep.id+')" title="이 주행을 시스템 AI로 분석 — 잘된 점·문제점·고칠 것" style="flex-shrink:0;font-size:0.6875rem;padding:4px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg3);color:var(--txt)">🔬 분석</button>';
     h+='</div>';
-    h+='<div title="이번 응답의 검수 결과입니다. 중단 사유 보고가 승인된 경우에도 원래 작업은 미완료일 수 있습니다. 실제 결과는 상세 기록에서 확인하세요." style="font-size:11px;color:var(--dim);margin-top:4px">'+jMeta(ep)+'</div>';
+    h+='<div title="이번 응답의 검수 결과입니다. 중단 사유 보고가 승인된 경우에도 원래 작업은 미완료일 수 있습니다. 실제 결과는 상세 기록에서 확인하세요." style="font-size:0.6875rem;color:var(--dim);margin-top:4px">'+jMeta(ep)+'</div>';
     if(open){
       h+='<div style="margin-top:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg3);max-height:320px;overflow:auto">';
       if(!st||st.s==='loading') h+='<p class="muted" style="padding:8px 10px;margin:0">실행기억 불러오는 중…</p>';
       else if(st.s==='error') h+='<p class="muted" style="padding:8px 10px;margin:0">기록을 불러오지 못했습니다 (로그가 만료됐을 수 있습니다).</p>';
-      else h+='<pre style="margin:0;padding:8px 10px;font-size:11px;line-height:1.5;white-space:pre-wrap;word-break:break-word">'+esc(st.t||'(로그가 비어 있습니다)')+'</pre>';
+      else h+='<pre style="margin:0;padding:8px 10px;font-size:0.6875rem;line-height:1.5;white-space:pre-wrap;word-break:break-word">'+esc(st.t||'(로그가 비어 있습니다)')+'</pre>';
       h+='</div>';
     }
     h+='</div>';

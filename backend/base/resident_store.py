@@ -106,18 +106,19 @@ def accept(rec, command, request_id, owner=None, attribution=None):
     if not old:
         phone_jobs._wake()
     _watch_situation(rec, jid)
-    _follow_job(rec['device_id'], reg['generation'], jid, old['state'] if old else 'queued')
+    from execution_signals import job_progress
+    _follow_job(rec['device_id'], reg['generation'], jid, old['state'] if old else 'queued', progress=job_progress)
     return {"id": jid, "generation": reg["generation"], "relation": "reused" if old else "submitted"}
 
 
-def _follow_job(device, generation, jid, state):
+def _follow_job(device, generation, jid, state, *, progress=None):
     from execution_signals import capturing, ledger_state
     if capturing(group=True):
         key = ('resident', device, generation, jid)
         ledger_state(key, '장치 작업 ' + jid, state, phone_jobs._db_path(),
                      "SELECT CASE WHEN j.state IN ('expired','unknown') AND t.result IS NULL "
                      "THEN j.state ELSE t.state END FROM resident_tasks t LEFT JOIN jobs j ON j.id=t.id "
-                     "WHERE t.device=? AND t.generation=? AND t.id=?", key[1:])
+                     "WHERE t.device=? AND t.generation=? AND t.id=?", key[1:], progress=progress)
 
 
 def attributions(job):
@@ -350,10 +351,12 @@ def wait_result(job, timeout):
     while True:
         with phone_jobs._db() as db:
             schema(db)
-            task = db.execute("SELECT state,result FROM resident_tasks WHERE id=?", (job,)).fetchone()
+            task = db.execute("SELECT state,result,device,generation FROM resident_tasks WHERE id=?", (job,)).fetchone()
         if not task:
             return None
         if task["result"] is not None:
+            # 같은 호출의 접수 시점보다 반환할 결과와 함께 읽은 판본이 우선한다.
+            _follow_job(task['device'], task['generation'], job, task['state'])
             return json.loads(task["result"])
         if task["state"] in {"cancelled", "expired", "unknown"} or time.monotonic() >= deadline:
             return None

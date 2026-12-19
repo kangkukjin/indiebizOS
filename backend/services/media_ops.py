@@ -122,10 +122,10 @@ def _start_job(kind: str, src: Path, fn, receipt_extra: dict) -> dict:
     for old in list(_JOBS)[:-200]:
         _JOBS.pop(old, None)
 
-    from execution_signals import offer_state, publish, task_key
+    from execution_signals import offer_state, publish, task_key, job_progress
     key = task_key(T.ref(kind, job_id))
     offer_state(key, '미디어 작업 ' + job_id, T.RUNNING,
-                lambda: (_JOBS.get(job_id) or {}).get("state"))
+                lambda: (_JOBS.get(job_id) or {}).get("state"), progress=job_progress)
 
     def _run():
         row = _JOBS.get(job_id)

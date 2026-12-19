@@ -130,6 +130,7 @@ class Source:
     signal: tuple = ()
     probe: object = None
     initial: object = None
+    progress: object = None
 
 
 class ReadBatch(list):
@@ -148,7 +149,7 @@ def capture(enabled, *, ranges=False):
         _capture.reset(token)
 
 
-def offer(key, label, value, read, *, group=False, signal=None, probe=None):
+def offer(key, label, value, read, *, group=False, signal=None, probe=None, progress=None):
     """작은 로컬 상태의 필요한 속성만 비교한다. read는 무부작용 로컬 대조 전용이다."""
     batch = _capture.get()
     if group and batch is not None:
@@ -163,16 +164,28 @@ def offer(key, label, value, read, *, group=False, signal=None, probe=None):
 
     batch.append(Source(key, label, fingerprint(value), revision, read_value=read,
                         signal=signal or key[:2], probe=probe,
-                        initial=value if group else None))
+                        initial=value if group else None, progress=progress))
 
 
-def offer_state(key, label, value, read, *, signal=None, probe=None):
+def job_progress(previous, current):
+    """접수한 작업의 수명만 추적한다. 상태 자체를 조회한 결과에는 적용하지 않는다."""
+    from task_receipts import QUEUED, RUNNING, WAITING_CHILDREN, SUCCEEDED
+    live = {RUNNING, WAITING_CHILDREN, 'pending'}
+    done = {SUCCEEDED, 'completed'}
+    if previous == QUEUED:
+        return current == QUEUED or current in live or current in done
+    if previous in live:
+        return current in live or current in done
+    return previous in done and current == previous
+
+
+def offer_state(key, label, value, read, *, signal=None, probe=None, progress=None):
     """파일 이름과 무관한 로컬 상태. probe 미지정 시 소비 직전에 read로 직접 대조한다."""
     offer(key, label, value, read, group=True, signal=signal or key,
-          probe=probe or (lambda: None))
+          probe=probe or (lambda: None), progress=progress)
 
 
-def ledger_state(key, label, value, path, query, params, *, signal=None):
+def ledger_state(key, label, value, path, query, params, *, signal=None, progress=None):
     """기존 권한 검사를 거친 단건 상태만 읽는다. 조회 중인 원장의 연결·저장 경로를 고정한다."""
     if not capturing(group=True):
         return
@@ -185,17 +198,21 @@ def ledger_state(key, label, value, path, query, params, *, signal=None):
         def state(file):
             try:
                 info = file.stat()
-                return info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+                # phone_jobs는 연결마다 chmod한다. 권한 시각은 데이터 변경 증거가 아니다.
+                return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
             except FileNotFoundError:
                 return None
-        return state(path), state(Path(str(path) + '-wal'))
+        # SQLite는 읽기 연결로도 빈 WAL을 만든다. 내용 없는 WAL은 미생성과 같은 판본이다.
+        main = state(path)
+        wal = state(Path(str(path) + '-wal'))
+        return main, wal if wal and wal[2] else None
 
     def read():
         with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=0.15)) as db:
             row = db.execute(query, params).fetchone()
         return row[0] if row else None
 
-    offer_state(key, label, value, read, signal=signal, probe=probe)
+    offer_state(key, label, value, read, signal=signal, probe=probe, progress=progress)
 
 
 def capturing(*, group=False):

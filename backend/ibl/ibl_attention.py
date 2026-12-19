@@ -121,6 +121,10 @@ class Watch:
         self.lock = threading.Lock()
         self.selection = selection
         self.decision = None
+        # 접수 사실과 상태 스냅샷을 구별한다. 선별식은 실제 값이 바뀌면 다시 평가해야 한다.
+        self.progress = source.progress if not (selection or 'fields' in rule or 'match' in rule) else None
+        self.stage = source.initial if self.progress else None
+        self.interrupted = False
         self.full = source.revision
         self.base = self.latest = self.evaluate(source.initial, self.full)
         if source.path:
@@ -170,10 +174,21 @@ class Watch:
                 self.stamp = before
             except Exception:
                 self.stamp = value = full = None
+            advanced = False
             self.full = full
             revision = self.evaluate(value, full)
+            if self.progress:
+                # 진행은 접수 근거를 무효화하지 않는다. 실패·역행·소실은 새 조회까지 보존한다.
+                advanced = value != self.stage
+                if value is None or not self.progress(self.stage, value):
+                    self.interrupted = True
+                self.stage = value
+                if self.interrupted:
+                    revision = fingerprint(['interrupted', full]) if full else None
+                else:
+                    revision = self.base
             with turn.lock:
-                if revision != self.latest:
+                if revision != self.latest or advanced:
                     self.latest = revision
                     if not turn.closed and turn.attention.items.get(self.key) is self:
                         self.report(turn)
@@ -182,6 +197,8 @@ class Watch:
     def report(self, turn):
         note = {'stable': self.latest is not None, 'scope': 'managed_change',
                 'action': self.action, 'changed': self.latest is None or self.latest != self.base}
+        if self.progress:
+            note.update(state=self.stage, transition='unexpected' if self.interrupted else 'expected')
         if self.rule.get('before'):
             note['before'] = self.rule['before']
         if self.decision:
@@ -196,6 +213,8 @@ class Attention:
         self.plan = None
         self.rules = {}
         self.items = {}
+        self.automatic = False
+        self.announced = ()
 
     def choose(self, turn, plan):
         if plan is not None:
@@ -232,6 +251,25 @@ class Attention:
         return True
 
 
+def execute_guide():
+    """일반 실행의 첫 판단을 기존 실행자에게 맡긴다. 분류·계획 호출을 늘리지 않는다."""
+    import principal
+    if not principal.is_owner():
+        return ''
+    turn = current()
+    if not turn:
+        return ''
+    with turn.lock:
+        if turn.closed:
+            return ''
+        if turn.attention is None:
+            turn.attention = Attention()
+        turn.attention.automatic = True
+    return ('실제 조회·같은 턴의 $ref 근거는 자동 추적합니다. 바뀌면 다른 쓰기도 멈춰야 할 전제는 '
+            '첫 조회 때 attention=[{action, before:[쓰기 액션]}]으로 직접 고르세요. '
+            '단계별로 교체하고 []로 해제하세요. 감지용 추가 조회는 생략하세요.')
+
+
 def apply_framing(output, agent=None, task=None):
     import principal
     if not output or 'attention' not in output or not principal.is_owner():
@@ -249,6 +287,7 @@ class Program:
     def __init__(self, turn, runtime):
         self.turn = turn
         self.reads = {}
+        self.references = {}
         self.count = 0
         self.skipped = 0
         selection = getattr(runtime, 'attention_selection', None)
@@ -301,11 +340,38 @@ class Program:
                 with self.turn.lock:
                     self.skipped += 1
 
+    def bind_references(self, events):
+        """같은 턴의 검증된 입력 출처만 연결한다. 값이나 도구 본문에서 대상을 추측하지 않는다."""
+        with self.turn.lock:
+            if self.turn.closed or not self.state.items or self.state.plan == []:
+                return
+            active = {fingerprint(w.subject): w for w in self.state.items.values()}
+            for event in events:
+                if event['kind'] != 'input_ref':
+                    continue
+                note = event['origin']
+                evidence = note.get('evidence') or {}
+                run = evidence.get('run_id')
+                if (not run or note.get('from_turn') or evidence.get('execution_success') is not True
+                        or (note.get('path') or [])[:1] not in (['value'], ['value_wire'])):
+                    continue
+                key = fingerprint([{'kind': 'ibl_result', 'run': run}, 'derived_result', 'ibl_runtime'])
+                record = self.turn.records.get(key)
+                if not record or 'restored_from' in record or 'reference' in record:
+                    continue
+                for dep in record['latest']['relation']:
+                    watch = active.get(fingerprint(dep['subject']))
+                    if watch:
+                        self.references.setdefault(event['id'], []).append((watch, dep['revision']))
+
+    def referenced(self, events):
+        return dict.fromkeys(pair for event in events for pair in self.references.get(event['id'], ()))
+
     def used(self, events):
         return [w for event in events for w in self.reads.get(event['id'], ())]
 
     def result(self, events):
-        dependencies = []
+        dependencies = [{'subject': w.subject, 'revision': rev} for w, rev in self.referenced(events)]
         for watch in self.used(events):
             self.temporary.discard(watch)
             if self.state.plan is None and self.state.items.get(watch.key) is not watch:
@@ -337,7 +403,7 @@ class Program:
                 raise Fault('ATTENTION_CLOSED', '작업이 끝나 새 쓰기를 시작하지 않습니다.', node, kind='protocol')
             required = {k for k, r in self.state.rules.items() if 'before' not in r or action in r['before']}
             watches = [w for w in self.state.items.values() if w.action in required]
-            has_reads = bool(self.reads and roots)
+            has_reads = bool((self.reads or self.references) and roots)
             missing = required - {w.action for w in watches}
             if missing or (self.skipped and required):
                 raise Fault('ATTENTION_UNAVAILABLE', '선택한 전제를 확인할 수 없어 쓰기를 시작하지 않았습니다. '
@@ -345,26 +411,38 @@ class Program:
                             node, kind='protocol', details={'missing': sorted(missing), 'skipped': self.skipped,
                                                            'pending': action})
         direct = []
+        referenced = {}
         if has_reads:
             with runtime.lock:
                 events = selected_events(runtime.trace, roots)
             direct = self.used(events)
-        if watches or direct:
+            for watch, revision in self.referenced(events):
+                referenced.setdefault(watch, set()).add(revision)
+        if watches or direct or referenced:
             runtime.check_cancelled(force=True)
-        for watch in dict.fromkeys(watches + direct):
+        for watch in dict.fromkeys([*watches, *direct, *referenced]):
             revision, full = watch.refresh(self.turn)
-            if (revision is None or revision != watch.base or
-                    watch in direct and full != watch.source.revision):
+            if (revision is None or revision != watch.base
+                    or watch in referenced and referenced[watch] != {revision}
+                    or watch in direct and not watch.progress and full != watch.source.revision):
                 raise Fault('ATTENTION_CHANGED', '전제가 바뀌어 이 호출을 시작하지 않았습니다. 앞선 효과를 보존하고 변경 자료만 '
                             '새로 조회한 뒤 남은 행동을 다시 판단하세요. 이전 영수증을 재사용하지 마세요.',
                             node, kind='protocol', details={'action': watch.action, 'source': watch.source.label,
                                 'pending': action, 'reason': 'changed' if revision is not None else 'unavailable'})
 
     def summary(self, out, requested):
+        if requested is None and not (self.reads or self.skipped or self.selected):
+            return
         with self.turn.lock:
-            if requested is not None or self.skipped or self.selected or (self.state.rules and self.reads):
-                out['attention'] = {'active': len(self.state.items), 'skipped': self.skipped,
-                                    'actions': sorted({w.action for w in self.state.items.values()})}
+            automatic = self.state.automatic and self.state.plan is None
+            actions = tuple(sorted({w.action for w in self.state.items.values() if w not in self.temporary}))
+            changed = automatic and actions != self.state.announced
+            if requested is not None or self.skipped or self.selected or (self.state.rules and self.reads) or changed:
+                out['attention'] = {'active': sum(w not in self.temporary for w in self.state.items.values()),
+                                    'skipped': self.skipped, 'actions': list(actions)}
+                if changed:
+                    self.state.announced = actions
+                    out['attention']['mode'] = 'automatic'
                 if self.selected:
                     out['attention']['selection'] = self.selected
 

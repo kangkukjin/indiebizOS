@@ -351,7 +351,9 @@ def test_resident_job_uses_committed_state_and_exact_generation(task):
     assert_notified(task)
 
 
-def test_delegated_task_keeps_only_status(task, tmp_path, monkeypatch):
+@pytest.mark.parametrize('accepted,end', [(False, 'completed'), (True, 'completed'),
+                                          (True, 'failed'), (True, 'unknown')])
+def test_delegated_task_keeps_only_status(task, tmp_path, monkeypatch, accepted, end):
     import sqlite3
     import delegation_tasks as delegates
     from contextlib import closing
@@ -361,24 +363,38 @@ def test_delegated_task_keeps_only_status(task, tmp_path, monkeypatch):
         db.execute("CREATE TABLE tasks(task_id TEXT, status TEXT)")
         db.execute("INSERT INTO tasks VALUES('child', 'queued')")
         db.commit()
-        observe_local(task, lambda: delegates.follow_delegation('system', 'child', 'queued'), effect='write_external')
-        db.execute("UPDATE tasks SET status='done'")
+        observe_local(task, lambda: delegates.follow_delegation('system', 'child', 'queued', accepted=accepted),
+                      effect='write_external')
+        db.execute("UPDATE tasks SET status=?", (end,))
         db.commit()
         signals.task_changed({'kind': 'delegation', 'owner': 'system', 'task_id': 'child'})
-        assert_notified(task)
+        if accepted and end == 'completed':
+            assert task.run(SAVE)['success'] and not stale(task)
+        else:
+            assert_notified(task)
 
 
-def test_in_memory_job_publishes_after_completion(task, tmp_path, monkeypatch):
+@pytest.mark.parametrize('failed', [False, True])
+def test_in_memory_job_publishes_after_completion(task, tmp_path, monkeypatch, failed):
     import media_ops as media
     import task_receipts
     monkeypatch.setattr(media, '_JOBS', {})
     monkeypatch.setattr(task_receipts, '_STATUS', dict(task_receipts._STATUS))
+    def run():
+        assert task.resume.wait(6)
+        if failed:
+            raise ValueError('conversion failed')
+        return 1
+
     try:
-        observe_local(task, lambda: media._start_job('demo', tmp_path, lambda: task.resume.wait(6), {}),
-                      effect='write_external')
+        observe_local(task, lambda: media._start_job('demo', tmp_path, run, {}), effect='write_external')
     finally:
         task.resume.set()
-    assert_notified(task)
+    if failed:
+        assert_notified(task)
+    else:
+        eventually(lambda: next(iter(media._JOBS.values()))['state'] == 'succeeded')
+        assert task.run(SAVE)['success'] and not stale(task)
 
 
 def package_module(path, monkeypatch):
@@ -468,3 +484,137 @@ def test_same_job_launch_and_status_keep_independent_baselines(task):
     assert task.writes == [1]
     task.turn.close()
     assert key not in signals._listeners
+
+
+def test_sync_device_completion_binds_returned_state(task):
+    """7713과 같은 접수 → 같은 호출 안에서 대기 → 완료 결과 사용."""
+    import resident_store as resident
+    device = {'device_id': 'desktop', 'registration': {'generation': 'g', 'state': 'active'}}
+
+    def play(rt, args):
+        job = resident.submit(device, {'op': 'ibl'}, 'only')
+        resident.observe(device, [{'job_id': job, 'event_id': 'done', 'kind': 'result',
+                                   'payload': {'exit': 0}}])
+        assert resident.wait_result(job, 1)['exit'] == 0
+        return 7
+
+    task.registry['t:play'] = task.adapter('write_external', {}, play)
+    out = task.run('return [t:play]{}')
+    assert out['success'], out
+    assert not stale(task)
+    assert task.run(SAVE, attention=['t:play'])['success']
+    assert task.writes == [1]
+
+
+@pytest.mark.parametrize('end', ['succeeded', 'failed', 'cancelled', 'unknown', 'expired', 'queued', None])
+def test_device_progress_and_exceptions(task, end):
+    import resident_store as resident
+    import phone_jobs
+    device = {'device_id': 'desktop', 'registration': {'generation': 'g', 'state': 'active'}}
+    jobs = []
+    observe_local(task, lambda: jobs.append(resident.submit(device, {'op': 'probe'}, 'only')),
+                  effect='write_external')
+    job, = jobs
+    resident.observe(device, [{'job_id': job, 'event_id': 'started', 'kind': 'started'}])
+    assert task.run(SAVE)['success'] and not stale(task)
+    if end == 'succeeded':
+        resident.observe(device, [{'job_id': job, 'event_id': 'done', 'kind': 'result',
+                                   'payload': {'exit': 0}}])
+        assert task.run(SAVE)['success'] and not stale(task)
+        return
+    with phone_jobs._db() as db:
+        if end is None:
+            db.execute("DELETE FROM resident_tasks WHERE id=?", (job,))
+        else:
+            db.execute("UPDATE resident_tasks SET state=? WHERE id=?", (end, job))
+    signals.publish(('resident', 'desktop', 'g', job))
+    eventually(lambda: stale(task))
+    assert task.run(SAVE)['diagnostic']['code'] == 'ATTENTION_CHANGED'
+    assert task.writes == [1, 1]
+
+
+def test_execute_selects_and_adjusts_in_existing_call(task, tmp_path, isolated):
+    from execution_situation import current
+    from thread_context import actor_context
+    turns = []
+
+    def stream(**kwargs):
+        turns.append(current())
+        assert 'attention' in kwargs['message_content']
+        assert '일정 확인' in kwargs['message_content']
+        first = task.run('return ' + CAL)
+        assert first['attention']['mode'] == 'automatic'
+        assert first['attention']['actions'] == ['self:manage_events']
+        assert 'attention' not in task.run('return ' + CAL)
+        second = task.run('return ' + WORLD, attention=['sense:world'])
+        assert second['attention']['actions'] == ['sense:world']
+        assert task.cal_key not in signals._listeners and task.world_key in signals._listeners
+        yield {'type': 'final', 'content': '상태 확인'}
+
+    runner = Runner(tmp_path, stream)
+    runner._decide_request_type = lambda *a: ('EXECUTE', None)
+    runner._run_consciousness_or_reuse = lambda *a, **kw: pytest.fail('unexpected planning call')
+    with actor_context(agent_id='agent_test', task_id='attention-task', origin='training'):
+        events = list(runner.cognitive_stream('일정 확인', []))
+    assert not [e for e in events if e['type'] == 'error'], events
+    turn, = turns
+    assert turn.closed and turn.attention is None and task.world_key not in signals._listeners
+
+
+@pytest.mark.parametrize('source', ['calendar', 'derived', 'file'])
+def test_automatic_reference_rechecks_only_dependent_writes(task, tmp_path, monkeypatch, source):
+    from supervision_store import TurnStore
+    from system_tools_ibl import _execute_ibl_unified
+    store = TurnStore(tmp_path / 'evidence')
+    monkeypatch.setattr('model_result_view.evidence_store', lambda: store)
+
+    def run(code, result):
+        ref = store.evidence(result)['id']
+        request = {'edition': 2, 'code': code, 'inputs': {'prior': {'$ref': ref}}}
+        return json.loads(_execute_ibl_unified(request, str(tmp_path)))
+
+    def read():
+        if source == 'file':
+            return task.run('return ' + FILE, inputs={'path': str(task.path)})
+        return task.run('return ' + CAL)
+
+    previous = read()
+    if source == 'derived':
+        previous = run('return $prior.items', previous)
+        assert previous['success'], previous
+    use = 'return [t:save]{v:$prior' + ('.items' if source == 'calendar' else '') + '}'
+    assert run(use, previous)['success']
+    if source == 'file':
+        task.path.write_text('after')
+    else:
+        task.cal.add_event('새 약속', '2030-06-05')
+    assert run(SAVE, previous)['success']
+    stale_use = run(use, previous)
+    assert stale_use.get('diagnostic', {}).get('code') == 'ATTENTION_CHANGED', stale_use
+    fresh = read()
+    assert run(use, previous)['diagnostic']['code'] == 'ATTENTION_CHANGED'
+    assert run('return [t:save]{v:$prior}', fresh)['success']
+    assert len(task.writes) == 3
+    assert task.run('return 1', attention=[])['success']
+    assert run(use, previous)['success']
+
+
+@pytest.mark.parametrize('end', ['succeeded', 'cancel_requested'])
+def test_launch_receipt_can_be_forwarded_during_progress(task, end):
+    state = ['queued']
+
+    def launch(rt, args):
+        signals.offer_state(('local', 'job'), '작업', state[0], lambda: state[0], progress=signals.job_progress)
+        return 31
+
+    def advance(rt, args):
+        state[0] = end
+        return 0
+
+    task.registry['t:launch'] = task.adapter('write_external', {}, launch)
+    task.registry['t:advance'] = task.adapter('read_external', {}, advance)
+    out = task.run('$id=[t:launch]{}; [t:advance]{}; return [t:save]{v:$id}')
+    if end == 'succeeded':
+        assert out['success'] and task.writes == [31]
+    else:
+        assert out['diagnostic']['code'] == 'ATTENTION_CHANGED' and not task.writes

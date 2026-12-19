@@ -110,7 +110,7 @@ def delegate(params, project_path):
     if _turn_token_ledger.get() is not None:
         _turn_token_ledger.get()['tree'] = tree
     dispatch(binding.db_path, row['worker_session'])
-    follow_delegation(owner, row['task_id'], row['status'])
+    follow_delegation(owner, row['task_id'], row['status'], accepted=True)
     receipt = accepted(owner, row['task_id'], queued=row['status'] == 'queued',
                        worker_ref={'owner': owner, 'session_id': row['worker_session']},
                        parent_task_id=parent, child_task_id=row['task_id'], scope='task')

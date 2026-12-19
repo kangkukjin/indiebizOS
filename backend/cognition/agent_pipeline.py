@@ -162,10 +162,15 @@ class CognitivePipelineMixin:
         if consciousness_output:
             from prompt_builder import compile_user_command
             message = compile_user_command(message, consciousness_output)
-        elif current_execution() and available_tools and "reframe" in available_tools():
-            from problem_chart import execute_guide
-            from research_context import current as current_research
-            dynamic = "\n\n".join(filter(None, (dynamic, execute_guide(bool(current_research())))))
+        elif current_execution() and available_tools:
+            tools = available_tools()
+            if "reframe" in tools:
+                from problem_chart import execute_guide
+                from research_context import current as current_research
+                dynamic = "\n\n".join(filter(None, (dynamic, execute_guide(bool(current_research())))))
+            if "execute_ibl" in tools:
+                from ibl_attention import execute_guide as attention_guide
+                dynamic = "\n\n".join(filter(None, (dynamic, attention_guide())))
         return f"{dynamic}\n\n{message}" if dynamic else message
 
     # ── 턴 사유 AI 뷰 (2026-08-31) ────────────────────────────────────────────

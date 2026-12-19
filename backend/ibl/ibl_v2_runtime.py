@@ -1099,7 +1099,8 @@ class Runtime(ExpressionEvaluator):
             usage = []
             try:
                 if state_change and not self.replay:
-                    if self.attention and (self.attention.reads or self.attention.state.plan):
+                    if self.attention and (self.attention.reads or self.attention.references
+                                           or self.attention.state.plan):
                         self.attention.before_write(self, node, parents | self.local.control, key)
                     elif not self.attention and getattr(self, 'attention_plan', None):
                         raise Fault('ATTENTION_UNAVAILABLE', '선택한 전제를 확인할 활성 주인 턴이 없습니다. '
@@ -1299,6 +1300,8 @@ class Runtime(ExpressionEvaluator):
                     env[key] = reference_binding(self, value, note)
                 else:
                     env[key] = Binding(value)
+            if self.attention and self.input_evidence:
+                self.attention.bind_references(self.trace)
             if getattr(self, 'attention_selection', None) and not self.attention:
                 raise Fault('ATTENTION_UNAVAILABLE', '선별할 활성 주인 턴이 없습니다.', kind='protocol')
             result = self.frame(self.plan.root, env)

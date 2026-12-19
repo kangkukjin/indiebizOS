@@ -339,8 +339,8 @@ def accepted(owner: str, task_id: str, agent_id: str = None, **extra) -> dict:
                                  run_id=trajectory_run_id(task_id), **extra)
 
 
-def follow_delegation(owner, task_id, status):
-    from execution_signals import capturing, ledger_state, task_key
+def follow_delegation(owner, task_id, status, *, accepted=False):
+    from execution_signals import capturing, ledger_state, task_key, job_progress
     if not capturing(group=True):
         return
     path = _owner_db_path(owner)
@@ -349,7 +349,8 @@ def follow_delegation(owner, task_id, status):
     if status:
         key = task_key({'kind': KIND, 'owner': owner, 'task_id': task_id})
         ledger_state(key, '위임 작업 ' + task_id, status, path,
-                     'SELECT status FROM tasks WHERE task_id=?', (task_id,))
+                     'SELECT status FROM tasks WHERE task_id=?', (task_id,),
+                     progress=job_progress if accepted else None)
 
 
 def task_status(ref: dict) -> dict:

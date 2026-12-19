@@ -43,6 +43,50 @@
       }
     },
     {
+      "name": "data_solve",
+      "description": "판본 2 전용 유한 제약 탐색. table:solve의 core-table/2 어댑터가 순수 콜백과 공유 예산을 처리한다.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "domains": {
+            "type": [
+              "object",
+              "array"
+            ],
+            "description": "변수별 허용값 또는 조합 후보 목록"
+          },
+          "choose": {
+            "type": "integer",
+            "description": "목록에서 순서 없이 뽑을 개수"
+          },
+          "where": {
+            "description": "IBL 순수 콜백(완성 행 → Bool)",
+            "type": "object"
+          },
+          "partial": {
+            "description": "IBL 순수 콜백(부분 배정과 완성 행 → Bool)",
+            "type": "object"
+          },
+          "objective": {
+            "description": "IBL 순수 콜백(완성 행 → Number)",
+            "type": "object"
+          },
+          "cost": {
+            "description": "IBL 순수 콜백(개별 선택값 → 정수 기여도)",
+            "type": "object"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "부분 배정 포함 방문 한도"
+          },
+          "mode": {
+            "type": "string",
+            "description": "all·first·min·max"
+          }
+        }
+      }
+    },
+    {
       "name": "data_sort",
       "description": "records|table → 정렬. by(필드/열명, 필수), descending(bool, 기본 false — 별칭 desc). 수치 인식 정렬.",
       "input_schema": {

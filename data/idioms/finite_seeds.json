@@ -1,0 +1,26 @@
+[
+  {
+    "alias": "바꿔보기",
+    "source_file": "vary.ibl",
+    "intent": "조건을 바꾸면 어떻게 될까? 기준에서 변수별 허용값의 모든 조합을 만들어 비교할 때(vary). 평가는 별도로 한다.",
+    "category": "phrase",
+    "source": "manual_seed",
+    "topic": "조건 탐색"
+  },
+  {
+    "alias": "가르기",
+    "source_file": "distinguish.ibl",
+    "intent": "가설·규칙의 예측이 갈리는 사례나 반례를 찾을 때(distinguish).",
+    "category": "phrase",
+    "source": "manual_seed",
+    "topic": "조건 탐색"
+  },
+  {
+    "alias": "풀기",
+    "source_file": "solve.ibl",
+    "intent": "유한한 선택지에서 예산·일정·배치 등 여러 제약을 함께 만족하는 해를 찾을 때(solve).",
+    "category": "phrase",
+    "source": "manual_seed",
+    "topic": "조건 탐색"
+  }
+]

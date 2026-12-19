@@ -490,6 +490,7 @@ data/ibl_runs/
 !data/idioms/search_then_extract_seeds.json
 !data/idioms/capability_change_seeds.json
 !data/idioms/ledger_rows_seeds.json
+!data/idioms/finite_seeds.json
 
 # Shared lease for managed Python installs and direct-library workers.
 data/runtime/python-environment.lock

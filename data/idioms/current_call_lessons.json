@@ -84,6 +84,42 @@
       "topic": "웹 검색·크롤링",
       "runtime_success_claimed": false,
       "seed_intent": "네이버 뉴스에서 최근 30일의 도서관 휴관일을, ddg에서 library closed days를 한 번에 검색해 질의당 5건씩 같은 열로 모으고 질의별 성공 여부를 알려줘."
+    },
+    {
+      "name": "바꿔보기",
+      "source_edition": 2,
+      "source_sha256": "0036610ebdf105edeaed6f3190ec790262cd529facd4a1ddfbf79931b5476ab0",
+      "inputs": "경우의 수를 직접 나열할 때 쓴다. $변수={A:[1,2],B:[1,2]}처럼 허용값을 주고 [fn:바꿔보기]{기준:{},변수:$변수}로 생성한 List를 가르기·표 연산에 넘긴다. 기준에 덮어쓰며 중복 제거 후 한도(기본 1000) 초과는 생성 전 실패.",
+      "example": "#!ibl edition=2\nreturn [fn:바꿔보기]{기준:{지역:\"동부\"},변수:{수량:[1,2,2]}}",
+      "returns": "List<Record>",
+      "intent": "조건을 바꾸면 어떻게 될까? 기준에서 변수별 허용값의 모든 조합을 만들어 비교할 때(vary). 평가는 별도로 한다.",
+      "topic": "조건 탐색",
+      "runtime_success_claimed": false,
+      "seed_intent": "동부에서 수량 1개와 2개를 각각 주문하는 상황을 만들어 줘."
+    },
+    {
+      "name": "가르기",
+      "source_edition": 2,
+      "source_sha256": "baa169f2c37da6e4b1ae4000a9e091040480a76d466b13e45033cb1dc2ec5c98",
+      "inputs": "판정이 다른 경우만 고를 때 $목록 >> [fn:가르기]{예측:($r)=>{규칙1:식1,규칙2:식2}}. 사례는 List, 순수 람다는 같은 가설명 2개 이상과 null 아닌 예측값을 준다. 결과는 {사례,예측,종류} 목록이며 종류는 서로 다른 예측 수.",
+      "example": "#!ibl edition=2\nreturn [fn:가르기]{사례:[{점수:59},{점수:60}],예측:($r)=>{이상:$r.점수>=60,초과:$r.점수>60}}",
+      "returns": "List<Record>",
+      "intent": "가설·규칙의 예측이 갈리는 사례나 반례를 찾을 때(distinguish).",
+      "topic": "조건 탐색",
+      "runtime_success_claimed": false,
+      "seed_intent": "59점과 60점 중 60점 이상과 초과가 서로 다른 판정을 하는 점수를 찾아 줘."
+    },
+    {
+      "name": "풀기",
+      "source_edition": 2,
+      "source_sha256": "a348d15ade8eacc7a91959f997e3649df80202e49e5f5ea9b4f83ae50e725d44",
+      "inputs": "바꿔보기와 같은 변수별 허용값으로 [fn:풀기]{변수:$변수,제약:($r)=>조건1 and 조건2}. 제약은 Bool. 중복을 빼고 첫 변수부터 빠르게 바꿔 한도(기본 1000)까지 검사한다. status는 sat·unsat·unknown(미확인). complete가 거짓이면 items는 그때까지 찾은 해다.",
+      "example": "#!ibl edition=2\nreturn [fn:풀기]{변수:{x:[1,2],y:[2,3]},제약:($r)=>$r.x+$r.y==5}",
+      "returns": "Record",
+      "intent": "유한한 선택지에서 예산·일정·배치 등 여러 제약을 함께 만족하는 해를 찾을 때(solve).",
+      "topic": "조건 탐색",
+      "runtime_success_claimed": false,
+      "seed_intent": "x는 1 또는 2, y는 2 또는 3일 때 합이 5가 되는 배치를 찾아 줘."
     }
   ]
 }

@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 OPTIONS = {
     'code': 'return $x', 'edition': 2, 'composition': 'boundary-probe',
-    'completion': [{'id': 'c'}], 'repair': {'mode': 'inspect'},
+    'attention': ['self:manage_events'], 'completion': [{'id': 'c'}], 'repair': {'mode': 'inspect'},
     'function_refs': [{'id': 'f'}], 'value_protocols': ['v'],
     'inputs': {'x': {'flag': False, 'optional': None}}, 'check': True,
     'code_edits': [{'old': 'x', 'new': 'y'}], 'resume': {'run_id': 'resume'},

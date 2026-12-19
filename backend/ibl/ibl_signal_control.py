@@ -69,6 +69,13 @@ def file_revision(path):
     return None
 
 
+def file_sources(files):
+    for path, _, size, revision in (files or ()):
+        if revision and size is not None and size <= MAX_BYTES:
+            yield Source(('file', path), '파일 · ' + Path(path).name,
+                         revision, lambda path=path: file_revision(path), path)
+
+
 def remember(runtime, eid, batch, files):
     """위조 가능한 반환 본문과 분리해 실행기 본인이 실제로 읽은 자원만 기억한다."""
     owner = getattr(runtime, 'parts', None)
@@ -77,11 +84,7 @@ def remember(runtime, eid, batch, files):
     with owner.lock:
         if owner.source_count >= 128:
             return
-        sources = list(batch or [])
-        for path, _, size, revision in (files or ()):
-            if revision and size is not None and size <= MAX_BYTES:
-                sources.append(Source(('file', path), '파일 · ' + Path(path).name,
-                                      revision, lambda path=path: file_revision(path), path))
+        sources = [*(batch or ()), *file_sources(files)]
         for source in sources[:128 - owner.source_count]:
             token = digest([runtime.journal.run_id, eid, source.key, source.revision])
             owner.sources.setdefault(eid, {})[token] = source

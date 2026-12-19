@@ -50,6 +50,7 @@ class IBLRequest(BaseModel):
     approval: Optional[str] = None
     value_protocols: Optional[List[str]] = None
     function_refs: Optional[List[dict]] = None
+    attention: Optional[List[str]] = None
     composition: Optional[str] = None
     completion: Optional[List[dict]] = None
     repair: Optional[dict] = None

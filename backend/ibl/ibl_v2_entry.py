@@ -29,7 +29,7 @@ def _handle_request(request, project_path=".", agent_id=None, cancel_check=None,
     runtime = None
     try:
         fields = {'code', 'pipeline', 'edition', 'inputs', 'declared_inputs', 'check', 'resume',
-                  'reuse', 'budget', 'value_protocols', 'function_refs', 'approval', 'origin', 'composition', 'completion', 'repair'}
+                  'reuse', 'budget', 'value_protocols', 'function_refs', 'approval', 'origin', 'composition', 'completion', 'repair', 'attention'}
         unknown = set(request) - fields
         if unknown:
             raise Fault('REQUEST_FIELDS', '지원하지 않는 요청 필드: ' + ', '.join(sorted(unknown)), kind='compile')
@@ -49,7 +49,8 @@ def _handle_request(request, project_path=".", agent_id=None, cancel_check=None,
             raise Fault('COMPOSITION_PROTOCOL', '지원하는 조합 계약은 ibl-composition/1입니다.', kind='protocol')
         from ibl_v2_completion import validate as validate_completion
         completion = validate_completion(request.get('completion'))
-        policy = {k: v for k, v in {'completion': completion, 'composition': request.get('composition')}.items() if v}
+        controls = {'completion': completion, 'composition': request.get('composition')}
+        policy = {k: v for k, v in controls.items() if v}
         inputs = {} if request.get("inputs") is None else request["inputs"]
         if not isinstance(inputs, dict) or any(not isinstance(k, str) or not k.isidentifier() or k in {"it", "i", "error"} for k in inputs):
             raise Fault("INPUTS", "inputs는 예약 이름을 제외한 이름→값 Record입니다.", kind="compile")
@@ -104,6 +105,10 @@ def _handle_request(request, project_path=".", agent_id=None, cancel_check=None,
                 with function_store.using(view):
                     plan = compile_program(source, load_registry(project_path, agent_id), inputs,
                                            pinned if pinned is not None else definitions(), declared_inputs=declared)
+        from ibl_attention import validate
+        attention = validate(request.get('attention'), plan.registry)
+        if attention is not None:
+            controls['attention'] = policy['attention'] = attention
         if not request.get("check") or repair or request.get("resume"):
             from ibl_v2_semantic_store import execution_plan
             plan = execution_plan(plan)
@@ -115,8 +120,7 @@ def _handle_request(request, project_path=".", agent_id=None, cancel_check=None,
         set_approval(get_approval()[0], request_digest(source, inputs, declared, used_refs))
         from ibl_run_journal import Journal, journal_root, identity, reusable_receipts, validate_resume
         from ibl_v2_repair import snapshot, prepare, remember as remember_repair
-        repair_record = snapshot(plan, inputs, project_path, agent_id, input_evidence,
-                                 {'completion': completion, 'composition': request.get('composition')})
+        repair_record = snapshot(plan, inputs, project_path, agent_id, input_evidence, controls)
         if request.get("check"):
             if reuse:
                 reusable_receipts(journal_root(project_path), reuse['run_id'])
@@ -171,6 +175,7 @@ def _handle_request(request, project_path=".", agent_id=None, cancel_check=None,
                              input_evidence=input_evidence, value_protocols=protocols,
                              reuse_models=reuse.get("models", True) if reuse else True)
             import ibl_run_parts
+            runtime.attention_plan = attention
             ibl_run_parts.attach(runtime)
             result = None
             try:

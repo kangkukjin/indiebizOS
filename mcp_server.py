@@ -280,6 +280,7 @@ async def execute_ibl(code: str, project_path: str = "",
                       edition: Optional[int] = None,
                       value_protocols: Optional[List[str]] = None,
                       function_refs: Optional[List[dict]] = None,
+                      attention: Optional[List[str]] = None,
                       composition: Optional[str] = None,
                       completion: Optional[List[dict]] = None,
                       repair: Optional[dict] = None,
@@ -301,6 +302,7 @@ async def execute_ibl(code: str, project_path: str = "",
     code_edits=[{old, new}]로 고칠 조각만 보냅니다(old는 원문에 한 번 나오는 글, 여러 곳이면 all:true).
     warnings는 의도를 확인하며 incomplete는 실행 중 검사할 경계가 있다는 뜻입니다.
 
+    계획할 때 바뀌면 다음 쓰기를 멈출 전제를 직접 조회하고 attention=["self:manage_events","sense:world","self:read"] 중 필요한 액션만 선택. 단계마다 목록 교체, [] 해제. 생략 시 기존 선택 유지(기본은 결과 근거 자동 추적). 주인 턴의 일정 목록·저장 추이·파일만. 변화 시 새로 읽고 재판단.
     inputs는 이름→값 객체입니다. 문자열 안의 $이름은 치환하지 않습니다.
     이전 호출의 변수는 자동 상속하지 않습니다. 큰 본문은 저장 파일을 self:read로
     읽어 .text를 전달하고, 일반 데이터는 inputs로 받습니다.

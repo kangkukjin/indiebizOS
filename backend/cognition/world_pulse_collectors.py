@@ -306,6 +306,7 @@ def save_snapshot(snapshot: Dict):
     from execution_signals import publish
     from world_pulse import PULSE_DB_PATH
     publish(('world_snapshot', str(PULSE_DB_PATH), str(date_key)))
+    publish(('world_trend', str(PULSE_DB_PATH)))
     logger.info(f"[WorldPulse] 스냅샷 저장: {date_key}")
 
 
@@ -322,8 +323,9 @@ def get_pulse_trend(days: int = 7) -> List[Dict]:
     snapshots = db.get("snapshots", {})
 
     result = []
+    today = date.today()
     for i in range(days):
-        d = (date.today() - timedelta(days=i)).isoformat()
+        d = (today - timedelta(days=i)).isoformat()
         if d in snapshots:
             result.append(snapshots[d])
             if capturing():
@@ -333,6 +335,20 @@ def get_pulse_trend(days: int = 7) -> List[Dict]:
                     return json.loads(path.read_text(encoding='utf-8'))['snapshots'].get(day)
                 offer(('world_snapshot', str(PULSE_DB_PATH), d), '세계 관측 · ' + d, snapshots[d], read)
 
+    if capturing(group=True) and 0 < days <= 366:
+        from world_pulse import PULSE_DB_PATH
+        path = PULSE_DB_PATH
+        existed = path.exists()
+        dates = tuple((today - timedelta(days=i)).isoformat() for i in range(days))
+
+        def read_trend():
+            if not existed and not path.exists():
+                return []
+            rows = json.loads(path.read_text(encoding='utf-8'))['snapshots']
+            return [rows[d] for d in dates if d in rows]
+
+        offer(('world_trend', str(path), dates[0], days), f'세계 추이 {today} 기준 {days}일',
+              result, read_trend, group=True)
     return result
 
 

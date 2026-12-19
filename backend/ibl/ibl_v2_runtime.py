@@ -128,6 +128,7 @@ class Runtime(ExpressionEvaluator):
         from ibl_v2_completion import validate
         self.completion = validate(completion)
         self.execution_started = False
+        self.attention = None
         self.last_out = None
         from uuid import uuid4
         self.completion_scope = uuid4().hex + ":"
@@ -1095,6 +1096,12 @@ class Runtime(ExpressionEvaluator):
         else:
             usage = []
             try:
+                if state_change and not self.replay:
+                    if self.attention and (self.attention.reads or self.attention.state.plan):
+                        self.attention.before_write(self, node, parents | self.local.control)
+                    elif not self.attention and getattr(self, 'attention_plan', None):
+                        raise Fault('ATTENTION_UNAVAILABLE', '선택한 전제를 확인할 활성 주인 턴이 없습니다. '
+                                    '쓰기를 시작하지 않았습니다.', node, kind='protocol')
                 self.local.invocation_id = call_id
                 from execution_commit import bind_scope
                 from datetime import datetime
@@ -1107,7 +1114,10 @@ class Runtime(ExpressionEvaluator):
                                 self.journal.run_id if self.journal else None, call_id, request_hash,
                                 reuse_run=self.reuse_run):
                             from execution_signals import capture
-                            with capture(read_only and getattr(self, 'parts', None) is not None) as sources:
+                            focused = bool(read_only and not target_node and self.attention
+                                           and self.attention.state.accepts(key))
+                            with capture(focused or (read_only and getattr(self, 'parts', None) is not None),
+                                         ranges=focused) as sources:
                                 value = spec.run(self, copy.deepcopy(args.value), **run_extra)
                     finally:
                         # 호출 뒤 첫 걸음은 바로 취소를 확인한다 — 호출 도중 들어온 취소가
@@ -1196,6 +1206,8 @@ class Runtime(ExpressionEvaluator):
                 raise exc
         if tool_evidence:
             eid = self.event(node, "tool_evidence", [eid], **tool_evidence)
+        if self.attention and not target_node and (getattr(sources, 'ranges', None) or stable_files):
+            self.attention.remember(eid, key, sources, stable_files)
         if sources or stable_files:
             from ibl_signal_control import remember
             remember(self, eid, sources, stable_files)
@@ -1267,6 +1279,8 @@ class Runtime(ExpressionEvaluator):
             self._progress_ticket = claim()   # 표면 티켓이 있으면 좌표 소유권(없으면 None — 신고는 버스로만)
         except Exception:
             self._progress_ticket = None
+        from ibl_attention import start
+        self.attention = start(self)
         self.execution_started = True
         result = None
         try:
@@ -1353,6 +1367,11 @@ class Runtime(ExpressionEvaluator):
                                    'scope': 'declared_assertions', 'source_complete': out['source_complete']}
         from ibl_situation import observe_result
         observe_result(self, result)
+        requested = getattr(self, 'attention_plan', None)
+        if self.attention:
+            self.attention.summary(out, requested)
+        elif requested is not None:
+            out['attention'] = {'active': 0, 'reason': 'no_active_owner_turn'}
         if self.model_usage:
             from model_call_context import summarize_usage
             out['usage']['model'] = summarize_usage(self.model_usage)

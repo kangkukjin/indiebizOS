@@ -267,6 +267,7 @@ class Situation:
         self.native_sequences = {}
         self.refreshers = {}
         self.signals = {}
+        self.attention = None
         self.delivery_ids = set()
         self.snapshot_ref = None
         self.pending_versions = {}
@@ -290,6 +291,15 @@ class Situation:
 
                     sub = Subscription(signal, run, deferred=True)
                     self.signals[key] = sub
+                    return True
+        return False
+
+    def unwatch(self, key):
+        with self.lock:
+            self.refreshers.pop(key, None)
+            sub = self.signals.pop(key, None)
+            if sub:
+                sub.close()
 
     @optional_observation
     def feedback(self, event, **data):
@@ -684,12 +694,15 @@ class Situation:
         self.feedback('close')
         with self.lock:
             if not self.closed:
-                self.persist('situation.checkpoint', **self.snapshot())
-                self.closed = True
-                self.pending.clear()
-                self.pending_versions.clear()
-                for signal in self.signals.values():
-                    signal.close()
-                self.signals.clear()
-                self.refreshers.clear()
-                self.result_sources.clear()
+                try:
+                    self.persist('situation.checkpoint', **self.snapshot())
+                finally:
+                    self.closed = True
+                    self.pending.clear()
+                    self.pending_versions.clear()
+                    for signal in self.signals.values():
+                        signal.close()
+                    self.signals.clear()
+                    self.attention = None
+                    self.refreshers.clear()
+                    self.result_sources.clear()

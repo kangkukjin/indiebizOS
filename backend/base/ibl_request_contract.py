@@ -3,7 +3,7 @@
 EXECUTION_OPTION_FIELDS = (
     "code", "edition", "composition", "completion", "repair", "function_refs",
     "value_protocols", "inputs", "check", "code_edits", "resume", "reuse",
-    "budget", "describe", "read_result",
+    "budget", "describe", "read_result", "attention",
 )
 
 

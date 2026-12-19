@@ -129,9 +129,15 @@ class Source:
     read_value: object = None
 
 
+class ReadBatch(list):
+    def __init__(self, ranges):
+        super().__init__()
+        self.ranges = [] if ranges else None
+
+
 @contextmanager
-def capture(enabled):
-    batch = [] if enabled else None
+def capture(enabled, *, ranges=False):
+    batch = ReadBatch(ranges) if enabled else None
     token = _capture.set(batch)
     try:
         yield batch
@@ -139,9 +145,11 @@ def capture(enabled):
         _capture.reset(token)
 
 
-def offer(key, label, value, read):
+def offer(key, label, value, read, *, group=False):
     """작은 로컬 상태의 필요한 속성만 비교한다. read는 무부작용 로컬 대조 전용이다."""
     batch = _capture.get()
+    if group and batch is not None:
+        batch = batch.ranges
     if batch is None or len(batch) >= 128:
         return
     from execution_situation import fingerprint
@@ -153,6 +161,8 @@ def offer(key, label, value, read):
     batch.append(Source(key, label, fingerprint(value), revision, read_value=read))
 
 
-def capturing():
+def capturing(*, group=False):
     batch = _capture.get()
+    if group and batch is not None:
+        batch = batch.ranges
     return batch is not None and len(batch) < 128

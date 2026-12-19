@@ -197,6 +197,8 @@ class CalendarManagerBase:
                         os.unlink(tmp)
                     except OSError:
                         pass
+        from execution_signals import publish
+        publish(('calendar_list', str(self.config_path)))
         # 쓰기 관문 원장 — 일정·스케줄 변경 사건(관측, 실패 무해)
         try:
             from write_ledger import log_write
@@ -225,8 +227,31 @@ class CalendarManagerBase:
         """이벤트 목록 조회"""
         from part_references import schedule_view
         events = [schedule_view(e) for e in self.config.get("events", [])]
+        result = self._listed(events, year, month)
+        path = self.config_path
+        _event_sources(path, result)
+        from execution_signals import capturing, offer
+        if capturing(group=True):
+            existed = path.exists()
+
+            def fields(rows):
+                # 일정의 내용과 시각만 본다. 발화 횟수·실행 로그의 변화는 무관하다.
+                return [{**_timing(row), **{k: row.get(k) for k in ('id', 'title', 'type', 'description')}}
+                        for row in rows]
+
+            def read():
+                if not existed and not path.exists():
+                    return []
+                rows = json.loads(path.read_text(encoding='utf-8'))['events']
+                return fields(CalendarManagerBase._listed(rows, year, month))
+
+            offer(('calendar_list', str(path), year, month), f'일정 목록 {year or "*"}/{month or "*"}',
+                  fields(result), read, group=True)
+        return result
+
+    @staticmethod
+    def _listed(events, year, month):
         if year is None and month is None:
-            _event_sources(self.config_path, events)
             return events
 
         result = []
@@ -265,7 +290,6 @@ class CalendarManagerBase:
                     if d.year == year:
                         result.append(evt)
 
-        _event_sources(self.config_path, result)
         return result
 
     @_locked
@@ -491,6 +515,8 @@ class CalendarManagerBase:
             if evt["id"] == task_id:
                 evt["enabled"] = not evt.get("enabled", True)
                 self._save_config()
+                from execution_signals import publish
+                publish(('calendar', str(self.config_path), task_id))
                 status = "활성화" if evt["enabled"] else "비활성화"
                 self._log(f"작업 {status}: {evt.get('title', task_id)}")
                 return evt["enabled"]

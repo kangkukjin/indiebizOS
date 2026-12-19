@@ -331,6 +331,7 @@
     "ibl/function_library",
     "ibl/function_revalidation",
     "ibl/ibl_access",
+    "ibl/ibl_attention",
     "ibl/ibl_callable_contract",
     "ibl/ibl_continuations",
     "ibl/ibl_contract_drift",
@@ -680,8 +681,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 669,
-    "engine": 643,
+    "total": 670,
+    "engine": 644,
     "blocklist": 26
   }
 }

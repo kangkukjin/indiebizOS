@@ -106,7 +106,7 @@ def _preview_boundary(result, tool_input: dict):
 
 
 _CHECKED_CODE_RE = re.compile(r"\s*\$checked:([0-9a-f]{64})\s*")
-_SAVED_REQUEST_KEYS = ("inputs", "budget", "edition", "value_protocols", "reuse", "function_refs", "composition", "completion", "repair")
+_SAVED_REQUEST_KEYS = ("inputs", "budget", "edition", "value_protocols", "reuse", "function_refs", "composition", "completion", "repair", "attention")
 
 
 def _offer_checked_code(checked, code, request=None) -> None:

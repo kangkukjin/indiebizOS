@@ -97,6 +97,9 @@ def validate_contract(contract):
 def table_operation(operation, runtime, args):
     from ibl_v2_runtime import Binding
     from common.value_semantics import sort_records, integer_value
+    if operation == "solve":
+        from ibl_v2_solve import solve
+        return solve(runtime, args)
     rows = args["items"]
     def at_row(fn, row, index, result_type=None):
         try:
@@ -495,6 +498,8 @@ def load_registry(project_path=".", agent_id=None):
                 package = package_map.get(implementation)
                 if package:
                     package_paths = sorted(p for p in package_roots[package].rglob("*.py") if "__pycache__" not in p.parts)
+            if adapter.get("protocol") == "core-table/2" and adapter.get("operation") == "solve":
+                package_paths.append(Path(__file__).with_name("ibl_v2_solve.py"))
             for p in package_paths:
                 if str(p) not in file_hashes:
                     file_hashes[str(p)] = digest(p.read_text())

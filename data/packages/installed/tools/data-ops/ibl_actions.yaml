@@ -79,6 +79,82 @@ actions:
     - 조건
     - 만
     - filter
+  solve:
+    callable_contract:
+      version: 1
+      execution: {concurrency: reentrant}
+      params:
+        domains: Record|List
+        choose: Number
+        where: {$callable: {params: [Record], result: Bool, effects: [pure]}}
+        partial: {$callable: {params: [Record], result: Bool, effects: [pure]}}
+        mode: Text
+        objective: {$callable: {params: [Record], result: Number, effects: [pure]}}
+        cost: {$callable: {params: [Unknown], result: Number, effects: [pure]}}
+        limit: Number
+      required: [domains]
+      integer_values: [choose, limit]
+      minimum: {choose: 0, limit: 0}
+      enums: {mode: [all, first, min, max]}
+      exclusive: [[objective, cost]]
+      pipe_input: domains
+      result:
+        status: Text
+        items: List<Record>
+        complete: Bool
+        stop: Text
+        optimal: Bool
+        best: Number?
+        total: Number
+        visited: Number
+        checked: Number
+        pruned: Number
+        $closed: true
+      effects: [pure]
+      nondeterministic: false
+      adapter: {protocol: core-table/2, operation: solve}
+    returns: transform
+    flow: {accepts: items, emits: items, columns: open}
+    group: transform
+    scope: workspace
+    runs_on: anywhere
+    router: handler
+    tool: data_solve
+    # 핸들러의 인자 이름과 컨테이너 자리. 판본 2는 위 $callable로 순수 함수만 받아 직접 적용한다.
+    params:
+      domains: [object, array]
+      choose: integer
+      mode: string
+      limit: integer
+      partial: object
+      where: object
+      cost: object
+      objective: object
+    description: '풀기 — 유한 선택지에서 제약을 만족하는 배치·일정·조합을 찾고 최소·최대 동률까지 구한다. partial로 불가능한 가지를 일찍 제외한다.'
+    planning_hint: '제약 충족·조합 최적화. 변수별 허용값 또는 가르기 등의 후보 목록에서 순서 없이 choose개를 뽑는다.'
+    execution_hint: '(domains,where?,partial?,choose?,mode?,objective?,cost?,limit?) 변수별 List의 Record → 배정 행. $목록 >> [table:solve]{choose:2,mode:"min",cost:($v)=>$v.비용} → {selection:List} 행. all·first·min·max, objective(행→수) 또는 cost(값→정수 합산), optimal 확인.'
+    target_description_edition: 2
+    authoring_hint: &solve_usage >-
+      {x:$후보,y:$값들} >> [table:solve]{where:($r)=>$r.x+$r.y<=10,mode:"max",objective:($r)=>$r.x+$r.y}.
+      $목록 >> [table:solve]{choose:2,where:($r)=>$r.selection[0].id!=$r.selection[1].id}.
+      partial은 입력 순서로 하나씩 정한 모든 접두 배정(완성 포함)에 적용하는 순수 Bool 조건이다.
+      미정이면 true로 보류한다. 예를 들어 partial:($r)=>not has($r,"y") or $r.x!=$r.y.
+      where는 완성 행만 본다. min·max에서는 objective(행→수) 또는 cost(개별 값→정수 합산, 분기한정)를 하나 준다.
+      optimal이 참일 때만 최적값과 모든 동률을 확정한다.
+      domains(파이프)는 변수명별 List를 담은 Record(결과 행은 변수별 값) 또는 List(choose개 비복원 조합, 행은 {selection:List}).
+      unique로 중복을 빼고 입력 순서로 깊이 우선 탐색한다. 순열은 변수별 Record로 표현한다.
+      콜백은 모두 순수하다. partial은 각 접두 배정이 확장 가능할 때 반드시 true를 주어야 한다.
+      false면 그 아래 전체를 버린다. where는 완성 행의 Bool 조건이다. 둘 다 생략하면 모두 허용한다.
+      mode는 all(기본), first(첫 해에서 중지), min·max(현재 최선 동률 행만 items에 보존).
+      objective는 완성 행의 수치, cost는 각 선택값의 정수 기여도를 더하는 목적이다. 합산할 때만 남은 기여도 경계로 가지를 친다.
+      limit은 방문 한도(0 이상 정수, 기본 10000). 별도 공유 실행 예산 초과·콜백 오류는 실패다.
+      total은 제약 전 조합 수, visited는 부분 포함 시도 수(빈 배정도 1), checked는 완성 후 where 검사 수,
+      pruned는 partial·비용으로 자른 가지 수다. stop=exhausted일 때 complete=true, first·limit이면 false다.
+      해가 있으면 sat, 없으면 완주 시 unsat, 미완주 시 unknown이다. best는 현재 목적값(없으면 null).
+      optimal=true일 때만 최적성과 동률 전체가 확정된다. 미완주 items는 발견한 범위만 나타낸다.
+    target_description: *solve_usage
+    implementation: 'core-table/2 → ibl_v2_solve.solve. 순수 람다와 공유 예산으로 유한 도메인을 탐색한다.'
+    keywords: [풀기, 제약, 조합, 최적화, solve, CSP]
   sort:
     lands_on: hub
     path_audited: {at: "2026-12-10", impl: "e9a5dff7013c135c"}  # 2026-12-10 회원 개방 감사: 값 연산만(식은 제한된 평가기, Python eval 아님). 스필 참조는 회원 턴의 임시 폴더 안으로 제한된다(common/spill.read_ref).
@@ -823,6 +899,20 @@ tool_json:
         where:
           type: [string, object, array]
           description: 필터 조건. 문자열("필드 op 값" — 기호 또는 워드 contains/in/matches/startswith/endswith · 연산자 없으면 전 필드 부분일치)·{field,op,value}·{열:값}·배열(AND). 비교 필드의 결측은 !=/ne·순서 비교에서도 불일치.
+  - name: data_solve
+    description: '판본 2 전용 유한 제약 탐색. table:solve의 core-table/2 어댑터가 순수 콜백과 공유 예산을 처리한다.'
+    input_schema:
+      type: object
+      properties:
+        domains: {type: [object, array], description: 변수별 허용값 또는 조합 후보 목록}
+        choose: {type: integer, description: 목록에서 순서 없이 뽑을 개수}
+        # 콜백의 타입·효과는 callable_contract에서만 선언한다. JSON으로 직렬화하지 않는다.
+        where: {description: 'IBL 순수 콜백(완성 행 → Bool)'}
+        partial: {description: 'IBL 순수 콜백(부분 배정과 완성 행 → Bool)'}
+        objective: {description: 'IBL 순수 콜백(완성 행 → Number)'}
+        cost: {description: 'IBL 순수 콜백(개별 선택값 → 정수 기여도)'}
+        limit: {type: integer, description: 부분 배정 포함 방문 한도}
+        mode: {type: string, description: all·first·min·max}
   - name: data_sort
     description: records|table → 정렬. by(필드/열명, 필수), descending(bool, 기본 false — 별칭 desc). 수치 인식 정렬.
     input_schema:

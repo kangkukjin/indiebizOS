@@ -392,6 +392,7 @@
     "table:rename": "data-ops",
     "table:select": "data-ops",
     "table:since": "data-ops",
+    "table:solve": "data-ops",
     "table:sort": "data-ops",
     "table:spreadsheet": "system_essentials",
     "table:structure": "data-ops",

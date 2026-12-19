@@ -413,7 +413,7 @@ Other people's AIs can be contacts too. The **AI agent directory** app (register
 ## Under the hood (reference)
 
 <!-- IBL_STATS:START -->
-**6 nodes, 146 composable actions** — one tool (`execute_ibl`), one vocabulary, not 146 schemas:
+**6 nodes, 147 composable actions** — one tool (`execute_ibl`), one vocabulary, not 147 schemas:
 
 | Node | Actions | What lives here |
 |------|---------|-----------------|
@@ -422,7 +422,7 @@ Other people's AIs can be contacts too. The **AI agent directory** app (register
 | **limbs** | 11 | UI automation (browser, Android, desktop screen), phone-native actions, a guest PC reached by USB limb, media playback (YouTube), window opening, maps |
 | **others** | 16 | Collaboration, delegation, **asking another body in plain language**, messaging (DM/feed/board/Nostr NIP-17), neighbor CRM (contacts are ops on a neighbor — a warehouse address is just another contact type), auto-response and publishing |
 | **engines** | 5 | Pure media generation — images (generate + vision read/critique), icons, websites. Slides and video moved to `self` in the 2026-08 consolidation |
-| **table** | 22 | Currency algebra — transformers (filter/sort/take/select/dedup/groupby/join/union/merge/rename/flatten), the higher-order **`each`**, and emitters (chart/spreadsheet/document/structure). Split out of `engines` so the grammar survives even when heavy media generation is off |
+| **table** | 23 | Currency algebra — transformers (filter/sort/take/select/dedup/groupby/join/union/merge/rename/flatten), the higher-order **`each`**, and emitters (chart/spreadsheet/document/structure). Split out of `engines` so the grammar survives even when heavy media generation is off |
 
 IBL's definition lives in a single source of truth (`data/ibl_nodes_src/` plus each package’s `ibl_actions.yaml`, built to `data/ibl_nodes.yaml` via `scripts/build_ibl_nodes.py`), and a commit-time check matches source ↔ tool schema ↔ handler three ways. Tool **packages** (45 in the held catalog, plus 5 backend core modules; activation is per body) are folders — drop one in and it's recognized, independent of the language; an AI agent can build, install, or modify them for you. Per-agent `allowed_nodes` restricts what each agent can reach.
 <!-- IBL_STATS:END -->

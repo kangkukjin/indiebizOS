@@ -165,6 +165,7 @@
     "table:rename",
     "table:select",
     "table:since",
+    "table:solve",
     "table:sort",
     "table:structure",
     "table:take",

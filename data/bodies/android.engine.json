@@ -404,6 +404,7 @@
     "ibl/ibl_v2_runtime",
     "ibl/ibl_v2_semantic",
     "ibl/ibl_v2_semantic_store",
+    "ibl/ibl_v2_solve",
     "ibl/ibl_v2_store",
     "ibl/ibl_v2_types",
     "ibl/ibl_value_checks",
@@ -681,8 +682,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 670,
-    "engine": 644,
+    "total": 671,
+    "engine": 645,
     "blocklist": 26
   }
 }

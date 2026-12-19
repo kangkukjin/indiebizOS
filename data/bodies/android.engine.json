@@ -391,6 +391,7 @@
     "ibl/ibl_v2_ir",
     "ibl/ibl_v2_learning",
     "ibl/ibl_v2_narrow",
+    "ibl/ibl_v2_pareto",
     "ibl/ibl_v2_parser",
     "ibl/ibl_v2_part_boundary",
     "ibl/ibl_v2_part_impact",
@@ -406,6 +407,7 @@
     "ibl/ibl_v2_semantic_store",
     "ibl/ibl_v2_solve",
     "ibl/ibl_v2_store",
+    "ibl/ibl_v2_trace",
     "ibl/ibl_v2_types",
     "ibl/ibl_value_checks",
     "ibl/member_bridge",
@@ -682,8 +684,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 671,
-    "engine": 645,
+    "total": 673,
+    "engine": 647,
     "blocklist": 26
   }
 }

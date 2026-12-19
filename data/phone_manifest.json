@@ -161,6 +161,7 @@
     "table:groupby",
     "table:join",
     "table:merge",
+    "table:pareto",
     "table:reduce",
     "table:rename",
     "table:select",
@@ -169,6 +170,7 @@
     "table:sort",
     "table:structure",
     "table:take",
+    "table:trace",
     "table:union"
   ]
 }

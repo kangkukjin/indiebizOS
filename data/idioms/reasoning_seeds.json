@@ -1,13 +1,5 @@
 [
   {
-    "alias": "따라가기",
-    "source_file": "trace.ibl",
-    "intent": "순환을 피하며 대상별 첫 최단 경로를 찾을 때(trace).",
-    "category": "phrase",
-    "source": "manual_seed",
-    "topic": "관계 탐색"
-  },
-  {
     "alias": "대응시키기",
     "source_file": "align.ibl",
     "intent": "서로 다른 체계의 역할을 짝짓고 누락·복수 후보를 찾을 때(align).",
@@ -43,14 +35,6 @@
     "alias": "최소화하기",
     "source_file": "minimize.ibl",
     "intent": "조건을 만족하는 최소 크기 부분집합과 동률을 찾을 때(minimize).",
-    "category": "phrase",
-    "source": "manual_seed",
-    "topic": "조건 탐색"
-  },
-  {
-    "alias": "절충안찾기",
-    "source_file": "frontier.ibl",
-    "intent": "여러 목표에서 다른 후보에 지배되지 않는 파레토 절충안을 찾을 때(frontier).",
     "category": "phrase",
     "source": "manual_seed",
     "topic": "조건 탐색"

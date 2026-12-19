@@ -79,6 +79,95 @@ actions:
     - 조건
     - 만
     - filter
+  trace:
+    callable_contract:
+      version: 1
+      execution: {concurrency: reentrant}
+      params:
+        start: Unknown
+        next: {$callable: {params: [Unknown], result: List, effects: [pure]}}
+        depth: Number
+        limit: Number
+        mode: Text
+        path_limit: Number
+      required: [start, next]
+      integer_values: [depth, limit, path_limit]
+      minimum: {depth: 0, limit: 1, path_limit: 1}
+      enums: {mode: [first, all]}
+      pipe_input: start
+      result:
+        items: List<Record>
+        complete: Bool
+        unexpanded: List
+        $closed: true
+      effects: [pure]
+      nondeterministic: false
+      adapter: {protocol: core-table/2, operation: trace}
+    returns: transform
+    flow: {accepts: items, emits: items, columns: open}
+    group: transform
+    scope: workspace
+    runs_on: anywhere
+    router: handler
+    tool: data_trace
+    params:
+      start: [string, number, boolean, object, array]
+      next: object
+      depth: integer
+      limit: integer
+      mode: string
+      path_limit: integer
+    description: '따라가기 — 순환이 있는 관계망에서 대상별 최단 경로와 동률 수를 구한다.'
+    planning_hint: '공급·의존·인용 관계의 무가중 최단 경로. mode="all"로 동률 경로 전체를 한 대상 한 행에 보존한다.'
+    execution_hint: '"A" >> [table:trace]{next:($x)=>get($연결표,$x,[]),mode:"all"}. start는 출발점 하나. items(node,depth,paths,count)에 출발 포함. 기본 first는 첫 경로와 전체 최단 경로 수. depth 제한 시 complete 확인.'
+    target_description_edition: 2
+    authoring_hint: &trace_usage >-
+      "A" >> [table:trace]{next:($x)=>get($연결표,$x,[]),mode:"all"}.
+      start는 null 아닌 출발점 하나, next는 각 노드의 이웃 List를 돌려주는 순수 함수다. 연결표는 함수 안에서 쓴다.
+      무가중 방향 그래프의 너비 우선 탐색이다. 중복 간선은 한 번만 센다. 출발점 포함 발견 순서대로
+      items에 대상별 한 행 {node,depth,paths,count}를 반환한다. depth는 간선 수, count는 최단 경로 총수다.
+      paths는 경로 목록이다. mode=first(기본)는 첫 경로만, all은 동률 전체를 담는다.
+      입력 depth는 최대 깊이(기본 끝까지). 경계에 도달하면 complete=false, unexpanded에 미확장 노드가 남는다.
+      limit(방문 노드 수, 기본 1000) 또는 all 전용 path_limit(전 노드 경로 수 합계, 기본 10000)은 출발점 포함이며 초과하면 실패한다.
+    target_description: *trace_usage
+    implementation: 'core-table/2 → ibl_v2_trace.trace. 깊이별로 경로 수와 동률을 전파한다.'
+    keywords: [따라가기, 최단경로, 의존성, 순환, trace, BFS]
+  pareto:
+    callable_contract:
+      version: 1
+      execution: {concurrency: reentrant}
+      params:
+        items: List
+        score: {$callable: {params: [Unknown], result: List, effects: [pure]}}
+      required: [items, score]
+      pipe_input: items
+      result: List<Record>
+      effects: [pure]
+      nondeterministic: false
+      adapter: {protocol: core-table/2, operation: pareto}
+    returns: transform
+    flow: {accepts: items, emits: items, columns: open}
+    group: transform
+    scope: workspace
+    runs_on: anywhere
+    router: handler
+    tool: data_pareto
+    params:
+      items: array
+      score: object
+    description: '절충안 찾기 — 여러 지표에서 다른 후보에 지배되지 않는 파레토 최적 후보를 동점까지 남긴다.'
+    planning_hint: '비용·기간·품질 등 여러 목표를 함께 비교한다. 최소화하기의 items나 solve의 해 목록과 연결한다.'
+    execution_hint: '$후보 >> [table:pareto]{score:($r)=>[$r.품질,-$r.비용]}. 큰 쪽이 좋게 수치 2개 이상. 반환은 입력 순서의 {candidate,score} 목록.'
+    target_description_edition: 2
+    authoring_hint: &pareto_usage >-
+      $후보 >> [table:pareto]{score:($r)=>[$r.품질,-$r.비용]}.
+      items는 후보 목록이며 score는 각 후보에서 길이가 같은 두 개 이상의 수치 목록을 만드는 순수 함수다.
+      모든 축을 최대화한다. 비용·기간 등 작을수록 좋은 값에는 음수를 쓴다.
+      모든 축에서 같거나 좋고 적어도 한 축에서 더 좋은 다른 후보가 있으면 제거한다.
+      동점과 중복은 입력 순서로 보존한다. 반환은 {candidate:원본,score:점수목록} 행 목록이며 빈 입력은 빈 목록이다.
+    target_description: *pareto_usage
+    implementation: 'core-table/2 → ibl_v2_pareto.pareto. 두 축은 정렬 후 한 번 순회하고 다축은 앞선 최적 후보와 비교한다.'
+    keywords: [절충안찾기, 파레토, 다목적, 최적화, pareto]
   solve:
     callable_contract:
       version: 1
@@ -899,6 +988,24 @@ tool_json:
         where:
           type: [string, object, array]
           description: 필터 조건. 문자열("필드 op 값" — 기호 또는 워드 contains/in/matches/startswith/endswith · 연산자 없으면 전 필드 부분일치)·{field,op,value}·{열:값}·배열(AND). 비교 필드의 결측은 !=/ne·순서 비교에서도 불일치.
+  - name: data_trace
+    description: '판본 2 전용 무가중 최단 경로 탐색. table:trace가 순수 콜백을 적용한다.'
+    input_schema:
+      type: object
+      properties:
+        start: {description: 출발점 하나}
+        next: {description: 이웃 목록을 반환하는 순수 콜백}
+        depth: {type: integer, description: 최대 깊이}
+        limit: {type: integer, description: 방문 노드 한도}
+        mode: {type: string, description: first 또는 all}
+        path_limit: {type: integer, description: all의 누적 경로 한도}
+  - name: data_pareto
+    description: '판본 2 전용 파레토 최적 후보 선별. table:pareto가 순수 콜백을 적용한다.'
+    input_schema:
+      type: object
+      properties:
+        items: {type: array, description: 후보 목록}
+        score: {description: 최대화할 수치 목록을 반환하는 순수 콜백}
   - name: data_solve
     description: '판본 2 전용 유한 제약 탐색. table:solve의 core-table/2 어댑터가 순수 콜백과 공유 예산을 처리한다.'
     input_schema:

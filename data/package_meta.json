@@ -389,6 +389,7 @@
     "table:groupby": "data-ops",
     "table:join": "data-ops",
     "table:merge": "data-ops",
+    "table:pareto": "data-ops",
     "table:rename": "data-ops",
     "table:select": "data-ops",
     "table:since": "data-ops",
@@ -397,6 +398,7 @@
     "table:spreadsheet": "system_essentials",
     "table:structure": "data-ops",
     "table:take": "data-ops",
+    "table:trace": "data-ops",
     "table:union": "data-ops"
   }
 }

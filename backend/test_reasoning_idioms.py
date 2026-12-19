@@ -55,15 +55,15 @@ def test_default_exposure_and_examples(run, monkeypatch):
 
 def test_trace_and_align(run):
     result = run("""
-    $경로=[fn:따라가기]{출발:"a",다음:($x)=>get($g,$x,[])}
-    return $경로.items >> [fn:대응시키기]{오른쪽:$roles,일치:($a,$b)=>$a.대상==$b.id}
+    $경로=[table:trace]{start:"a",next:($x)=>get($g,$x,[])}
+    return $경로.items >> [fn:대응시키기]{오른쪽:$roles,일치:($a,$b)=>$a.node==$b.id}
     """, g={'a': ['b', 'c', 'b'], 'b': ['a', 'd'], 'c': ['d']},
                  roles=[{'id': i} for i in 'bbdx'])
     assert [r['개수'] for r in result['items']] == [0, 2, 0, 1]
-    assert result['items'][-1]['원본']['경로'] == ['a', 'b', 'd']
+    assert result['items'][-1]['원본']['paths'][0] == ['a', 'b', 'd']
     assert result['남은오른쪽'] == [{'id': 'x'}]
-    assert run('[fn:따라가기]{출발:0,다음:($x)=>[$x+1],깊이:2}')['미확장'] == [2]
-    run('[fn:따라가기]{출발:0,다음:($x)=>[$x+1],한도:1}', failure='ASSERTION_FAILED')
+    assert run('[table:trace]{start:0,next:($x)=>[$x+1],depth:2}')['unexpanded'] == [2]
+    run('[table:trace]{start:0,next:($x)=>[$x+1],limit:1}', failure='ARGUMENT_CONTRACT')
 
 
 def test_transitions_and_matched_reference(run):
@@ -85,13 +85,13 @@ def test_transitions_and_matched_reference(run):
 def test_minimum_all_positions_and_pareto_ties(run):
     result = run("""
     $해=[fn:최소화하기]{후보:[2,3,3],충족:($s)=>sum($s)>=5}
-    $해.items >> [fn:절충안찾기]{점수:($r)=>[-sum($r.선택),len($r.선택)]}
+    $해.items >> [table:pareto]{score:($r)=>[-sum($r.선택),len($r.선택)]}
     """)
-    assert [r['후보']['위치'] for r in result] == [[0, 1], [0, 2]]
+    assert [r['candidate']['위치'] for r in result] == [[0, 1], [0, 2]]
     assert run('[fn:최소화하기]{후보:[],충족:($s)=>true}')['최소'] == 0
     assert run('[fn:최소화하기]{후보:[1],충족:($s)=>false}')['최소'] is None
     run('[fn:최소화하기]{후보:[1,1],충족:($s)=>len($s)>0,한도:2}', failure='ASSERTION_FAILED')
-    run('[fn:절충안찾기]{후보:$p,점수:($r)=>$r}', p=[[1, 2], [1]], failure='ASSERTION_FAILED')
+    run('[table:pareto]{items:$p,score:($r)=>$r}', p=[[1, 2], [1]], failure='ARGUMENT_CONTRACT')
 
 
 def test_transfer_and_counterexamples(run):

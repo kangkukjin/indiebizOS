@@ -38,13 +38,11 @@
   "원장행더하기": "ledger_row_add.ibl",
   "바꿔보기": "vary.ibl",
   "가르기": "distinguish.ibl",
-  "따라가기": "trace.ibl",
   "대응시키기": "align.ibl",
   "모의실행하기": "simulate.ibl",
   "평소구하기": "baseline.ibl",
   "구간나누기": "segment.ibl",
   "최소화하기": "minimize.ibl",
-  "절충안찾기": "frontier.ibl",
   "일반화하기": "generalize.ibl",
   "구체화하기": "instantiate.ibl"
 }

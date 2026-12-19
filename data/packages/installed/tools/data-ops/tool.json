@@ -43,6 +43,62 @@
       }
     },
     {
+      "name": "data_trace",
+      "description": "판본 2 전용 무가중 최단 경로 탐색. table:trace가 순수 콜백을 적용한다.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "description": "출발점 하나",
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "object",
+              "array"
+            ]
+          },
+          "next": {
+            "description": "이웃 목록을 반환하는 순수 콜백",
+            "type": "object"
+          },
+          "depth": {
+            "type": "integer",
+            "description": "최대 깊이"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "방문 노드 한도"
+          },
+          "mode": {
+            "type": "string",
+            "description": "first 또는 all"
+          },
+          "path_limit": {
+            "type": "integer",
+            "description": "all의 누적 경로 한도"
+          }
+        }
+      }
+    },
+    {
+      "name": "data_pareto",
+      "description": "판본 2 전용 파레토 최적 후보 선별. table:pareto가 순수 콜백을 적용한다.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "후보 목록"
+          },
+          "score": {
+            "description": "최대화할 수치 목록을 반환하는 순수 콜백",
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
       "name": "data_solve",
       "description": "판본 2 전용 유한 제약 탐색. table:solve의 core-table/2 어댑터가 순수 콜백과 공유 예산을 처리한다.",
       "input_schema": {

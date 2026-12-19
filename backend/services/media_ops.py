@@ -99,6 +99,11 @@ def _job_status(ref: dict) -> dict:
     row = _JOBS.get(ref["task_id"])
     if not row:
         return T.view(ref, T.UNKNOWN, error="모르는 미디어 작업(재기동으로 유실됐거나 다른 몸)")
+    from execution_signals import offer_state, task_key
+    if row["kind"] == ref["kind"]:
+        key = task_key(ref)
+        offer_state(key, '미디어 작업 ' + ref["task_id"], row["state"],
+                    lambda: (_JOBS.get(ref["task_id"]) or {}).get("state"))
     if row["state"] == T.RUNNING:
         return T.view(ref, T.RUNNING, progress={"kind": row["kind"], "src": row["src"], "started_at": row["started_at"]})
     if row["state"] == T.SUCCEEDED:
@@ -117,6 +122,11 @@ def _start_job(kind: str, src: Path, fn, receipt_extra: dict) -> dict:
     for old in list(_JOBS)[:-200]:
         _JOBS.pop(old, None)
 
+    from execution_signals import offer_state, publish, task_key
+    key = task_key(T.ref(kind, job_id))
+    offer_state(key, '미디어 작업 ' + job_id, T.RUNNING,
+                lambda: (_JOBS.get(job_id) or {}).get("state"))
+
     def _run():
         row = _JOBS.get(job_id)
         try:
@@ -126,6 +136,8 @@ def _start_job(kind: str, src: Path, fn, receipt_extra: dict) -> dict:
         except Exception as e:  # noqa: BLE001
             if row is not None:
                 row.update(state=T.FAILED, error=f"{type(e).__name__}: {e}")
+        finally:
+            publish(key)
     threading.Thread(target=_run, daemon=True, name=f"media-{job_id}").start()  # cc-ok: 접수증(task_receipts)으로 관측, 사멸 시 unknown
     T.register(kind, task_status)
     return T.receipt(kind, job_id, state=T.RUNNING, src=str(src), **receipt_extra,

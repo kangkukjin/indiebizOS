@@ -746,6 +746,9 @@ def compile_user_command(user_message: str, consciousness_output: dict, *,
         from problem_chart import executor_guide
         aug.append(executor_guide(bool(attached)))
 
+    if 'attention' in co:
+        aug.append("작업 전제(필요한 자료를 직접 조회하고 단계마다 attention 조정): "
+                   + internal_plan_field("attention", json.dumps(co["attention"], ensure_ascii=False)))
     from supervisor_handoff import criteria_contract
     if co.get("criteria"):
         aug.append("기준의 출처: " + json.dumps(criteria_contract(user_message, co), ensure_ascii=False))

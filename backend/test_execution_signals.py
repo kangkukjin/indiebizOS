@@ -102,7 +102,10 @@ def test_task_signal_is_scoped_to_principal_and_owner():
 def test_registered_question_targets_its_own_continuation(tmp_path, monkeypatch):
     import ibl_continuations as continuation
     import ibl_questions as questions
+    import ibl_run_journal
     from test_ibl_questions import run
+    # 먼저 임포트된 질문 조회 모듈도 이번 시험의 격리 원장으로 맞춘다.
+    monkeypatch.setattr(questions, 'runs_root', ibl_run_journal.runs_root)
     monkeypatch.setenv('INDIEBIZ_RUNTIME_STATE_DIR', str(tmp_path))
     monkeypatch.setattr(questions, '_notify', lambda title: None)
     monkeypatch.setattr('notify_dispatch.notify_user', lambda *a, **kw: True)

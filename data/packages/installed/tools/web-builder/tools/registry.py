@@ -21,6 +21,8 @@ def save_sites(sites: list, package_dir: Path):
         json.dumps(sites, ensure_ascii=False, indent=2),
         encoding="utf-8"
     )
+    from execution_signals import publish
+    publish(('web_sites', str(sites_file)))
 
 
 def make_id(name: str) -> str:
@@ -143,9 +145,23 @@ def register_site(tool_input: dict, package_dir: Path) -> dict:
 
 def list_sites(package_dir: Path) -> dict:
     sites = load_sites(package_dir)
+    from execution_signals import capturing, offer
+    if capturing(group=True):
+        path = live_state_path(package_dir / "sites.json")
+        existed = path.exists()
+
+        def read():
+            if not existed and not path.exists():
+                return []
+            return _summary(json.loads(path.read_text(encoding='utf-8')))
+
+        offer(('web_sites', str(path)), '사이트 목록', _summary(sites), read, group=True)
     if not sites:
         return {"success": True, "sites": [], "message": "등록된 사이트가 없습니다"}
+    return {"success": True, "count": len(sites), "sites": _summary(sites)}
 
+
+def _summary(sites):
     summary = []
     for s in sites:
         summary.append({
@@ -158,7 +174,7 @@ def list_sites(package_dir: Path) -> dict:
             "last_checked": s.get("last_checked"),
         })
 
-    return {"success": True, "count": len(sites), "sites": summary}
+    return summary
 
 
 def remove_site(site_id: str, package_dir: Path) -> dict:

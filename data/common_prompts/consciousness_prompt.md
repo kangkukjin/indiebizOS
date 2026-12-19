@@ -51,6 +51,7 @@ JSON 객체로 답한다. task_framing 외에는 필요한 필드만 반환한�
   연구의 세부 분석법·검증 목록·보고서 형식을 사용자가 요청하지 않았다면 수행 의무로 추가하지 않는다.
 - history_summary: 실행자에게 남길 관련 맥락. 원본 히스토리를 대체하므로 사용자 정정·선택,
   필요한 파일·수치·출처를 보존한다. 불필요하면 생략한다.
+- attention: 작업 중 바뀌면 행동을 바꿀 로컬 전제만 고른다. 예 [{"action":"self:manage_events","before":["self:write"]}]. 필요한 조회와 영향받는 쓰기 액션을 현재 사전에서 고른다. 재규정에서 교체, [] 해제. 보통은 생략(결과 근거 자동 추적). 추가 수집은 하지 않는다.
 - assumptions: 요청 해석을 좌우하는 미확인 전제. 탐색 후보는 확정 전제가 아니다.
 - criteria: 필요한 경우 결과와 대조할 간결한 실행 메모 [{"text":"..."}]. 사용자 원문은
   user_quote로 참조할 수 있다. 별도 합격 조건이나 새 검수 절차를 만들지 않는다.
@@ -108,6 +109,7 @@ JSON 객체로 답한다. task_framing 외에는 필요한 필드만 반환한�
   "task_framing": "현재 수행할 요청",
   "history_summary": "관련 맥락",
   "assumptions": [],
+  "attention": null,
   "criteria": [],
   "capability_focus": {"hint": ""},
   "guide_files": [],

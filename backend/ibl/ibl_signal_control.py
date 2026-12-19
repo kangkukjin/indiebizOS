@@ -118,27 +118,20 @@ def can_filter(join, index, source):
                 for row in value))
 
 
-class Selection:
-    """사용자가 지정한 순수 조건으로 기존 목록의 부분집합만 만든다. 새 행이나 호출은 만들 수 없다."""
-    def __init__(self, join, index, source, predicate):
-        from ibl_function_control import replacement_plan
-        if not can_filter(join, index, source) or not isinstance(predicate, str) or len(predicate) > 1024:
-            raise ValueError('완료 조건이 없는 1~128행의 레코드 목록과 짧은 선별 조건이 필요합니다')
-        self.plan = replacement_plan(predicate, {'params': {'row': 'Unknown', 'current': 'Unknown'}})
-        self.source = source
-        self.rows = join.value(index).value
-        self.lock = threading.Lock()
+class RowSelection:
+    """신호에 따라 원안의 행 번호만 다시 고른다. 실행기·순수성 검사와 대조 한도를 공유한다."""
+    def __init__(self, rows, plan):
+        self.rows, self.plan = rows, plan
+        self.lock = threading.RLock()
         self.count = 0
         self.latest = None
-        self.refresh()
 
-    def refresh(self):
+    def evaluate(self, current):
         from common.expression_eval import Binding
         from execution_situation import fingerprint
         from ibl_v2_runtime import Budget, Runtime
         with self.lock:
             try:
-                current = self.source.read_value()
                 if current is None:
                     raise ValueError('현재 기준을 확인할 수 없습니다')
                 revision = fingerprint(current)
@@ -161,6 +154,25 @@ class Selection:
                 return self.latest
             except Exception as error:
                 raise ValueError('선별 조건과 현재 자료를 대조할 수 없습니다') from error
+
+
+class Selection(RowSelection):
+    """사용자가 지정한 순수 조건으로 기존 목록의 부분집합만 만든다. 새 행이나 호출은 만들 수 없다."""
+    def __init__(self, join, index, source, predicate):
+        if not can_filter(join, index, source) or not isinstance(predicate, str) or len(predicate) > 1024:
+            raise ValueError('완료 조건이 없는 1~128행의 레코드 목록과 짧은 선별 조건이 필요합니다')
+        from ibl_function_control import replacement_plan
+        plan = replacement_plan(predicate, {'params': {'row': 'Unknown', 'current': 'Unknown'}})
+        super().__init__(join.value(index).value, plan)
+        self.source = source
+        self.refresh()
+
+    def refresh(self):
+        try:
+            with self.lock:
+                return self.evaluate(self.source.read_value())
+        except Exception as error:
+            raise ValueError('선별 조건과 현재 자료를 대조할 수 없습니다') from error
 
 
 def selected_binding(join, binding, part):

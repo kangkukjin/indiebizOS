@@ -944,6 +944,8 @@ class Runtime(ExpressionEvaluator):
         reusable_read = (read_only or model_only) and not contract.get('per_run', False)
         from ibl_run_journal import call_resources, resources_overlap, request_fingerprints, receipt_access_scope
         state_change = external and not read_only and contract['effects'] != ['model']
+        if self.attention and self.attention.selection and external and not read_only:
+            raise Fault('ATTENTION', '후보 선별 중에는 조회만 가능합니다.', node, kind='protocol')
         from ibl_v2_access import ensure_admitted
         ensure_admitted(self, spec, contract, args.value)
         footprint = call_resources(spec, contract, args.value, 'write' if state_change else 'read')
@@ -1098,7 +1100,7 @@ class Runtime(ExpressionEvaluator):
             try:
                 if state_change and not self.replay:
                     if self.attention and (self.attention.reads or self.attention.state.plan):
-                        self.attention.before_write(self, node, parents | self.local.control)
+                        self.attention.before_write(self, node, parents | self.local.control, key)
                     elif not self.attention and getattr(self, 'attention_plan', None):
                         raise Fault('ATTENTION_UNAVAILABLE', '선택한 전제를 확인할 활성 주인 턴이 없습니다. '
                                     '쓰기를 시작하지 않았습니다.', node, kind='protocol')
@@ -1114,7 +1116,7 @@ class Runtime(ExpressionEvaluator):
                                 self.journal.run_id if self.journal else None, call_id, request_hash,
                                 reuse_run=self.reuse_run):
                             from execution_signals import capture
-                            focused = bool(read_only and not target_node and self.attention
+                            focused = bool((read_only or state_change) and not target_node and self.attention
                                            and self.attention.state.accepts(key))
                             with capture(focused or (read_only and getattr(self, 'parts', None) is not None),
                                          ranges=focused) as sources:
@@ -1208,7 +1210,7 @@ class Runtime(ExpressionEvaluator):
             eid = self.event(node, "tool_evidence", [eid], **tool_evidence)
         if self.attention and not target_node and (getattr(sources, 'ranges', None) or stable_files):
             self.attention.remember(eid, key, sources, stable_files)
-        if sources or stable_files:
+        if read_only and (sources or stable_files):
             from ibl_signal_control import remember
             remember(self, eid, sources, stable_files)
         if (contract.get('adapter', {}).get('protocol') == 'ibl-script/2' and isinstance(args.value.get('id'), str)
@@ -1297,7 +1299,11 @@ class Runtime(ExpressionEvaluator):
                     env[key] = reference_binding(self, value, note)
                 else:
                     env[key] = Binding(value)
+            if getattr(self, 'attention_selection', None) and not self.attention:
+                raise Fault('ATTENTION_UNAVAILABLE', '선별할 활성 주인 턴이 없습니다.', kind='protocol')
             result = self.frame(self.plan.root, env)
+            if self.attention and self.attention.selection:
+                result = self.attention.finish(self, result)
             if getattr(self, 'parts', None):
                 self.parts.verify()
             try:

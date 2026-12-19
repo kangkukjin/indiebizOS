@@ -11,6 +11,7 @@ from ibl_v2_adapters import Adapter
 from ibl_v2_entry import handle_request
 from test_situation_evidence import active  # noqa: F401
 from test_ibl_signal_control import eventually
+from test_episode3388_repairs import Runner, isolated  # noqa: F401
 
 
 CAL = '[self:manage_events]{op:"list",year:2030,month:6}'
@@ -52,6 +53,7 @@ def task(tmp_path, monkeypatch, active):
                         'implementation_fingerprint': 'v1'}, run)
 
     registry = {**ibl_v2_adapters.load_registry(str(tmp_path)),
+                't:other': adapter('write_external', {}, lambda rt, a: writes.append('other') or 1),
                 't:block': adapter('read_external', {}, block),
                 't:save': adapter('write_external', {'v': 'Unknown'}, lambda rt, a: writes.append(a['v']) or 1)}
     monkeypatch.setattr(ibl_v2_adapters, 'load_registry', lambda *a, **k: registry)
@@ -64,7 +66,7 @@ def task(tmp_path, monkeypatch, active):
     return SimpleNamespace(run=run, cal=manager, pulse=pulse, turn=active.situation, path=path,
                            cal_key=('calendar_list', str(manager.config_path)),
                            world_key=('world_trend', str(world_pulse.PULSE_DB_PATH)),
-                           writes=writes, entered=entered, resume=resume)
+                           writes=writes, entered=entered, resume=resume, registry=registry, adapter=adapter)
 
 
 def stale(task):
@@ -244,3 +246,225 @@ def test_turn_finally_releases_subscriptions(task, tmp_path, end):
                 execution_turn.leave(token)
         assert binding.situation.closed and not binding.situation.signals
         assert task.cal_key not in signals._listeners
+
+
+def meeting(task):
+    item = task.cal.add_event('약속', '2030-06-01', event_time='12:00')
+    return {'action': 'self:manage_events', 'match': {'id': item['id']},
+            'fields': ['time'], 'before': ['t:save']}
+
+
+def test_think_reframe_and_relevant_writes(task):
+    from ibl_attention import apply_framing
+    from reframe import TurnChannel, accept_revision, merge_revision
+    from prompt_builder import compile_user_command
+    rule = meeting(task)
+    plan = merge_revision({}, {'task_framing': '도착 시각에 맞춰 저장', 'attention': [rule]})
+    assert 'self:manage_events' in compile_user_command('저장', plan)
+    apply_framing(plan)
+    assert not task.turn.signals
+    assert task.run('[t:other]{}')['success']
+    assert task.run(SAVE)['diagnostic']['code'] == 'ATTENTION_UNAVAILABLE'
+    assert task.run('return ' + CAL)['success']
+    task.cal.add_event('다른 약속', '2030-06-02')
+    task.cal.update_event(rule['match']['id'], title='이름만 변경')
+    assert task.run(SAVE)['success'] and not stale(task)
+    task.cal.update_event(rule['match']['id'], time='10:00')
+    eventually(lambda: stale(task))
+    assert task.run('[t:other]{}')['success']
+    assert task.run(SAVE)['diagnostic']['code'] == 'ATTENTION_CHANGED'
+    channel = TurnChannel('executor', None, '저장', [], '', plan, 'test')
+    assert accept_revision(channel, {'attention': []}, {'trigger': 'executor'})['revised']
+    assert task.cal_key not in signals._listeners
+    assert task.run(SAVE)['success'] and task.writes == ['other', 1, 'other', 1]
+
+
+def test_select_live_while_another_call_is_blocked(task):
+    from thread_context import snapshot, restore
+    context = snapshot()
+    rule = dict(meeting(task), rows='options', where='return $row.arrival <= $current.time')
+    options = [{'arrival': '11:00'}, {'arrival': '09:40'}]
+    results = []
+
+    def work():
+        restore(context)
+        results.append(task.run('$events=' + CAL + '; $slow=[t:block]{}; return $options',
+                                inputs={'options': options}, attention=[rule]))
+
+    thread = threading.Thread(target=work)
+    thread.start()
+    try:
+        assert task.entered.wait(4), results
+        task.cal.update_event(rule['match']['id'], time='10:00')
+        eventually(lambda: any(r['latest']['value'].get('selection', {}).get('indices') == [1]
+                               for r in task.turn.snapshot()['observations']))
+        assert not results
+    finally:
+        task.resume.set()
+        thread.join(10)
+    out, = results
+    assert out.get('value') == options[1:], out
+    assert len(options) == 2 and out['attention']['selection']['indices'] == [1]
+    assert task.run(SAVE)['diagnostic']['code'] == 'ATTENTION_CHANGED'
+    assert not task.writes
+
+
+def test_bad_rule_and_lost_source_never_return_original_rows(task):
+    rule = dict(meeting(task), rows='a', where='return $row.time <= $current.time')
+    code = '$x=' + CAL + '; return $a'
+    for bad in [dict(rule, where='return [t:save]{v:1}'), dict(rule, before=['invalid:action']),
+                dict(rule, fields=[]), dict(rule, match={'id': {}}), dict(rule, rows='b')]:
+        assert task.run(code, attention=[bad], inputs={'a': [{'time': '11:00'}]})['diagnostic']['code'] == 'ATTENTION'
+    out = task.run(code, attention=[dict(rule, match={'id': 'absent'})], inputs={'a': [{'time': '11:00'}]})
+    assert out['diagnostic']['code'] == 'ATTENTION_UNAVAILABLE' and 'value' not in out
+    assert not task.writes
+
+
+def observe_local(task, read, *, effect='read_external'):
+    def observe(rt, args):
+        read()
+        return 1
+
+    task.registry['t:local'] = task.adapter(effect, {}, observe)
+    rule = {'action': 't:local', 'before': ['t:save']}
+    out = task.run('return [t:local]{}', attention=[rule])
+    assert out.get('attention', {}).get('active') == 1, out
+    assert task.run(SAVE).get('success')
+
+
+def assert_notified(task):
+    eventually(lambda: any(r['latest']['value'].get('action') == 't:local'
+                           and r['latest']['value'].get('changed') is True
+                           for r in task.turn.snapshot()['observations']
+                           if isinstance(r['latest']['value'], dict)))
+    assert task.run(SAVE)['diagnostic']['code'] == 'ATTENTION_CHANGED'
+    assert task.writes == [1]
+
+
+def test_resident_job_uses_committed_state_and_exact_generation(task):
+    import resident_store as resident
+    device = {'device_id': 'desktop', 'registration': {'generation': 'g', 'state': 'active'}}
+    job = resident.submit(device, {'op': 'probe'}, 'only')
+    observe_local(task, lambda: resident.history(job=job))
+    assert ('resident', 'desktop', 'g', job) in signals._listeners
+    resident.observe(device, [{'job_id': job, 'event_id': 'done', 'kind': 'result', 'payload': {'exit': 0}}])
+    assert_notified(task)
+
+
+def test_delegated_task_keeps_only_status(task, tmp_path, monkeypatch):
+    import sqlite3
+    import delegation_tasks as delegates
+    from contextlib import closing
+    path = tmp_path / 'isolated.db'
+    monkeypatch.setattr(delegates, '_owner_db_path', lambda owner: path)
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("CREATE TABLE tasks(task_id TEXT, status TEXT)")
+        db.execute("INSERT INTO tasks VALUES('child', 'queued')")
+        db.commit()
+        observe_local(task, lambda: delegates.follow_delegation('system', 'child', 'queued'), effect='write_external')
+        db.execute("UPDATE tasks SET status='done'")
+        db.commit()
+        signals.task_changed({'kind': 'delegation', 'owner': 'system', 'task_id': 'child'})
+        assert_notified(task)
+
+
+def test_in_memory_job_publishes_after_completion(task, tmp_path, monkeypatch):
+    import media_ops as media
+    import task_receipts
+    monkeypatch.setattr(media, '_JOBS', {})
+    monkeypatch.setattr(task_receipts, '_STATUS', dict(task_receipts._STATUS))
+    try:
+        observe_local(task, lambda: media._start_job('demo', tmp_path, lambda: task.resume.wait(6), {}),
+                      effect='write_external')
+    finally:
+        task.resume.set()
+    assert_notified(task)
+
+
+def package_module(path, monkeypatch):
+    import importlib.util
+    import sys
+    from pathlib import Path
+    monkeypatch.setattr(sys, 'path', list(sys.path))
+    root = Path(__file__).resolve().parents[1] / 'data/packages/installed/tools'
+    spec = importlib.util.spec_from_file_location('attention_test', root / path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_web_registry_empty_list_follows_local_saves(task, tmp_path, monkeypatch):
+    registry = package_module('web-builder/tools/registry.py', monkeypatch)
+    observe_local(task, lambda: registry.list_sites(tmp_path))
+    registry.save_sites([{'id': 'demo', 'name': 'demo'}], tmp_path)
+    assert_notified(task)
+
+
+def test_location_only_follows_existing_observation(task, tmp_path, monkeypatch):
+    location = package_module('android/handler.py', monkeypatch)
+    monkeypatch.setenv('INDIEBIZ_BASE_PATH', str(tmp_path))
+    monkeypatch.setattr(location, '_here_os_location', lambda: pytest.fail('GPS'))
+    probes = []
+    monkeypatch.setattr(location, '_here_net_fingerprint', lambda: probes.append(1) or 'same')
+    cache = str(tmp_path / 'data/here_cache.json')
+    data = {'success': True, 'lat': 12.345678, 'lng': 123.456789}
+    location._here_cache_put(cache, 'same', data)
+    observe_local(task, lambda: location._here_desktop({}))
+    location._here_cache_put(cache, 'same', {**data, 'lat': 34.567891})
+    assert_notified(task)
+    assert probes == [1]
+    assert '34.567891' not in str(task.turn.snapshot())
+
+
+def test_initial_plan_applies_in_existing_pipeline_and_leaves_no_watch(tmp_path, monkeypatch, isolated):
+    from execution_situation import current
+    from thread_context import actor_context
+    from consciousness_agent import ConsciousnessAgent
+    plan = {'task_framing': '파일 상태를 읽고 저장한다',
+            'attention': [{'action': 'self:read', 'before': ['self:write']}]}
+    calls, turns = [], []
+
+    def think(**kwargs):
+        calls.append('plan')
+        return ConsciousnessAgent.__new__(ConsciousnessAgent)._parse_response(json.dumps(plan))
+
+    def stream(**kwargs):
+        calls.append('execute')
+        turns.append(current())
+        assert turns[-1].attention.rules['self:read']['before'] == ['self:write']
+        assert 'self:read' in kwargs['message_content']
+        yield {'type': 'final', 'content': '상태 확인'}
+
+    monkeypatch.setattr('consciousness_agent.get_consciousness_agent',
+                        lambda: SimpleNamespace(is_ready=True, process=think))
+    monkeypatch.setattr('consciousness_agent.get_world_pulse_text', lambda: '')
+    with actor_context(agent_id='agent_test', task_id='attention-task', origin='training'):
+        events = list(Runner(tmp_path, stream).cognitive_stream('파일 확인', []))
+    assert not [e for e in events if e['type'] == 'error'], events
+    assert calls == ['plan', 'execute']
+    assert turns[0].closed and turns[0].attention is None and not turns[0].signals
+
+
+def test_same_job_launch_and_status_keep_independent_baselines(task):
+    key = ('local', 'same')
+    state = ['queued']
+
+    def read(rt, args):
+        signals.offer_state(key, '작업 상태', state[0], lambda: state[0])
+        return 1
+
+    def wait(rt, args):
+        read(rt, args)
+        state[0] = 'done'
+        return read(rt, args)
+
+    task.registry['t:start'] = task.adapter('write_external', {}, read)
+    task.registry['t:wait'] = task.adapter('read_external', {}, wait)
+    rules = [{'action': 't:start', 'before': ['t:other']}, {'action': 't:wait', 'before': ['t:save']}]
+    out = task.run('[t:start]{}; return [t:wait]{}', attention=rules)
+    assert out['attention']['active'] == 2
+    assert task.run(SAVE)['success']
+    assert task.run('[t:other]{}')['diagnostic']['code'] == 'ATTENTION_CHANGED'
+    assert task.writes == [1]
+    task.turn.close()
+    assert key not in signals._listeners

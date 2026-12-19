@@ -105,8 +105,14 @@ def _handle_request(request, project_path=".", agent_id=None, cancel_check=None,
                 with function_store.using(view):
                     plan = compile_program(source, load_registry(project_path, agent_id), inputs,
                                            pinned if pinned is not None else definitions(), declared_inputs=declared)
-        from ibl_attention import validate
+        from ibl_attention import validate, prepare_selection
         attention = validate(request.get('attention'), plan.registry)
+        selection = prepare_selection(attention, plan, inputs, request)
+        if selection and not request.get('check'):
+            from execution_situation import current
+            import principal
+            if not principal.is_owner() or not current():
+                raise Fault('ATTENTION_UNAVAILABLE', '선별할 활성 주인 턴이 없습니다.', kind='protocol')
         if attention is not None:
             controls['attention'] = policy['attention'] = attention
         if not request.get("check") or repair or request.get("resume"):
@@ -176,6 +182,7 @@ def _handle_request(request, project_path=".", agent_id=None, cancel_check=None,
                              reuse_models=reuse.get("models", True) if reuse else True)
             import ibl_run_parts
             runtime.attention_plan = attention
+            runtime.attention_selection = selection
             ibl_run_parts.attach(runtime)
             result = None
             try:

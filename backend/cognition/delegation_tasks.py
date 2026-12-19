@@ -339,6 +339,19 @@ def accepted(owner: str, task_id: str, agent_id: str = None, **extra) -> dict:
                                  run_id=trajectory_run_id(task_id), **extra)
 
 
+def follow_delegation(owner, task_id, status):
+    from execution_signals import capturing, ledger_state, task_key
+    if not capturing(group=True):
+        return
+    path = _owner_db_path(owner)
+    if not path or not path.is_file():
+        return
+    if status:
+        key = task_key({'kind': KIND, 'owner': owner, 'task_id': task_id})
+        ledger_state(key, '위임 작업 ' + task_id, status, path,
+                     'SELECT status FROM tasks WHERE task_id=?', (task_id,))
+
+
 def task_status(ref: dict) -> dict:
     """③ 접수증 어댑터 — task_ref{kind: delegation, owner, task_id} → 공통 투영. routing_system.register_all 이 등록."""
     import task_receipts as T
@@ -349,6 +362,7 @@ def task_status(ref: dict) -> dict:
     if v is None:
         missing, text = missing_explanation(owner, ref["task_id"])
         return T.view(ref, T.UNKNOWN, error=text, missing=missing)
+    follow_delegation(owner, ref["task_id"], v["status"])
     state = v["state"] if v["state"] in T.STATES else T.RUNNING   # waiting_user 등 수리 대기 = 아직 살아 있음
     from task_cancellation import requested
     if state not in T.TERMINAL and requested(owner, ref['task_id']):

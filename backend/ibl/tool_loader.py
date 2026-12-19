@@ -162,8 +162,8 @@ def build_execute_ibl_tool(allowed_nodes: Optional[List[str]] = None) -> Optiona
             "properties": {
                 "edition": {"type": "integer", "enum": [2], "default": 2,
                             "description": "원문 형식은 edition:2입니다."},
-                "attention": {"type": "array", "items": {"type": "string"}, "maxItems": 8,
-                              "description": '계획할 때 바뀌면 다음 쓰기를 멈출 전제를 직접 조회하고 attention=["self:manage_events","sense:world","self:read"] 중 필요한 액션만 선택. 단계마다 목록 교체, [] 해제. 생략 시 기존 선택 유지(기본은 결과 근거 자동 추적). 주인 턴의 일정 목록·저장 추이·파일만. 변화 시 새로 읽고 재판단.'},
+                "attention": {"type": "array", "items": {"anyOf": [{"type": "string"}, {"type": "object"}]}, "maxItems": 8,
+                              "description": '작업 전제를 직접 조회하고 단계마다 선택. 생략 시 유지(기본 결과 근거), [] 해제. 액션명 또는 {action,match:{id},fields:["time"],before:["self:write"]}로 변경 시 멈출 쓰기 지정. 읽기 전용 후보 재선별 rows,where는 task_receipts.md 참고.'},
                 "composition": {"type": "string", "enum": ["ibl-composition/1"], "description": "병렬 가지 전체의 읽기/쓰기 독립성을 실행 전에 확보합니다. 미선언·미지 자원도 순서를 명시해야 합니다."},
                 "completion": {"type": "array", "items": {"type": "object"}, "description": "명시 완료 의무 [{id,predicate,sources:[{action,targets}],required?,scope?}]. scope는 출력 필드/인덱스 경로이며 지정 시 predicate의 $value는 그 부분 값입니다. 순수 판정과 부분별 값/제어 근거를 사용하고 source_complete 감사 이력과 구분합니다."},
                 "repair": {"type": "object", "description": "동일 실행의 순수 후미 수리. 먼저 check:true와 {run_id}, 실행은 {run_id,plan_hash:검사결과}. 앞 효과·입력·권한·구현 변경과 불명 효과는 거절합니다."},

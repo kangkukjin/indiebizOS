@@ -243,8 +243,28 @@ def _here_cache_put(cache_path: str, fp: str, out: dict) -> None:
         _os.makedirs(_os.path.dirname(cache_path), exist_ok=True)
         with open(cache_path, "w", encoding="utf-8") as f:
             _json.dump({"fingerprint": fp, "result": out}, f, ensure_ascii=False)
+        from execution_signals import publish
+        publish(('file', cache_path))
     except Exception:
         pass
+
+
+def _observed_location(path, value, *, declared=False):
+    """이미 측정한 위치를 저장본과만 대조한다. 지문 조회·위치 측정은 하지 않는다."""
+    from execution_signals import capturing, offer
+    if capturing(group=True):
+        import json
+
+        def fields(row):
+            return {k: row.get(k) for k in ('lat', 'lng', 'accuracy_m', 'city', 'address')}
+
+        def read():
+            row = json.loads(Path(path).read_text(encoding="utf-8"))
+            return fields(row if declared else row['result'])
+
+        offer(('location', path), '저장된 위치', fields(value), read,
+              group=True, signal=('file', path))
+    return value
 
 
 def _here_desktop(tool_input: dict) -> dict:
@@ -276,6 +296,7 @@ def _here_desktop(tool_input: dict) -> dict:
         with open(declared_path, "r", encoding="utf-8") as f:
             decl = _json.load(f)
         if decl.get("lat") is not None and decl.get("lng") is not None:
+            _observed_location(declared_path, decl, declared=True)
             return {"success": True, "lat": decl["lat"], "lng": decl["lng"],
                     "city": decl.get("city"), "address": decl.get("address"),
                     "source": "declared", "accuracy_m": decl.get("accuracy_m", 3000),
@@ -300,7 +321,7 @@ def _here_desktop(tool_input: dict) -> dict:
                 out["cached"] = True
                 out["note"] = ("네트워크 지문 불변 → 캐시(측정 " + str(out.get("measured_at"))
                                + "). 이사/이동했으면 refresh: true 로 재측정.")
-                return out
+                return _observed_location(cache_path, out)
         except Exception:
             pass
 
@@ -318,7 +339,7 @@ def _here_desktop(tool_input: dict) -> dict:
                "note": "OS 위치서비스(WiFi 기반) — 수십~수백 m 정밀도. "
                        "이동했으면 refresh: true 로 재측정."}
         _here_cache_put(cache_path, fp, out)
-        return out
+        return _observed_location(cache_path, out)
 
     # 2) 측정: 공인 IP 지오 (1차 https ipapi.co, 2차 ip-api.com lang=ko)
     import requests
@@ -354,7 +375,7 @@ def _here_desktop(tool_input: dict) -> dict:
                    "고정 몸(데스크탑)이면 data/body_location.json 에 위치를 선언하면 "
                    "정확해짐. 정밀 위치는 폰 몸에 부탁: [others:ask]{message: \"지금 위치 알려줘\"}"}
     _here_cache_put(cache_path, fp, out)
-    return out
+    return _observed_location(cache_path, out)
 
 
 def _listen_run(op: str, tool_input: dict) -> dict:

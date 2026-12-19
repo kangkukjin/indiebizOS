@@ -179,21 +179,21 @@ Python 연결에서는 `ibl_v2_ir.digest(expected_args)`로 동일 값 지문을
 
 ### 작업에 필요한 감각 선택
 
-실행자는 작업을 시작할 때 **무엇이 달라지면 다음 행동을 바꿔야 하는가**를 판단한다.
-주인의 활성 AI 턴에서 파일·일정 목록·저장된 세계 추이를 실제로 조회하면, 결과에 쓰인 자료를 자동으로 따라간다.
-같은 IBL 프로그램에서 쓰기 인자나 분기에 쓰인 자료도 호출 직전에 대조한다.
-다른 프로그램까지 이어지는 필수 전제만 첫 조회와 함께 `execute_ibl`의 `attention`에 지정한다. 사용자에게 대상 목록을 요구하지 않는다.
+주인의 활성 AI 턴에서 의식·실행자가 바뀌면 행동을 조절할 전제를 고른다. 사용자에게 목록을 요구하지 않는다.
+기본은 실제 읽고 결과에 쓴 자료를 따라간다. 같은 프로그램의 쓰기 인자·분기 근거는 호출 직전 전체 판본도 대조한다.
+이후 쓰기의 필수 전제는 첫 조회와 함께 `execute_ibl`의 `attention`에 넣는다. 이름만으로 조회하지 않는다.
 
-- 예를 들어 2030년 6월 출장 후보를 고를 때 `code='return [self:manage_events]{op:"list",year:2030,month:6}'`와
-  `attention=["self:manage_events"]`를 함께 보낸다. 조회 결과가 비어도 그 달에 일정이 생기면 반영된다.
-- 저장된 세계 자료도 필요해지면 `code='return [sense:world]{op:"trend",days:2}'`와
-  `attention=["self:manage_events","sense:world"]`를 보낸다. `snapshot`이나 `refresh`는 별도 수집이므로 감지용으로 반복하지 않는다.
-- 생략하면 기존 계획이 유지된다. 목록을 다시 주면 빠진 액션의 구독은 닫힌다. 같은 액션의 대상만 교체하려면 그 액션을 빼고 다시 조회한다.
-  `attention=[]`은 이 턴의 자동 자료 구독을 끈다. 수동 보류·승인과 접수증 대기는 유지된다. 턴이 끝나면 자동 해제된다.
-- 선택은 최대 8개 액션이며 이름만으로 자료를 읽지 않는다. 해당 턴에서 실제 읽은 범위만 유효하다.
-  응답의 `attention.actions`와 `active`, `skipped`를 확인한다. 검사만 한 경우 구독은 바뀌지 않는다.
-  `ATTENTION_UNAVAILABLE`은 필수 조회를 연결하지 못한 경우, `ATTENTION_CHANGED`는 내용이 바뀌었거나 확인할 수 없는 경우다.
-  그 호출은 시작되지 않았다. 앞선 쓰기 결과부터 확인하고, 필요한 범위를 `reuse` 없이 다시 읽어 남은 행동만 새로 판단한다.
+- `return [self:manage_events]{op:"list",year:2030,month:6}`과 `attention=["self:manage_events"]`를 함께 보낸다. 빈 달에 생긴 일정도 반영한다.
+  저장 추이도 필요하면 `return [sense:world]{op:"trend",days:2}`에 `attention=["self:manage_events","sense:world"]`를 준다.
+  파일·데스크톱 위치 저장본·장치 단건 이력·위임과 미디어 상태·사이트 목록도 지원한다. 감지용 측정·수집은 반복하지 않는다.
+- `attention=[{"action":"self:manage_events","match":{"id":"실제ID"},"fields":["time"],"before":["self:write"]}]`로 한 행·열·영향받는 쓰기를 좁힌다.
+  `before` 생략 시 모든 쓰기에 적용한다. 시작 액션을 감지할 때는 후속 쓰기만 지정한다.
+- 대기 중 도착 후보를 다시 고르려면 위 규칙에 `"rows":"options","where":"return $row.arrival <= $current.time"`을 붙인다.
+  새 읽기 전용 호출에서 일정 조회 뒤 `return $options`로 원안 입력 1~128행 중 조건에 맞는 행만 돌려준다. [예시](../../docs/EXECUTION_SIGNAL_CONTROL_DESIGN_2026_12_19.md#133-호출-예시)
+- 최대 8개 액션. 생략·검사만 하면 유지, 목록 교체 시 빠진 구독 해제, 같은 액션의 대상 교체는 빼고 재조회한다.
+  `attention=[]` 또는 턴 종료 시 해제한다. 수동 보류·승인·접수증 대기는 별개다.
+- `attention.actions`, `active`, `skipped`를 본다. `ATTENTION_UNAVAILABLE`(필수 조회 미연결), `ATTENTION_CHANGED`(변경·대조 불가)면
+  해당 쓰기는 미시작이다. 앞선 효과를 확인하고 `reuse` 없이 다시 읽어 남은 행동만 판단한다.
 
 ### 실행 중 원자료 변경에 따라 보류하거나 목록 다시 고르기
 

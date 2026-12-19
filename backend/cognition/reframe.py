@@ -249,7 +249,7 @@ def _revise_in_context(ch: TurnChannel, trigger: str, broken: str, evidence: str
 
 # 중간감사는 최초 의식과 같은 필드만 수정한다. 내부 영수증·권한은 하네스 소유다.
 REVISION_FIELDS = frozenset({
-    "task_framing", "criteria", "assumptions",
+    "task_framing", "criteria", "assumptions", "attention",
     "capability_focus", "guide_files", "history_summary", "needs_clarification",
     "clarification_question", "deep_research", "independent_review",
     "request_intent", "request_intent_reason",
@@ -295,6 +295,9 @@ def accept_revision(ch, update, revision, prepare=None):
         previous = ch.current
         previous_task = previous.get("task_framing", "")
         ch.current = out
+        if 'attention' in update and out.get('attention') != previous.get('attention'):
+            from ibl_attention import apply_framing
+            apply_framing(out, ch.key, ch.task_id)
         ch.revisions += 1
         try:
             # 재규정도 지나온 길의 한 자리다. 앞선 걸음은 그대로 남고 그 뒤에 쌓인다(실행자가 청한 것과 감독의

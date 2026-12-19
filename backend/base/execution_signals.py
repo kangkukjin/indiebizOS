@@ -127,6 +127,9 @@ class Source:
     read: object
     path: str = ''
     read_value: object = None
+    signal: tuple = ()
+    probe: object = None
+    initial: object = None
 
 
 class ReadBatch(list):
@@ -145,7 +148,7 @@ def capture(enabled, *, ranges=False):
         _capture.reset(token)
 
 
-def offer(key, label, value, read, *, group=False):
+def offer(key, label, value, read, *, group=False, signal=None, probe=None):
     """작은 로컬 상태의 필요한 속성만 비교한다. read는 무부작용 로컬 대조 전용이다."""
     batch = _capture.get()
     if group and batch is not None:
@@ -158,7 +161,41 @@ def offer(key, label, value, read, *, group=False):
         current = read()
         return fingerprint(current) if current is not None else None
 
-    batch.append(Source(key, label, fingerprint(value), revision, read_value=read))
+    batch.append(Source(key, label, fingerprint(value), revision, read_value=read,
+                        signal=signal or key[:2], probe=probe,
+                        initial=value if group else None))
+
+
+def offer_state(key, label, value, read, *, signal=None, probe=None):
+    """파일 이름과 무관한 로컬 상태. probe 미지정 시 소비 직전에 read로 직접 대조한다."""
+    offer(key, label, value, read, group=True, signal=signal or key,
+          probe=probe or (lambda: None))
+
+
+def ledger_state(key, label, value, path, query, params, *, signal=None):
+    """기존 권한 검사를 거친 단건 상태만 읽는다. 조회 중인 원장의 연결·저장 경로를 고정한다."""
+    if not capturing(group=True):
+        return
+    import sqlite3
+    from contextlib import closing
+    from pathlib import Path
+    path = Path(path).resolve()
+
+    def probe():
+        def state(file):
+            try:
+                info = file.stat()
+                return info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+            except FileNotFoundError:
+                return None
+        return state(path), state(Path(str(path) + '-wal'))
+
+    def read():
+        with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=0.15)) as db:
+            row = db.execute(query, params).fetchone()
+        return row[0] if row else None
+
+    offer_state(key, label, value, read, signal=signal, probe=probe)
 
 
 def capturing(*, group=False):

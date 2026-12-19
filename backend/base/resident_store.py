@@ -106,7 +106,18 @@ def accept(rec, command, request_id, owner=None, attribution=None):
     if not old:
         phone_jobs._wake()
     _watch_situation(rec, jid)
+    _follow_job(rec['device_id'], reg['generation'], jid, old['state'] if old else 'queued')
     return {"id": jid, "generation": reg["generation"], "relation": "reused" if old else "submitted"}
+
+
+def _follow_job(device, generation, jid, state):
+    from execution_signals import capturing, ledger_state
+    if capturing(group=True):
+        key = ('resident', device, generation, jid)
+        ledger_state(key, '장치 작업 ' + jid, state, phone_jobs._db_path(),
+                     "SELECT CASE WHEN j.state IN ('expired','unknown') AND t.result IS NULL "
+                     "THEN j.state ELSE t.state END FROM resident_tasks t LEFT JOIN jobs j ON j.id=t.id "
+                     "WHERE t.device=? AND t.generation=? AND t.id=?", key[1:])
 
 
 def attributions(job):
@@ -393,6 +404,9 @@ def history(device=None, job=None, cursor=0, limit=100, *, tail=False, include_i
             if not include_images:
                 task["result"] = _image_summary(task["result"], task["id"])
             task.pop("fingerprint", None)
+        if job and tasks:
+            row = tasks[0]
+            _follow_job(row['device'], row['generation'], row['id'], row['state'])
         ev_where, ev_params = ["cursor> ?"], [max(0, int(cursor))]
         if device:
             ev_where.append("device IN (" + ",".join("?" * len(devices)) + ")")

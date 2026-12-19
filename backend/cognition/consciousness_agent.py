@@ -28,6 +28,8 @@ def project_framing(value):
     if not isinstance(value, dict):
         return value
     result = dict(value)
+    if result.get("attention") is None:
+        result.pop("attention", None)
     summary = result.pop("achievement_criteria", None)
     if "criteria" not in result and summary:
         result["criteria"] = [{"text": text} for text in
@@ -51,6 +53,14 @@ def validate_framing_focus(value):
     """Validate the live hint contract after projecting away retired fields."""
     if not isinstance(value, dict):
         raise ValueError("의식 출력은 JSON 객체여야 합니다")
+    if 'attention' in value:
+        from ibl_attention import validate
+        from ibl_v2_ir import Fault
+        try:
+            if validate(value['attention']) is None:
+                raise ValueError('attention은 목록이어야 합니다')
+        except Fault as exc:
+            raise ValueError(str(exc)) from exc
     if "revise_research_plan" in value and not isinstance(value["revise_research_plan"], bool):
         raise ValueError("revise_research_plan은 참/거짓이어야 합니다")
     focus = value.get("capability_focus")
@@ -263,6 +273,7 @@ class ConsciousnessAgent:
                     "hint": str                # 입력·출력·의존 관계·불확실성
                 },
                 "guide_files": list[str],  # 읽어야 할 가이드 파일
+                "attention": list,        # 선택한 작업 전제와 영향받는 쓰기
                 "assumptions": list[str],  # 규정이 성립하는 전제 — 실행자가 첫 확인으로 검증
             }
         """

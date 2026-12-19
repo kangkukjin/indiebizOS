@@ -692,6 +692,9 @@ class CognitivePipelineMixin:
                 _supervisor.request_intent = "context_update" if context_update else "task"
                 _supervisor.configure(consciousness_output if _evaluation_enabled else None,
                                       channel=_reframe_channel)
+            if _evaluation_enabled and 'attention' in consciousness_output:
+                from ibl_attention import apply_framing
+                apply_framing(consciousness_output)
             if _clarify_text:
                 _initial_stream = iter([{"type": "final", "content": _clarify_text}])
             else:

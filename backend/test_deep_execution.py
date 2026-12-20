@@ -1036,3 +1036,18 @@ def test_reflection_reads_only_and_does_not_spend_the_turn_share(tmp_path, monke
     assert "읽은 것으로 판정을 마치세요" in manager({"op": "evidence", "id": key})["error"]
     controller.phase, controller.call_tools = "review", 0                 # 다른 단계의 몫은 그대로 센다
     assert not manager({"op": "evidence", "id": key})["success"]
+
+
+def test_keep_with_only_language_advice_reaches_executor(tmp_path, monkeypatch, scope):
+    from supervisor_runtime import LANGUAGE_REVIEW
+
+    _, controller = make(tmp_path, monkeypatch, scope)
+    advice = "Python의 정수 연산을 유지하면 큰 ID도 정확히 대조할 수 있다."
+    judgment = KEEP_LAST.replace("2. 없음", "2. 언어 조언:\n" + advice)
+    seen = script(monkeypatch, {"reflect": ["두 ID가 구별됨", judgment]})
+    work(controller, 1, 1)
+    told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "Python에서 두 ID가 구별됨",
+                                          "unchanged_reason": "같은 입력 대조"}))
+    assert len(seen) == 2 and LANGUAGE_REVIEW not in seen[0][1]
+    assert LANGUAGE_REVIEW in seen[1][1] and "두 ID가 구별됨" in seen[1][1]
+    assert told["verdict"] == "KEEP" and advice in told["content"]

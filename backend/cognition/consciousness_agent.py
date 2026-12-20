@@ -212,6 +212,9 @@ class ConsciousnessAgent:
         if program:
             self._prompt += '\n\n<program_changes>\n' + program + '\n</program_changes>'
         self._supervisor_prompt = self._prompt  # 감독은 작업대로 필요한 스키마를 읽는다.
+        # 도구 없는 호환 계획에도 감독의 계획 도구 안내 중 언어 선택 부분만 공유한다.
+        from supervisor_runtime import LANGUAGE_HINT
+        self._prompt += "\n\n" + LANGUAGE_HINT
         # 감독은 tool_context로 같은 지도를 받는다. 호환 경로에만 본문으로 넣는다.
         try:
             from ibl_access import build_planning_environment

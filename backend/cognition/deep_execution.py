@@ -42,6 +42,8 @@ import time
 import uuid
 from contextlib import contextmanager
 
+from supervisor_runtime import LANGUAGE_REVIEW
+
 DEFAULTS = {
     "enabled": True,          # THINK 로 간 일은 말이 없어도 1단계다
     "default_depth": 1,
@@ -255,7 +257,8 @@ R2 = """방금 알게 된 것만 놓고 문제를 다시 생각했다([다시 �
 다음을 쓴다.
 0. [다시 생각한 것]이 닫았거나 '없다'·'안 된다'고 본 길, 그리고 이 판정이 정리(WRAP)로 가려 한다면 그 근거를 꼽는다. 그런 길마다 근거가 된 호출의 원문만 열어, 원문이 그 닫음을 받치는지 적는다(연 것과 본 것 한 줄씩). 원문이 받치지 않으면 그 길은 닫지 않는다. 닫는 길이 없으면 열지 않고 '닫는 길 없음'이라고 적는다.
 1. 실행자가 가고 있는 길은 다시 생각한 길 가운데 어디에 해당하는가. 한두 문장.
-2. 옮기거나 새로 열 갈래: 있으면 항목마다 얻는 것 / 추가로 드는 것(도구 호출 수·시간의 대략) / 이 판단을 뒤집을 관측. 실행자가 어차피 하게 될 일은 적지 않는다. 없으면 '없음'.
+2. 옮기거나 새로 열 갈래와 언어 조언: """ + LANGUAGE_REVIEW + """
+언어 조언이 있으면 KEEP에서도 이 2번에 적는다. 새 갈래가 있으면 항목마다 얻는 것 / 추가로 드는 것(도구 호출 수·시간의 대략) / 이 판단을 뒤집을 관측. 실행자가 어차피 하게 될 일은 적지 않는다. 없으면 '없음'.
 3. 실행자에게 물을 것: 값이 의심되는 일이 있으면 "이 일은 무엇에 쓰이는가" 꼴의 질문으로 적는다. [다시 생각한 것]이 얻으려던 것이 아직 없다고 했으면, 아직 안 간 길로 들어가는 일은 여기에 적지 않는다. 없으면 '없음'.
 마지막 두 줄은 반드시 아래 형식으로 끝낸다.
 NEXT: {next_rule}
@@ -667,10 +670,12 @@ def _has_points(judgment):
     """
     if _closures_checked(judgment):
         return True
-    found = dict(re.findall(r"^\s*\**\s*([23])\s*[.)]\s*\**\s*(.*)$", judgment or "", flags=re.M))
+    # 제목 다음 줄에 쓴 조언도 KEEP에서 보존한다.
+    found = dict(re.findall(r"^[ \t*]*([23])\s*[.)][ \t*]*(.*?)(?=^[ \t*]*(?:[23]\s*[.)]|NEXT:|VERDICT:)|\Z)",
+                            judgment or "", flags=re.M | re.S))
     if set(found) != {"2", "3"}:
         return bool((judgment or "").strip())
-    return not (_nothing(found["2"].split(":", 1)[-1]) and _nothing(found["3"].split(":", 1)[-1]))
+    return any(not _nothing(line.split(":", 1)[-1]) for body in found.values() for line in body.splitlines())
 
 
 def _closing(row, state):

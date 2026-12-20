@@ -157,3 +157,30 @@ def test_revision_accepts_single_criteria_update_and_can_clear_it():
     assert current['criteria'] == [{'text': '금액 차이 제시'}]
     assert 'achievement_criteria' not in current
     assert merge_revision(current, {'criteria': []})['criteria'] == []
+
+
+@pytest.mark.parametrize("supervised", [True, False])
+def test_language_hint_reaches_executor_once(agent, monkeypatch, supervised):
+    from conscious_supervisor import Supervisor
+    from prompt_builder import compile_user_command
+    from supervisor_runtime import LANGUAGE_HINT, LANGUAGE_REVIEW
+    import threading
+
+    agent._load_prompt()
+    hint = "Python으로 원자료를 읽고 Wolfram Language로 경계의 동률을 검산할 수 있다."
+    seen = []
+
+    def reply(system):
+        seen.append(system)
+        return json.dumps({**GOOD, "capability_focus": {"hint": hint}}, ensure_ascii=False)
+
+    monkeypatch.setattr(ca, "call_oneshot_provider", lambda *a, **kw: reply(kw["system_prompt"]))
+    monkeypatch.setattr("supervisor_runtime.invoke", lambda *a, **kw: reply(kw["planning_prompt"]))
+    supervisor = Supervisor.__new__(Supervisor)
+    supervisor.review_lock = threading.RLock()
+    out = agent.process(QUESTION, [], "", supervisor=supervisor if supervised else None)
+    assert len(seen) == 1 and seen[0].count(LANGUAGE_HINT) == 1
+    assert LANGUAGE_REVIEW not in seen[0]
+    command = compile_user_command(QUESTION, out)
+    assert command.count(hint) == 1 and "capability_focus.hint" in command
+    assert out["criteria"] == GOOD["criteria"]

@@ -1109,3 +1109,38 @@ def test_native_call_held_for_an_instruction_is_not_an_executor_failure(supervis
                                "result": "PreToolUse:Bash hook error: 감독 통로를 확인하지 못해 이번 도구는 실행하지 않았습니다"})
     assert supervisor.failures == 2
     assert supervisor.store.cost_summary(1)["execution_failures"] == 2
+
+
+@pytest.mark.parametrize("channel", ["tool", "native", "milestone", "correction", "stale"])
+def test_review_language_advice_has_its_own_lifetime(supervisor, monkeypatch, channel):
+    import supervisor_runtime as runtime
+
+    advice = "두 ID가 같은 수로 읽혔으니 Python 정수로 원문과 대조해 볼 수 있다."
+    assert runtime.LANGUAGE_REVIEW in runtime.ROLE_PROMPT and "language_advice" in runtime.ROLE_PROMPT
+    correction = channel == "correction"
+    decision = verdict(supervisor, "REWORK" if correction else "CONTINUE",
+                       language_advice=advice, instruction="출처 확인" if correction else "무시")
+    monkeypatch.setattr(runtime, "invoke", lambda *a, **kw: decision)
+    if channel != "milestone":
+        supervisor.review("milestone", paused=True)
+    if channel == "stale":
+        supervisor.framing = {"task_framing": "다른 목표"}
+        assert supervisor.boundary() is None
+        return
+    if channel in {"native", "correction"}:
+        notice = supervisor.boundary()
+    else:
+        calls = []
+        result = {"success": True, "value": [1, 2]}
+        if channel == "milestone":
+            result["supervision_checkpoint"] = {"phase": "IDs"}
+        raw = supervisor.run_tool("inspect", {}, lambda: calls.append(1) or json.dumps(result))
+        envelope = json.loads(raw)
+        assert calls == [1] and envelope["already_executed"] and envelope["value"] == [1, 2]
+        notice = envelope["supervisor_instruction"]
+    assert notice["instruction"].count(advice) == 1 and "무시" not in notice["instruction"]
+    if correction:
+        assert "출처 확인" in notice["instruction"]
+    else:
+        assert notice["advisory_only"] and not notice.get("findings")
+    assert supervisor.boundary() is None

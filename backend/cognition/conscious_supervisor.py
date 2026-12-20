@@ -93,6 +93,7 @@ class Supervisor:
         self.tool_observations = deque(maxlen=24)
         self.trigger = ""
         self.pending = None
+        self._language_advice = None
         self.phase = "plan"
         self.preparing = None
         self.request_intent = "task"
@@ -666,7 +667,7 @@ class Supervisor:
             accompanying = self.pending if (not self.cancelled() and
                                              accompanying_review(self, name, payload)) else None
             if not accompanying:
-                notice = self.boundary()
+                notice = self.boundary(include_advice=False)
                 if notice:
                     return json.dumps({"success": False, "not_executed": True,
                                        "supervisor_instruction": notice}, ensure_ascii=False)
@@ -684,18 +685,11 @@ class Supervisor:
             self._finish(key, {"error": str(exc)}, True, unknown=True)
             raise
         self._finish(key, result, _failed(result))
+        notice = None
         if accompanying:
             with self.lock:
                 notice = self._take_pending() if self.pending is accompanying else None
-            if notice:
-                try:
-                    data = json.loads(result) if isinstance(result, str) else result
-                except ValueError:
-                    data = result
-                envelope = dict(data) if isinstance(data, dict) else {'result': result}
-                envelope.update(supervisor_instruction=notice, already_executed=True)
-                return json.dumps(envelope, ensure_ascii=False)
-        checkpoint = _find_checkpoint(result)
+        checkpoint = _find_checkpoint(result) if not notice else None
         if checkpoint and not self.finalizing:
             signature = digest(json.dumps(checkpoint, sort_keys=True, ensure_ascii=False))
             if signature not in self.checkpoints:
@@ -703,10 +697,21 @@ class Supervisor:
                 self.checkpoint = checkpoint
                 self.log("milestone.reached", role="harness", evidence=self.store.evidence(checkpoint))
                 self.review("milestone", paused=True)
-                notice = self.boundary()
+                notice = self.boundary(include_advice=False)
                 if notice:
                     return json.dumps({"result": result, "supervisor_instruction": notice,
                                        "already_executed": True}, ensure_ascii=False)
+        # API·MCP에서는 조언만으로 작업을 세우지 않고 결과 원장 기록 뒤 실행자에게만 붙인다.
+        with self.lock:
+            notice = notice or self._take_language_advice()
+        if notice:
+            try:
+                data = json.loads(result) if isinstance(result, str) else result
+            except ValueError:
+                data = result
+            envelope = dict(data) if isinstance(data, dict) else {"result": result}
+            envelope.update(supervisor_instruction=notice, already_executed=True)
+            return json.dumps(envelope, ensure_ascii=False)
         card = self._take_resume_card()
         if card:
             return json.dumps({"result": result, "context_resume": card, "already_executed": True},
@@ -794,14 +799,28 @@ class Supervisor:
             self.recent.append(self.log("tool.held", role="harness", id=key, name=call.get("name"),
                                         notice_id=notice_id, evidence=self.store.evidence(result)))
 
-    def boundary(self):
+    def _take_language_advice(self, *, attached=False):
+        """호출자는 lock을 보유한다. 목표나 검토 사유가 사라지면 조언도 폐기한다."""
+        item, self._language_advice = self._language_advice, None
+        if not item or self.finalizing or self.cancelled() or not self.conditions_valid(item["conditions"]):
+            return None
+        notice = {"id": item["id"], "source": "supervisor", "advisory_only": True,
+                  "instruction": "[언어 조언 · 사용자 조건 안에서 실행자가 선택] " + item["text"]}
+        if not attached:
+            self.log("instruction.delivered", role="harness", instruction=notice)
+            self._delivered.append(notice["id"])
+        return notice
+
+    def boundary(self, *, include_advice=True):
         if self.cancelled():
             return "이 실행은 종료 또는 중단됐습니다. 새 작업을 시작하지 마세요."
         if self.finalizing and self.phase == "repair":
             return None  # 최종 검수 잠금을 가진 하네스가 실행자에게 명시적으로 인계했다.
         # 관찰 호출은 watcher가 맡는다. 훅/API 스레드는 확정된 개입만 다음 행동 전에 전달한다.
         with self.lock:
-            return self._take_pending()
+            notice = self._take_pending()
+            # 네이티브 도구의 실행 전 훅은 이 경계에서만 감독 메시지를 받는다.
+            return notice or (self._take_language_advice() if include_advice else None)
 
     def _take_pending(self):
         notice, self.pending = self.pending, None
@@ -835,6 +854,9 @@ class Supervisor:
             from supervisor_interventions import refresh_notice
             notice = refresh_notice(self, notice)
         if notice:
+            advice = self._take_language_advice(attached=True)
+            if advice:
+                notice["instruction"] += "\n" + advice["instruction"]
             self.log("instruction.delivered", role="harness", instruction=notice)
             if notice.get("id"):
                 self._delivered.append(str(notice["id"]))
@@ -1005,8 +1027,15 @@ class Supervisor:
             self.review_cursor = cursor
             from reframe import REVISION_FIELDS
             update = {k: v for k, v in decision.items() if k in REVISION_FIELDS} if decision["status"] == "REWORK" else {}
-            if decision["status"] in {"REWORK", "UNKNOWN"} and (update or decision.get("instruction") or decision.get("findings")):
-                with self.lock:
+            advice = decision.get("language_advice")
+            with self.lock:
+                self._language_advice = None
+                if (decision["status"] in {"CONTINUE", "REWORK", "UNKNOWN"}
+                        and isinstance(advice, str) and advice.strip()
+                        and not self.finalizing and self.conditions_valid(conditions)):
+                    self._language_advice = {"id": uuid.uuid4().hex, "conditions": conditions,
+                                             "text": advice.strip()}
+                if decision["status"] in {"REWORK", "UNKNOWN"} and (update or decision.get("instruction") or decision.get("findings")):
                     from supervisor_interventions import refresh_notice, review_findings
                     notice = {"id": uuid.uuid4().hex, "reason": decision["reason"],
                                     "source": "supervisor", "target": {"agent": self.owner, "task": self.task},
@@ -1144,6 +1173,7 @@ class Supervisor:
         with self.lock:
             self.finalizing = True
             self.pending = None
+            self._language_advice = None
         from episode_logger import record_trajectory_event
         from supervisor_runtime import parse_decision
         from final_evaluator import invoke, prepare, snapshot_error

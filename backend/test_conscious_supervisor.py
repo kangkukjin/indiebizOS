@@ -1115,7 +1115,7 @@ def test_native_call_held_for_an_instruction_is_not_an_executor_failure(supervis
 def test_review_language_advice_has_its_own_lifetime(supervisor, monkeypatch, channel):
     import supervisor_runtime as runtime
 
-    advice = "두 ID가 같은 수로 읽혔으니 Python 정수로 원문과 대조해 볼 수 있다."
+    advice = "두 ID가 같은 수로 읽혔으니 식별자를 범주로 보고 Python 정수로 원문과 대조해 볼 수 있다."
     assert runtime.LANGUAGE_REVIEW in runtime.ROLE_PROMPT and "language_advice" in runtime.ROLE_PROMPT
     correction = channel == "correction"
     decision = verdict(supervisor, "REWORK" if correction else "CONTINUE",

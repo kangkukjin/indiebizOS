@@ -1038,16 +1038,19 @@ def test_reflection_reads_only_and_does_not_spend_the_turn_share(tmp_path, monke
     assert not manager({"op": "evidence", "id": key})["success"]
 
 
-def test_keep_with_only_language_advice_reaches_executor(tmp_path, monkeypatch, scope):
+@pytest.mark.parametrize("observation,advice", [
+    ("두 ID가 구별됨", "Python의 정수 연산을 유지하면 큰 ID도 정확히 대조할 수 있다."),
+    ("가능한 경로 열거가 반복됨", "도로를 간선으로 보고 최단 경로로 정식화하면 전체 경로 열거를 피할 수 있다."),
+])
+def test_keep_with_only_language_advice_reaches_executor(tmp_path, monkeypatch, scope, observation, advice):
     from supervisor_runtime import LANGUAGE_REVIEW
 
     _, controller = make(tmp_path, monkeypatch, scope)
-    advice = "Python의 정수 연산을 유지하면 큰 ID도 정확히 대조할 수 있다."
     judgment = KEEP_LAST.replace("2. 없음", "2. 언어 조언:\n" + advice)
-    seen = script(monkeypatch, {"reflect": ["두 ID가 구별됨", judgment]})
+    seen = script(monkeypatch, {"reflect": [observation, judgment]})
     work(controller, 1, 1)
-    told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": "Python에서 두 ID가 구별됨",
+    told = json.loads(controller.reframe({"kind": "checkpoint", "evidence": observation,
                                           "unchanged_reason": "같은 입력 대조"}))
     assert len(seen) == 2 and LANGUAGE_REVIEW not in seen[0][1]
-    assert LANGUAGE_REVIEW in seen[1][1] and "두 ID가 구별됨" in seen[1][1]
+    assert LANGUAGE_REVIEW in seen[1][1] and observation in seen[1][1]
     assert told["verdict"] == "KEEP" and advice in told["content"]

@@ -167,7 +167,8 @@ def test_language_hint_reaches_executor_once(agent, monkeypatch, supervised):
     import threading
 
     agent._load_prompt()
-    hint = "Python으로 원자료를 읽고 Wolfram Language로 경계의 동률을 검산할 수 있다."
+    hint = ("주문을 시간 구간으로 보고 겹침을 부등식으로 표현하면 동시 처리 한계를 구할 수 있다. "
+            "Python으로 원자료를 읽고 Wolfram Language로 경계의 동률을 검산할 수 있다.")
     seen = []
 
     def reply(system):
@@ -184,3 +185,18 @@ def test_language_hint_reaches_executor_once(agent, monkeypatch, supervised):
     command = compile_user_command(QUESTION, out)
     assert command.count(hint) == 1 and "capability_focus.hint" in command
     assert out["criteria"] == GOOD["criteria"]
+
+
+def test_representation_advice_is_shared_across_planning_and_review(agent):
+    import deep_execution
+    import research_planning
+    import supervisor_runtime as runtime
+
+    agent._load_prompt()
+    choices = runtime.LANGUAGE_CHOICES
+    for name in ("개념적 언어", "수학적 언어", "프로그래밍 언어"):
+        assert name in choices
+    for prompt in (agent._prompt, agent._supervisor_prompt + runtime.PLANNING_TOOL_PROMPT,
+                   research_planning.planning_prompt(agent), runtime.ROLE_PROMPT, deep_execution.R2):
+        assert prompt.count(choices) == 1
+    assert "capability_focus.hint" not in research_planning.planning_prompt(agent)

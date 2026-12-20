@@ -5,6 +5,8 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from supervisor_runtime import LANGUAGE_CHOICES
+
 GUIDE = "deep_research.md"
 EXECUTION_GUIDE = "research_execution.md"
 
@@ -18,6 +20,7 @@ PLANNING_PROMPT = """이번 출력은 실행자가 읽고 바로 첫 조사를 �
 해당 분야 전문가라면 이 문제를 어떻게 구성하고 조사할지 생각해 연구계획을 작성한다.
 핵심 질문·불확실성, 경쟁 설명을 가를 증거와 바뀌는 판단, 첫 조사를 이유와 함께 간결하게 연결한다.
 전달된 접근 힌트는 유효한 내용을 계획에 통합하고 반복하지 않는다. 방법 이름·절차 목록으로 대신하지 않는다.
+""" + LANGUAGE_CHOICES + """
 기존 계획·확보한 근거·진행을 보존하며 필요한 부분만 고친다. 전문가의 접근은 잠정 설계이며
 사용자 요구나 추가 합격 조건이 아니다. 모르는 방법·자료 접근성은 예비 조사의 질문으로 남긴다.
 요청 규정·기준에 AI가 덧붙인 방법 목록이 있어도 사용자 원문의 요구와 구별해 잠정 후보로 판단한다.

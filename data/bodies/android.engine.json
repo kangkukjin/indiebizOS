@@ -196,6 +196,7 @@
     "cognition/supervisor_handoff",
     "cognition/supervisor_interventions",
     "cognition/supervisor_review",
+    "cognition/supervisor_review_input",
     "cognition/supervisor_runtime",
     "cognition/switch_runner",
     "cognition/system_ai_core",
@@ -685,8 +686,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 674,
-    "engine": 648,
+    "total": 675,
+    "engine": 649,
     "blocklist": 26
   }
 }

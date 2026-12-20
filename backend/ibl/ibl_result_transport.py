@@ -121,7 +121,8 @@ def fit_tool_result(raw: str, budget: int) -> str:
         issues = completion_evidence(parsed)
         if issues:
             parsed = {**parsed, "completion_issues": issues}
-        keys = ("success", "source_complete", "error", "warning", "reason", "edition", "executed", "diagnostic", "status",
+        keys = ("success", "source_complete", "error", "already_executed", "not_executed",
+                "supervisor_instruction", "warning", "reason", "edition", "executed", "diagnostic", "status",
                 "completion_issues", "completion",
                 "resume", "continuation", "suspended", "waiting", "task_ref", "verification", "capability_usage", "result_ref", "source_ref", *HONESTY_KEYS)
         for key in dict.fromkeys(keys):
@@ -129,7 +130,15 @@ def fit_tool_result(raw: str, budget: int) -> str:
                 continue
             value = parsed[key]
             preview = value if key in {"resume", "continuation", "result_ref", "source_ref"} else _diagnostic(value)
-            if preview != value:
+            if key == "supervisor_instruction" and isinstance(value, dict):
+                # The original tool result_ref predates the review. Keep its advice
+                # and recheck conditions together, with their own ref if necessary.
+                preview = value
+                if len(dumps(preview)) > budget // 3:
+                    from common.spill import spill_write
+                    preview = {"ref": spill_write(dumps(value), tag="review_instruction")["ref"],
+                               "instruction": "다음 행동 전에 ref.path의 교정 원문을 읽으세요."}
+            if preview != value and key != "supervisor_instruction":
                 omitted[key] = {"chars": len(dumps(value)), "in_ref": True}
             if len(dumps({**saved, key: preview, "_transport_omitted": omitted})) <= budget - 1500:
                 saved[key] = preview

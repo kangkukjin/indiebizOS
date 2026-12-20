@@ -105,6 +105,9 @@ class Supervisor:
         self.final_usage = {"input": 0, "output": 0}
         self.phase_usage = {}
         self.issues = {}
+        from supervisor_review import FailureReview
+        self.failure_review = FailureReview()
+        self._review_conditions = None
         from recovery_projection import RecoveryProjection
         import principal
         self.recovery = RecoveryProjection(principal.current().key(), task,
@@ -267,12 +270,15 @@ class Supervisor:
         return True
 
     def review_conditions(self, reason):
-        return {"trigger": reason,
-                "call_signature": self.last_signature,
+        failure = self.failure_review.current if reason == 'repeated_failure' else {}
+        sig = failure.get('signature', self.last_signature)
+        return {"trigger": reason, "failure_id": failure.get('key'),
+                "read_retry": failure.get('read_retry'), "structured": failure.get('structured'),
+                "call_signature": sig,
                 "goal": digest(json.dumps(self.framing, sort_keys=True, ensure_ascii=False)),
-                "issues": {k: dict(v) for k, v in self.issues.items() if v["open"] and k == self.last_signature},
+                "issues": {k: dict(v) for k, v in self.issues.items() if v["open"] and k == sig},
                 "incidents": {r['incident_ref']: r['revision'] for r in self.recovery.view()
-                              if r['origin']['call_id'] == getattr(self, '_last_recovery_call', '')},
+                              if r['origin']['call_id'] == failure.get('key', getattr(self, '_last_recovery_call', ''))},
                 "active": list(self.active) if reason == "tool_stalled" else [],
                 "jobs": {k: self.job_signature(v) for k, v in self.job_states.items()
                          if reason in {"job_failed", "job_stalled"}}}
@@ -284,17 +290,23 @@ class Supervisor:
     def conditions_valid(self, conditions):
         if conditions["goal"] != digest(json.dumps(self.framing, sort_keys=True, ensure_ascii=False)):
             return False
-        if (conditions.get('trigger') == 'repeated_failure' and conditions.get('call_signature')
+        if conditions.get('failure_id') in self.failure_review.recovered:
+            return False
+        if (conditions.get('trigger') == 'repeated_failure' and not conditions.get('failure_id')
+                and conditions.get('call_signature')
                 and next((error for sig, _, error in reversed(self.tool_observations)
                           if sig == conditions['call_signature']), True) is False):
             return False  # The same call has returned; do not replay its old retry instruction.
         if (conditions.get("trigger") == "repeated_failure" and self.failures < 2
-                and conditions["issues"]
+                and not conditions.get("failure_id") and conditions["issues"]
                 and all(v.get("pre_execution") for v in conditions["issues"].values())):
             return False
         incident_rows = {r['incident_ref']: r for r in self.recovery.view()}
         trigger_rows = [incident_rows[k] for k in conditions.get('incidents', {}) if k in incident_rows]
         if (conditions.get('trigger') == 'repeated_failure' and self.failures < 2
+                and not any(r.get('repair_key') for r in trigger_rows)
+                and not conditions.get('structured')
+                and self.last_signature.startswith('execute_ibl')
                 and trigger_rows and all(r.get('pre_execution') for r in trigger_rows)):
             return False  # Retire this trigger's advice, not the unresolved operation facts.
         if any(self.issues.get(k) != v for k, v in conditions["issues"].items()):
@@ -442,7 +454,7 @@ class Supervisor:
                  request_intent="task", reason=reason.strip())
         return True
 
-    def state(self, *, delta=False, offset=None, mark=True):
+    def state(self, *, delta=False, offset=None, mark=True, review=False):
         now = time.monotonic()
         from providers.base import read_turn_tokens, read_turn_cache_read_tokens
         with self.lock:
@@ -486,8 +498,13 @@ class Supervisor:
             situation = current_situation(self.owner, self.task)
             if situation:
                 state['execution_situation'] = situation.snapshot()
-            state['recovery_incidents'] = self.recovery.view()[-24:]
-            state['recovery_incident_count'] = len(self.recovery.view())
+            incidents = self.recovery.view()
+            state['recovery_incidents'] = incidents if review else incidents[-24:]
+            state['recovery_incident_count'] = len(incidents)
+            if review:
+                from supervisor_review_input import focus_state
+                failures = self.failure_review.events if review == 'repeated_failure' else ()
+                return focus_state(self.store, state, failures)
             return state
 
     def progress(self, detail):
@@ -506,7 +523,9 @@ class Supervisor:
         key = uuid.uuid4().hex
         with self.lock:
             self.active[key] = {"name": name, "started": time.monotonic(), "input": self.store.evidence(payload), "_payload": payload}
-            self.recent.append(self.log("tool.started", id=key, name=name, input=self.active[key]["input"]))
+            event = self.log("tool.started", id=key, name=name, input=self.active[key]["input"])
+            self.active[key]['_event'] = event
+            self.recent.append(event)
         from execution_situation import current as current_situation, active_call_id
         situation = current_situation()
         if situation and not active_call_id():
@@ -545,7 +564,6 @@ class Supervisor:
         observe_recovery(self.recovery, recovery_key, original_call.get('name', ''),
                          original_call.get('_payload'), recovery_result, recovery_ref,
                          error=error, unknown=unknown)
-        self._last_recovery_call = recovery_key
         with self.lock:
             call = self.active.pop(key, {})
             ref = self.store.evidence(result)
@@ -595,6 +613,7 @@ class Supervisor:
             if (not error and str(call.get("name", "")).endswith("execute_ibl") and not payload.get("code")
                     and (payload.get("read_result") is not None or payload.get("describe") is not None)):
                 return  # Evidence paging neither repairs an execution failure nor repeats execution.
+            self._last_recovery_call = recovery_key
             sig = call.get("name", "") + call.get("input", {}).get("id", "")
             self.tool_observations.append((sig, result_signature, bool(error)))
             self.repeats, period = _repeated_tool_cycle(self.tool_observations)
@@ -608,6 +627,8 @@ class Supervisor:
             from supervisor_review import ibl_shape_repair_key, ibl_error_render_repair_key
             repair_key = (ibl_shape_repair_key(call.get("name", ""), payload)
                           or ibl_error_render_repair_key(call.get("name", ""), payload))
+            if not observation:
+                self.failure_review.observe(self, call, recovery_key, detail, error, repair_key, time.monotonic())
             if self.repeats >= 3:
                 prior = self.issues.get(sig, {})
                 self.issues[sig] = {"open": True, "generation": prior.get("generation", 0),
@@ -625,7 +646,8 @@ class Supervisor:
                     self.log("tool.repeat_detected", role="harness", period=period,
                              repetitions=self.repeats, observations=list(self.tool_observations)[-period:])
                 self.trigger = "repeated_failure" if self.failures >= 2 else "unchanged_repeat"
-            elif self.trigger in {"repeated_failure", "unchanged_repeat"}:
+            elif (self.trigger == 'unchanged_repeat' or
+                  (self.trigger == 'repeated_failure' and not self.failure_review.current.get('structured'))):
                 self.log("review.trigger_retired", role="harness", trigger=self.trigger,
                          reason="execution_no_longer_repeating")
                 self.trigger = ""
@@ -638,25 +660,22 @@ class Supervisor:
                                "error": "의식의 직접 도구는 supervision execute 작업대를 통해 호출하세요"}, ensure_ascii=False)
         from deep_execution import hold as deep_hold
         deep_hold(self, name)  # 심층실행: 하네스가 대신 되돌아보는 동안만 잠깐 기다린다
-        notice = self.boundary()
-        if notice:
-            # 아직 실행하지 않았다. 새 지시를 읽은 모델이 다시 선택한 호출만 실행한다.
-            return json.dumps({"success": False, "not_executed": True, "supervisor_instruction": notice}, ensure_ascii=False)
-        # 재규정은 실행자가 의식에 제어를 넘기는 통로이며 진행 중 업무로 세지 않는다.
-        if name == "reframe":
-            return execute()
-        # 대화 분류는 실행 지침이다. 실제 권한·대상 범위는 도구의 실행 경계가
-        # 검사하며, 거절도 아래 공통 관측을 지나 복구 가능한 실패로 남긴다.
-        # 모델 관찰 잠금은 실행을 막지 않는다. 지시 전달과 실제 작업 등록만 원자적으로 한다.
+        from supervisor_review import accompanying_review
+        # Inspect the instruction and register the call at one boundary.
         with self.lock:
-            if getattr(self, "_reframing", False):
+            accompanying = self.pending if (not self.cancelled() and
+                                             accompanying_review(self, name, payload)) else None
+            if not accompanying:
+                notice = self.boundary()
+                if notice:
+                    return json.dumps({"success": False, "not_executed": True,
+                                       "supervisor_instruction": notice}, ensure_ascii=False)
+            if name != "reframe" and getattr(self, "_reframing", False):
                 return json.dumps({"success": False, "not_executed": True,
                                    "error": "재규정 결과를 받은 뒤 작업을 이어가세요"}, ensure_ascii=False)
-            if self.pending:
-                notice = self._take_pending()
-                if notice:
-                    return json.dumps({"success": False, "not_executed": True, "supervisor_instruction": notice}, ensure_ascii=False)
-            key = self._start(name, payload)
+            key = None if name == "reframe" else self._start(name, payload)
+        if key is None:
+            return execute()
         try:
             from execution_situation import call_context, active_call_id
             with call_context(active_call_id() or key):
@@ -665,6 +684,17 @@ class Supervisor:
             self._finish(key, {"error": str(exc)}, True, unknown=True)
             raise
         self._finish(key, result, _failed(result))
+        if accompanying:
+            with self.lock:
+                notice = self._take_pending() if self.pending is accompanying else None
+            if notice:
+                try:
+                    data = json.loads(result) if isinstance(result, str) else result
+                except ValueError:
+                    data = result
+                envelope = dict(data) if isinstance(data, dict) else {'result': result}
+                envelope.update(supervisor_instruction=notice, already_executed=True)
+                return json.dumps(envelope, ensure_ascii=False)
         checkpoint = _find_checkpoint(result)
         if checkpoint and not self.finalizing:
             signature = digest(json.dumps(checkpoint, sort_keys=True, ensure_ascii=False))
@@ -881,8 +911,21 @@ class Supervisor:
             # 정상 작업에 써 버려 진짜 멈춤은 아무도 보지 않았다(에피소드 6178). 명령이 살아 있는지는
             # 몸이 쥔 명령의 신호로 실행자가 직접 본다(docs/BODY_HELD_COMMANDS_DESIGN_2026_11_17.md 4.7).
             trigger = self.trigger
+            if trigger == 'repeated_failure' and self.failure_review.waiting(self, now):
+                return
         if trigger:
             self.review(trigger)
+
+    def review_current(self, conditions):
+        with self.lock:
+            if self.finalizing or self.cancelled() or not self.conditions_valid(conditions):
+                return False
+            if conditions['trigger'] == 'repeated_failure':
+                failure = self.failure_review.current
+                return (conditions.get('failure_id') == failure.get('key')
+                        and (self.failures >= 2 or failure.get('structured'))
+                        and not self.failure_review.waiting(self, time.monotonic()))
+            return True
 
     def review(self, reason, paused=False):
         from supervisor_runtime import invoke, parse_decision
@@ -896,7 +939,8 @@ class Supervisor:
                 # tick may have captured a trigger just before the executor recovered.
                 # Keep unresolved failures in the evidence ledger; do not call a model
                 # solely to confirm that the consecutive-failure condition has ended.
-                if ((reason == "repeated_failure" and self.failures < 2)
+                if ((reason == "repeated_failure" and self.failures < 2
+                     and not self.failure_review.current.get('structured'))
                         or (reason == "unchanged_repeat" and self.repeats < 3)):
                     self.log("review.skipped", role="harness", trigger=reason,
                              reason="execution_no_longer_repeating")
@@ -905,16 +949,15 @@ class Supervisor:
                     or not self.model_admitted("review")
                     or (self.reviews and now - self.last_review < self.config["review_interval_s"])):
                 return
-            self.reviews += 1
-            self.executor_paused = paused  # 의미 이정표에서만 실행자가 정지해 읽기 검증을 허용한다.
-            self.last_review = now
-            self.trigger = ""
-            revision = self.exec_revision
-            conditions = self.review_conditions(reason)
-            cursor = self.store.sequence
+            with self.lock:
+                previous_review = self.last_review
+                self.executor_paused = paused
+                revision = self.exec_revision
+                conditions = self.review_conditions(reason)
+                cursor = self.store.sequence
             from research_planning import revision_context
             research_topic = revision_context(self.framing, self.runner, self.project_path)
-            state = {"trigger": reason, **self.state()}
+            state = {"trigger": reason, **self.state(review=reason)}
             if research_topic:
                 state["research_topic"] = research_topic
             # 막힌 자리의 판단 앞에 지나온 길을 놓는다(문제공간차트). 이 검토의 입력에만 싣고 공용 state() 는 그대로 둔다.
@@ -924,7 +967,27 @@ class Supervisor:
                                        budget=int(deep_settings(self.config)["chart_chars"]))
             if chart:
                 state["problem_chart"] = chart
-            decision = parse_decision(invoke(self, json.dumps(state, ensure_ascii=False), phase="review"))
+            from supervisor_review_input import encode
+            prompt = encode(state)
+            with self.lock:
+                if not self.review_current(conditions):
+                    self.log("review.skipped", role="harness", trigger=reason, reason="trigger_changed")
+                    return
+                self._review_conditions = conditions
+                self.reviews += 1
+                self.last_review = now
+                if self.trigger == reason:
+                    self.trigger = ""
+            raw = invoke(self, prompt, phase="review")
+            if raw is None:
+                with self.lock:
+                    self.reviews -= 1
+                    self.last_review = previous_review
+                    if (reason == 'repeated_failure' and not self.trigger
+                            and self.failure_review.waiting(self, time.monotonic())):
+                        self.trigger = reason
+                return
+            decision = parse_decision(raw)
             if self.cancelled():
                 return
             self.log("decision", role="consciousness", trigger=reason, decision=decision)
@@ -962,6 +1025,7 @@ class Supervisor:
             self.log("review.error", role="consciousness", error=str(exc))
         finally:
             self.phase = "execute"
+            self._review_conditions = None
             self.executor_paused = False
             self.review_lock.release()
 
@@ -995,7 +1059,8 @@ class Supervisor:
             if offset < 0 or not 1 <= limit <= 24000:
                 raise ValueError("offset은 0 이상, limit은 1~24000이어야 합니다")
             if op == "state":
-                result = self.state(delta=is_manager and bool(self.state_cursor), offset=offset or None, mark=is_manager)
+                result = self.state(delta=is_manager and bool(self.state_cursor), offset=offset or None, mark=is_manager,
+                                    review=is_manager and self.phase == 'review')
             elif op == "evidence":
                 key = payload.get("id", "")
                 if key == "events":

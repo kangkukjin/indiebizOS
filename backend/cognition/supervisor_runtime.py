@@ -221,8 +221,16 @@ def invoke(controller, prompt, *, planning_prompt="", phase="review", reads=Fals
         # — 그 단계에서 받는 작업은 읽기뿐이다(Supervisor.tool).
         completion = phase == "plan_completion" or (phase == "reflect" and not reads)
         if phase not in {"receipt", "plan_completion", "reflect"}:
-            prompt += "\ntool_context=" + json.dumps(
+            suffix = "\ntool_context=" + json.dumps(
                 tool_context(controller, include_idioms=phase in {"plan", "reframe"}), ensure_ascii=False)
+            if phase == 'review':
+                from supervisor_review_input import fit_review
+                prompt = fit_review(controller, prompt, suffix, planning_prompt or ROLE_PROMPT, [TOOL_SCHEMA])
+                if prompt is None:
+                    controller.log('model.skipped', phase=phase, stop_kind='input_budget')
+                    return None
+            else:
+                prompt += suffix
         # 별도 프로바이더 객체/세션: 실행자의 resume 기록과 singleton provider를 건드리지 않는다.
         config = resolve("consciousness")
         role_prompt = planning_prompt or ROLE_PROMPT
@@ -235,6 +243,10 @@ def invoke(controller, prompt, *, planning_prompt="", phase="review", reads=Fals
         if completion:
             agent._provider.no_tools = True
             agent._provider.tools = []
+        if phase == 'review' and controller._review_conditions:
+            if not controller.review_current(controller._review_conditions):
+                controller.log('model.skipped', phase=phase, stop_kind='trigger_changed')
+                return None
         snapshots = UsageSnapshots(controller)
         agent._provider.usage_snapshot_callback = snapshots.observe
         from model_call_context import call_scope

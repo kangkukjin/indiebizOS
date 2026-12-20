@@ -276,3 +276,20 @@ if __name__ == '__main__':
     import sys
     import pytest
     raise SystemExit(pytest.main([__file__, *sys.argv[1:]]))
+
+
+def test_bulk_text_sample_keeps_indexed_source_and_structured_failure(active):
+    from situation_evidence import observe_result
+    situation = active.situation
+    source = {'value': [[str(i), 'cell'] for i in range(20)] + [{'error': 'broken'}]}
+    ref = situation.store.evidence(source)
+    observe_result(situation, source, {'id': ref['id']}, 'batch')
+    results = [r['latest'] for r in situation.snapshot()['observations']
+               if r['latest']['facet'] == 'reported_outcome']
+    assert len(results) == 2
+    sample = next(r for r in results if 'sample' in r['value'])
+    assert sample['source_ref'] == {'id': ref['id'], 'path': ['value']}
+    assert sample['value']['visited_strings'] == 40
+    assert sample['value']['sample'][-1]['path'] == ['value', 19, 1]
+    assert any(r['value'].get('error') == 'broken' for r in results)
+    assert json.loads(situation.store.read_evidence(ref['id'], limit=None)['text']) == source

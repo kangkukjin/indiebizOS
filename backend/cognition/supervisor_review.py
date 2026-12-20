@@ -225,3 +225,120 @@ def missing_read_observation(name, payload, result):
     failures = errors(result)
     return bool(failures) and all("[Errno 2]" in e and "No such file or directory" in e
                                   and "[Errno 13]" not in e for e in failures)
+
+
+def rejected_revision(name, payload):
+    """A revision names a rejected input, not proof of success or effect."""
+    if not str(name).endswith('execute_ibl') or not isinstance(payload, dict):
+        return None
+    code = payload.get('code')
+    if isinstance(code, str) and code.startswith('$rejected:') and payload.get('code_edits'):
+        from execution_situation import fingerprint
+        return fingerprint({k: v for k, v in payload.items() if k != 'code_edits'})
+    return None
+
+
+def read_retry_key(name, payload):
+    """Only for timing an advisory. Same read sites, literal targets and input receipts.
+    A different binding of those inputs may be an attempted repair, never a proof.
+    """
+    if name != 'execute_ibl' or not isinstance(payload, dict) or not payload.get('inputs'):
+        return None
+    if set(payload) - {'code', 'inputs', 'edition'} or payload.get('edition', 2) != 2:
+        return None
+    from execution_situation import fingerprint
+    from ibl_v2_learning import walk_nodes, call_parameters
+    from ibl_v2_parser import parse
+    from ibl_safety import load_safety_map
+    try:
+        inputs = payload['inputs']
+        if not all(isinstance(v, dict) and v.get('$ref') for v in inputs.values()):
+            return None
+        sites, bindings = [], []
+        safe = load_safety_map()
+        for node in walk_nodes(parse(payload['code'])):
+            if node.kind in {'invoke', 'def'}:
+                return None
+            if node.kind == 'call':
+                key = node.data['node'], node.data['action']
+                if not safe.get(key) or node.data.get('body') is not None:
+                    return None
+                params = call_parameters(node)
+                if not any(isinstance(v, str) and v for v in params.values()):
+                    return None
+                refs = [part.data['name'] for part in walk_nodes(node.data['params'])
+                        if part.kind == 'ref']
+                if not refs or any(ref not in inputs for ref in refs):
+                    return None
+                bindings.append(refs)
+                sites.append((key, params))
+        if sites:
+            return {'sites': fingerprint([sites, inputs]), 'bindings': fingerprint(bindings)}
+        return None
+    except Exception:
+        return None  # uncertain identity leaves the ordinary delivery boundary in force
+
+
+def accompanying_review(controller, name, payload):
+    """Never defer goal corrections, scope changes, identical retries or writes."""
+    notice = controller.pending
+    if not notice or notice.get('framing_update') or not notice.get('findings'):
+        return False
+    conditions = notice.get('conditions', {})
+    if (conditions.get('trigger') != 'repeated_failure' or not conditions.get('read_retry')
+            or any(r['scope'] != 'trigger' for r in notice['findings'])):
+        return False
+    attempt = read_retry_key(name, payload)
+    failed = conditions['read_retry']
+    return (attempt is not None and attempt['sites'] == failed['sites']
+            and attempt['bindings'] != failed['bindings'])
+
+
+class FailureReview:
+    """Track the trigger separately from a run of consecutive transport errors."""
+
+    def __init__(self):
+        from collections import deque
+        self.events = deque(maxlen=2)
+        self.current = {}
+        self.recovered = set()
+
+    def observe(self, controller, call, recovery_key, detail, error, repair_key, now):
+        name, payload = call.get('name'), call.get('_payload') or {}
+        revision = rejected_revision(name, payload)
+        if error:
+            start = call.get('_event')
+            self.events.append([start, controller.recent[-1]] if start else [controller.recent[-1]])
+            if controller.failures >= 2:
+                self.current = dict(key=recovery_key, signature=controller.last_signature,
+                                    revision=revision, repair_key=repair_key, at=now,
+                                    pre=detail.get('executed') is False,
+                                    read_retry=read_retry_key(name, payload),
+                                    structured=bool(revision or repair_key or detail.get('diagnostic')
+                                                    or detail.get('incomplete_sources')))
+            return
+        active = self.current
+        if not active:
+            return
+        matched = (controller.last_signature == active['signature']
+                   or (revision and active['revision'] == revision and active['pre'])
+                   or (repair_key and active['repair_key'] == repair_key))
+        if (matched and detail.get('mode') != 'check' and detail.get('executed') is not False
+                and not detail.get('timed_out') and not detail.get('incomplete_sources')
+                and not detail.get('accepted') and not detail.get('suspended')
+                and detail.get('terminal') is not False and not detail.get('waiting')
+                and (not str(name).endswith('execute_ibl') or detail.get('success') is True)):
+            self.recovered.add(active['key'])
+            self.current = {}
+
+    def waiting(self, controller, now):
+        active = self.current
+        if not active or not active['revision']:
+            return False
+        elapsed = now - active['at']
+        if elapsed >= controller.config['stall_s']:
+            return False
+        if controller.failures == 2 and elapsed < min(5, controller.config['tick_s']):
+            return True
+        return any(rejected_revision(c['name'], c['_payload']) == active['revision']
+                   for c in controller.active.values())

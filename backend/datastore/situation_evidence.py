@@ -217,6 +217,10 @@ def observe_result(situation, result, ref, call_id):
             source_ref={**ref, 'path': list(path)}, basis='tool_claim', call_id=call_id,
             evidence_key=identity)
 
+    # Plain strings in a table share the source and execution context. Keep a
+    # bounded indexed sample instead of issuing a first/latest pair per cell.
+    batches = {}
+
     def walk(value, path=(), context=None):
         nonlocal visited
         visited += 1
@@ -235,7 +239,13 @@ def observe_result(situation, result, ref, call_id):
             if isinstance(decoded, (dict, list)):
                 walk(decoded, (*path, 'json'), context)
             else:
-                publish(subject, {'output': excerpt(value)}, path, raw=value)
+                if (ref.get('id') and path and isinstance(path[-1], int)
+                        and not (context or {}).get('device')):
+                    root = path[:next(i for i, key in enumerate(path) if isinstance(key, int))]
+                    batches.setdefault((root, json.dumps(context, sort_keys=True)), []).append(
+                        (subject, path, value))
+                else:
+                    publish(subject, {'output': excerpt(value)}, path, raw=value)
         elif isinstance(value, list):
             for i, item in enumerate(value[:40]):
                 walk(item, (*path, i), context)
@@ -265,6 +275,16 @@ def observe_result(situation, result, ref, call_id):
                 if key in value and isinstance(value[key], (dict, list, str)):
                     walk(value[key], (*path, key), context)
     walk(obj)
+    for (root, _), rows in batches.items():
+        if len(rows) <= 4:
+            for subject, path, text in rows:
+                publish(subject, {'output': excerpt(text)}, path, raw=text)
+            continue
+        subject = {**rows[0][0], 'path': list(root), 'kind': 'call_text_sample'}
+        sample = [{'path': list(path), **excerpt(text, 240)}
+                  for _, path, text in rows[:2] + rows[-1:]]
+        publish(subject, {'sample': sample, 'visited_strings': len(rows),
+                          'sample_only': True}, root)
 
 
 @optional_observation

@@ -156,7 +156,7 @@ actions:
       items: array
       score: object
     description: '절충안 찾기 — 여러 지표에서 다른 후보에 지배되지 않는 파레토 최적 후보를 동점까지 남긴다.'
-    planning_hint: '비용·기간·품질 등 여러 목표를 함께 비교한다. 최소화하기의 items나 solve의 해 목록과 연결한다.'
+    planning_hint: '비용·기간·품질 등 여러 목표를 함께 비교한다. solve의 해 목록에서 지배되지 않는 후보를 남긴다.'
     execution_hint: '$후보 >> [table:pareto]{score:($r)=>[$r.품질,-$r.비용]}. 큰 쪽이 좋게 수치 2개 이상. 반환은 입력 순서의 {candidate,score} 목록.'
     target_description_edition: 2
     authoring_hint: &pareto_usage >-
@@ -220,7 +220,7 @@ actions:
       cost: object
       objective: object
     description: '풀기 — 유한 선택지에서 제약을 만족하는 배치·일정·조합을 찾고 최소·최대 동률까지 구한다. partial로 불가능한 가지를 일찍 제외한다.'
-    planning_hint: '제약 충족·조합 최적화. 변수별 허용값 또는 가르기 등의 후보 목록에서 순서 없이 choose개를 뽑는다.'
+    planning_hint: '제약 충족·조합 최적화. 변수별 허용값에서 하나씩 고르거나 후보 목록에서 순서 없이 choose개를 뽑는다.'
     execution_hint: '(domains,where?,partial?,choose?,mode?,objective?,cost?,limit?) 변수별 List의 Record → 배정 행. $목록 >> [table:solve]{choose:2,mode:"min",cost:($v)=>$v.비용} → {selection:List} 행. all·first·min·max, objective(행→수) 또는 cost(값→정수 합산), optimal 확인.'
     target_description_edition: 2
     authoring_hint: &solve_usage >-

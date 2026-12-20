@@ -1,9 +1,0 @@
-#!ibl edition=2
-[def:대응시키기]($왼쪽,$오른쪽,$일치) {
-  $결과 = $왼쪽 >> [table:each]{
-    $짝 = filter($오른쪽,($r)=>$일치($it,$r))
-    return {원본:$it,후보:$짝,개수:len($짝)}
-  }
-  $사용 = reduce($결과,[],($a,$r)=>union($a,$r.후보))
-  return {items:$결과,남은오른쪽:filter($오른쪽,($r)=>len(intersection([$r],$사용))==0)}
-}

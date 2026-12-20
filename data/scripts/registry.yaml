@@ -1983,6 +1983,31 @@ web_component:
   - 폴더주석관리
   phone_local: true
   timeout: 600
+매물대조:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    effects:
+    - pure
+    params:
+      목록: List<Record>
+      이전: List<Record>
+    required:
+    - 목록
+    result:
+      items: List<Record>
+      success: Bool
+    version: 1
+  created_at: '2026-12-20T09:15:54.799253+00:00'
+  description: 매물찾기 목록과 이전 관측을 시장·pid, model_key로 대조한다. 목록에 시장·pid·title 필수, price·매입총액·매입상한은
+    원 단위 정수. 이전은 과거 items를 시간순으로 합친 목록. items의 새글·새품목·달라진칸·상한여유와 요약을 반환한다. 조회·저장·추천은
+    하지 않는다. resale_survey.md 참조.
+  file: 매물대조.py
+  origin: user
+  interpreter: python
+  registered_at: '2026-12-20T09:15:54.799109+00:00'
+  registration_updated_at: '2026-12-20T09:15:54.799255+00:00'
+  timeout: 300
 미디어세션:
   description: '미디어 세션 제어(docs/MEDIA_SESSION_CONTRACT.md) — args: op(capabilities|create|status|accept|reject|end|update|list|history|health)·
     target(장치 이름·device_id 또는 통화 상대 이름/npub)·kind(call|extension)·purpose(voice_call|video_call|camera|microphone|speaker|playback)·

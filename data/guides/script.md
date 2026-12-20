@@ -467,3 +467,5 @@ Python 역할 인터프리터와 data/scripts 안의 실존 진입 파일을 요
 세션 stdin 첫 줄은 protocol/owner/generation 초기화이며 준비 응답에는 protocol/ready/environment가
 필요하다. 이후 각 줄은 invocation id와 pack된 params, 응답은 ok와 pack된 value 또는 error/partial이다.
 실행 종료에 프로세스를 정리한다. 이 계약을 구현하지 않은 일반 스크립트에 세션 선언만 붙이면 안 된다.
+
+[wolfram · Mathematica 로컬 계산과 파일 회수](wolfram.md)

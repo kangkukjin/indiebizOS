@@ -40,13 +40,13 @@ AI에이전트목록:
     params:
       advantage_only: Bool
       authorization: Text
-      cue: Text
-      comparison: Text
       card_url: Text
       caution: Text
+      comparison: Text
       confirmation: Text
       contact: Text
       cost: Text
+      cue: Text
       disclosure: Text
       fee: Text
       id: Number
@@ -142,8 +142,9 @@ AI에이전트목록:
     version: 1
   created_at: '2026-12-14T07:04:58.033822+00:00'
   description: 외부 AI 연락처 업무·관계·경험 검색과 웹 대화 또는 A2A 0.3 의뢰. search(query,region,fee,relation,advantage_only)
-    → items, detail(id) → card/history/runs. add·edit·refresh·record(선택 cue로 개인 업무 단서 연결). preview로 공개/합성
-    무료 요청만 검토하고 명시 승인 후 send. receipt로 재조회. external_ai_agents.md 참조.
+    → items, detail(id) → card/history/runs. add·edit·refresh·record(선택 cue로 개인 업무
+    단서 연결). preview로 공개/합성 무료 요청만 검토하고 명시 승인 후 send. receipt로 재조회. external_ai_agents.md
+    참조.
   file: agent_directory.py
   interpreter: python
   registered_at: '2026-12-14T07:04:58.033816+00:00'
@@ -1017,8 +1018,9 @@ arxiv최신피드:
       success: Bool
     version: 1
   created_at: null
-  description: 'arXiv 카테고리별 최신 논문 제출 피드. 분류별 목록 조회용이며 임의 키워드 본문 검색은 지원하지 않는다. args: categories(기본 cs.AI·cs.CL·cs.LG), limit(기본
-    60, 별칭 max_results), sort(submitted|updated). UA·백오프·카테고리별 폴백 포함'
+  description: 'arXiv 카테고리별 최신 논문 제출 피드. 분류별 목록 조회용이며 임의 키워드 본문 검색은 지원하지 않는다. args:
+    categories(기본 cs.AI·cs.CL·cs.LG), limit(기본 60, 별칭 max_results), sort(submitted|updated).
+    UA·백오프·카테고리별 폴백 포함'
   file: arxiv최신피드.py
   interpreter: python
   registered_at: '2026-08-25T12:31:26'
@@ -1265,6 +1267,162 @@ web_component:
   file: web_component.py
   interpreter: python
   timeout: 300
+wolfram:
+  callable_contract:
+    adapter:
+      local_code: true
+      protocol: ibl-script-session/1
+      stateful: true
+    effects:
+    - unknown
+    exclusive:
+    - - program
+      - artifact
+    integers:
+    - seconds
+    maximum:
+      seconds: 3500
+    minimum:
+      seconds: 1
+    nondeterministic: true
+    params:
+      artifact: Text
+      data: Record
+      path: Text
+      program: Text
+      seconds: Number
+    required: []
+    required_any:
+    - - program
+      - artifact
+    requires:
+      artifact:
+      - path
+      data:
+      - program
+      path:
+      - artifact
+      program:
+      - data
+      seconds:
+      - program
+    result: Record
+    version: 1
+  created_at: '2026-12-20T05:19:56.492930+00:00'
+  description: Mathematica·Wolfram Language 기호계산, 부등식 해 영역·매개변수 조건·반례·그래프. 활성화된 로컬
+    커널과 WolframScript 필요. 제한 없는 주인의 로컬 동기 실행 전용. program(WL, 마지막 식은 Result 필수 Association)과
+    data(IBData), seconds 선택 → state·verified·exact·approx·conditions·unit·items·checks·messages·files·file_errors·run.
+    같은 실행의 artifact+path → 저장 영수증. script.md 참고.
+  file: wolfram/worker.py
+  interpreter: python
+  registered_at: '2026-12-20T05:19:56.492926+00:00'
+  registration_updated_at: '2026-12-20T05:19:56.492931+00:00'
+  timeout: 90
+가족신문관리:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    defaults:
+      op: status
+    effects:
+    - unknown
+    enums:
+      op:
+      - status
+      - create
+      - photos
+      - remove_photo
+      - publish
+      - detail
+      - delete
+      - comments
+      - uploads
+      - config
+    params:
+      days: Number|Text
+      edition_id: Text
+      file: Text
+      force: Bool
+      op: Text
+      photo_limit: Number|Text
+      public_base: Text
+      title: Text
+    read_resources:
+      family_news: []
+    required: []
+    result:
+      items: List<Record>
+    variants:
+    - effects:
+      - read_external
+      result:
+        building: Record
+        drafts: List<Record>
+        items: List<Record>
+        message: Text
+        paper: Record
+        published: List<Record>
+        settings: Record
+      when:
+        op: status
+    - effects:
+      - write_external
+      result:
+        building: Bool
+        edition_id: Text
+        message: Text
+      when:
+        op: create
+    - effects:
+      - read_external
+      when:
+        op: photos
+    - effects:
+      - write_external
+      required:
+      - file
+      when:
+        op: remove_photo
+    - effects:
+      - write_external
+      result:
+        items: List<Record>
+        message: Text
+        public_url: Text
+      when:
+        op: publish
+    - effects:
+      - read_external
+      required:
+      - edition_id
+      when:
+        op: detail
+    - effects:
+      - write_external
+      required:
+      - edition_id
+      when:
+        op: delete
+    - effects:
+      - read_external
+      when:
+        op: comments
+    - effects:
+      - read_external
+      when:
+        op: uploads
+    - effects:
+      - write_external
+      when:
+        op: config
+    version: 1
+    write_resources:
+      family_news: []
+  description: 가족신문 앱. USB 폰 사진으로 초안 조판·편집, 미리보기 후 발행, 판 목록·방명록·업로드·설정 관리. create는
+    미발행 초안 교체. family_news.md 참조.
+  file: family_news.py
+  interpreter: python
+  timeout: 180
 개발준비:
   callable_contract:
     adapter:
@@ -1291,6 +1449,155 @@ web_component:
   registered_at: '2026-11-03T08:03:04.942598+00:00'
   registration_updated_at: '2026-11-03T08:03:04.942608+00:00'
   timeout: 300
+게시판관리:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    defaults:
+      op: status
+    effects:
+    - unknown
+    enums:
+      op:
+      - status
+      - create
+      - config
+      - delete
+      - detail
+      - post_delete
+      - portals
+    params:
+      allow_images: Bool|Text
+      board_id: Text
+      op: Text
+      post_id: Text
+      public_base: Text
+      title: Text
+    read_resources:
+      bulletin: []
+    required: []
+    result:
+      items: List<Record>
+    variants:
+    - effects:
+      - read_external
+      when:
+        op: status
+    - effects:
+      - write_external
+      when:
+        op: create
+    - effects:
+      - write_external
+      when:
+        op: config
+    - effects:
+      - write_external
+      when:
+        op: delete
+    - effects:
+      - read_external
+      when:
+        op: detail
+    - effects:
+      - write_external
+      when:
+        op: post_delete
+    - effects:
+      - read_external
+      when:
+        op: portals
+    version: 1
+    write_resources:
+      bulletin: []
+  description: 게시판 목록·생성·설정·글 삭제·포털 연결 상태 확인. bulletin.md 참조.
+  file: bulletin_manage.py
+  interpreter: python
+  timeout: 60
+공개파일관리:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    defaults:
+      op: status
+    effects:
+    - unknown
+    enums:
+      op:
+      - status
+      - add
+      - remove
+      - config
+      - detail
+      - basket_list
+      - basket_save
+      - basket_detail
+      - basket_toggle
+      - basket_delete
+    params:
+      all_folders: Bool|Text
+      basket_id: Text
+      folder_id: Text
+      mode: Text
+      op: Text
+      path: Text
+      public_base: Text
+      strip_exif: Bool|Text
+      title: Text
+      transcode_video: Bool|Text
+    read_resources:
+      showcase: []
+    required: []
+    result:
+      items: List<Record>
+    variants:
+    - effects:
+      - read_external
+      when:
+        op: status
+    - effects:
+      - write_external
+      when:
+        op: add
+    - effects:
+      - write_external
+      when:
+        op: remove
+    - effects:
+      - write_external
+      when:
+        op: config
+    - effects:
+      - read_external
+      when:
+        op: detail
+    - effects:
+      - read_external
+      when:
+        op: basket_list
+    - effects:
+      - write_external
+      when:
+        op: basket_save
+    - effects:
+      - read_external
+      when:
+        op: basket_detail
+    - effects:
+      - write_external
+      when:
+        op: basket_toggle
+    - effects:
+      - write_external
+      when:
+        op: basket_delete
+    version: 1
+    write_resources:
+      showcase: []
+  description: 공개 폴더와 바스켓의 주소·구성·공개 설정 관리. 공개파일 앱과 같은 원장.
+  file: showcase_manage.py
+  interpreter: python
+  timeout: 60
 공매노트낙찰:
   callable_contract:
     adapter:
@@ -1337,6 +1644,268 @@ web_component:
   registered_at: '2026-11-30T00:52:58.078893+00:00'
   registration_updated_at: '2026-12-05T03:33:23.284999+00:00'
   timeout: 120
+공모전검색:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    aliases:
+      count: limit
+      keyword: query
+    effects:
+    - read_external
+    params:
+      category: Text
+      limit: Number|Text
+      query: Text
+      sort: Text
+    read_resources:
+      contest: []
+    required: []
+    result:
+      count: Number
+      items: List<Record>
+    version: 1
+  description: Kaggle 국제 AI/데이터 경진대회 검색. 국내 공모전·대회는 [sense:search] 웹 검색이 정직한 경로. sort는
+    recentlyCreated/latestDeadline/prize/numberOfTeams, limit 최대 50.
+  file: contest_search.py
+  interpreter: python
+  phone_idioms:
+  - 캐글대회찾기
+  phone_local: true
+  timeout: 60
+공유기제어:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    defaults:
+      op: status
+    effects:
+    - unknown
+    enums:
+      op:
+      - status
+      - capabilities
+      - devices
+      - history
+      - usage
+      - record
+      - leases
+      - wifi
+      - forwards
+      - name
+      - led
+      - rename
+      - set_led
+      - reboot
+    integers:
+    - days
+    maximum:
+      days: 30
+    minimum:
+      days: 1
+    nonempty:
+    - target
+    params:
+      days: Number
+      enabled: Bool
+      gateway: Text
+      name: Text
+      op: Text
+      query: Text
+      target: Text
+    read_resources:
+      router: []
+    required: []
+    result: Record
+    variants:
+    - effects:
+      - read_external
+      forbidden:
+      - name
+      - enabled
+      - days
+      - query
+      - gateway
+      result:
+        count: Number
+        items: List<Record>
+        success: Bool
+      when:
+        op: status
+    - effects:
+      - read_external
+      forbidden:
+      - name
+      - enabled
+      - days
+      - query
+      - gateway
+      result:
+        count: Number
+        items: List<Record>
+        success: Bool
+      when:
+        op: capabilities
+    - effects:
+      - read_external
+      forbidden:
+      - name
+      - enabled
+      - days
+      - query
+      - gateway
+      result:
+        count: Number
+        items: List<Record>
+        success: Bool
+      when:
+        op: devices
+    - effects:
+      - read_external
+      forbidden:
+      - name
+      - enabled
+      - gateway
+      result:
+        count: Number
+        items: List<Record>
+        success: Bool
+      when:
+        op: history
+    - effects:
+      - read_external
+      forbidden:
+      - name
+      - enabled
+      - gateway
+      result:
+        count: Number
+        items: List<Record>
+        success: Bool
+      when:
+        op: usage
+    - effects:
+      - write_external
+      forbidden:
+      - name
+      - enabled
+      - days
+      - query
+      required:
+      - gateway
+      when:
+        op: record
+    - effects:
+      - read_external
+      forbidden:
+      - name
+      - enabled
+      - days
+      - query
+      - gateway
+      result:
+        count: Number
+        items: List<Record>
+        success: Bool
+      when:
+        op: leases
+    - effects:
+      - read_external
+      forbidden:
+      - name
+      - enabled
+      - days
+      - query
+      - gateway
+      result:
+        count: Number
+        items: List<Record>
+        success: Bool
+      when:
+        op: wifi
+    - effects:
+      - read_external
+      forbidden:
+      - name
+      - enabled
+      - days
+      - query
+      - gateway
+      result:
+        count: Number
+        items: List<Record>
+        success: Bool
+      when:
+        op: forwards
+    - effects:
+      - read_external
+      forbidden:
+      - name
+      - enabled
+      - days
+      - query
+      - gateway
+      result:
+        count: Number
+        items: List<Record>
+        success: Bool
+      when:
+        op: name
+    - effects:
+      - read_external
+      forbidden:
+      - name
+      - enabled
+      - days
+      - query
+      - gateway
+      result:
+        count: Number
+        items: List<Record>
+        success: Bool
+      when:
+        op: led
+    - effects:
+      - write_external
+      forbidden:
+      - enabled
+      - days
+      - query
+      - gateway
+      required:
+      - name
+      when:
+        op: rename
+    - effects:
+      - write_external
+      forbidden:
+      - name
+      - days
+      - query
+      - gateway
+      required:
+      - enabled
+      when:
+        op: set_led
+    - effects:
+      - write_external
+      forbidden:
+      - name
+      - enabled
+      - days
+      - query
+      - gateway
+      when:
+        op: reboot
+    version: 1
+    write_resources:
+      router: []
+  description: 손발에 등록한 ipTIME 한 대를 조회·제어한다. target 생략 시 등록 기기 사용. 변경은 맥 승인 필수. record는
+    예약 수집 전용. iptime.md 참조.
+  file: iptime_control.py
+  interpreter: python
+  registered_at: '2026-12-17T18:00:00'
+  timeout: 90
 구성요소수명:
   created_at: '2026-10-20T02:46:40.371811+00:00'
   description: 어휘·등록 스크립트·이름 붙은 관용구의 생성/변경/검증/수리/실행 시각과 구현 지문을 조회한다. 입력(args)은 op=list(기본)/history/sync/verify/repair,
@@ -1395,6 +1964,76 @@ web_component:
   interpreter: python
   registered_at: '2026-11-06T18:00:00'
   timeout: 40
+디스크관리:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    defaults:
+      op: volumes
+    effects:
+    - unknown
+    enums:
+      op:
+      - volumes
+      - scan
+      - summary
+      - set
+      - detail
+    params:
+      folder_path: Text
+      note: Text
+      op: Text
+      path: Text
+      root_path: Text
+      volume_name: Text
+    read_resources:
+      storage: []
+    required: []
+    result: Record
+    variants:
+    - effects:
+      - read_external
+      result:
+        count: Number
+        items: List<Record>
+      when:
+        op: volumes
+    - effects:
+      - write_external
+      required:
+      - path
+      when:
+        op: scan
+    - effects:
+      - read_external
+      result:
+        items: List<Record>
+      when:
+        op: summary
+    - effects:
+      - write_external
+      required:
+      - note
+      when:
+        op: set
+    - effects:
+      - read_external
+      result:
+        items: List<Record>
+      when:
+        op: detail
+    version: 1
+    write_resources:
+      storage: []
+  description: PC 또는 폰의 저장소 색인과 폴더 주석. volumes 목록, scan 경로 스캔, summary 용량 집계, set
+    메모 저장, detail 주석 조회. disk_search.md 참조.
+  file: disk_manage.py
+  interpreter: python
+  phone_idioms:
+  - 디스크용량분석
+  - 폴더주석관리
+  phone_local: true
+  timeout: 600
 미디어세션:
   description: '미디어 세션 제어(docs/MEDIA_SESSION_CONTRACT.md) — args: op(capabilities|create|status|accept|reject|end|update|list|history|health)·
     target(장치 이름·device_id 또는 통화 상대 이름/npub)·kind(call|extension)·purpose(voice_call|video_call|camera|microphone|speaker|playback)·
@@ -1897,19 +2536,20 @@ web_component:
     - read_external
     - write_external
     params:
-      prompt: Text
       followups: List<Text>
+      prompt: Text
     required:
     - prompt
     result:
-      success: Bool
-      verified: Bool
-      surface: Text
       answer: Text
       items: List<Record>
+      success: Bool
+      surface: Text
+      verified: Bool
     version: 1
   created_at: '2026-12-15T04:51:33+00:00'
-  description: 'SKT 모두의 AI 에이닷올 웹에 prompt를 보내고 답변을 받는다. 선택 followups는 같은 대화의 후속 질문 목록. 호출마다 새 비로그인 대화. answer는 마지막 답변, items는 턴별 답변. 가이드 adot_chat.md.'
+  description: SKT 모두의 AI 에이닷올 웹에 prompt를 보내고 답변을 받는다. 선택 followups는 같은 대화의 후속 질문
+    목록. 호출마다 새 비로그인 대화. answer는 마지막 답변, items는 턴별 답변. 가이드 adot_chat.md.
   file: adot_chat.py
   interpreter: python
   registered_at: '2026-12-15T04:51:33+00:00'
@@ -2061,6 +2701,114 @@ web_component:
   interpreter: python
   registered_at: '2026-08-20T00:52:17'
   timeout: 1800
+음악보관함:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    aliases:
+      artist: query
+      file: path
+      keyword: query
+      q: query
+    defaults:
+      op: library
+    effects:
+    - unknown
+    enums:
+      op:
+      - library
+      - track
+      - folders
+      - playlists
+      - playlist
+      - playlist_create
+      - playlist_delete
+      - playlist_add
+      - playlist_remove
+      - sources
+      - add_source
+      - remove_source
+      - scan
+      - stop
+    params:
+      folder: Text
+      limit: Number|Text
+      name: Text
+      op: Text
+      path: Text
+      query: Text
+    read_resources:
+      music: []
+    required: []
+    result:
+      items: List<Record>
+    variants:
+    - effects:
+      - read_external
+      when:
+        op: library
+    - effects:
+      - read_external
+      when:
+        op: track
+    - effects:
+      - read_external
+      when:
+        op: folders
+    - effects:
+      - read_external
+      when:
+        op: playlists
+    - effects:
+      - read_external
+      when:
+        op: playlist
+    - effects:
+      - write_external
+      when:
+        op: playlist_create
+    - effects:
+      - write_external
+      when:
+        op: playlist_delete
+    - effects:
+      - write_external
+      when:
+        op: playlist_add
+    - effects:
+      - write_external
+      when:
+        op: playlist_remove
+    - effects:
+      - read_external
+      when:
+        op: sources
+    - effects:
+      - write_external
+      when:
+        op: add_source
+    - effects:
+      - write_external
+      when:
+        op: remove_source
+    - effects:
+      - write_external
+      when:
+        op: scan
+    - effects:
+      - write_external
+      when:
+        op: stop
+    version: 1
+    write_resources:
+      music: []
+  description: 내 음악 폴더 등록·스캔, 곡·앨범아트·스트림 검색과 재생목록 관리. music_player.md 참조.
+  file: music_library.py
+  interpreter: python
+  phone_idioms:
+  - 내음악찾기
+  phone_local: true
+  timeout: 60
 의약품허가조회:
   callable_contract:
     adapter:
@@ -2284,30 +3032,45 @@ web_component:
       protocol: registered-json/1
     defaults:
       op: ask
+    effects:
+    - read_external
+    - write_external
     enums:
-      op: [ask, trends]
-    effects: [read_external, write_external]
+      op:
+      - ask
+      - trends
     params:
+      followups: List<Text>
       op: Text
       prompt: Text
-      followups: List<Text>
     required: []
     result:
-      success: Bool
-      verified: Bool
-      surface: Text
       items: List<Record>
+      success: Bool
+      surface: Text
+      verified: Bool
     variants:
-    - when: {op: ask}
-      required: [prompt]
-      result: {answer: Text}
-    - when: {op: trends}
-      forbidden: [prompt, followups]
-      effects: [read_external]
-      result: {as_of: Text, observed_at: Text}
+    - required:
+      - prompt
+      result:
+        answer: Text
+      when:
+        op: ask
+    - effects:
+      - read_external
+      forbidden:
+      - prompt
+      - followups
+      result:
+        as_of: Text
+        observed_at: Text
+      when:
+        op: trends
     version: 1
   created_at: '2026-12-15T05:11:00+00:00'
-  description: '이음큐브의 실시간 트렌드 순위표는 op:trends로 질문 없이 직접 읽는다. 기본 ask는 prompt를 보낸다. 선택 followups는 같은 대화의 후속 질문 목록. 호출마다 새 비로그인 대화. answer는 마지막 답변, items는 턴별 답변. 가이드 eeum_chat.md.'
+  description: 이음큐브의 실시간 트렌드 순위표는 op:trends로 질문 없이 직접 읽는다. 기본 ask는 prompt를 보낸다. 선택
+    followups는 같은 대화의 후속 질문 목록. 호출마다 새 비로그인 대화. answer는 마지막 답변, items는 턴별 답변. 가이드
+    eeum_chat.md.
   file: eeum_chat.py
   interpreter: python
   registered_at: '2026-12-15T05:11:00+00:00'
@@ -2508,6 +3271,134 @@ web_component:
   interpreter: python
   registered_at: '2026-09-08T06:17:58'
   timeout: 300
+포털관리:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    defaults:
+      op: status
+    effects:
+    - unknown
+    enums:
+      op:
+      - status
+      - portals
+      - create
+      - delete
+      - members
+      - join
+      - promote
+      - issue
+      - revoke
+      - display
+      - audit
+      - config
+    params:
+      contact: Text
+      down: Bool|Text
+      enabled: Bool|Text
+      force: Bool|Text
+      global_daily: Number|Text
+      guest_daily: Number|Text
+      intro: Text
+      key: Text
+      level: Number|Text
+      level_down: Bool|Text
+      level_up: Bool|Text
+      limit: Number|Text
+      member_daily: Number|Text
+      member_id: Text
+      min_level: Number|Text
+      name: Text
+      op: Text
+      portal: Text
+      public_base: Text
+      set_level: Number|Text
+      title: Text
+      toggle: Bool|Text
+    read_resources:
+      portal: []
+    required: []
+    result:
+      items: List<Record>
+    variants:
+    - effects:
+      - read_external
+      when:
+        op: status
+    - effects:
+      - read_external
+      when:
+        op: portals
+    - effects:
+      - write_external
+      when:
+        op: create
+    - effects:
+      - write_external
+      when:
+        op: delete
+    - effects:
+      - read_external
+      when:
+        op: members
+    - effects:
+      - write_external
+      when:
+        op: join
+    - effects:
+      - write_external
+      when:
+        op: promote
+    - effects:
+      - write_external
+      when:
+        op: issue
+    - effects:
+      - write_external
+      when:
+        op: revoke
+    - effects:
+      - write_external
+      when:
+        op: display
+    - effects:
+      - read_external
+      when:
+        op: audit
+    - effects:
+      - write_external
+      when:
+        op: config
+    version: 1
+    write_resources:
+      portal: []
+  description: 개인 포털 목록·생성, 회원·개인 링크·콘텐츠 진열과 감사 기록 관리. portal.md 참조.
+  file: portal_manage.py
+  interpreter: python
+  timeout: 60
+폰동기화:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    effects:
+    - write_external
+    params: {}
+    required: []
+    result:
+      from_phone: Record
+      message: Text
+      success: Bool
+      to_phone: Record
+    version: 1
+    write_resources:
+      business: []
+      phone: []
+  description: PC에서 USB로 연결된 Android 한 대와 주소록·사업 원장 양방향 병합. 추가·수정·삭제 모두 반영. 메시지 제외.
+    android_control.md 참조.
+  file: phone_sync.py
+  interpreter: python
+  timeout: 180
 폰클립보드전달:
   description: 런처에서 받은 text(텍스트)를 폰 클립보드에 복사하고 도착 알림을 표시한다.
   file: phone_clipboard_delivery.py
@@ -2597,345 +3488,3 @@ web_component:
   registered_at: '2026-11-29T02:54:07.038495+00:00'
   registration_updated_at: '2026-11-29T02:54:07.038501+00:00'
   timeout: 300
-공유기제어:
-  description: 손발에 등록한 ipTIME 한 대를 조회·제어한다. target 생략 시 등록 기기 사용. 변경은 맥 승인 필수. record는 예약 수집 전용. iptime.md 참조.
-  file: iptime_control.py
-  interpreter: python
-  registered_at: '2026-12-17T18:00:00'
-  timeout: 90
-  callable_contract:
-    version: 1
-    adapter: {protocol: registered-json/1}
-    params: {op: Text, target: Text, days: Number, query: Text, gateway: Text, name: Text, enabled: Bool}
-    required: []
-    defaults: {op: status}
-    nonempty: [target]
-    integers: [days]
-    minimum: {days: 1}
-    maximum: {days: 30}
-    effects: [unknown]
-    result: Record
-    read_resources: {router: []}
-    write_resources: {router: []}
-    enums:
-      op: [status, capabilities, devices, history, usage, record, leases, wifi, forwards, name, led, rename, set_led, reboot]
-    variants:
-    - when: {op: status}
-      effects: [read_external]
-      forbidden: [name, enabled, days, query, gateway]
-      result: {success: Bool, items: List<Record>, count: Number}
-    - when: {op: capabilities}
-      effects: [read_external]
-      forbidden: [name, enabled, days, query, gateway]
-      result: {success: Bool, items: List<Record>, count: Number}
-    - when: {op: devices}
-      effects: [read_external]
-      forbidden: [name, enabled, days, query, gateway]
-      result: {success: Bool, items: List<Record>, count: Number}
-    - when: {op: history}
-      effects: [read_external]
-      forbidden: [name, enabled, gateway]
-      result: {success: Bool, items: List<Record>, count: Number}
-    - when: {op: usage}
-      effects: [read_external]
-      forbidden: [name, enabled, gateway]
-      result: {success: Bool, items: List<Record>, count: Number}
-    - when: {op: record}
-      effects: [write_external]
-      required: [gateway]
-      forbidden: [name, enabled, days, query]
-    - when: {op: leases}
-      effects: [read_external]
-      forbidden: [name, enabled, days, query, gateway]
-      result: {success: Bool, items: List<Record>, count: Number}
-    - when: {op: wifi}
-      effects: [read_external]
-      forbidden: [name, enabled, days, query, gateway]
-      result: {success: Bool, items: List<Record>, count: Number}
-    - when: {op: forwards}
-      effects: [read_external]
-      forbidden: [name, enabled, days, query, gateway]
-      result: {success: Bool, items: List<Record>, count: Number}
-    - when: {op: name}
-      effects: [read_external]
-      forbidden: [name, enabled, days, query, gateway]
-      result: {success: Bool, items: List<Record>, count: Number}
-    - when: {op: led}
-      effects: [read_external]
-      forbidden: [name, enabled, days, query, gateway]
-      result: {success: Bool, items: List<Record>, count: Number}
-    - when: {op: rename}
-      effects: [write_external]
-      required: [name]
-      forbidden: [enabled, days, query, gateway]
-    - when: {op: set_led}
-      effects: [write_external]
-      required: [enabled]
-      forbidden: [name, days, query, gateway]
-    - when: {op: reboot}
-      effects: [write_external]
-      forbidden: [name, enabled, days, query, gateway]
-
-폰동기화:
-  description: PC에서 USB로 연결된 Android 한 대와 주소록·사업 원장 양방향 병합. 추가·수정·삭제 모두 반영. 메시지 제외. android_control.md 참조.
-  file: phone_sync.py
-  interpreter: python
-  timeout: 180
-  callable_contract:
-    version: 1
-    adapter: {protocol: registered-json/1}
-    params: {}
-    required: []
-    effects: [write_external]
-    write_resources: {business: [], phone: []}
-    result: {success: Bool, message: Text, from_phone: Record, to_phone: Record}
-디스크관리:
-  description: PC 또는 폰의 저장소 색인과 폴더 주석. volumes 목록, scan 경로 스캔, summary 용량 집계, set 메모 저장, detail 주석 조회. disk_search.md 참조.
-  file: disk_manage.py
-  phone_local: true
-  phone_idioms: [디스크용량분석, 폴더주석관리]
-  interpreter: python
-  timeout: 600
-  callable_contract:
-    version: 1
-    adapter: {protocol: registered-json/1}
-    params: {op: Text, path: Text, volume_name: Text, root_path: Text, folder_path: Text, note: Text}
-    required: []
-    defaults: {op: volumes}
-    enums: {op: [volumes, scan, summary, set, detail]}
-    effects: [unknown]
-    read_resources: {storage: []}
-    write_resources: {storage: []}
-    result: Record
-    variants:
-    - when: {op: volumes}
-      effects: [read_external]
-      result: {items: List<Record>, count: Number}
-    - when: {op: scan}
-      effects: [write_external]
-      required: [path]
-    - when: {op: summary}
-      effects: [read_external]
-      result: {items: List<Record>}
-    - when: {op: set}
-      effects: [write_external]
-      required: [note]
-    - when: {op: detail}
-      effects: [read_external]
-      result: {items: List<Record>}
-가족신문관리:
-  description: 가족신문 앱. USB 폰 사진으로 초안 조판·편집, 미리보기 후 발행, 판 목록·방명록·업로드·설정 관리. create는 미발행 초안 교체. family_news.md 참조.
-  file: family_news.py
-  interpreter: python
-  timeout: 180
-  callable_contract:
-    version: 1
-    adapter: {protocol: registered-json/1}
-    params: {op: Text, edition_id: Text, file: Text, photo_limit: "Number|Text", days: "Number|Text", force: Bool, title: Text, public_base: Text}
-    required: []
-    defaults: {op: status}
-    enums: {op: [status, create, photos, remove_photo, publish, detail, delete, comments, uploads, config]}
-    effects: [unknown]
-    read_resources: {family_news: []}
-    write_resources: {family_news: []}
-    result: {items: List<Record>}
-    variants:
-    - when: {op: status}
-      effects: [read_external]
-      result: {items: List<Record>, drafts: List<Record>, published: List<Record>, paper: Record, settings: Record, building: Record, message: Text}
-    - when: {op: create}
-      effects: [write_external]
-      result: {building: Bool, edition_id: Text, message: Text}
-    - when: {op: photos}
-      effects: [read_external]
-    - when: {op: remove_photo}
-      required: [file]
-      effects: [write_external]
-    - when: {op: publish}
-      effects: [write_external]
-      result: {items: List<Record>, public_url: Text, message: Text}
-    - when: {op: detail}
-      required: [edition_id]
-      effects: [read_external]
-    - when: {op: delete}
-      required: [edition_id]
-      effects: [write_external]
-    - when: {op: comments}
-      effects: [read_external]
-    - when: {op: uploads}
-      effects: [read_external]
-    - when: {op: config}
-      effects: [write_external]
-음악보관함:
-  description: 내 음악 폴더 등록·스캔, 곡·앨범아트·스트림 검색과 재생목록 관리. music_player.md 참조.
-  file: music_library.py
-  interpreter: python
-  timeout: 60
-  phone_local: true
-  phone_idioms: [내음악찾기]
-  callable_contract:
-    version: 1
-    adapter: {protocol: registered-json/1}
-    params: {op: Text, query: Text, path: Text, folder: Text, name: Text, limit: "Number|Text"}
-    required: []
-    aliases: {q: query, keyword: query, artist: query, file: path}
-    defaults: {op: library}
-    enums: {op: [library, track, folders, playlists, playlist, playlist_create, playlist_delete, playlist_add, playlist_remove, sources, add_source, remove_source, scan, stop]}
-    effects: [unknown]
-    read_resources: {music: []}
-    write_resources: {music: []}
-    result: {items: List<Record>}
-    variants:
-    - when: {op: library}
-      effects: [read_external]
-    - when: {op: track}
-      effects: [read_external]
-    - when: {op: folders}
-      effects: [read_external]
-    - when: {op: playlists}
-      effects: [read_external]
-    - when: {op: playlist}
-      effects: [read_external]
-    - when: {op: playlist_create}
-      effects: [write_external]
-    - when: {op: playlist_delete}
-      effects: [write_external]
-    - when: {op: playlist_add}
-      effects: [write_external]
-    - when: {op: playlist_remove}
-      effects: [write_external]
-    - when: {op: sources}
-      effects: [read_external]
-    - when: {op: add_source}
-      effects: [write_external]
-    - when: {op: remove_source}
-      effects: [write_external]
-    - when: {op: scan}
-      effects: [write_external]
-    - when: {op: stop}
-      effects: [write_external]
-공모전검색:
-  description: Kaggle 국제 AI/데이터 경진대회 검색. 국내 공모전·대회는 [sense:search] 웹 검색이 정직한 경로. sort는 recentlyCreated/latestDeadline/prize/numberOfTeams, limit 최대 50.
-  file: contest_search.py
-  interpreter: python
-  timeout: 60
-  phone_local: true
-  phone_idioms: [캐글대회찾기]
-  callable_contract:
-    version: 1
-    adapter: {protocol: registered-json/1}
-    params: {query: Text, sort: Text, category: Text, limit: "Number|Text"}
-    required: []
-    aliases: {count: limit, keyword: query}
-    effects: [read_external]
-    read_resources: {contest: []}
-    result: {items: List<Record>, count: Number}
-공개파일관리:
-  description: 공개 폴더와 바스켓의 주소·구성·공개 설정 관리. 공개파일 앱과 같은 원장.
-  file: showcase_manage.py
-  interpreter: python
-  timeout: 60
-  callable_contract:
-    version: 1
-    adapter: {protocol: registered-json/1}
-    params: {op: Text, path: Text, basket_id: Text, folder_id: Text, all_folders: "Bool|Text", title: Text, mode: Text, strip_exif: "Bool|Text", transcode_video: "Bool|Text", public_base: Text}
-    required: []
-    defaults: {op: status}
-    enums: {op: [status, add, remove, config, detail, basket_list, basket_save, basket_detail, basket_toggle, basket_delete]}
-    effects: [unknown]
-    read_resources: {showcase: []}
-    write_resources: {showcase: []}
-    result: {items: List<Record>}
-    variants:
-    - when: {op: status}
-      effects: [read_external]
-    - when: {op: add}
-      effects: [write_external]
-    - when: {op: remove}
-      effects: [write_external]
-    - when: {op: config}
-      effects: [write_external]
-    - when: {op: detail}
-      effects: [read_external]
-    - when: {op: basket_list}
-      effects: [read_external]
-    - when: {op: basket_save}
-      effects: [write_external]
-    - when: {op: basket_detail}
-      effects: [read_external]
-    - when: {op: basket_toggle}
-      effects: [write_external]
-    - when: {op: basket_delete}
-      effects: [write_external]
-게시판관리:
-  description: 게시판 목록·생성·설정·글 삭제·포털 연결 상태 확인. bulletin.md 참조.
-  file: bulletin_manage.py
-  interpreter: python
-  timeout: 60
-  callable_contract:
-    version: 1
-    adapter: {protocol: registered-json/1}
-    params: {op: Text, board_id: Text, post_id: Text, title: Text, allow_images: "Bool|Text", public_base: Text}
-    required: []
-    defaults: {op: status}
-    enums: {op: [status, create, config, delete, detail, post_delete, portals]}
-    effects: [unknown]
-    read_resources: {bulletin: []}
-    write_resources: {bulletin: []}
-    result: {items: List<Record>}
-    variants:
-    - when: {op: status}
-      effects: [read_external]
-    - when: {op: create}
-      effects: [write_external]
-    - when: {op: config}
-      effects: [write_external]
-    - when: {op: delete}
-      effects: [write_external]
-    - when: {op: detail}
-      effects: [read_external]
-    - when: {op: post_delete}
-      effects: [write_external]
-    - when: {op: portals}
-      effects: [read_external]
-포털관리:
-  description: 개인 포털 목록·생성, 회원·개인 링크·콘텐츠 진열과 감사 기록 관리. portal.md 참조.
-  file: portal_manage.py
-  interpreter: python
-  timeout: 60
-  callable_contract:
-    version: 1
-    adapter: {protocol: registered-json/1}
-    params: {op: Text, portal: Text, force: "Bool|Text", member_id: Text, name: Text, contact: Text, level: "Number|Text", down: "Bool|Text", key: Text, set_level: "Number|Text", toggle: "Bool|Text", level_down: "Bool|Text", level_up: "Bool|Text", enabled: "Bool|Text", min_level: "Number|Text", guest_daily: "Number|Text", member_daily: "Number|Text", global_daily: "Number|Text", limit: "Number|Text", title: Text, intro: Text, public_base: Text}
-    required: []
-    defaults: {op: status}
-    enums: {op: [status, portals, create, delete, members, join, promote, issue, revoke, display, audit, config]}
-    effects: [unknown]
-    read_resources: {portal: []}
-    write_resources: {portal: []}
-    result: {items: List<Record>}
-    variants:
-    - when: {op: status}
-      effects: [read_external]
-    - when: {op: portals}
-      effects: [read_external]
-    - when: {op: create}
-      effects: [write_external]
-    - when: {op: delete}
-      effects: [write_external]
-    - when: {op: members}
-      effects: [read_external]
-    - when: {op: join}
-      effects: [write_external]
-    - when: {op: promote}
-      effects: [write_external]
-    - when: {op: issue}
-      effects: [write_external]
-    - when: {op: revoke}
-      effects: [write_external]
-    - when: {op: display}
-      effects: [write_external]
-    - when: {op: audit}
-      effects: [read_external]
-    - when: {op: config}
-      effects: [write_external]

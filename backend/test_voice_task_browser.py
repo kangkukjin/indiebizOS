@@ -54,6 +54,7 @@ async def _member_status_after_reload(hub, monkeypatch):
             release.set()
 
     async def classify(text, context, turn, *, active_request=""):
+        assert text != '천오프 거리는 어때?', '완료 후 글은 의도 분류 대상이 아니다'
         if text == '아니야, 백화야 백화':
             assert active_request == '액화란 노래를 틀어줘' and turn and '액화' in context
             return {'kind': 'replace', 'message': '백화라는 노래를 틀어줘'}
@@ -115,20 +116,28 @@ async def _member_status_after_reload(hub, monkeypatch):
             await page.reload()
             await expect(page.locator('#log')).to_contain_text('분석 요청')
             await expect(interim).to_have_text(['비용을 살펴봅니다.', '기존 배송비 조건'])
+            await page.fill('#message','하고 있어?')
+            await page.click('#sendButton')
+            await expect(page.locator('#log')).to_contain_text('작업 중입니다')
+            assert calls == ['분석 요청']
             release.set()
             await expect(page.locator('.bubble.agent')).to_have_text(['비용을 살펴봅니다.', answer])
             member_talk.TURNS.clear()
             await page.reload()
             await expect(page.locator('#log')).to_contain_text('기존 배송비 조건')
-            await page.fill('#message','하고 있어?')
+            await page.fill('#message','천오프 거리는 어때?')
             await page.click('#sendButton')
-            await expect(page.locator('#log')).to_contain_text('작업이 끝났습니다')
-            await expect(page.locator('.bubble.agent')).to_have_text(['비용을 살펴봅니다.', answer])
+            await expect(page.locator('.bubble.agent')).to_have_text(
+                ['비용을 살펴봅니다.', answer, '답변 천오프 거리는 어때?'])
+            await page.reload()
+            await expect(page.locator('#log')).to_contain_text('답변 천오프 거리는 어때?')
+            assert calls == ['분석 요청', '천오프 거리는 어때?'] and not errors
+            calls.clear()
             await page.click('#newTalk')
             await page.reload()
             await expect(page.locator('#message')).to_be_visible()
             await expect(page.locator('.bubble.agent')).to_have_count(0)
-            assert calls==['분석 요청'] and not errors
+            assert not calls and not errors
 
             release.clear()
             for text in ('첫째', '둘째', '셋째'):
@@ -139,7 +148,7 @@ async def _member_status_after_reload(hub, monkeypatch):
             release.set()
             await expect(page.locator('.bubble.agent')).to_have_text(
                 ['답변 첫째','답변 둘째','답변 셋째'],timeout=12000)
-            assert calls==['분석 요청','첫째','둘째','셋째'] and not errors
+            assert calls==['첫째','둘째','셋째'] and not errors
             # 실제 서명·접수·추적을 거친다. 마이크와 WebRTC 서버는 위임 사건으로 대신한다.
             await page.click('#newTalk')
             release.clear()
@@ -170,7 +179,7 @@ async def _member_status_after_reload(hub, monkeypatch):
             await page.evaluate("speak('아니야, 백화야 백화',2000)")
             await expect(page.locator('#log')).to_contain_text('정정한 요청을 접수')
             await expect(page.locator('.bubble.agent')).to_have_text(['답변 백화라는 노래를 틀어줘'])
-            assert calls[4:] == ['액화란 노래를 틀어줘', '백화라는 노래를 틀어줘'] and not errors
+            assert calls[3:] == ['액화란 노래를 틀어줘', '백화라는 노래를 틀어줘'] and not errors
 
             # 직전 대화가 있어도 선택한 사진·파일은 음성 질문에 한 번만 보낸다.
             await page.set_viewport_size({'width': 360, 'height': 740})
@@ -195,7 +204,7 @@ async def _member_status_after_reload(hub, monkeypatch):
             await expect(page.locator('#log .shots img')).to_have_count(1)
             await expect(page.locator('#message')).to_have_value('쓰던 글')
             await expect(page.locator('.bubble.agent')).to_have_count(2)
-            assert len(calls) == 7 and len(uploads) == 1
+            assert len(calls) == 6 and len(uploads) == 1
             assert submissions[-1] == submissions[-2] and submissions[-1].startswith('voice-')
             assert calls[-1].startswith('이런 걸 살려면 어디서 사지? 얼마나 해\n')
             assert '사진 1:' in calls[-1] and '파일: ' + uploads[0] in calls[-1]

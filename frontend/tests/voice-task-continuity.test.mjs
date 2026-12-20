@@ -2,6 +2,34 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chatTasks,routeTaskText,inspectTask} from '../surfaces/shared/chat-voice.js';
 
+test('typed questions go to normal delivery without intent classification unless a task is running',async()=>{
+  for (const state of ['completed','waiting_input','failed','cancelled','interrupted']) {
+    const paths=[];
+    const request=async path=>{
+      paths.push(path);
+      if(path==='/voice-state')return {continuity:1,session_id:'A',turn_id:'T',state};
+      return {kind:'status'};
+    };
+    const route=await routeTaskText(request,'천오프 거리는 어때?',0,'key',true,()=>assert.fail(state));
+    assert.equal(route,null,state);
+    assert.deepEqual(paths,['/voice-state'],state);
+  }
+});
+test('running tasks still receive typed steering and queue independent requests',async()=>{
+  const calls=[];
+  const request=async(path,method,body)=>{
+    calls.push([path,body]);
+    if(path==='/voice-state')return {continuity:1,session_id:'A',turn_id:'T',revision:2,state:'running'};
+    if(path==='/voice-intent')return {kind:body.utterance==='조건 추가'?'steer':'new'};
+    if(path==='/steer')return {accepted:true};
+    assert.fail(path);
+  };
+  assert.ok((await routeTaskText(request,'조건 추가',0,'key',true,()=>{})).handled);
+  assert.deepEqual(calls.at(-1),['/steer',{turn_id:'T',session_id:'A',request_id:'key',message:'조건 추가'}]);
+  assert.deepEqual(await routeTaskText(request,'새 질문',0,'next',true,()=>{}),
+    {session_id:'A',revision:2,after_turn_id:'T'});
+});
+
 test('new voice session keeps the original lookup, confirmation opens no new turn',async()=>{
   chatTasks.snapshot('A',{turn:{id:'taskA'},continuity:1,revision:4});
   chatTasks.inherit('A','B');

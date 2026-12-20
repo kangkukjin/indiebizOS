@@ -632,37 +632,31 @@ function taskNotice(status) {
     (status.detail && ['running','completed','waiting_input'].includes(status.state) ? ' ' + status.detail : '');
 }
 
-// 선행 턴을 읽어 온 뒤 분류한다. 실행·제어는 지금 읽은 대화와 턴에만 보낸다.
+// 글은 실행 중인 턴이 있을 때만 분류한다. 끝난 답에 대한 질문은 그대로 대화에 보낸다.
 async function routeTaskText(request, text, attached, key, steer, notify) {
   const state = await request('/voice-state','GET',{});
-  if (!state.continuity || !state.turn_id) return null;
+  if (!state.continuity || !state.turn_id || state.state !== 'running') return null;
   const ref = {turn_id:state.turn_id,session_id:state.session_id};
-  const running = state.state === 'running';
   const decision = attached || !text.trim() || text.length > 2400 ? {kind:'new'} :
-    await request('/voice-intent','POST',{utterance:text,context:'선택된 작업 상태 ' + state.state,
-      ...ref,turn_id:running ? state.turn_id : ''});
+    await request('/voice-intent','POST',{utterance:text,context:'선택된 작업 상태 ' + state.state,...ref});
   if (decision.kind === 'status') {
     const result = await request('/voice-state','GET',ref);
     notify(taskNotice(result),result);
     return {handled:true};
   }
   if (decision.kind === 'cancel') {
-    if (!running) throw Error('중단할 실행 중인 작업이 없습니다.');
     const result = await request('/cancel','POST',ref);
     notify(result.cancelled ? '중단을 요청했습니다.' : '이미 끝난 작업입니다.');
     return {handled:true};
   }
-  if (decision.kind === 'steer' && running && steer && !attached) {
+  if (decision.kind === 'steer' && steer && !attached) {
     const result = await request('/steer','POST',{...ref,request_id:key,message:text});
     if (!result.accepted) throw Error(result.reason || '추가 지시가 접수되지 않았습니다.');
     notify('추가 지시를 접수했습니다. 반영 여부는 아직 확인되지 않았습니다.');
     return {handled:true};
   }
   if (decision.kind === 'clarify') throw Error(decision.message);
-  if (running || decision.kind === 'followup') {
-    return {session_id:state.session_id,revision:state.revision,after_turn_id:state.turn_id};
-  }
-  return null;
+  return {session_id:state.session_id,revision:state.revision,after_turn_id:state.turn_id};
 }
 
 async function inspectTask(request,text,selected) {

@@ -1267,57 +1267,6 @@ web_component:
   file: web_component.py
   interpreter: python
   timeout: 300
-wolfram:
-  callable_contract:
-    adapter:
-      local_code: true
-      protocol: ibl-script-session/1
-      stateful: true
-    effects:
-    - unknown
-    exclusive:
-    - - program
-      - artifact
-    integers:
-    - seconds
-    maximum:
-      seconds: 3500
-    minimum:
-      seconds: 1
-    nondeterministic: true
-    params:
-      artifact: Text
-      data: Record
-      path: Text
-      program: Text
-      seconds: Number
-    required: []
-    required_any:
-    - - program
-      - artifact
-    requires:
-      artifact:
-      - path
-      data:
-      - program
-      path:
-      - artifact
-      program:
-      - data
-      seconds:
-      - program
-    result: Record
-    version: 1
-  created_at: '2026-12-20T05:19:56.492930+00:00'
-  description: Mathematica·Wolfram Language 기호계산, 부등식 해 영역·매개변수 조건·반례·그래프. 활성화된 로컬
-    커널과 WolframScript 필요. 제한 없는 주인의 로컬 동기 실행 전용. program(WL, 마지막 식은 Result 필수 Association)과
-    data(IBData), seconds 선택 → state·verified·exact·approx·conditions·unit·items·checks·messages·files·file_errors·run.
-    같은 실행의 artifact+path → 저장 영수증. script.md 참고.
-  file: wolfram/worker.py
-  interpreter: python
-  registered_at: '2026-12-20T05:19:56.492926+00:00'
-  registration_updated_at: '2026-12-20T05:19:56.492931+00:00'
-  timeout: 90
 가족신문관리:
   callable_contract:
     adapter:

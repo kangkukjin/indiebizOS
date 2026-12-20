@@ -1,45 +1,92 @@
-# 로컬 Mathematica·Wolfram Engine 기호계산
+# Wolfram Language로 가설의 성립 조건과 반례 구하기
 
-등록 ID `wolfram`은 매 계산마다 새 커널로 Wolfram Language(WL) 프로그램을 실행한다.
-활성화한 로컬 커널과 [WolframScript](https://reference.wolfram.com/language/ref/program/wolframscript.html)가
-필요하다. PATH나 macOS 일반 앱 경로에서 찾는다. 커널 경로만 찾지 못하면 WolframScript의
-로컬 기본 커널을 사용한다. 자동 설치·클라우드 전환은 없다. [개발용 무료권의 범위](https://www.wolfram.com/engine/faq/)와
-실제 사용 목적을 확인한다. 제한 없는 주인의 로컬 동기 실행 전용이다. 파일·네트워크 격리는
-제공하지 않는다. 승인 범위에서 직접 작성·검토한 프로그램만 사용하고 외부 자료는 data에 둔다.
+“어느 쪽이 유리한가”에서 가정에 따라 답이 바뀌거나 “항상 그런가”에서 가능한 경우를 다
+따져야 하면 Wolfram Language를 고려한다. 매스매티카(Mathematica)라는 말이 질문에 없어도 된다.
+자료 정제·반복 집계는 Python, 도구 사이의 전달·분기는 IBL과 조합할 수 있다. 단순 산술이나
+사실 조회, 측정 자체가 빠진 문제에는 커널을 띄울 필요가 없다.
 
-- 계산 골격은 `$r=[self:script]{id:"wolfram",timeout:$외부초,args:{program:$wl,data:$자료,seconds:$계산초}}`다.
-  program과 data는 필수다. seconds는 1~3500 정수로 기본 60초, 외부 timeout은 기본 90초다.
-  기동·종료를 위해 외부 한도를 계산보다 30초 이상 길게 잡는다. 같은 사용자로 동시 실행하면 WL_BUSY가 날 수 있다.
-- program은 UTF-8 1 MiB 이내다. 여러 문장은 세미콜론으로 이어 한 복합식으로 쓰고 마지막
-  Association 뒤에는 세미콜론을 붙이지 않는다. 예를 들어 data에 정수 n을 주고 다음 식을 쓴다.
+## 질문을 식으로 옮기기
 
-```wolfram
-With[{v = 1/IBData["n"]},
-  <|"Result" -> v, "Rows" -> {<|"value" -> N[v]|>}, "Checks" -> {v IBData["n"] == 1}|>]
+- 매출이 얼마부터 흑자인가? 수량의 정수 여부와 가격·비용 단위를 정하고 `Reduce`로
+  부등식을 푼다. 등호가 포함되는지, 분모가 0이거나 음수가 되는 경우도 확인한다.
+- 예산이 늘면 특정 사업은 반드시 유지되는가? 선정 규칙과 동점 처리를 명시하고
+  `FindInstance`로 주장을 깨는 배정을 찾는다. 원래 규칙으로 그 배정을 다시 계산한다.
+- 어느 조건에서 선택이 바뀌는가? `Solve`로 교점, `Reduce`로 우세 구간, `Minimize`로
+  제약하의 최솟값을 구한다. 미분·적분은 `D`·`Integrate`, 미분방정식은 `DSolve`·`NDSolve`를 쓴다.
+  수치 탐색 결과만으로 전역 최적이나 반례 부재를 단정하지 않는다.
+
+실측값·가정·미지수를 구분한다. 정확한 분수는 정수의 비로 쓰고, 근삿값은 표시할 때
+`N`으로 만든다. 근을 원식에 대입하고 경계 양쪽과 예외를 검사한다. 미평가 식·경고·조건부
+해를 확인한다. 식이 맞아도 모형의 전제나 실제 효과가 입증되는 것은 아니다.
+
+## 로컬 셸에서 바로 실행
+
+활성화된 로컬 Wolfram Engine 또는 Mathematica와 WolframScript가 필요하다. 셸 권한이 있는
+PC에서 짧은 식은 직접 실행하고, 수정·검산할 분석은 UTF-8 `.wl`로 작성한다. 다음은 POSIX 셸 예다.
+
+```sh
+command -v wolframscript
+wolframscript -local -code 'Reduce[12 + 2 x < 5 x && x >= 0, x, Integers]'
 ```
 
-- data는 JSON 객체(32 MiB 이내)이며 WL에서 `IBData`로 읽는다. null은 Null이다. 큰 정수는
-  자동 변환한다. 정밀값을 직접 명시하려면 예약 키 `$number`에 integer, rational, decimal 중
-  하나를 쓰고 digits에는 부호를 포함할 수 있는 십진 정수 문자열을 준다. rational에는 양의
-  분모 문자열 denominator, decimal에는 정수 scale과 precision을 더한다(값은 digits × 10⁻ˢᶜᵃˡᵉ).
-  실수에서 정확도를 복원할 수 없다. 외부 문자열을 ToExpression으로 평가하지 않는다.
-- Result만 필수다. Rows는 JSON 객체 목록, Checks는 참·거짓 목록, Unit은 문자열,
-  Conditions는 추가 조건식, Plot은 PNG로 내보낼 그림이다. 반환 exact는 InputForm 텍스트,
-  approx는 실수 근삿값 또는 null이다. conditions, unit, items, checks, messages 및 run의
-  커널 정보와 입력·프로그램·드라이버 지문을 확인한다. 자동 판단에는 state가 evaluated이며
-  verified가 참인 경우만 쓴다. 이는 제출한 검사가 하나 이상이고 모두 참인 범위다. 미평가
-  탐지는 일부 연산에 한정된다. False도 유효한 해다. conditional, unevaluated, check_failed,
-  unverified는 조건·미평가 식·검산 실패·근거 부족을 점검한다. 검산은 원자료와 독립적으로 한다.
-- 요약 한도는 512 KiB다. 표 JSON이 256 KiB를 넘으면 partial, truncated와 rowCount를 확인한다.
-  items는 최대 첫 3행이고 columns는 최대 128개 이름이다. 전체는 JSON 파일로 받는다.
-  files에서 format(WXF·PNG·JSON)을 고른다. 같은 IBL 실행 안에서 각 파일을 별도 호출
-  `[self:script]{id:"wolfram",args:{artifact:$파일.id,path:$새경로}}`로 저장한다.
-  PNG 8 MiB, WXF·JSON 각 32 MiB, 세션 총 64 MiB까지다. 여러 조각이면 part 순서대로
-  parts개를 합친 뒤 totalBytes·totalHash를 검사한다. 저장 영수증의 staged와 saved를 구별하고
-  최종 파일의 bytes와 sha256을 확인한다. WXF는 신뢰가 확인된 원본만 연다.
-- file_errors는 계산과 별도로 처리한다. 회수 실패는 try/catch로 잡고 계산값을 보존한다.
-  WL_NOT_FOUND는 실행기 미발견, WL_LICENSE는 인증 관련 진단, WL_PROCESS는 프로세스 실패다.
-  시간 초과·비정상 종료는 외부 효과가 남을 수 있어 자동 재시도하지 않는다. 실기 검증은
-  활성화 뒤 정본에서 `INDIEBIZ_TEST_WOLFRAM=1 .venv/bin/python3 -m pytest backend/test_wolfram_worker.py::test_real_kernel`로 한다.
+월 고정비 12, 건당 비용 2, 가격 5라면 4건에서 손익이 같고 5건부터 흑자다. 자료를 바꿔
+반복하려면 아래를 `model.wl`로 저장한다. 외부 자료는 코드와 분리해 JSON으로만 읽는다.
+`ToExpression`으로 입력을 실행하지 않는다. 검토한 로컬 코드만 실행하며 파일·망 접근은 격리되지 않는다.
 
-2026-12-20 기준으로 등록 호출과 모의 프로세스 연결은 확인했다. 활성화한 커널에서의 실제 계산은 미검증이다.
+```wolfram
+data = Import[Last[$ScriptCommandLine], "RawJSON"];
+{fixed, cost, price} = Lookup[data, {"fixed", "cost", "price"}];
+If[!AllTrue[{fixed, cost, price}, IntegerQ] || fixed < 0 || price <= cost,
+  Print["{\"error\":\"expected nonnegative fixed cost and positive margin\"}"]; Exit[2]];
+profit[n_] := price n - (fixed + cost n);
+region = Reduce[profit[x] > 0 && x >= 0, x, Integers];
+first = Floor[fixed/(price - cost)] + 1;
+ok = TrueQ[(region /. x -> first) && profit[first] > 0 && profit[first - 1] <= 0];
+result = <|"exact" -> ToString[region, InputForm], "verified" -> ok,
+  "items" -> Table[<|"n" -> i, "profit" -> profit[i]|>, {i, first - 1, first}]|>;
+dest = Environment["INDIEBIZ_SCRIPT_RESULT"];
+If[StringQ[dest], Export[dest, result, "RawJSON"], Print[ExportString[result, "RawJSON"]]];
+If[!ok, Exit[1]];
+```
+
+```sh
+printf '%s\n' '{"fixed":12,"cost":2,"price":5}' > input.json
+wolframscript -local -file model.wl input.json
+```
+
+`verified`는 이 예제에서 직접 작성한 두 지점 검사의 결과다. 다른 프로그램도 검증의 범위를
+명시한다. 그림·대형 표는 `Export`로 승인된 경로에 쓰고 경로와 크기를 결과에 담는다.
+파일이 실제로 열리는지도 확인한다. 실패 시 메시지와 반환값을 함께 본다. 종료 코드가 0이어도
+계산이 미평가 상태이거나 출력에 진단이 섞일 수 있다.
+
+## 같은 파일을 IBL에 연결하기
+
+독립 실행에는 IBL이 필요 없다. 다른 결과와 연결하려면 위 파일을 그대로 사용한다.
+`args`는 마지막 인자의 JSON 파일로 전달된다. 입력 파일의 경로는 실행 중에만 유효하다.
+
+- 일회성 작업은 제한 없는 로컬 주인의 현재 턴에서 실행한다. `inputs`의 `본문`에 위 코드를
+  넣는다. 결과는 환경 변수 `INDIEBIZ_SCRIPT_RESULT`의 JSON 파일이며 stdout과 stderr는 진단이다.
+
+```ibl
+[self:write]{path:"~turn/model.wl",content:$본문}
+$r=[self:script]{path:"~turn/model.wl",args:{fixed:12,cost:2,price:5}}
+return $r.items >> [table:filter]{where:($row)=>$row.profit>0}
+```
+
+- 반복 사용이 검증되면 같은 파일을 `data/scripts/model.wl`에 두고 한 번 등록한다.
+  `해시`는 확인한 파일의 SHA-256이다. 기존 등록을 갱신할 때는 목록의 revision을 사용한다.
+  등록 실행은 stdout에 JSON 값 하나를 출력한다. 불필요한 Print나 경고가 섞이면 실패한다.
+  전경·배경 모두 로컬 `wolframscript -local -file`로 실행하며 클라우드로 전환하지 않는다.
+
+```ibl
+[self:script]{op:"register",id:"흑자경계",path:"data/scripts/model.wl",expected_revision:"",expected_source_hash:$해시,description:"고정비와 건당 원가·가격이 정수일 때 첫 흑자 수량과 직전 손익"}
+```
+
+```ibl
+[self:script]{id:"흑자경계",args:{fixed:12,cost:2,price:5}}
+```
+
+오류가 나면 셸에서는 원본을 부분 수정한다. 턴 작업은 `self:edit`로 수정하고
+[파일 실행·재현](script.md)의 실행 기록에서 입력과 stdout·stderr를 함께 대조한다.
+재현 CLI는 보존 코드로 새 시도를 만든다. 외부 파일과 커널 환경은 바뀔 수 있다.
+등록 실행은 반환된 log를 확인한다. 시간 초과나 중단 뒤에는 이미 발생한 효과부터 확인한다.

@@ -1130,7 +1130,9 @@ Unit/Result는 인자 경로와 함께 거절하며 문자열이 필요한 경�
 ### 미등록 파일 Script (2026-10-01)
 
 `[self:script]{path:"~turn/분석.py",args:$자료}`는 제한 없는 로컬 주인 문맥에서 등록 없이
-파일을 실행하고 결과 파일의 JSON 값을 이어 준다. 작성·부분 수정은 inputs Text와 기존 write/edit,
+파일을 실행하고 결과 파일의 JSON 값을 이어 준다. Python은 stdin을 읽고, [Wolfram Language](../guides/wolfram.md)는
+`.wl`을 셸에서도 독립 실행하며 마지막 인자의 JSON 파일을 읽는다. 등록한 `.wl`은 stdout에 JSON을 쓴다.
+작성·부분 수정은 inputs Text와 기존 write/edit,
 디버깅은 독립 실행부·일반 증거 파일·재현 CLI로 한다. stdout은 진단이며 값 누락은 실패다.
 unknown 효과는 자동 재사용/재시도하지 않는다. 권한·재개·보존 계약은 [Script 가이드](../guides/script.md).
 

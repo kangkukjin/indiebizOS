@@ -170,7 +170,9 @@ def plan(request):
             if not isinstance(registration, dict) or set(registration) - {'interpreter', 'timeout', 'callable_contract'}:
                 raise ValueError('registration: interpreter/timeout/callable_contract만 지원합니다.')
             entry = {**(old['record'] or {}), **registration, 'file': path.relative_to(directory).as_posix()}
-            entry.setdefault('interpreter', {'.py': 'python', '.sh': 'bash', '.js': 'node'}.get(path.suffix))
+            from script_languages import INTERPRETERS
+            if 'interpreter' not in registration and entry['file'] != (old['record'] or {}).get('file'):
+                entry['interpreter'] = INTERPRETERS.get(path.suffix.lower())
             entry.setdefault('timeout', 300)
             entry['description'] = request.get('description', entry.get('description', ''))
             if path.suffix == '.py':

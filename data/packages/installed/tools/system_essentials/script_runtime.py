@@ -52,6 +52,17 @@ def atomic_write(path, text):
             os.unlink(name)
 
 
+def output_error(source, stdout):
+    """WolframScript can exit zero after printing a language error."""
+    if str(source).lower().endswith('.wl'):
+        from file_script import strict_json
+        try:
+            strict_json(stdout)
+        except (ValueError, RecursionError):
+            return "WolframScript stdout에 JSON 값 하나가 필요합니다. 실행 로그를 확인하세요."
+    return None
+
+
 def parse_output(stdout):
     """종료 코드와 별개로 JSON 결과의 명시적 실패를 보존한다."""
     try:

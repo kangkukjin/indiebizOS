@@ -2,9 +2,8 @@
 
 추가·수정·등록 해제의 반복 절차는 [능력 변경](capability_change.md)의 `능력변경완료` 관용구로 연결할 수 있다.
 
-> 2026-08-07 신설. **결정화 사다리의 가운데 가로대** — 자율주행이 `[self:write]`+`[self:script]{path}` 로 만들어
-> 검증까지 끝낸 스크립트를 "몸의 일부"로 승격시키는 관문. 이게 없던 시절엔 완성 스크립트가
-> /tmp 고아가 되거나, 트리거가 자연어 위임([others:delegate])으로 매번 본격 모델을 깨워야 했다.
+독립 계산은 셸에서 Python이나 Wolfram Language로 실행한다. [Wolfram 예제](wolfram.md)는
+같은 .wl 파일을 셸·턴·등록에서 쓴다. .wl은 stdin 대신 마지막 인자로 JSON 파일 경로를 받는다.
 
 ## 회원대화앱
 
@@ -81,7 +80,7 @@ print(json.dumps({"total": int(check["순매출"].sum())}))
 「구성요소 수명」 절을 따른다. 성공 실행만으로 기능 검증일을 갱신하지 않는다.
 
 **실행은 파일을 기준으로 하고, IBL은 입력과 결과를 연결한다.** 코드 문자열을 실행기에
-끼워 넣어 traceback을 재작성하지 않는다. Python 실행부(`backend/base/file_script.py`)는
+끼워 넣어 traceback을 재작성하지 않는다. 파일 실행부(`backend/base/file_script.py`)는
 IBL 파서·값·오류 객체에 의존하지 않는다. IBL 어댑터와 재현 CLI가 같은 실행부를 쓴다.
 
 - 저작: `execute_ibl.inputs`의 Text를 `self:write.content`에 전달한다. 따옴표·역슬래시·탭·한글을
@@ -89,10 +88,10 @@ IBL 파서·값·오류 객체에 의존하지 않는다. IBL 어댑터와 재�
   해석하므로 raw 코드 통로가 아니다. 코드 저작·수정은 inputs를 기본으로 쓴다.
 - 수정: **기존 `self:edit`**의 `old_string/new_string` 또는 줄 범위를 사용한다. 수정 문자열도
   inputs로 전달한다. 전체 파일 재전송이나 셸 heredoc은 필요하지 않다.
-- 실행: 등록 `id` 또는 **현재 턴의 `~turn/*.py` 경로** 중 하나를 참조한다. 임시 실행은 등록 원장을
+- 실행: 등록 `id` 또는 **현재 턴의 `~turn/*.py` 또는 `~turn/*.wl` 경로** 중 하나를 참조한다. 임시 실행은 등록 원장을
   바꾸지 않는다. Python은 현재 몸의 인터프리터로 argv 실행하며 셸을 거치지 않는다.
 
-모델의 `describe:["self:script"]` 응답에는 `authoring_examples`가 포함된다. 경로 실행은
+모델의 `describe:["self:script"]` 응답에는 `authoring_examples`가 포함된다. Python 경로 실행은
 stdin 객체→결과 파일, `registered-json/1` 등록 실행은 stdin 객체→stdout JSON의
 최소 동작 예제가 각각 나온다. 등록 ID는 먼저 `op:list`에서 해당 계약을 확인한다.
 
@@ -164,15 +163,15 @@ Path(os.environ["INDIEBIZ_SCRIPT_RESULT"]).write_text(
 
 **종료 코드 0 + 결과 파일 없음은 `RESULT_MISSING`**, 잘못된 JSON은 `RESULT_INVALID`다.
 stdout으로 되돌아가 값을 찾지 않는다. 종료 코드 비0·시간 초과는 실패이며 결과를 이미 썼다면
-부분 값으로 보존한다. 오류 원문은 stderr 파일, 표시되는 꼬리는 비밀값 마스킹을 거친다.
+부분 값으로 보존한다. 오류 원문은 stderr(.wl은 stdout도 확인)에 남고 표시할 때 비밀값을 가린다.
 
 권한은 이미 임의 로컬 코드 실행을 허용받은 **제한 없는 주인 실행 문맥**이다. 회원·이웃·포털·
 노드가 제한된 에이전트는 거절한다. 리허설 출처 표시는 기존 Script의 자식 환경을 승계한다.
-폴더 제한은 코드의 소속을 정할 뿐 **Python의 파일·네트워크 접근을 가두지 않는다**.
+폴더 제한은 코드의 소속을 정할 뿐 **코드의 파일·네트워크 접근을 가두지 않는다**.
 로컬 동기 실행만 지원하며 `timeout` 기본 300초, 최대 3600초다. `id`, `args_file`,
 `interpreter`, `target`, `callable_contract`, `background:true`를 함께 주지 않는다.
-코드 묶음은 작업 폴더의 Python 파일들(총 8MiB 이하), 결과는 32MiB 이하이며 코드 링크는 거절한다.
-비-Python 자료는 원래 작업 디렉터리에서 읽는다. 외부 자료·환경까지 동결하는 재현은 아니다.
+코드 묶음은 작업 폴더에서 진입 파일과 확장자가 같은 코드(총 8MiB 이하), 결과는 32MiB 이하이며 코드 링크는 거절한다.
+다른 자료는 원래 작업 디렉터리에서 읽는다. 외부 자료·환경까지 동결하는 재현은 아니다.
 
 ### 실패 → 부분 수정 → 새 시도
 
@@ -192,7 +191,7 @@ return $r.items
 재사용·자동 재시도 대상이 아니다. 실패에도 외부 효과가 남았을 수 있으므로 수정 후 실행은
 **새 시도**다. 같은 코드·입력의 `resume`은 확인된 성공/실패 영수증만 복원한다. 코드/환경 변경은
 `RESUME_DIVERGED`로 거절하며 `details.changed`에 `invocation_dependency.source_hashes`(코드),
-`environment_metadata_fingerprint`(환경), `interpreter` 등의 변경 지문을 표시한다. 미완료 영수증은 `EFFECT_UNCERTAIN`으로 막고 Python을 다시 돌리지 않는다.
+`environment_metadata_fingerprint`(환경), `interpreter` 등의 변경 지문을 표시한다. 미완료 영수증은 `EFFECT_UNCERTAIN`으로 막고 코드를 다시 돌리지 않는다.
 
 실제 작업 문맥의 `~turn`은 그 작업의 도구 호출 사이에 유지된다. 작업 ID가 없는 독립 API 호출은
 요청마다 다른 폴더를 받으며 같은 요청의 resume은 원래 폴더를 쓴다. 코드 사본·stdin 원문·
@@ -239,10 +238,10 @@ CLI는 코드·stdin 지문, 보존 기간을 확인한 뒤 동일 인터프리�
   같은 id 재등록 = 갱신(수리 후 재등록이 유지보수 루프). timeout 기본 300초 —
   **재등록 시 생략하면 기존 값을 승계**한다(안 그러면 2400초짜리가 조용히 300으로 깎인다).
 - register/remove의 `expected_revision`은 list가 반환한 판본이다. 빈 문자열은 새 등록 조건이다. register의 `expected_source_hash`는 준비한 본문의 SHA-256이다. 등록 쓰기는 직렬화하며 호출자를 깨뜨리는 계약 변경·해제는 거절한다. remove는 실행 상태·로그·본문을 보존한다.
-- **run**: 등록 `id` 또는 위의 임시 `path` 중 하나. 아래 stdin 두 통로는 **등록 id 실행**의 계약이다. cwd = 스크립트의 폴더.
-  stdin payload 는 두 통로 중 **하나**다 — 작은 리터럴은 `args`,
+- **run**: 등록 `id` 또는 위의 임시 `path` 중 하나. 등록 실행의 cwd는 스크립트 폴더다.
+  등록 id의 입력은 **하나**다 — 작은 리터럴은 `args`,
   큰 payload(원장 배치 등)는 **`args_file`(그 JSON 객체가 담긴 파일 경로)**.
-  둘을 함께 주면 거절한다(stdin 은 하나다).
+  둘을 함께 주면 거절한다.
 
 등록과 첫 실행은 같은 프로그램에서 조합할 수 있다. 검사 때 아직 없는 ID와 동적으로
 선택하는 ID는 실행 직전에 실제 등록·본문·환경 지문과 계약을 확인하고 영수증에 보존한다.
@@ -271,12 +270,12 @@ CLI는 코드·stdin 지문, 보존 기간을 확인한 뒤 동일 인터프리�
 | 실행 로그 | `data/script_runs/<id>-<실행 UUID>.log` (실행별 보존) | ✗ |
 
 본문·정의는 버전 관리하고 실행 상태·로그는 분리한다. 본문 경로는 저장소 상대 경로이며,
-인터프리터는 `python`·`bash`·`node` 같은 역할 이름으로 저장한다(아래 이식성 절 참고).
+인터프리터는 `python`·`bash`·`node`·`wolframscript` 같은 역할 이름으로 저장한다(아래 이식성 절 참고).
 
 ## 등록 id의 값 반환 계약
 
 현재 IBL에서는 기존 스크립트도 직접 호출한다. 기존 스크립트의 JSON stdin 형식은 그대로다.
-JSON stdout은 객체·목록·스칼라 전체가 값이고, 평문 stdout은 완전한 문자열이다.
+JSON stdout은 객체·목록·스칼라 전체가 값이고, .wl은 JSON 필수다. 다른 언어의 평문 stdout은 문자열이다.
 등록 계약이 `ibl-script/2`이면 실행기가 응답의 `value`를 꺼내 IBL 변수에 넣는다. 예를 들어 `value`가 `{"text":"본문"}`이면 `$r.text`로 읽는다. `.items` 자동 추출은 없다.
 
 ```ibl
@@ -346,7 +345,7 @@ registry.yaml 은 **git 추적 대상**이라 3 OS 로 그대로 클론된다. �
 
 | 층 | 값 |
 |---|---|
-| 원장(registry.yaml) | **역할 이름**만 — `python` · `bash` · `node` |
+| 원장(registry.yaml) | **역할 이름**만 — `python` · `bash` · `node` · `wolframscript` |
 | 런타임(`_resolve_interpreter`) | 파이썬=`sys.executable`(그 몸 자신) · 그 외=PATH 조회 |
 
 - register 에서 interpreter 를 **생략하면** 확장자로 역할이 정해진다. 이게 기본 사용법이다.
@@ -407,7 +406,7 @@ last_error 에 기록한다(목록에서 🔴 표시). 고치는 절차: 로그 
 
 ## 입출력 타입을 선언하는 스크립트 계약 (선택)
 
-Python·Bash·Node 인터프리터는 그대로 지원한다. 기존 등록의 stdin/stdout는 변경하지 않는다.
+Python·Bash·Node는 stdin, Wolfram은 입력 파일을 쓴다.
 기존 등록은 계약을 새로 붙이지 않아도 현재 IBL에서 직접 호출한다.
 입출력 타입까지 검사할 스크립트는 등록 시 아래 `callable_contract`와 전용 입출력 봉투를 함께 구현한다.
 
@@ -420,7 +419,7 @@ callable_contract:
   adapter: {protocol: ibl-script/2}
 ```
 
-stdin은 `{protocol:"ibl-script/2", args:{x:3}, context:{edition:2}}`다.
+입력은 `{protocol:"ibl-script/2", args:{x:3}, context:{edition:2}}`다.
 stdout은 `{protocol:"ibl-script/2", ok:true, value:{n:6}}` 또는
 `{protocol:"ibl-script/2", ok:false, error:"사유"}`다. `value.error`는 평범한 업무 데이터다.
 입력 이름·반환 타입·JSON·종료 코드를 검사한다. 일반 args 문자열의 몸 경로 별칭은 확장하지 않는다.
@@ -467,5 +466,3 @@ Python 역할 인터프리터와 data/scripts 안의 실존 진입 파일을 요
 세션 stdin 첫 줄은 protocol/owner/generation 초기화이며 준비 응답에는 protocol/ready/environment가
 필요하다. 이후 각 줄은 invocation id와 pack된 params, 응답은 ok와 pack된 value 또는 error/partial이다.
 실행 종료에 프로세스를 정리한다. 이 계약을 구현하지 않은 일반 스크립트에 세션 선언만 붙이면 안 된다.
-
-[wolfram · Mathematica 로컬 계산과 파일 회수](wolfram.md)

@@ -5,7 +5,8 @@ import json, os, subprocess, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[5] / 'backend'))
 import boot_paths  # noqa: F401 — detached workers use the same value contract as foreground
-from script_runtime import atomic_write, parse_output, v2_output, legacy_value_output, output_operation_outcomes
+from script_languages import registered_command
+from script_runtime import output_error, atomic_write, parse_output, v2_output, legacy_value_output, output_operation_outcomes
 
 STDOUT_TAIL = 8000
 STDERR_TAIL = 2000
@@ -63,30 +64,30 @@ def main():
         if marker.exists():          # 시작하기도 전에 취소됨 — 스크립트를 띄우지 않는다
             cancelled, code, out, err = True, -3, "", ""
         else:
-            proc = subprocess.Popen([job["interpreter"], job["script"]],
-                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                    stderr=(log_fh if log_fh else subprocess.PIPE), text=True,
-                                    cwd=str(Path(job["script"]).parent))
-            deadline = started + (job.get("timeout") or 300)
-            feed = job.get("stdin")
-            # 짧게 끊어 기다리며 취소 표식과 시간 상한을 본다(재시도해도 출력은 잃지 않는다. 입력은 첫 호출에만 준다).
-            while True:
-                try:
-                    out, err = proc.communicate(input=feed, timeout=POLL_SECONDS)
-                    break
-                except subprocess.TimeoutExpired:
-                    feed = None
-                    if marker.exists():
-                        cancelled = True
-                    elif time.time() >= deadline:
-                        timed_out = True
-                    else:
-                        continue
-                    _kill_tree(proc)
-                    out, err = proc.communicate()
-                    break
-            code = -3 if cancelled else -1 if timed_out else proc.returncode
-            out, err = out or "", err or ""
+            with registered_command(job["interpreter"], job["script"], job.get("stdin")) as (argv, feed):
+                proc = subprocess.Popen(argv,
+                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                        stderr=(log_fh if log_fh else subprocess.PIPE), text=True,
+                                        cwd=str(Path(job["script"]).parent))
+                deadline = started + (job.get("timeout") or 300)
+                # 짧게 끊어 기다리며 취소 표식과 시간 상한을 본다(재시도해도 출력은 잃지 않는다. 입력은 첫 호출에만 준다).
+                while True:
+                    try:
+                        out, err = proc.communicate(input=feed, timeout=POLL_SECONDS)
+                        break
+                    except subprocess.TimeoutExpired:
+                        feed = None
+                        if marker.exists():
+                            cancelled = True
+                        elif time.time() >= deadline:
+                            timed_out = True
+                        else:
+                            continue
+                        _kill_tree(proc)
+                        out, err = proc.communicate()
+                        break
+                code = -3 if cancelled else -1 if timed_out else proc.returncode
+                out, err = out or "", err or ""
     except OSError as e:
         code, out, err = -2, "", str(e)
     if log_fh:
@@ -107,6 +108,8 @@ def main():
         parsed, result_error = legacy_value_output(out)
     else:
         parsed, result_error = parse_output(out)
+    if code == 0 and not result_error:
+        result_error = output_error(job["script"], out)
     ok = code == 0 and not timed_out and not cancelled and not result_error
     if ok:
         outcomes = output_operation_outcomes(out, job.get('callable_contract'), job['job_id'])

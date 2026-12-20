@@ -91,10 +91,11 @@ $합계.items >> [table:sort]{by:"합계",descending:true}
 
 `$r=[sense:search]{query:"..."}; $r.items >> ...`처럼 반환 계약에 맞게 명시적으로 연결한다.
 `[self:script]{id:"등록이름",args:{...}}`는 기존 등록 스크립트도 직접 실행한다.
-등록 id는 기존 JSON stdin을 유지하며 JSON stdout 전체가 값이다. `{items:[...],run:...}`이면 `$r.items`와
+등록 id의 입력은 JSON(.wl은 마지막 인자의 파일, 그 외 stdin)이며 JSON stdout 전체가 값이다. `{items:[...],run:...}`이면 `$r.items`와
 `$r.run`을 직접 읽는다. 문자열 JSON을 겹겹이 감싸는 workflow 우회는 필요 없다.
 실패·부분 결과는 실행 경계에서 전파하고 원천 누락을 목록 길이로 추측하지 않는다.
 미등록 계산: inputs→write/edit→`[self:script]{path:"~turn/분석.py",args:$자료}`.
+기호 계산은 [Wolfram Language](wolfram.md)의 독립 .wl 파일도 같은 방식으로 연결한다.
 stdout은 진단, 결과 파일은 값이다. 수정·재현·권한은 [Script 계약](script.md).
 
 신규 관용구는 명시 `[def:이름](...){...}` 전체를 검사한 뒤 기존 workflow 저장 창구에
@@ -384,4 +385,4 @@ RED 수리 스테이징·회원 원격 fill은 overwrite만 지원하며 다른 
 짧은 모델 폴링이나 미확인 효과의 재전송을 반복하지 않는다. 빈 결과를 성공으로 바꾸지 않는다.
 `resume`은 기존 영수증 회수, `reuse`는 계약상 유효한 읽기 재사용이다. 변경된 입력의 검사·승인을
 승계하지 않는다. 안정된 반복 절차만 [능력 변경](capability_change.md)으로 저장하며,
-단순 셸/Python 작업은 그대로 쓴다. 등록 수·IBL 비율은 성과가 아니다.
+단순 셸·Python·Wolfram 작업은 그대로 쓴다. 등록 수·IBL 비율은 성과가 아니다.

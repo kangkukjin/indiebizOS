@@ -45,6 +45,10 @@ except Exception:  # pragma: no cover
 
 # OS별 표준 설치 경로 폴백 — PATH 에 없을 때(GUI 실행이라 PATH 얇을 때) 훑는다.
 _BINARY_FALLBACKS = {
+    "wolframscript": {
+        "darwin": ["/usr/local/bin/wolframscript", "/opt/homebrew/bin/wolframscript",
+                   "/Applications/WolframScript.app/Contents/MacOS/wolframscript"],
+    },
     "mpv": {
         "darwin": ["/opt/homebrew/bin/mpv", "/usr/local/bin/mpv", "/usr/bin/mpv"],
         "win32": [

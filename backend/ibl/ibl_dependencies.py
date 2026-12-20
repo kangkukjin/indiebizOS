@@ -167,11 +167,14 @@ def _script_snapshot(root, sid, operation, registry=None):
                     files[str(target)] = digest(target.read_bytes().hex()) if target.is_file() else 'missing'
                     if target.is_file():
                         pending.append(target)
+    from script_languages import INTERPRETERS, wolfram_identity
     if dynamic:
         files.update({str(p): digest(p.read_bytes().hex()) for p in sorted(root.rglob('*'))
-                      if p.is_file() and p.suffix in {'.py', '.sh', '.js'} and '__pycache__' not in p.parts})
+                      if p.is_file() and p.suffix.lower() in INTERPRETERS and '__pycache__' not in p.parts})
     snapshot = {'scope': 'script-namespace' if dynamic else 'script-closure',
                 'registry': digest(registry if dynamic else {sid: entry}), 'files': files}
+    if entry and entry.get('interpreter') == 'wolframscript':
+        snapshot.update(wolfram_identity())
     if entry and entry.get('interpreter') == 'python':
         from python_environment_lock import fingerprint
         from runtime_utils import get_python_cmd

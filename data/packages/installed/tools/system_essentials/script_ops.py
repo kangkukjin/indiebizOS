@@ -3,7 +3,7 @@
 실행 입구는 파일 참조다. 이 모듈은 등록 id·원장·background를 맡는다.
 미등록 path는 판본 2 ibl_file_script 어댑터가 독립 file_script 실행부로 전달한다.
 저작과 부분 수정은 inputs Text와 기존 write/edit를 사용한다. 여기엔 code: 파라미터가 없다.
-공통 프로세스 수명은 script_process가 소유한다. 등록 id는 기존 JSON stdin/stdout 계약,
+공통 프로세스 수명은 script_process가 소유한다. 등록 id는 JSON 입력(.wl은 파일 경로, 그 외 stdin)과 stdout 계약,
 미등록 path는 별도 결과 파일과 원문 진단을 쓰며 같은 실행부를 CLI로 재현한다.
 
 **등록 스크립트는 어휘처럼 다룬다** (2026-08-16 개정 — 사용자 판정):
@@ -15,7 +15,7 @@
 - 실행 상태(last_run·last_error)=`data/scripts.json` **무시 대상**. 정의와 상태를 안 가르면
   실행할 때마다 원장이 바뀌어 git 이 시끄럽다.
 - 파일 경로는 registry 에 **이름만** 적힌다(저장소 상대) — 클론한 어느 기기에서나 돈다.
-- 인터프리터도 같은 이유로 **역할 이름**(python·bash·node)만 적는다 (2026-08-22). 실경로는
+- 인터프리터도 같은 이유로 **역할 이름**(python·bash·node·wolframscript)만 적는다 (2026-08-22). 실경로는
   실행 시점에 그 몸이 해소한다 — 원장은 3 OS 로 클론되므로 경로를 얼리면 원리적으로 부서진다.
   옛 형식(경로가 박힌) 원장은 런타임이 자가치유하고, CI(check_win_portability)가 재발을 막는다.
 
@@ -41,6 +41,8 @@ from pathlib import Path
 import yaml
 
 from common.pkg_utils import load_singleton
+from script_languages import INTERPRETERS as _INTERPRETERS, registered_command, wolfram_path
+
 _runtime = load_singleton(__file__, "script_runtime")
 
 from common import platform_utils  # OS 이식성 단일 소스(분리 실행·생존 판정)
@@ -55,8 +57,6 @@ _JOB_DIR = _RUN_DIR / "jobs"
 _BG_RUNNER = Path(__file__).with_name("_bg_runner.py")
 _MAX_WAIT = 240
 
-# 확장자 → **역할 이름**(경로 아님). 실경로는 _resolve_interpreter 가 매 실행 해소한다.
-_INTERPRETERS = {".py": "python", ".sh": "bash", ".js": "node"}
 _STDOUT_TAIL = 8000
 _STDERR_TAIL = 2000
 _DEFAULT_TIMEOUT = 300
@@ -99,6 +99,7 @@ def _child_env(mode, project_path=None):
     ep3855(2026-09-18): 수리 턴이 8분짜리 전수 시험을 전경으로 돌리고 끝나기를 30여 호출로 폴링했다. 오래 걸리는 일을
     전경으로 받을지는 스크립트가 제일 잘 안다 — 그래서 실행 방식을 알려 주고, 거절은 스크립트가 자기 말로 한다(시험.py)."""
     env = dict(_review_environment() or os.environ)
+    env.pop("INDIEBIZ_SCRIPT_RESULT", None)  # 등록 실행은 부모 작업의 결과 파일을 상속하지 않는다.
     if project_path:
         env["INDIEBIZOS_PROJECT_PATH"] = str(project_path)
     else:
@@ -391,6 +392,9 @@ def _resolve_interpreter(raw, suffix=None):
         s = re.split(r"[\\/]", s)[-1]
     if _is_python_name(s):
         return (sys.executable or shutil.which("python3") or shutil.which("python") or "python3"), note
+    if s == "wolframscript":
+        found = wolfram_path()
+        return (found, note) if found else ("", "로컬 wolframscript를 찾지 못했습니다. 설치와 PATH를 확인하세요.")
     found = shutil.which(s)
     if not found and s.lower().endswith(".exe"):
         found = shutil.which(s[:-4])          # 윈도우 원장(bash.exe)이 유닉스에 온 경우
@@ -543,6 +547,9 @@ def op_register(tool_input):
     else:
         interpreter = raw_interp
 
+    is_wolfram = p.suffix.lower() == ".wl"  # vj-ok: 실행 프로토콜을 정하는 파일 확장자
+    if is_wolfram != (interpreter == "wolframscript"):
+        return {"success": False, "error": ".wl 파일은 interpreter를 생략하거나 wolframscript로 등록하세요."}
     sid = _sanitize_id(tool_input.get("id") or p.stem)
     if not sid:
         return {"success": False, "error": "유효한 id 를 만들 수 없습니다 — id 파라미터로 지정."}
@@ -569,6 +576,8 @@ def op_register(tool_input):
     if contract is not None:
         try:
             _runtime.validate_v2_contract(contract)
+            if is_wolfram and contract["adapter"]["protocol"] == "ibl-script-session/1":
+                raise ValueError(".wl 파일은 세션 워커가 아닌 독립 프로그램입니다.")
         except Exception as exc:
             return {"success": False, "error": f"script 계약 거절: {exc}"}
     registry[sid] = {
@@ -682,6 +691,8 @@ def op_run(tool_input):
     _path("_RUN_DIR").mkdir(parents=True, exist_ok=True)
     log_path = _path("_RUN_DIR") / f"{sid}-{uuid.uuid4().hex}.log"
     interp, interp_note = _resolve_interpreter(entry.get("interpreter"), p.suffix)
+    if not interp:
+        return {"success": False, "error": interp_note}
     if tool_input.get("background"):
         job = _run_background(sid, entry, p, stdin_data, timeout, interp, interp_note, v2=v2,
                               project_path=tool_input.get("_project_path"))
@@ -692,12 +703,12 @@ def op_run(tool_input):
         from tv_transport import registered_process
         proc = registered_process(p, entry, args, timeout=timeout)
         if proc is None:
-            proc = run_process(
-                [interp, str(p)],
-                (stdin_data or '').encode('utf-8'),
-                timeout=timeout, cwd=str(p.parent),
-                env=_child_env("foreground", tool_input.get("_project_path")),
-            )
+            with registered_command(interp, p, stdin_data) as (argv, feed):
+                proc = run_process(
+                    argv, (feed or '').encode('utf-8'),
+                    timeout=timeout, cwd=str(p.parent),
+                    env=_child_env("foreground", tool_input.get("_project_path")),
+                )
         exit_code, stdout, stderr = proc['exit_code'], proc['stdout'], proc['stderr']
         timed_out = proc['timed_out']
     except subprocess.TimeoutExpired as te:
@@ -727,6 +738,8 @@ def op_run(tool_input):
         parsed, result_error = _runtime.v2_output(stdout, entry['callable_contract'])
     else:
         parsed, result_error = _runtime.parse_output(stdout)
+    if exit_code == 0 and not result_error:
+        result_error = _runtime.output_error(p, stdout)
     ok = (exit_code == 0) and not timed_out and not result_error
     last_run = {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "ok": ok,
                 "exit_code": exit_code, "duration_ms": duration_ms}

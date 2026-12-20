@@ -23,7 +23,11 @@ def invocation_identity(args):
         path = source_path(args['path'])
         root = workspace().resolve()
         hashes = {p.relative_to(root).as_posix(): digest(p.read_bytes())
-                  for p in sorted(root.rglob('*.py')) if '__pycache__' not in p.parts}
+                  for p in sorted(root.rglob('*' + path.suffix)) if '__pycache__' not in p.parts}
+        if path.suffix == '.wl':
+            from script_languages import wolfram_identity
+            return {'entry': path.relative_to(root).as_posix(), 'source_hashes': hashes,
+                    'workspace': str(root), **wolfram_identity()}
         environment = fingerprint(root, details=True)
         return {'entry': path.relative_to(root).as_posix(), 'source_hashes': hashes,
                 'workspace': str(root), 'interpreter': sys.executable,
@@ -57,7 +61,7 @@ def invoke(runtime, args, config, node, action):
         handler = load_tool_handler(config['tool'])
         ops = load_singleton(handler.__file__, 'script_ops')
         result = execute(source_path(args['path']), stdin, workspace(),
-                         interpreter=sys.executable, timeout=float(args.get('timeout', 300)),
+                         timeout=float(args.get('timeout', 300)),
                          check=runtime.check, env=ops._child_env('foreground'),
                          expected_hashes=runtime.local.invocation_dependency['source_hashes'],
                          expected_environment=runtime.local.invocation_dependency['environment_fingerprint'])
@@ -74,13 +78,16 @@ def invoke(runtime, args, config, node, action):
                 'stderr': str(record / 'stderr.log'), 'result': str(record / 'result.json'),
                 'reproduce': {'module': 'file_script_cli', 'record': str(record)}}
     if not result['ok']:
-        with (record / 'stderr.log').open('rb') as stream:
-            stream.seek(max(0, (record / 'stderr.log').stat().st_size - 4000))
-            tail = stream.read().decode('utf-8', errors='replace')
+        # A kernel can print language diagnostics on stdout even on exit 0.
+        tails = {}
+        for name in ("stderr", "stdout") if Path(meta["entry"]).suffix == ".wl" else ("stderr",):
+            with (record / (name + ".log")).open("rb") as stream:
+                stream.seek(max(0, (record / (name + ".log")).stat().st_size - 4000))
+                tails[name + "_tail"] = mask_secrets(stream.read().decode("utf-8", errors="replace"))
         error = result['error']
         raise Fault(error['code'], error['message'],
                     kind='budget' if error['code'] == 'SCRIPT_TIMEOUT' else 'runtime',
                     partial=result['value'] if result['has_value'] else UNIT,
-                    details={**evidence, 'stderr_tail': mask_secrets(tail),
+                    details={**evidence, **tails,
                              'effect_status': 'unknown', 'invoked': True})
     return Adapted(result['value'], {'file_script': evidence})

@@ -1859,9 +1859,21 @@
       "topic": "표 다루기"
     },
     {
+      "id": "wolfram",
+      "name": "Wolfram Language로 수학적 추론과 검산",
+      "description": "방정식·부등식의 해, 선택이 뒤집히는 조건, 가설의 반례, 최적값을 구할 때 읽는다. 로컬 셸 독립 실행, Python과 JSON 교환, .wl 파일 수정·재현·등록.",
+      "keywords": [
+        "Wolfram", "WolframScript", "Mathematica", "매스매티카", "울프람", ".wl",
+        "기호계산", "수학적 모델링", "방정식", "부등식", "미분", "적분", "최적화",
+        "반례", "손익분기점", "민감도", "임계값", "성립 조건", "검산"
+      ],
+      "file": "wolfram.md",
+      "topic": "워크플로·스크립트"
+    },
+    {
       "id": "script",
       "name": "파일 Script 실행·등록 가이드",
-      "description": "~turn/에 [self:write]로 Python 파일을 작성해 [self:script]로 실행하거나, 검증한 작업을 등록해 반복 실행·예약할 때 읽는다.",
+      "description": "~turn/에 [self:write]로 Python(.py)·Wolfram(.wl) 파일을 작성해 [self:script]로 실행하거나, 검증한 작업을 등록해 반복 실행·예약할 때 읽는다.",
       "keywords": [
         "스크립트",
         "등록",

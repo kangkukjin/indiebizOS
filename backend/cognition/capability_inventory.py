@@ -113,8 +113,9 @@ def collect(root):
             'legacy_registered_at': entry.get('registered_at'),
             'fingerprint_scope': 'script definition + local script namespace and body dependencies',
             'external_state_covered': False})
+    from script_languages import INTERPRETERS
     script_files = [p for p in (data / 'scripts').rglob('*') if p.is_file()
-                    and p.suffix in {'.py', '.sh', '.js', '.ibl'} and '__pycache__' not in p.parts]
+                    and (p.suffix.lower() in INTERPRETERS or p.suffix == '.ibl') and '__pycache__' not in p.parts]
     script_realm = digest([scripts, _files(root, script_files)])
 
     import function_store

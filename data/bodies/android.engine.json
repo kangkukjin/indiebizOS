@@ -89,6 +89,7 @@
     "base/runtime_work",
     "base/runtime_worker_adapters",
     "base/safe_store",
+    "base/script_languages",
     "base/script_process",
     "base/script_workspace",
     "base/seam_metrics",
@@ -684,8 +685,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 673,
-    "engine": 647,
+    "total": 674,
+    "engine": 648,
     "blocklist": 26
   }
 }

@@ -1,4 +1,4 @@
-"""Standalone Python file execution with a separate JSON result channel.
+"""Standalone Python and Wolfram Language file execution with a separate JSON result channel.
 
 Raw evidence is private, finite-lived data. No parser, IBL values or IBL faults
 enter this module. CLI and the IBL adapter call exactly the same functions.
@@ -14,6 +14,7 @@ import time
 import uuid
 
 from script_process import run_process
+from script_languages import TURN_SUFFIXES, wolfram_command, wolfram_identity
 
 PROTOCOL = 'file-script/1'
 RESULT_ENV = 'INDIEBIZ_SCRIPT_RESULT'
@@ -76,7 +77,7 @@ def read_result(directory):
     if not path.exists():
         raise ScriptError('RESULT_MISSING',
                           '종료했지만 결과 파일을 쓰지 않았습니다. '
-                          'Python에서 os.environ["INDIEBIZ_SCRIPT_RESULT"] 경로에 JSON 값을 쓰세요. '
+                          '환경 변수 INDIEBIZ_SCRIPT_RESULT가 가리키는 파일에 JSON 값을 쓰세요. '
                           'stdout은 진단이며 값으로 해석하지 않습니다. '
                           '이미 생성한 파일·외부 효과는 취소되지 않았으므로 확인 없이 전체 작업을 재실행하지 마세요.')
     if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_RESULT_BYTES:
@@ -88,16 +89,16 @@ def read_result(directory):
 
 
 def snapshot(source, workspace, destination):
-    """Copy Python code as a relative tree; imports and __file__ see that tree.
+    """Copy source files in the entry language as a relative tree.
 
 Data files and the outside world are not snapshotted. Their original working
 directory is recorded explicitly, rather than claiming deterministic replay.
 """
     workspace, source = Path(workspace).resolve(), Path(source).resolve()
-    if not source.is_relative_to(workspace) or source.suffix != '.py':
-        raise ScriptError('SCRIPT_PATH', 'Python 진입 파일은 작업 폴더 안에 있어야 합니다.')
+    if not source.is_relative_to(workspace) or source.suffix not in TURN_SUFFIXES:
+        raise ScriptError('SCRIPT_PATH', '.py 또는 .wl 진입 파일은 작업 폴더 안에 있어야 합니다.')
     files, total = {}, 0
-    for path in sorted(workspace.rglob('*.py')):
+    for path in sorted(workspace.rglob('*' + source.suffix)):
         if '__pycache__' in path.parts:
             continue
         if path.is_symlink() or not path.resolve().is_relative_to(workspace) or path.stat().st_nlink != 1:
@@ -136,6 +137,8 @@ def execute(source, stdin, workspace, **kwargs):
                 raise ScriptError('SCRIPT_TIMEOUT', '작업 폴더의 실행 잠금 대기 시간이 끝났습니다. 실행하지 않았습니다.')
     try:
         atomic_json(root / 'scope.json', {'protocol': 'file-workspace/1', 'updated': time.time()})
+        if Path(source).suffix == '.wl':
+            return _execute(source, stdin, workspace, **kwargs)
         from python_environment_lock import environment_lease
         with environment_lease(check=check):
             return _execute(source, stdin, workspace, **kwargs)
@@ -161,18 +164,28 @@ def _execute(source, stdin, workspace, *, interpreter=None, timeout=300,
         raise ScriptError('SCRIPT_SOURCE_CHANGED', '영수증 준비 이후 코드가 바뀌었습니다. 실행하지 않았습니다.')
     (directory / 'stdin.json').write_bytes(stdin)
     os.chmod(directory / 'stdin.json', 0o600)
-    interpreter = interpreter or sys.executable
-    from python_environment_lock import fingerprint
-    environment = fingerprint(workspace)
+    script = directory / 'source' / entry
+    if script.suffix == '.wl':
+        identity = wolfram_identity(interpreter)
+        interpreter = identity['interpreter']
+        environment = identity['environment_fingerprint']
+        if environment == 'missing':
+            raise ScriptError('SCRIPT_INTERPRETER', '로컬 wolframscript를 찾지 못했습니다. 설치와 PATH를 확인하세요.')
+        command = wolfram_command(interpreter, script, directory / 'stdin.json')
+    else:
+        interpreter = interpreter or sys.executable
+        from python_environment_lock import fingerprint
+        environment = fingerprint(workspace)
+        command = [interpreter, str(script)]
     if expected_environment is not None and environment != expected_environment:
-        raise ScriptError('SCRIPT_ENVIRONMENT_CHANGED', '영수증 준비 이후 Python 환경이 바뀌었습니다. 실행하지 않았습니다.')
+        raise ScriptError('SCRIPT_ENVIRONMENT_CHANGED', '영수증 준비 이후 실행 환경이 바뀌었습니다. 실행하지 않았습니다.')
     created = time.time()
     meta = {'protocol': PROTOCOL, 'execution_id': directory.name, 'created': created,
             'expires_at': created + RETENTION_SECONDS, 'state': 'prepared',
             'entry': entry, 'source_hashes': hashes, 'stdin_hash': digest(stdin),
             'original_path': str(Path(source).resolve()), 'workspace': str(workspace),
             'cwd': str(Path(cwd or Path(source).resolve().parent).resolve()), 'interpreter': interpreter,
-            'python_version': sys.version, 'timeout': timeout, 'parent_execution': parent_execution,
+            'python_version': sys.version if script.suffix == '.py' else None, 'timeout': timeout, 'parent_execution': parent_execution,
             'environment_fingerprint': environment,
             'external_state_frozen': False}
     atomic_json(directory / 'meta.json', meta)
@@ -183,7 +196,7 @@ def _execute(source, stdin, workspace, *, interpreter=None, timeout=300,
         meta.update(state='running', pid=pid)
         atomic_json(directory / 'meta.json', meta)
     try:
-        process = run_process([interpreter, str(directory / 'source' / entry)], stdin,
+        process = run_process(command, stdin if script.suffix == '.py' else b'',
                               cwd=meta['cwd'], env=child_env, timeout=timeout, check=check,
                               stdout_file=directory / 'stdout.log', stderr_file=directory / 'stderr.log',
                               started=started, terminate_descendants=True)

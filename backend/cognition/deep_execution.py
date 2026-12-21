@@ -586,7 +586,7 @@ def parse_verdict(text):
 
 
 def parse_next(text):
-    found = re.findall(r"^\s*\**NEXT\**:\s*(.+)$", text or "", flags=re.M)
+    found = re.findall(r"^[ \t]*\**NEXT\**:[ \t]*(.+)$", text or "", flags=re.M)
     return found[-1].strip() if found else ""
 
 
@@ -666,20 +666,26 @@ def _round(controller, state, *, note, by, stated="", records=None):
         budgeted = bool(state.get("policy"))
         budget = controller.deep_budget if budgeted else None
         template = R2
-        if budgeted:
+        if budget and budget.selective:
+            template = deep_review.CONTEXT + deep_review.FORMAT
+        elif budgeted:
             template = R2.replace("이번이 되돌아보기 {round}번째이고 모두 {depth}번이다.{last_note}",
                                   "심층실행 {depth}단계 · 판단 번호 {round}")
 
         def comparison(independent, *, capture=False):
-            extra = ""
-            if budget and budget.paired:
-                if budget.selective:
-                    changes = deep_review.action_context(controller, state, capture=capture)
-                    extra = deep_review.FORMAT.format(changes=changes)
-                else:
-                    extra = "첫 결론에 필요한 원문부터 열고 열람 마감 뒤에는 확인한 근거로 판정한다."
-            text = template.format(message=controller.message, r1=independent, k=k, errors=errors,
-                                   reading=_reading(controller, note, by, since),
+            extra = changes = ""
+            if budget and budget.selective:
+                changes = deep_review.action_context(controller, state, capture=capture)
+            elif budget and budget.paired:
+                extra = "첫 결론에 필요한 원문부터 열고 열람 마감 뒤에는 확인한 근거로 판정한다."
+            if budget and budget.selective and not k:
+                reading = ("[관측 메모]\n" + note.strip() +
+                           "\n열람할 도구 결과가 없다. 선택지나 가설은 원문 ID가 아니다. "
+                           "기각·종료는 보류하고 CLOSE에는 빈 배열을 쓴다.")
+            else:
+                reading = _reading(controller, note, by, since)
+            text = template.format(message=controller.message, r1=independent, k=k, errors=errors, changes=changes,
+                                   reading=reading,
                                    source_failures=_source_failures(controller),
                                    actions=actions or "(아직 없음)", stated=stated or "(적지 않음)",
                                    round=state["done"], depth=state["depth"],
@@ -713,9 +719,12 @@ def _round(controller, state, *, note, by, stated="", records=None):
                                pair_id=budget.pair_id, verified=False)
         if budget and budget.selective:
             k, errors, _, actions = trace_of(controller, cfg, per_result=0)
-        judgment = _ask(controller, comparison(rethink, capture=True), reads=True)
+        raw_judgment = _ask(controller, comparison(rethink, capture=True), reads=True)
+        judgment = raw_judgment
         if budgeted:
             deep_budget.valid(controller, state)
+            if budget.selective:
+                judgment = deep_review.normalize(judgment)
             if not re.search(r"VERDICT:\s*\**\s*(KEEP|SWITCH|WRAP)", judgment):
                 raise ValueError("유효한 판정 누락")
             if budget.paired:
@@ -767,7 +776,7 @@ def _round(controller, state, *, note, by, stated="", records=None):
                    **({"policy": state["policy"], "issue": state["issue"], "budget": row["budget"]} if budgeted else {}),
                    learned=controller.store.evidence(note),
                    **({"observed": controller.store.evidence(observed)} if observed else {}), rethink=controller.store.evidence(rethink),
-                   judgment=controller.store.evidence(judgment))
+                   judgment=controller.store.evidence(raw_judgment))
     return row
 
 

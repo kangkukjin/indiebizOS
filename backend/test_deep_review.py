@@ -171,3 +171,111 @@ def test_question_revisions_and_unrelated_updates(controller):
     assert c.conditions_valid(conditions)
     records.append(dict(question_id="q", revision=2, revision_digest="b"))
     assert not c.conditions_valid(conditions)
+
+
+@pytest.mark.parametrize("verdict", ["KEEP", "SWITCH"])
+def test_nonterminal_judgment_without_close_is_recorded_but_not_sent(controller, monkeypatch, verdict):
+    # qwen2.5:3b의 실제 대조는 NEXT와 VERDICT만 남기기도 했다.
+    reply = f"NEXT: 다시 판단할 근거 변화 또는 없음  \nVERDICT: {verdict} — 남은 길을 탐색해야 함"
+    script(monkeypatch, {"reflect": ["독립 검토", reply]})
+    checkpoint(controller)
+    assert de.tick(controller)
+    assert not controller.boundary()
+    row = controller._deep["memo"][-1]
+    assert row["verdict"] == verdict and row["delivery"] == "missing_close"
+    assert row["reason"] == "남은 길을 탐색해야 함"
+
+
+def test_one_selective_output_contract(controller, monkeypatch):
+    seen = script(monkeypatch, {"reflect": ["검토", DECISION]})
+    assert checkpoint(controller, wait=True)["status"] == "decided"
+    prompt = seen[-1][1]
+    assert "마지막 두 줄" not in prompt
+    assert "열람할 도구 결과가 없다" in prompt and "길1 검산 통과" in prompt
+    assert "아래 목록의 줄마다" not in prompt
+    assert prompt.index("CLOSE:") < prompt.index("SEND:") < prompt.index("NEXT:") < prompt.index("VERDICT:")
+    assert prompt.count("VERDICT:") == 1
+
+
+@pytest.mark.parametrize("line", ["", "CLOSE: []\nCLOSE: []", "CLOSE: null", "CLOSE: [bad]", 'CLOSE: ["unread"]'])
+def test_closing_must_always_have_one_verified_list(controller, monkeypatch, line):
+    c = controller
+    c.deep_budget.read_ids.add("other")
+    script(monkeypatch, {"reflect": ["검토", DECISION.replace("CLOSE: []", line).replace("SWITCH", "WRAP")]})
+    assert checkpoint(c, wait=True)["status"] == "held"
+    assert not c.boundary() and not c.deep_budget.results
+
+
+@pytest.mark.parametrize("line", ["CLOSE: x", "CLOSE: []\nCLOSE: []", 'CLOSE: ["unread"]'])
+def test_explicit_invalid_closure_is_not_an_omission(controller, monkeypatch, line):
+    script(monkeypatch, {"reflect": ["검토", DECISION.replace("CLOSE: []", line)]})
+    assert checkpoint(controller, wait=True)["status"] == "held"
+    assert not controller.boundary()
+
+
+@pytest.mark.parametrize("reply", ["VERDICT: KEEP 또는 SWITCH 또는 WRAP — 이유 한 문장",
+                                   "VERDICT: KEEP — 유효\nVERDICT: SWITCH — 중복",
+                                   "VERDICT: KEEP", "VERDICT: KEEPING — 잘못된 표지"])
+def test_invalid_verdict_does_not_turn_into_keep(controller, monkeypatch, reply):
+    script(monkeypatch, {"reflect": ["검토", "CLOSE: []\nSEND: null\nNEXT: 없음\n" + reply]})
+    assert checkpoint(controller, wait=True)["status"] == "held"
+    assert not controller.deep_budget.results
+
+
+def test_missing_close_with_send_never_injects(controller, monkeypatch):
+    c = controller
+    script(monkeypatch, {"reflect": ["검토", DECISION.replace("CLOSE: []\n", "")]})
+    checkpoint(c)
+    assert de.tick(c)
+    assert not c.boundary()
+    result = checkpoint(c, wait=True)
+    assert result["status"] == "decided" and SEND not in result["content"]
+    assert c._deep["memo"][-1]["delivery"] == "missing_close"
+
+
+def test_empty_next_does_not_eat_verdict(controller, monkeypatch):
+    c = controller
+    reply = "검산: 다시 확인\nCLOSE: []\nSEND: null\nNEXT:  \nVERDICT: KEEP — 관측 필요"
+    script(monkeypatch, {"reflect": ["검토", reply]})
+    assert checkpoint(c, wait=True)["status"] == "decided"
+    assert c._deep["memo"][-1]["next"] == ""
+
+
+def test_markdown_labels_and_numbered_next(controller, monkeypatch):
+    c = controller
+    reply = ("검산: 새 반례\n**CLOSE:** []\n" + SEND +
+             "\n4. NEXT: 원문 재검산\n**VERDICT:** SWITCH — 새 검증 필요\n\n")
+    script(monkeypatch, {"reflect": ["검토", reply]})
+    checkpoint(c)
+    assert de.tick(c)
+    assert c._deep["memo"][-1]["next"] == "원문 재검산"
+    assert "저가법" in c.boundary()["instruction"] and not c.boundary()
+
+
+def test_legacy_rejection_without_close_is_held(controller, monkeypatch):
+    c = controller
+    reply = "0. 자료 없음으로 길을 닫는다\n" + DECISION.replace("CLOSE: []\n", "")
+    script(monkeypatch, {"reflect": ["검토", reply]})
+    assert checkpoint(c, wait=True)["status"] == "held"
+    assert not c.boundary()
+
+
+def test_actual_tool_evidence_remains_available(controller, monkeypatch):
+    c = controller
+    key = c._start("inspect", {"task": "원문 확인"})
+    c._finish(key, "검산 원문")
+    seen = script(monkeypatch, {"reflect": ["가설", DECISION]})
+    assert checkpoint(c, wait=True)["status"] == "decided"
+    prompt = seen[-1][1]
+    assert "열람할 도구 결과가 없다" not in prompt
+    assert "inspect" in prompt and 'op="evidence"' in prompt
+
+
+def test_empty_template_and_verified_close(controller, monkeypatch):
+    c = controller
+    c.deep_budget.read_ids.add("checked")
+    reply = ('검산: 검증을 마침\nCLOSE: ["checked"]\nSEND: null\n'
+             'NEXT: <다시 판단할 관측 또는 없음>\nVERDICT: WRAP — 원문 확인 완료')
+    script(monkeypatch, {"reflect": ["가설", reply]})
+    assert checkpoint(c, wait=True)["verdict"] == "WRAP"
+    assert not c._deep["memo"][-1]["next"]

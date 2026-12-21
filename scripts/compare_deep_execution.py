@@ -40,7 +40,7 @@ def local_chat(port, system, user, cap):
             data.get("done_reason") == "stop")
 
 
-def run(case, variant, depth, directory, port):
+def run(case, variant, depth, directory, port, *, trace=False):
     task, target = CASES[case]
     counts = []
 
@@ -52,6 +52,8 @@ def run(case, variant, depth, directory, port):
                       "comparison": "1. 확인\n2. 없음\n3. 없음\nCLOSE: []\nSEND: null\nNEXT: 없음\nVERDICT: KEEP — 유지"}[phase]
             inp, out, complete = len(system + user), len(answer), True
         counts.append(dict(phase=phase, input=inp, output=out, complete=complete))
+        if trace:
+            counts[-1]["response"] = answer
         return answer if complete else ""
 
     class Agent:
@@ -121,6 +123,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--local-port", type=int, help="로컬 Ollama 비교. 생략하면 공급자 대역만 실행")
     parser.add_argument("--variant", choices=deep_pair.VARIANTS, help="단일 조건 재현")
+    parser.add_argument("--trace", action="store_true", help="합성 과제의 실제 응답도 기록한다")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     arms = (args.variant,) if args.variant else deep_pair.VARIANTS
@@ -128,7 +131,7 @@ def main():
     with tempfile.TemporaryDirectory() as home, args.output.open("x") as out:
         for i, (depth, case) in enumerate((d, k) for d in (1, 3) for k in CASES):
             for arm in arms[i:] + arms[:i]:
-                row = run(case, arm, depth, Path(home) / f"trial-{i}-{arm}", args.local_port)
+                row = run(case, arm, depth, Path(home) / f"trial-{i}-{arm}", args.local_port, trace=args.trace)
                 row.update(score(case, row.pop("draft"), row.pop("final")))
                 row["model"] = MODEL if args.local_port else "fixture"
                 results.append(row)

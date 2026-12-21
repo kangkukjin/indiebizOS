@@ -293,6 +293,7 @@ class ProviderMetrics:
         from model_call_context import record_captured_usage
         record_captured_usage(n, latency_ms, label)
         if n is None:
+            self._usage_missing = True
             self.record_request(latency_ms)
             if label:
                 print(f"[{label}] 토큰: 미측정 — 벤더 usage 없음(원장엔 None, 0 아님){extra}")
@@ -313,6 +314,14 @@ class ProviderMetrics:
             print(f"[{label}] 토큰: 입력={n['input']}, 출력={n['output']}{extra}, "
                   f"캐시적중={n['cache_read']}{cc}, 지연={latency_ms:.0f}ms")
         return n
+
+    def confirm_usage(self, call_id, usage):
+        """늦게 받은 호출 전체의 최종 누적값만 사용한다. 개별 라운드와 구별한다."""
+        confirm = getattr(self, "_confirm_usage", None)
+        totals = normalize_usage(usage)
+        if not confirm or not totals or not totals["input"]:
+            return False
+        return confirm(call_id, totals)
 
     def record_retry(self):
         """재시도 기록"""

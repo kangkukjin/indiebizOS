@@ -393,3 +393,28 @@ def test_deep_balance_only_recovers_same_turn_and_task(store):
     store.finish(binding, "completed")
     with sessions.scope(store.begin(sid)):
         assert Handoff().deep_balance("a") is None
+
+
+def test_pair_interrupted_before_comparison_preserves_only_sent_charge(store):
+    from deep_budget import Budget
+    sid = store.create()["id"]
+    with sessions.scope(store.begin(sid)):
+        old = Budget(dict(depth=3, ordered=True, policy="budget_v2", variant="paired_time"))
+        old.attach(Handoff(), "task")
+        old.pair_id, old.call_id = "decision", "first"
+        old.attempted.add("issue")
+        old.stage, old.settlement = "independent", "reserved"
+        old.reserved.update(seconds=40, output=1200, input=12000)
+        old.pending.update(seconds=15, output=400, input=7000)
+        old.persist()
+        new = Budget(dict(depth=1, ordered=False))
+        new.attach(Handoff(), "task")
+        assert new.unknown and new.variant == "paired_time" and new.level == 3
+        assert new.reserved["input"] == 5000 and new.reserved["output"] == 800
+        assert new.confirm("first", input_tokens=4210, output_tokens=301)
+        restored = Budget(dict(depth=1, ordered=False))
+        restored.attach(Handoff(), "task")
+        assert not restored.confirm("first", input_tokens=4210, output_tokens=301)
+        assert restored.used["input"] == 4210 and restored.used["output"] == 301
+        assert not restored.unknown and not any(restored.reserved.values())
+        assert "issue" in restored.recovered

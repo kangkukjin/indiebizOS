@@ -19,7 +19,8 @@ def rows(supervisor):
 def install_agent(monkeypatch, stream):
     class Agent:
         def __init__(self, *args, **kwargs):
-            self._provider = SimpleNamespace(metrics=ProviderMetrics())
+            self._provider = SimpleNamespace(metrics=ProviderMetrics(), system_prompt="", model="probe",
+                                             context_window_tokens=65536)
             self.model, self.provider_name = "test", "test"
 
         def process_message_stream(self, *args, **kwargs):
@@ -149,3 +150,59 @@ def test_reflection_gets_the_workbench_only_for_the_judgment_call(supervisor, mo
         assert not getattr(made["provider"], "no_tools", False)
     else:
         assert made["tools"] == [] and made["role"] == "oneshot:reflect" and made["provider"].no_tools is True
+
+
+@pytest.mark.parametrize("partial", [True, False])
+def test_late_cumulative_receipt_settles_only_delta(supervisor, monkeypatch, partial):
+    from deep_budget import Budget
+    from providers.base import turn_token_scope
+    from task_tree_budget import Tree, scope
+    c = supervisor
+    c._deep = {"conditions": c.review_conditions("deep")}
+    b = c.deep_budget = Budget(dict(depth=1, ordered=True, policy="budget_v2"))
+    tree = Tree(limit=90000)
+    metrics = ProviderMetrics()
+
+    class Agent:
+        def __init__(self, config, prompt, **kwargs):
+            self.model, self.provider_name = "probe", "fixture"
+            self._provider = SimpleNamespace(metrics=metrics, system_prompt=prompt, tools=[], model=self.model,
+                                             context_window_tokens=65536)
+
+        def process_message_stream(self, *args, **kwargs):
+            if partial:
+                for output in (10, 20, 20):
+                    self._provider.usage_snapshot_callback("response", dict(input=130, cache_read=30, output=output))
+            metrics.record_usage(1, None)
+            yield {"type": "error", "content": "중단"}
+
+    monkeypatch.setattr("ai_agent.AIAgent", Agent)
+    monkeypatch.setattr("model_resolver.resolve", lambda *a: {})
+    with turn_token_scope("receipt", c.task) as ledger, scope(tree):
+        assert invoke(c, "첫 검토", phase="reflect") == ""
+        assert b.unknown and b.settlement == ("partial" if partial else "unknown")
+        assert b.used["input"] == (130 if partial else 0)
+        assert "provider" in b.causes and not b.allowed(c)
+        assert tree.reserved == 0
+    receipt = dict(input_tokens=120, cache_read_input_tokens=40, output_tokens=50)
+    assert not metrics.confirm_usage("other", receipt)
+    assert metrics.confirm_usage(b.call_id, receipt)
+    assert not metrics.confirm_usage(b.call_id, receipt)
+    assert c.usage["input"] == b.used["input"] == ledger["input"] == 160
+    assert c.phase_usage["reflect"]["output"] == ledger["output"] == 50
+    assert ledger["cache_read"] == 40 and tree.used == 210
+    assert b.allowed(c) and not b.unknown and "provider" in b.causes
+    assert len([r for r in rows(c) if r["kind"] == "deep.receipt"]) == 1
+
+
+def test_unsent_tree_rejection_returns_both_reserves(supervisor, monkeypatch):
+    from deep_budget import Budget
+    c = supervisor
+    c._deep = {"conditions": c.review_conditions("deep")}
+    b = c.deep_budget = Budget(dict(depth=1, ordered=True, policy="budget_v2"))
+    install_agent(monkeypatch, lambda: pytest.fail("전송 전 차단"))
+    monkeypatch.setattr("task_tree_budget.start_round", lambda call: (_ for _ in ()).throw(RuntimeError("인계 한도")))
+    with pytest.raises(RuntimeError, match="인계 한도"):
+        invoke(c, "독립 검토", phase="reflect")
+    assert b.settlement == "unsent" and not b.unknown
+    assert not any(b.reserved.values()) and not any(b.pending.values())

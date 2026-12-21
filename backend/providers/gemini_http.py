@@ -148,6 +148,8 @@ class GeminiHTTPProvider(BaseProvider):
             body["tools"] = tools
         from model_request_budget import check_payload
         check_payload(self, body, ensure_ascii=True)
+        from live_input import before_send
+        before_send(contents)
         r = requests.post(url, json=body, timeout=120)
         if r.status_code != 200:
             # budget 0 거부 모델(flash-latest 부류) → 표식 후 1회 재시도(자가치유).

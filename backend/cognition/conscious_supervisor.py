@@ -104,6 +104,9 @@ class Supervisor:
         self.finalizing = False
         self.repair_kept = False
         self.exec_revision = 0
+        self.action_revision = 0
+        self.advice_reservations = {}
+        self.sent_advice = set()
         self.review_cursor = 0
         self.usage = {"input": 0, "output": 0}
         self.final_usage = {"input": 0, "output": 0}
@@ -167,6 +170,8 @@ class Supervisor:
         if not getattr(self, "execution_chart", None):
             save_chart(self, "turn_closed")   # 문제공간차트의 마지막 판본을 남긴다(관측용 — 못 남겨도 닫는다)
         self.stopped.set()
+        from advice_delivery import close
+        close(self)
         self.wake.set()
         self._framing_channel.closed = True
         unregister(self)
@@ -221,6 +226,11 @@ class Supervisor:
     def call_cancelled(self):
         from providers.base import turn_limit_reason
         task_limit = turn_limit_reason()
+        if self.phase == "reflect" and getattr(self, "deep_budget", None) and self.deep_budget.paired:
+            causes = self.deep_budget.stop_causes(self)
+            if causes:
+                self.call_stop = dict(kind=causes[0], reason="심층 판단 중단 · " + ", ".join(causes), causes=causes)
+            return self.call_stop is not None
         if task_limit:
             self.call_stop = task_limit
         elif self.cancelled():
@@ -298,6 +308,10 @@ class Supervisor:
         return [state.get(k) for k in ("phase", "units", "job_status", "cleanup")]
 
     def conditions_valid(self, conditions):
+        if "authority" in conditions:
+            from deep_review import valid
+            if not valid(self, conditions):
+                return False
         if "question_revision" in conditions and conditions["question_revision"] != len(
                 (self.context.get("research") or {}).get("checkpoint_decisions", [])):
             return False
@@ -550,6 +564,7 @@ class Supervisor:
     def _start(self, name, payload):
         key = uuid.uuid4().hex
         with self.lock:
+            self.action_revision += 1
             self.active[key] = {"name": name, "started": time.monotonic(), "input": self.store.evidence(payload), "_payload": payload}
             event = self.log("tool.started", id=key, name=name, input=self.active[key]["input"])
             self.active[key]['_event'] = event
@@ -587,6 +602,7 @@ class Supervisor:
         if situation and not active_call_id():
             situation.tool_finished(key, result, unknown=unknown, error=error)
         with self.lock:
+            self.action_revision += 1
             original_call = dict(self.active.get(key, {}))
         from recovery_observation import observe as observe_recovery
         observe_recovery(self.recovery, recovery_key, original_call.get('name', ''),
@@ -829,23 +845,8 @@ class Supervisor:
 
     def _take_language_advice(self, *, attached=False):
         """호출자는 lock을 보유한다. 목표나 검토 사유가 사라지면 조언도 폐기한다."""
-        from live_input import advice_enabled
-        if not advice_enabled():
-            self._language_advice.clear()
-            return None
-        while self._language_advice:
-            _, item = self._language_advice.popitem(last=False)
-            if not self.finalizing and not self.cancelled() and self.conditions_valid(item["conditions"]):
-                break
-            self.log("instruction.invalid", role="harness", instruction_id=item["id"], reason="conditions_changed")
-        else:
-            return None
-        notice = {"id": item["id"], "source": "supervisor", "advisory_only": True,
-                  "instruction": "[언어 조언 · 사용자 조건 안에서 실행자가 선택] " + item["text"]}
-        if not attached:
-            self.log("instruction.delivered", role="harness", instruction=notice)
-            self._delivered.append(notice["id"])
-        return notice
+        from advice_delivery import direct
+        return direct(self, attached)
 
     def boundary(self, *, include_advice=True):
         if self.cancelled():
@@ -1202,6 +1203,17 @@ class Supervisor:
                     result = json.loads(result)
                 except ValueError:
                     pass
+            if is_manager and op == "evidence" and self.phase == "reflect" and getattr(self, "deep_budget", None):
+                budget = self.deep_budget
+                if budget.paired:
+                    with budget.lock:
+                        if (isinstance(result, dict) and result.get("id") == key
+                                and result.get("integrity") == "verified" and result.get("text")):
+                            budget.read_ids.add(key)
+                        why = budget.read_limit(self, 1)
+                        if why:
+                            budget.read_closed = why
+                            result = {"evidence": result, "finish": f"열람 마감({why}). 지금 판정하고 미확인은 열어 둔다."}
             self.log("tool.supervisor" if is_manager else "response.operation", role="consciousness" if is_manager else "execution",
                      operation=op, input=self.store.evidence(payload), result=self.store.evidence(result),
                      is_error=_failed(result) or (isinstance(result, dict) and bool(result.get("requires_approval"))))
@@ -1229,7 +1241,8 @@ class Supervisor:
         with self.lock:
             self.finalizing = True
             self.pending = None
-            self._language_advice.clear()
+            from advice_delivery import close
+            close(self)
         from episode_logger import record_trajectory_event
         from supervisor_runtime import parse_decision
         from final_evaluator import invoke, prepare, snapshot_error

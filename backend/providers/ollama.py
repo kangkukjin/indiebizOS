@@ -280,6 +280,8 @@ class OllamaProvider(BaseProvider):
             stream = None
             for attempt in range(self.retry_config.max_retries + 1):
                 try:
+                    from live_input import before_send
+                    before_send(messages)
                     stream = self._decision_stream(
                         model=self.model,
                         messages=messages,
@@ -390,6 +392,8 @@ class OllamaProvider(BaseProvider):
             delivery = prepare(messages, self)
             for attempt in range(self.retry_config.max_retries + 1):
                 try:
+                    from live_input import before_send
+                    before_send(messages)
                     stream = self._decision_stream(**create_params)
                     stream = observed_stream(stream, delivery)
                     break
@@ -500,6 +504,8 @@ class OllamaProvider(BaseProvider):
         """마지막 턴 1회 호출 — ★tools를 넘기지 않는다(도구 없이 보고만)."""
         from situation_delivery import prepare
         delivery = prepare(messages, self)
+        from live_input import before_send
+        before_send(messages)
         response = self._client.chat.completions.create(
             model=self.model,
             messages=messages,

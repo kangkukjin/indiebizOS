@@ -10,6 +10,7 @@ import threading
 import time
 import uuid
 
+import advice_delivery
 import execution_signals
 import execution_turn
 import live_input
@@ -187,6 +188,9 @@ class Session:
             self.output.put(exc)
         finally:
             self.sub.close()
+            for method, ref in self.rpc.values():
+                if method == "thread/inject_items":
+                    advice_delivery.settle(*ref, "uncertain")
             try:
                 self.proc.stdin.close()
             except OSError:
@@ -220,13 +224,16 @@ class Session:
             with c.lock:
                 if not c._language_advice or run.waiting() or c.pending or c.finalizing:
                     return
-                notice = c._take_language_advice(attached=True)
-            if notice and not self.route.cancelled() and not run.waiting():
+                notice = advice_delivery.reserve(c, "thread/inject_items")
+            if notice:
                 ident = notice["id"]
+                if self.route.cancelled() or run.waiting():
+                    advice_delivery.settle(c, ident, "invalid")
+                    return
+                if not advice_delivery.submit(c, ident):
+                    return
                 # 이 자식에서 새로 생성해 아직 저장하지 않은 스레드만 사용한다.
                 self.retired = True
-                c.log('instruction.reserved', role='harness', instruction_id=ident,
-                      route='thread/inject_items', call_id=self.route.call_id)
                 self.call('thread/inject_items', dict(threadId=self.thread_id, items=[
                     dict(type='function_call', name='supervisor_advice', arguments='{}', call_id=ident),
                     dict(type='function_call_output', call_id=ident, output=notice["instruction"])]), (c, ident))
@@ -275,8 +282,8 @@ class Session:
                 return
             if action == 'thread/inject_items':
                 c, ident = ref
-                c.log('instruction.uncertain' if 'error' in event else 'instruction.provider_accepted',
-                      role='harness', instruction_id=ident, evidence='thread_only')
+                advice_delivery.settle(c, ident, "uncertain" if "error" in event else "provider_accepted",
+                                       evidence="thread_only")
                 return
             if 'error' in event:
                 raise RuntimeError(f"Codex {action} 실패 · {event['error'].get('code')}")

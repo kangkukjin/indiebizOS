@@ -620,10 +620,14 @@ class GeminiProvider(BaseProvider):
         if getattr(self, '_request_deadline', None):
             from model_deadline import gemini_stream
             check_payload(self, {'model': self.model, 'contents': contents, 'config': config})
+            from live_input import before_send
+            before_send(contents)
             return gemini_stream(self, contents, config)
         for attempt in range(max_retries):
             check_payload(self, {'model': self.model, 'contents': contents, 'config': config})
             try:
+                from live_input import before_send
+                before_send(contents)
                 return self._genai_client.models.generate_content_stream(
                     model=self.model,
                     contents=contents,
@@ -697,6 +701,8 @@ class GeminiProvider(BaseProvider):
                     retry_count += 1
                     print(f"[Gemini] 스트리밍 중 500 에러, 재시도 {retry_count}/{max_retries}...")
                     time.sleep(1 * retry_count)
+                    from live_input import before_send
+                    before_send(contents)
                     stream = self._genai_client.models.generate_content_stream(
                         model=self.model,
                         contents=contents,
@@ -711,6 +717,8 @@ class GeminiProvider(BaseProvider):
                         self._cache_name = None
                         self._cached_system_prompt = None
                     config = self._build_config(self._cached_gemini_tools)
+                    from live_input import before_send
+                    before_send(contents)
                     stream = self._genai_client.models.generate_content_stream(
                         model=self.model,
                         contents=contents,
@@ -726,6 +734,8 @@ class GeminiProvider(BaseProvider):
                     print("[Gemini] 스트리밍 400 — thinking 차단 포기 후 재시도")
                     self._thinking_off_unsupported = True
                     config = self._build_config(self._cached_gemini_tools)
+                    from live_input import before_send
+                    before_send(contents)
                     stream = self._genai_client.models.generate_content_stream(
                         model=self.model, contents=contents, config=config)
                     continue
@@ -889,6 +899,8 @@ class GeminiProvider(BaseProvider):
             )]
             from situation_delivery import prepare
             delivery = prepare(final_contents, self, shape='gemini')
+            from live_input import before_send
+            before_send(final_contents)
             response = self._genai_client.models.generate_content(
                 model=self.model,
                 contents=final_contents,

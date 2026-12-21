@@ -2,6 +2,7 @@
 import os
 from copy import deepcopy
 
+import advice_delivery
 import execution_turn
 import principal
 import steer_inbox
@@ -11,13 +12,18 @@ import supervision_bus
 class Route:
     def __init__(self, binding, run, call_id, path):
         self.binding, self.run, self.call_id, self.path = binding, run, call_id, path
+        self.receipt = None
 
     def cancelled(self):
         check = self.binding.cancel_check
         return not self.run.active() or self.binding.chart_closed or bool(check and check())
 
     def close(self):
-        self.run.close(self)
+        try:
+            if self.receipt:
+                self.receipt.release()
+        finally:
+            self.run.close(self)
 
 
 def acquire(provider, call, path):
@@ -54,13 +60,27 @@ def pending_user():
 
 
 class Receipt:
-    def __init__(self, attempt, observation, restore):
+    def __init__(self, attempt, observation, restore, controller, notice, messages):
         self.attempt, self.observation, self.restore = attempt, observation, restore
+        self.controller, self.notice, self.messages = controller, notice, messages
+        self.sent = False
 
-    def acknowledge(self):
+    def release(self, accepted=False):
         if self.restore:
             self.restore()
             self.restore = None
+            status = "provider_accepted" if accepted else "uncertain" if self.sent else "released"
+            advice_delivery.settle(self.controller, self.notice["id"], status)
+
+    def before_send(self):
+        if self.restore:
+            if self.sent or not advice_delivery.submit(self.controller, self.notice["id"]):
+                self.release()
+            else:
+                self.sent = True
+
+    def acknowledge(self):
+        self.release(accepted=True)
         if self.attempt:
             self.attempt.mark('provider_accepted', evidence='response_started')
             self.attempt.mark('delivered', evidence='request_with_response')
@@ -68,6 +88,17 @@ class Receipt:
         if self.observation:
             self.observation.acknowledge()
             self.observation = None
+
+
+def before_send(messages):
+    """공급자 전송 직전. 재시도 본문에는 수신 여부 불명의 조언을 남기지 않는다."""
+    route = current()
+    receipt = route.receipt if route else None
+    if receipt and receipt.messages is messages:
+        if route.cancelled():
+            receipt.release()
+            raise RuntimeError("입력 전송 전 취소")
+        receipt.before_send()
 
 
 def _tool(message, shape):
@@ -89,6 +120,10 @@ def prepare(messages, provider, shape, observation, index):
     route = current()
     if not route or route.path != 'api' or route.cancelled():
         return observation
+    if route.receipt:
+        route.receipt.release()
+        route.receipt = None
+    notice = None
     attempt = route.run.reserve(route)
     original = messages[:]
     try:
@@ -108,8 +143,7 @@ def prepare(messages, provider, shape, observation, index):
                 messages.append({'role': 'user', 'content': text})
         controller = supervision_bus.current(*route.run.key)
         if target and controller and advice_enabled() and _tool(target, shape) is not None:
-            with controller.lock:
-                notice = controller._take_language_advice(attached=True)
+            notice = advice_delivery.reserve(controller, "api")
             if notice:
                 model_copy = deepcopy(target)
                 box = _tool(model_copy, shape)
@@ -121,23 +155,24 @@ def prepare(messages, provider, shape, observation, index):
                 else:
                     box['content'] = str(box.get('content', '')) + '\n' + advice
                 messages[index] = model_copy
-                controller.log('instruction.reserved', role='harness', instruction_id=notice['id'],
-                               call_id=route.call_id, route='api')
 
                 def restore():
                     if index < len(messages) and messages[index] is model_copy:
                         messages[index] = target
-                    controller.log('instruction.provider_accepted', role='harness', instruction_id=notice['id'])
+
         if attempt or restore:
             from model_request_budget import check, payload_text
             check(provider, payload_text({'messages': messages, 'tools': provider.tools,
                                           'system': provider.system_prompt}))
             if route.cancelled():
                 raise RuntimeError('추가 지시 전송 전 실행 중단')
-            return Receipt(attempt, observation, restore)
+            route.receipt = Receipt(attempt, observation, restore, controller, notice, messages)
+            return route.receipt
         return observation
     except Exception:
         messages[:] = original
+        if notice:
+            advice_delivery.settle(controller, notice["id"], "released")
         if attempt:
             attempt.mark('released')
         raise

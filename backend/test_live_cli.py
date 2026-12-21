@@ -90,13 +90,11 @@ def test_rejection_only_releases_its_attempt(channel):
 def test_advice_isolated_from_user_and_future_threads(channel, monkeypatch, shells, reusable):
     s = channel
     s.can_inject = not reusable
-    advice = {"id": "hint", "instruction": "검토 근거"}
-    c = SimpleNamespace(pending=None, finalizing=False, lock=threading.Lock(),
-                        log=lambda *a, **kw: None, _language_advice=advice)
-    def take(**kw):
-        c._language_advice = None
-        return advice
-    c._take_language_advice = take
+    from collections import OrderedDict
+    advice = dict(id="hint", text="검토 근거", conditions={})
+    c = SimpleNamespace(pending=None, finalizing=False, lock=threading.RLock(),
+                        log=lambda *a, **kw: None, _language_advice=OrderedDict(review=advice),
+                        advice_reservations={}, cancelled=lambda: False, conditions_valid=lambda _: True)
     monkeypatch.setattr(supervision_bus, "current", lambda *a: c)
     for n in range(shells):
         item = dict(type="commandExecution", id=str(n), command="read")
@@ -106,7 +104,7 @@ def test_advice_isolated_from_user_and_future_threads(channel, monkeypatch, shel
             assert len(s.sent) == int(not reusable)
     if not reusable:
         assert s.retired and s.sent[0]["method"] == "thread/inject_items"
-        assert s.sent[0]["params"]["items"][-1]["output"] == "검토 근거"
+        assert s.sent[0]["params"]["items"][-1]["output"] == "[감독 조언 · 사용자 조건 안에서 실행자가 선택] 검토 근거"
 
 
 def test_claude_result_then_replay(channel):

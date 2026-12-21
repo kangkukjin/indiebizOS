@@ -3,6 +3,7 @@
   "body": "android",
   "engine_modules": [
     "base/action_requires",
+    "base/advice_delivery",
     "base/ai_candidates",
     "base/approval_tokens",
     "base/audit_lifecycle",
@@ -153,6 +154,8 @@
     "cognition/consciousness_agent",
     "cognition/deep_budget",
     "cognition/deep_execution",
+    "cognition/deep_pair",
+    "cognition/deep_review",
     "cognition/delegation_tasks",
     "cognition/derived_freshness",
     "cognition/dialogue_continuation",
@@ -689,8 +692,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 678,
-    "engine": 652,
+    "total": 681,
+    "engine": 655,
     "blocklist": 26
   }
 }

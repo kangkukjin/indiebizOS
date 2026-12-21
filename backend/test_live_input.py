@@ -14,7 +14,7 @@ from thread_context import actor_context
 from providers import get_provider
 
 @pytest.mark.parametrize('name', ['openai', 'anthropic', 'openrouter', 'deepseek', 'exaone', 'ollama', 'gemini', 'gemini_http', 'deepseek_http'])
-@pytest.mark.parametrize('mode', ['request', 'tool', 'finish', 'advice', 'both'])
+@pytest.mark.parametrize('mode', ['request', 'tool', 'finish', 'advice', 'both', 'revise'])
 def test_request_boundary(name, mode, monkeypatch):
 
     def forbidden(*args, **kwargs):
@@ -92,9 +92,22 @@ def test_request_boundary(name, mode, monkeypatch):
     import execution_turn as et
     import supervision_bus
     from types import SimpleNamespace as NS
-    controller = NS(lock=threading.RLock(), log=lambda *a, **k: None)
-    advice = [dict(id='a', instruction='ADVICE_MARK')] if mode in ('both', 'advice') else []
-    controller._take_language_advice = lambda **kw: advice.pop() if advice else None
+    from collections import OrderedDict
+    controller = NS(lock=threading.RLock(), log=lambda *a, **k: None, finalizing=False,
+                    conditions_valid=lambda _: True, cancelled=lambda: False,
+                    advice_reservations={}, _language_advice=OrderedDict())
+    if mode == "revise":
+        import live_input
+        original = live_input.before_send
+
+        def before_send(messages):
+            if controller.advice_reservations:
+                controller.conditions_valid = lambda _: False
+            original(messages)
+
+        monkeypatch.setattr(live_input, "before_send", before_send)
+    if mode in ("both", "advice", "revise"):
+        controller._language_advice["review"] = dict(id="a", text="ADVICE_MARK", conditions={})
     from contextlib import contextmanager
 
     @contextmanager
@@ -107,7 +120,7 @@ def test_request_boundary(name, mode, monkeypatch):
     with actor_context(agent_id='me', task_id=task, origin='training'), si.task_scope(['me'], task, lambda k, v: journal.append(k)), patch.object(httpx.Client, 'send', send), patch.object(requests.Session, 'send', sendrest), active(), patch.object(supervision_bus, 'current', lambda *a: controller):
         out = p.process_message('USER_MARK_1', execute_tool=tool)
         end = si.take_or_seal('me', task)
-    if mode != 'finish' and mode != 'advice':
+    if mode not in ('finish', 'advice', 'revise'):
         assert journal == ['steer.accepted', 'steer.reserved', 'steer.provider_accepted', 'steer.delivered']
     assert 'done' in out, (out, len(calls))
     assert 'USER_MARK_2' not in str(calls[0])
@@ -118,8 +131,10 @@ def test_request_boundary(name, mode, monkeypatch):
         data = str(calls[-1])
         assert data.count('call_1') == 2, data[-400:]
         assert data.count('ADVICE_MARK') == int(mode in ('advice', 'both'))
-        assert data.count('USER_MARK_2') == int(mode != 'advice')
-        if mode != 'advice':
+        assert data.count('USER_MARK_2') == int(mode not in ('advice', 'revise'))
+        if mode == 'revise':
+            assert not controller.advice_reservations and not controller._language_advice
+        if mode not in ('advice', 'revise'):
             assert data.index('미실행' if mode == 'request' else 'TOOL_MARK') < data.index('USER_MARK_2')
         if mode == 'both':
             assert data.index('ADVICE_MARK') < data.index('USER_MARK_2')

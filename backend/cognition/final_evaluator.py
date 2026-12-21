@@ -93,7 +93,8 @@ def work_record(controller):
     state = getattr(controller, "_deep", None)
     try:
         if state and state.get("policy"):
-            b = controller.deep_budget.snapshot()
+            from deep_review import summary
+            b = {**controller.deep_budget.snapshot(), **summary(state)}
             evidence = [row.get("failed") or (row["verdict"] + " " + row["reason"] + " " + row["judgment"][:500])
                         for row in state["memo"]]
             facts.append(f"심층실행 {b['level']}단계. 비교 근거와 한계 {evidence or '실질 결과 판단 미확인'}. "

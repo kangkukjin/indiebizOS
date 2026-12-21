@@ -3,16 +3,12 @@ import hashlib
 import json
 import re
 import threading
-import time
+import deep_pair
 import uuid
 
-POLICY = "budget_v1"
-UNIT = {"input": 70000, "output": 1000, "seconds": 30, "reads": 3}
+from deep_pair import V1 as POLICY, UNIT, PairAccounting, allocation
+import deep_review
 CHANGE = re.compile(r"(?:^|[.!?\n]\s*)(?:심층\s*실행\s*(?:레벨|단계)?\s*)?(?:레벨\s*)?(\d+)\s*(?:단계|레벨)?\s*(?:로|으로)\s*(?:낮춰|올려|변경해|바꿔|조정해|설정해|진행해)(?:줘|주세요)?[.!?]?\s*$")
-
-
-def allocation(level):
-    return {k: v * (level + 2) if level else 0 for k, v in UNIT.items()}
 
 
 def scope(level):
@@ -26,9 +22,10 @@ def scope(level):
     return f"심층실행 {level}단계. " + " ".join(parts)
 
 
-class Budget:
+class Budget(PairAccounting):
     def __init__(self, plan):
         self.lock = threading.RLock()
+        self.init_pair(plan)
         self.level = plan["depth"]
         self.ordered = plan["ordered"]
         self.used = dict.fromkeys(UNIT, 0)
@@ -43,22 +40,18 @@ class Budget:
     def attach(self, store, task):
         self.store, self.task = store, task
         prior = store.deep_balance(task)
-        if prior and prior.get("policy") == POLICY:
-            self.level, self.ordered = prior["level"], prior["ordered"]
-            self.used, self.reserved = prior["used"], prior["reserved"]
-            self.number = prior["number"]
-            self.unknown = prior["unknown"] or any(self.reserved.values())
-            if self.unknown:
-                self.reason = "usage_unknown"
+        if prior:
+            self.recover(prior)
 
     def persist(self):
         if self.store:
-            self.store.record("deep.balance", dict(task_id=self.task, number=self.number, **self.snapshot()))
+            self.store.record("deep.balance", dict(task_id=self.task, number=self.number,
+                                                   attempted=sorted(self.attempted), **self.snapshot()))
 
     def snapshot(self):
         with self.lock:
-            allocated = allocation(self.level)
-            return dict(policy=POLICY, level=self.level, ordered=self.ordered, allocated=allocated,
+            allocated = allocation(self.level, self.variant)
+            return dict(**self.pair_fields(), policy=self.policy, level=self.level, ordered=self.ordered, allocated=allocated,
                         used=self.used.copy(), reserved=self.reserved.copy(), unknown=self.unknown,
                         remaining={k: max(0, n - self.used[k] - self.reserved[k]) for k, n in allocated.items()},
                         reason=self.reason)
@@ -77,95 +70,24 @@ class Budget:
                         self.persist()
                         c.log("deep.level", role="harness", input_id=item["id"], **self.snapshot())
             for target in (state, c._deep_plan):
-                target.update(depth=self.level, ordered=self.ordered, allocation=allocation(self.level))
+                target.update(depth=self.level, ordered=self.ordered, policy=self.policy, variant=self.variant,
+                              allocation=allocation(self.level, self.variant))
 
     def start(self, c, provider, prompt, reads):
-        from model_request_budget import serialized, check, payload_text
-        from providers.base import remaining_turn_tokens, turn_limit_reason, _turn_token_ledger
-        import task_tree_budget
-        body = serialized(provider, prompt) + payload_text(getattr(provider, 'tools', []) or [])
-        size = check(provider, body)["estimated_tokens"]
-        # 처음에는 대조 호출까지 함께 확보한다. 대조 직전 실제 입력으로 다시 검사한다.
-        need = {"input": size if reads else size * 2 + 2048,
-                "output": 400 if reads else 800, "seconds": 1 if reads else 2, "reads": 0}
-        with self.lock:
-            left = self.snapshot()["remaining"]
-            if c.config["budget_mode"] == "hard":
-                for k, value in c.model_budget_remaining().items():
-                    protect = max(0, c.config[f"review_{k}_reserve"] - c.phase_usage.get("review", {}).get(k, 0))
-                    left[k] = min(left[k], max(0, value - protect))
-            total = need["input"] + need["output"]
-            tree = task_tree_budget.current()
-            quota = remaining_turn_tokens()
-            reason = next((k for k in need if need[k] > left[k]), "")
-            if turn_limit_reason() or (quota is not None and total > quota):
-                reason = "turn"
-            if tree and (tree.reason() or (tree.limit and tree.used + tree.reserved + total > tree.limit)):
-                reason = "tree"
-            deadline = (_turn_token_ledger.get() or {}).get("deadline")
-            if deadline:
-                left["seconds"] = min(left["seconds"], deadline - time.monotonic())
-                if left["seconds"] < need["seconds"]:
-                    reason = "deadline"
-            if tree and tree.deadline:
-                left["seconds"] = min(left["seconds"], tree.deadline - time.time())
-                if left["seconds"] < need["seconds"]:
-                    reason = "deadline"
-            if self.unknown or self.active or reason:
-                self.reason = reason or "unsettled"
-                raise ValueError("심층 판단 예산 보류 · " + self.reason)
-            self.reason = ""
-            c.log("deep.reserved", role="harness", effective=left,
-                  **{**self.snapshot(), "reserved": need.copy()})
-            self.active, self.reserved, self.limit = True, need, left
-            self.started = time.monotonic()
-            c.call_deadline = min(c.call_deadline, self.started + left["seconds"])
-            try:
-                self.persist()
-            except Exception:
-                self.active = False
-                self.reserved = dict.fromkeys(UNIT, 0)
-                raise
+        self.begin(c, provider, prompt, reads)
 
     def allowed(self, c):
         with self.lock:
             if self.unknown or c.finalizing or not self.level:
                 return False
             if not self.active:
-                return all(self.snapshot()["remaining"][k] > 0 for k in ("input", "output", "seconds"))
+                return bool(self.pending["seconds"]) or all(
+                    self.snapshot()["remaining"][k] > 0 for k in ("input", "output", "seconds"))
             for k in ("input", "output"):
                 n = max(getattr(c.call_metrics, f"total_{k}_tokens", 0), c.call_usage.get(k, 0))
                 if n >= self.limit[k]:
                     return False
-            return time.monotonic() - self.started < self.limit["seconds"]
-
-    def read(self, c, length):
-        with self.lock:
-            actual = max(getattr(c.call_metrics, "total_input_tokens", 0), c.call_usage.get("input", 0))
-            if (not 0 < length <= 24000 or not self.active or self.used["reads"] >= allocation(self.level)["reads"]
-                    or actual + self.reserved["input"] + length > self.limit["input"]):
-                raise ValueError("심층 원문 읽기 또는 다음 입력 예산 소진")
-            self.used["reads"] += 1
-            self.reserved["input"] += length
-            self.persist()
-
-    def finish(self, c, metrics):
-        with self.lock:
-            self.used["seconds"] = round(self.used["seconds"] + time.monotonic() - self.started, 4)
-            self.active = False
-            self.unknown = metrics is not None and not metrics.total_input_tokens
-            if self.unknown:
-                self.reason = "usage_unknown"
-            else:
-                self.reserved = dict.fromkeys(UNIT, 0)
-            if metrics:
-                for k in ("input", "output"):
-                    self.used[k] += getattr(metrics, f"total_{k}_tokens")
-            try:
-                self.persist()
-            except Exception:
-                self.unknown, self.reason = True, "settlement_failed"
-            c.log("deep.settled", role="harness", **self.snapshot())
+            return deep_pair.time.monotonic() - self.started < self.limit["seconds"]
 
 
 def bind(c, plan):
@@ -184,6 +106,13 @@ def bind(c, plan):
             run.budget = budget
     c.deep_budget = budget
     budget.update(c, plan)
+    if run:
+        run.policy = budget.policy
+    if budget.store and not budget.unknown and not budget.call_id:
+        try:
+            budget.persist()
+        except Exception:
+            budget.unknown, budget.reason = True, "initial_balance_failed"
 
 
 def valid(c, state):
@@ -224,7 +153,7 @@ def request(c, state, payload):
         if not (recorded or payload.get("unchanged_reason")):
             return dict(checkpoint=False, status="held", reason=de.checkpoint_chart_instruction(de.research_turn(c)))
         basis = None if payload.get("unchanged_reason") else revision
-        job = _job(c, basis, step, note, payload.get("progress", ""))
+        job = _job(c, basis, step, note, payload.get("progress", ""), pins)
         if not wait:
             state["queued"][job["issue"]] = job
             c.wake.set()
@@ -237,7 +166,7 @@ def request(c, state, payload):
             c.wake.set()
 
 
-def _job(c, revision, step, note, stated):
+def _job(c, revision, step, note, stated, pins=()):
     cond = c.review_conditions("deep")
     cond["question_revision"] = len((c.context.get("research") or {}).get("checkpoint_decisions", []))
     if step:
@@ -248,6 +177,10 @@ def _job(c, revision, step, note, stated):
         if revision is not None:
             cond["chart_revision"] = revision
         issue = ("note", note)
+    if c.deep_budget.selective:
+        deep_review.capture(c, cond, step, pins)
+        if pins and not step:
+            issue = ("questions", tuple(sorted(cond.get("questions", {}))) or note)
     return dict(note=note, stated=stated, step=step, conditions=cond, issue=issue)
 
 
@@ -285,30 +218,41 @@ def decide(c, state, *, sync=False, requested=None):
         elif queue:
             job = queue.pop(next(iter(queue)))
         elif pins:
-            job = _job(c, revision, None, json.dumps(pins, ensure_ascii=False), "")
+            job = _job(c, revision, None, json.dumps(pins, ensure_ascii=False), "", pins)
         else:
             return dict(checkpoint=False, status="unchanged")
     cond = state["conditions"] = job["conditions"]
     note = job["note"]
     key = hashlib.sha256(json.dumps([cond["goal"], cond["user_sequence"], job["issue"],
-                                    cond.get("chart_revision"), cond["question_revision"], note],
-                                   ensure_ascii=False).encode()).hexdigest()
+                                    cond.get("chart_revision"), cond.get("questions", cond.get("question_revision")),
+                                    cond.get("sources"), cond.get("authority"), cond.get("unscoped"), note],
+                                   sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     if key in b.results:
-        if not c.conditions_valid(cond):
-            return dict(checkpoint=False, status="invalid")
+        if c.cancelled() or c.finalizing or not c.conditions_valid(cond) or not c.conditions_valid(b.results[key][1]):
+            return dict(checkpoint=False, status="invalid", reason="판정의 전제 또는 실행 상태 변경")
         if sync:
             with c.lock:
-                c._language_advice.pop(key, None)
-            return b.results[key]
+                from advice_delivery import join
+                if not join(c, key):
+                    return dict(checkpoint=True, status="already_dispatched", round=b.results[key][0]["round"])
+                return b.results[key][0]
         return dict(checkpoint=False, status="unchanged")
-    if not b.allowed(c):
-        return dict(checkpoint=False, status="exhausted", budget=b.snapshot())
+    if key in b.recovered or not b.allowed(c):
+        status = "held" if key in b.recovered else "exhausted"
+        reason = "이전 호출의 자동 반복 차단" if status == "held" else b.reason or "잔여 예산 부족"
+        if key not in state.setdefault("deferred", set()):
+            state["deferred"].add(key)
+            c.log("deep.deferred", role="harness", issue=key, status=status, detail=reason)
+        return dict(checkpoint=False, status=status, reason=reason, budget=b.snapshot())
+    state.setdefault("deferred", set()).discard(key)
     try:
         valid(c, state)
         b.number += 1
         state["done"] = b.number - 1
         chart.mark_round(job["step"], b.number)
         state["issue"] = key
+        state["in_progress"] = True
+        b.causes = []
         with de._turn_context(c):
             row = de._round(c, state, note=note, by="executor" if sync else "watcher",
                             stated=job["stated"], records=records)
@@ -316,11 +260,15 @@ def decide(c, state, *, sync=False, requested=None):
         content = row["judgment"] + "\n" + row["reason"] + "\n" + row["next"]
         result = dict(checkpoint=True, status="decided", level=b.level, round=row["round"],
                       verdict=row["verdict"], content=content)
-        if not sync and (row["verdict"] != "KEEP" or de._has_points(row["judgment"])):
+        send = row.get("send", "") if b.selective else (
+            content if row["verdict"] != "KEEP" or de._has_points(row["judgment"]) else "")
+        if not sync and send:
             with c.lock:
                 valid(c, state)
-                item = dict(id=uuid.uuid4().hex, conditions=cond, text=content, issue=key)
-                c._language_advice[key] = item
+                item = dict(id=uuid.uuid4().hex, conditions=cond, text=send, issue=key)
+                item["topic"] = job["issue"]
+                from advice_delivery import enqueue
+                enqueue(c, key, item)
                 c.log("deep.advice", issue=key, instruction_id=item["id"])
                 if c.input_run:
                     from execution_signals import publish
@@ -330,6 +278,13 @@ def decide(c, state, *, sync=False, requested=None):
         result = dict(checkpoint=False, status=status, reason=str(exc))
         c.log("deep.deferred", role="harness", issue=key, status=status, detail=str(exc))
     finally:
+        state["in_progress"] = False
         c.phase = "execute"
-    b.results[key] = result
+        b.release_comparison()
+    if result.get("status") == "decided":
+        with c.lock:
+            if c.cancelled() or c.finalizing or not c.conditions_valid(cond):
+                c._language_advice.pop(key, None)
+                return dict(checkpoint=False, status="invalid", reason="판정 후 전달 조건 변경")
+            b.results[key] = (result, cond)
     return result

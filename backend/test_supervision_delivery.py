@@ -247,3 +247,30 @@ def test_script_runner_passes_private_workbench_to_child_process(supervisor, tmp
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__]))
+
+
+@pytest.mark.parametrize("state", ["released", "uncertain", "provider_accepted"])
+def test_only_proven_unsent_advice_is_released(supervisor, state):
+    import advice_delivery as delivery
+    c = supervisor
+    c._language_advice["k"] = dict(id="hint", conditions=c.review_conditions("deep"), text="반례 검증")
+    ident = delivery.reserve(c, "api")["id"]
+    if state != "released":
+        assert delivery.submit(c, ident)
+    assert delivery.settle(c, ident, state)
+    assert not delivery.settle(c, ident, "released")
+    assert bool(c.boundary()) == (state == "released")
+    assert not c.boundary()
+
+
+def test_user_revision_after_advice_reservation(supervisor):
+    import advice_delivery as delivery
+    from types import SimpleNamespace
+    c = supervisor
+    c.input_run = SimpleNamespace(sequence=1)
+    c._language_advice["k"] = dict(id="hint", conditions=c.review_conditions("deep"), text="이전 근거")
+    ident = delivery.reserve(c, "cli")["id"]
+    c.input_run.sequence += 1
+    assert not delivery.submit(c, ident)
+    assert not c._language_advice and not c.advice_reservations
+    c.input_run = None

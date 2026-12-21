@@ -56,8 +56,13 @@ STEP_SCHEMA = {
                      "description": "이 관측으로 내린 판단. 이 길을 가는 이유 또는 닫는 이유"},
         "state": {"type": "string", "enum": ["going", "closed"],
                   "description": "going=이 길을 간다(기본) · closed=이 길을 닫는다"},
-        "review": {"type": "string", "enum": ["progress", "result", "change", "conflict"],
-                   "description": "감독 검토 신호. 준비·단순 진행은 progress, 첫 실질 결과는 result, 선택을 바꾸는 근거는 change, 모순은 conflict"},
+        "sources": {"type": "array", "maxItems": 16,
+                    "items": {"type": "object", "properties": {"id": {"type": "string"},
+                                                               "revision": {"type": "string"}},
+                              "required": ["id", "revision"], "additionalProperties": False},
+                    "description": "이 판단이 의존하는 원문별 고정 ID와 판본. 다른 길과 공유한 원문도 같은 ID를 쓴다."},
+        "review": {"type": "string", "enum": ["progress", "result", "change", "conflict", "confirm"],
+                   "description": "감독 검토 신호. 준비·단순 진행은 progress, 첫 실질 결과는 result, 선택을 바꾸는 근거는 change, 모순은 conflict, 같은 결론 검산은 confirm"},
         "reopen": {"type": "string",
                    "description": "state=closed인 길을 다시 열 조건. 진행 중인 길의 다음 확인은 progress에 쓴다."},
         "others": {
@@ -222,6 +227,9 @@ class Chart:
         self.sealed = False
         self.steps = 0         # 이 턴에 실행자가 적은 걸음 수(점검 관문이 본다). 이어받은 걸음은 세지 않는다
         self.review_steps = {}  # 길별 최신 검토 근거. 단순 진행은 앞선 근거를 밀어내지 않는다.
+        self.unscoped = 0
+        self.source_versions = {}
+        self.structured_review = False
         self.receipts_seen = 0
         self._receipt_ids = set()
         self.start = None      # 착수 때 규정에서 뜬 첫 걸음과 접근
@@ -273,11 +281,21 @@ class Chart:
             delta["branch"] = delta.pop("subject")   # 옛 계약(2026-11-23). 오래 떠 있는 MCP 서버가 보여 줄 수 있다
         unknown = set(delta) - STEP_SCHEMA["properties"].keys()
         if unknown:
-            raise ValueError("chart에 쓸 수 있는 칸은 branch·judgment·state·review·reopen·others입니다. 모르는 칸: "
+            raise ValueError("chart에 쓸 수 있는 칸은 branch·judgment·state·review·sources·reopen·others입니다. 모르는 칸: "
                              + ", ".join(sorted(map(str, unknown))))
         review = delta.get("review")
         if "review" in delta and review not in STEP_SCHEMA["properties"]["review"]["enum"]:
-            raise ValueError("chart.review는 progress, result, change, conflict 중 하나입니다")
+            raise ValueError("chart.review는 progress, result, change, conflict, confirm 중 하나입니다")
+        sources = {}
+        rows = delta.get("sources", [])
+        if not isinstance(rows, list) or len(rows) > 16:
+            raise ValueError("chart.sources는 원문 16개까지의 목록입니다")
+        for row in rows:
+            if (not isinstance(row, dict) or set(row) != {"id", "revision"} or
+                    any(not isinstance(v, str) or not v.strip() or len(v) > 256 for v in row.values())
+                    or row["id"] in sources):
+                raise ValueError("chart.sources에는 고유한 id와 revision이 필요합니다")
+            sources[row["id"]] = row["revision"]
         label = _text(delta.get("branch"), "chart.branch", LIMITS["branch"])
         judgment = _text(delta.get("judgment"), "chart.judgment", LIMITS["judgment"])
         seen = _text(evidence, "evidence", None if riding else LIMITS["evidence"])
@@ -318,8 +336,8 @@ class Chart:
                 record["others"].append({"branch": target["no"], "why": why})
             last = next((r for r in reversed(self.records)
                          if r["kind"] == "step" and r["branch"] == branch["no"]), None)
-            record["review"] = review
-            same = ("state", "evidence", "judgment", "next", "reopen", "others", "review")
+            record.update(review=review, sources=sources)
+            same = ("state", "evidence", "judgment", "next", "reopen", "others", "review", "sources")
             if last is not None and all(last[k] == record[k] for k in same):
                 if riding:
                     self.review_steps[branch["no"]] = (self.steps, last, True)
@@ -338,8 +356,17 @@ class Chart:
             # review가 없던 호출의 명시적인 준비 보고만 걸러 낸다. 길의 상태는 항상 선언값을 쓴다.
             progress = review == "progress" or (review is None and re.match(
                 r"^(?:준비만|준비 단계|목록 조회만|준비 완료(?:[.!]|$))", seen))
+            self.source_versions.update(sources)
+            if not review:
+                self.unscoped = self.steps
             prior = self.review_steps.get(branch["no"])
-            changed = not prior or any(prior[1][k] != record[k] for k in ("state", "evidence", "others"))
+            if self.structured_review:
+                progress = review in (None, "progress", "confirm")
+                if prior and sources and prior[1]["sources"] != sources:
+                    progress = False
+            changed = not prior or any(prior[1][k] != record[k] for k in ("state", "evidence", "others", "sources"))
+            if self.structured_review and review in ("conflict", "change"):
+                changed = True
             if riding or (changed and (choice or not progress)):
                 self.review_steps[branch["no"]] = (self.steps, record, riding)
             return record, True
@@ -470,7 +497,7 @@ class Chart:
             head += " · 안 가던 길을 감"
         if record.get("review"):
             head += " · " + {"progress": "진행", "result": "첫 결과", "change": "근거 변경",
-                              "conflict": "근거 충돌"}[record["review"]]
+                              "conflict": "근거 충돌", "confirm": "추가 검산"}[record["review"]]
         return head
 
     def _learned(self, number):

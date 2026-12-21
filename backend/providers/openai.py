@@ -545,9 +545,13 @@ class OpenAIProvider(BaseProvider):
         check_payload(self, create_params)
         if getattr(self, '_request_deadline', None):
             from model_deadline import openai_stream
+            from live_input import before_send
+            before_send(create_params['messages'])
             return observed_stream(openai_stream(self, create_params), delivery)
         for attempt in range(self.retry_config.max_retries + 1):
             try:
+                from live_input import before_send
+                before_send(create_params['messages'])
                 return observed_stream(self._client.chat.completions.create(**create_params), delivery)
             except Exception as e:
                 last_error = e
@@ -781,6 +785,8 @@ class OpenAIProvider(BaseProvider):
 
         from situation_delivery import prepare
         delivery = prepare(messages, self)
+        from live_input import before_send
+        before_send(messages)
         response = self._client.chat.completions.create(**params)
         if delivery:
             delivery.acknowledge()

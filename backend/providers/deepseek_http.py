@@ -99,6 +99,8 @@ class DeepSeekHTTPProvider(BaseProvider):
             body["thinking"] = {"type": "disabled"}
         from model_request_budget import check_payload
         check_payload(self, body, ensure_ascii=True)
+        from live_input import before_send
+        before_send(messages)
         r = requests.post(url, json=body, timeout=180,
                           headers={"Authorization": f"Bearer {self.api_key}"})
         if r.status_code != 200:

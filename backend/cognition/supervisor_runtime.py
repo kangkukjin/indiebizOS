@@ -176,6 +176,7 @@ class UsageSnapshots:
     def __init__(self, controller):
         self.controller = controller
         self.responses = {}
+        self.partial = False
 
     def observe(self, response_id, usage):
         if not response_id:
@@ -192,14 +193,21 @@ class UsageSnapshots:
     def reconcile(self, metrics, elapsed_ms):
         # 강제 중단이면 CLI의 마지막 result가 없다. 관측된 부분 소모도 원장에 남긴다.
         live = self.controller.call_usage
-        if metrics.total_requests or not live:
+        if self.partial or not live:
+            return
+        if metrics.total_requests and (metrics.total_input_tokens >= live["input"] and
+                                       metrics.total_output_tokens >= live["output"]):
             return
         from model_call_context import mark_partial
         mark_partial()
+        self.partial = True
+        remaining = max(0, live["input"] - metrics.total_input_tokens)
+        cache = min(remaining, max(0, live["cache_read"] - metrics.total_cache_read_tokens))
+        created = min(remaining - cache, live["cache_create"])
         metrics.record_usage(elapsed_ms, {
-            "input_tokens": live["input"] - live["cache_read"] - live["cache_create"],
-            "output_tokens": live["output"], "cache_read_input_tokens": live["cache_read"],
-            "cache_creation_input_tokens": live["cache_create"],
+            "input_tokens": remaining - cache - created,
+            "output_tokens": max(0, live["output"] - metrics.total_output_tokens), "cache_read_input_tokens": cache,
+            "cache_creation_input_tokens": created,
             "output_tokens_details": {"reasoning_tokens": live.get("reasoning", 0)},
         })
 
@@ -222,6 +230,8 @@ def invoke(controller, prompt, *, planning_prompt="", phase="review", reads=Fals
     controller.call_usage = {}
     controller.call_stop = None
     controller.phase = phase
+    sent = complete = failed = False
+    call_context = None
     try:
         if controller.cancelled() or not controller.model_admitted(phase):
             controller.call_stop = {"kind": "budget", "reason": "의식 호출 토큰 예산을 소진했습니다"}
@@ -270,22 +280,35 @@ def invoke(controller, prompt, *, planning_prompt="", phase="review", reads=Fals
         if budget:
             budget.start(controller, agent._provider, prompt, reads)
             reserved = True
+            if budget.paired:
+                # 신설한 이 호출 전용 객체의 출력 상한도 대조 예비량을 지킨다.
+                cap = budget.limit["output"]
+                if budget.quota is not None:
+                    cap = min(cap, budget.quota - budget.reserved["input"] + budget.pending["input"])
+                if hasattr(agent._provider, "max_tokens"):
+                    agent._provider.max_tokens = min(agent._provider.max_tokens or cap, cap)
         snapshots = UsageSnapshots(controller)
         agent._provider.usage_snapshot_callback = snapshots.observe
         from model_call_context import call_scope
-        call_context = call_scope(agent._provider)
-        call_context.__enter__()
+        opening = call_scope(agent._provider)
+        opening.__enter__()
+        call_context = opening
         controller.call_metrics = agent._provider.metrics
         controller.log("model.started", phase=phase, model=agent.model, provider=agent.provider_name)
         journal = StreamJournal(controller, started)
         response = ""
         native_calls = {}
+        if budget and budget.paired and controller.call_cancelled():
+            return ""
+        sent = True
         for event in agent.process_message_stream(prompt, history=[], images=controller.final_images if phase == "final" else None,
                                                  cancel_check=controller.call_cancelled):
             journal.observe(event)
             if event.get("type") == "final":
                 response = event.get("content", "")
+                complete = bool(response and response.strip())
             elif event.get("type") == "error":
+                failed = True
                 stop = controller.call_stop or {"kind": "provider", "reason": event.get("content", "")}
                 controller.log("model.error", detail=stop["reason"], stop_kind=stop["kind"])
             elif event.get("type") in {"tool_start", "tool_result"}:
@@ -309,6 +332,9 @@ def invoke(controller, prompt, *, planning_prompt="", phase="review", reads=Fals
         if controller.call_stop and phase in {"plan", "reframe", "plan_completion"}:
             from consciousness_agent import FramingContractError
             raise FramingContractError("의식 계획 호출이 중단되었습니다: " + controller.call_stop["reason"])
+        if budget and budget.paired:
+            if failed or controller.call_stop or not complete:
+                return ""
         return response
     finally:
         if "journal" in locals():
@@ -316,6 +342,9 @@ def invoke(controller, prompt, *, planning_prompt="", phase="review", reads=Fals
         if controller.call_metrics:
             if "snapshots" in locals():
                 snapshots.reconcile(controller.call_metrics, (time.monotonic() - started) * 1000)
+            # 일반/최종 보호분은 사용량 합산 전 한 번만 차감한다.
+            if "reserved" in locals() and budget.paired:
+                causes = budget.stop_causes(controller)
             bucket = "plan" if phase == "reframe" else "final" if phase == "receipt" else phase
             spent = controller.phase_usage.setdefault(bucket, {"input": 0, "output": 0})
             spent["input"] += controller.call_metrics.total_input_tokens
@@ -327,12 +356,34 @@ def invoke(controller, prompt, *, planning_prompt="", phase="review", reads=Fals
                 controller.final_usage["input"] += controller.call_metrics.total_input_tokens
                 controller.final_usage["output"] += controller.call_metrics.total_output_tokens
             if "reserved" in locals():
-                budget.finish(controller, controller.call_metrics)
+                metrics = controller.call_metrics
+                if budget.paired:
+                    from model_call_context import fields
+                    if controller.call_stop:
+                        causes.extend(controller.call_stop.get("causes") or [controller.call_stop["kind"]])
+                    if failed:
+                        causes.append("provider")
+                    if not sent:
+                        status = "unsent"
+                    elif not metrics.total_input_tokens:
+                        status = "partial" if metrics.total_output_tokens else "unknown"
+                    elif (snapshots.partial or fields().get("usage_partial") or
+                          getattr(metrics, "_usage_missing", False) or not complete or failed):
+                        status = "partial"
+                    else:
+                        status = "confirmed"
+                    budget.finish(controller, metrics, status=status, complete=complete,
+                                  causes=causes or ([] if complete else ["incomplete"]))
+                    if budget.unknown:
+                        budget.await_receipt(controller, metrics)
+                else:
+                    budget.finish(controller, metrics)
             controller.call_metrics = None
         elif "reserved" in locals():
-            budget.finish(controller, None)
+            budget.finish(controller, None, status="unknown" if sent else "unsent",
+                          complete=False, causes=["provider" if sent else "admission"])
         controller.call_usage = {}
-        if "call_context" in locals():
+        if call_context is not None:
             call_context.__exit__(None, None, None)
         restore(previous)
         reset_purpose(purpose_token)

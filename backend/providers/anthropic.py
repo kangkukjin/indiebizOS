@@ -458,9 +458,13 @@ class AnthropicProvider(BaseProvider):
         check_payload(self, create_params)
         if getattr(self, '_request_deadline', None):
             from model_deadline import AnthropicStream
+            from live_input import before_send
+            before_send(create_params['messages'])
             return observed_stream(AnthropicStream(self, create_params), delivery)
         for attempt in range(self.retry_config.max_retries + 1):
             try:
+                from live_input import before_send
+                before_send(create_params['messages'])
                 return observed_stream(self._client.messages.stream(**create_params), delivery)
             except Exception as e:
                 last_error = e
@@ -694,6 +698,8 @@ class AnthropicProvider(BaseProvider):
         """마지막 턴 1회 호출 — ★tools를 넘기지 않는다(도구 없이 보고만)."""
         from situation_delivery import prepare
         delivery = prepare(messages, self)
+        from live_input import before_send
+        before_send(messages)
         response = self._client.messages.create(
             model=self.model,
             max_tokens=min(max_tokens or 2048, 4096),

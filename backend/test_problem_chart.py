@@ -125,8 +125,8 @@ def test_reading_through_the_mcp_bridge_needs_no_evidence(tmp_path, monkeypatch,
     from fastapi.testclient import TestClient
     controller = turn()
     properties = mcp_server.REFRAME_SCHEMA["input_schema"]["properties"]["chart"]["properties"]
-    assert set(properties) == {"branch", "judgment", "state", "reopen", "others", "review"}
-    assert set(properties["review"]["enum"]) == {"progress", "result", "change", "conflict"}
+    assert set(properties) == {"branch", "judgment", "state", "reopen", "others", "review", "sources"}
+    assert set(properties["review"]["enum"]) == {"progress", "result", "change", "conflict", "confirm"}
     app = FastAPI()
     app.include_router(router)
     monkeypatch.setattr(mcp_server, "_http_identity", lambda ctx: (controller.owner, "", controller.task, ""))

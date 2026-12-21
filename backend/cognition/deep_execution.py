@@ -170,7 +170,8 @@ def execution_block(framing, *, plan=None, research=None):
     first = str(framing.get("first_step") or "").strip()
     if plan.get("policy") == deep_budget.POLICY:
         return "\n".join([deep_budget.scope(depth), "첫 걸음(내부 제안) " + first,
-            '첫 실질 결과와 방향이 바뀔 근거를 reframe(kind="checkpoint")의 evidence와 progress에 적는다. '
+            'kind="chart"의 chart.review에는 준비·진행이면 progress, 첫 실질 결과면 result, 선택이 바뀔 근거면 change, 모순이면 conflict를 적는다.',
+            '판단을 직접 요청할 때는 reframe(kind="checkpoint")의 evidence와 progress에 적는다. '
             '독립 작업은 wait=false로 이어간다. 판단이 필요한 선택만 기다린다. ' + checkpoint_chart_instruction(research),
             "같은 근거를 반복 보고하지 않는다. 새 쟁점이 없으면 마친다. 닫는 기록은 closing=true로 선택할 수 있다. "
             "추가 사용자 지시가 이전 조언보다 우선한다. 별도로 주문한 점검 횟수와 미수행 사유는 따로 보고한다."])
@@ -348,6 +349,12 @@ def prepare(controller):
 
 
 def _state(controller):
+    # 감시자와 첫 비동기 점검이 동시에 진입해도 대기열은 한 번만 만든다.
+    with controller.lock:
+        return _locked_state(controller)
+
+
+def _locked_state(controller):
     state = getattr(controller, "_deep", None)
     if state is None:
         cfg = settings(getattr(controller, "config", None))
@@ -365,6 +372,8 @@ def _state(controller):
             "end": None, "last_at": None}
         if eligible and plan.get("policy") == deep_budget.POLICY:
             state["policy"] = deep_budget.POLICY
+            state["queued"] = {}
+            state["observed"] = state["chart_revision"]
             controller.log("deep.started", role="harness", depth=state["depth"], **controller.deep_budget.snapshot())
         elif state["depth"] > state["done"]:
             controller.log("deep.started", role="harness", depth=state["depth"], done=state["done"],
@@ -1020,6 +1029,8 @@ def tick(controller):
                 return deep_budget.decide(controller, state).get("status") == "decided"
             finally:
                 controller.review_lock.release()
+                if state["queued"] and state["depth"] and not controller.cancelled() and not controller.finalizing:
+                    controller.wake.set()
         if state["depth"] <= 0 or state["done"] >= state["depth"] or state.get("end") is not None:
             return False   # 횟수를 다 썼거나 의식이 정리로 판정했다. 닫는 점검은 재촉하지 않는다
         calls = controller.store.cost["execution_calls"]

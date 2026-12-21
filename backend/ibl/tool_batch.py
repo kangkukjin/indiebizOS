@@ -11,6 +11,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 
 from execution_capacity import fanout, scope
+from execution_situation import HeldForInstruction
 
 
 provider_tool_id = ContextVar("provider_tool_id", default=None)
@@ -35,6 +36,25 @@ class Outcome:
         return (self.error is not None or not self.started or content is None or isinstance(content, str) and not content.strip()
                 or isinstance(content, str) and content.startswith('[[APPROVAL_REQUESTED]]')
                 or tool_result_is_error(content))
+
+
+@contextmanager
+def submission(schemas, name, args, project_path, agent_id):
+    """조향 접수와 같은 잠금에서 제출 여부를 정한다. 호출 동안 잠금을 잡지 않는다."""
+    from live_input import pending_user
+    if not pending_user():
+        yield True
+        return
+    schema = next((s for s in schemas if s["name"] == name), {})
+    try:
+        safe, prepared = _eligibility(schema, args, project_path, agent_id)
+    except Exception:
+        safe, prepared = False, None
+    token = _prepared.set(prepared)
+    try:
+        yield safe
+    finally:
+        _prepared.reset(token)
 
 
 def prepared_plan(source, inputs, project_path, agent_id):
@@ -79,7 +99,9 @@ def _eligibility(schema, args, project_path, agent_id):
         from ibl_v2_compile import compile_program
         from ibl_v2_store import definitions
         from function_library import compile_current
-        plan = compile_current(args['code'], project_path, agent_id, args.get('inputs'))
+        plan = prepared_plan(args['code'], args.get('inputs') or {}, project_path, agent_id)
+        if plan is None:
+            plan = compile_current(args['code'], project_path, agent_id, args.get('inputs'))
         if plan.issues or not plan.effects <= {'pure', 'read_external'}:
             return False, None
         for action in plan.preflight.get('actions', []):
@@ -139,19 +161,14 @@ started outcomes are published, and unstarted calls receive explicit results.
                 call, prepared = group[i]
                 if cancel_check and cancel_check():
                     return Outcome({'success': False, 'execution_status': 'not_started', 'error': '도구 제출 전 취소됨'}, started=False)
-                from live_input import pending_user
-                if pending_user():
-                    try:
-                        safe, prepared = _eligibility(schemas.get(call['name'], {}), call['input'], project_path, agent_id)
-                    except Exception:
-                        safe = False
-                    if not safe:
-                        return Outcome({'success': False, 'execution_status': 'not_started',
-                                        'error': '추가 지시로 미실행. 새 지시를 반영해 다시 판단하세요.'}, started=False)
                 token = _prepared.set(prepared)
                 identity = provider_tool_id.set(call.get("id"))
                 try:
-                    return Outcome(copy.deepcopy(invoke(call)))
+                    with submission(schemas.values(), call["name"], call["input"], project_path, agent_id) as allowed:
+                        if not allowed:
+                            return Outcome(HeldForInstruction(), started=False)
+                        raw = invoke(call)
+                        return Outcome(copy.deepcopy(raw), started=not isinstance(raw, HeldForInstruction))
                 except Exception as exc:
                     return Outcome(error=exc)
                 finally:

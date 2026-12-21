@@ -43,7 +43,7 @@ def test_more_decisions_than_level(tmp_path, monkeypatch, scope):
     assert len(seen) == 8 and "공유 가정" in seen[0][1]
     assert all("모두 3번" not in prompt for _, prompt in seen)
     assert not de.tick(c)
-    assert c._language_advice is None
+    assert not c._language_advice
     assert de.ending(c) == ""
     assert len(seen) == 8
 
@@ -154,3 +154,108 @@ def test_superseded_before_judgment(tmp_path, monkeypatch, scope):
         assert result["status"] == "invalid" and "verdict" not in result
         assert not c._language_advice
         steer_inbox.clear("worker", c.task)
+
+
+def async_issue(c, note, **extra):
+    return json.loads(c.reframe(dict(kind="checkpoint", progress="비교", evidence=note,
+                                     unchanged_reason="기존 후보만 대조", wait=False, **extra)))
+
+
+@pytest.mark.parametrize("chart", [False, True])
+def test_queued_independent_issues_and_advice(tmp_path, monkeypatch, scope, chart):
+    _, c = make(tmp_path, monkeypatch, scope)
+    seen = script(monkeypatch, {"reflect": ["대안", SWITCH, "대안", SWITCH]})
+    with c.review_lock:
+        submit = (lambda n: checkpoint(c, n, wait=False)) if chart else (lambda n: async_issue(c, n))
+        for note in ("품질 A", "비용 B", "비용 B"):
+            assert submit(note)["status"] == "accepted"
+        wakes = []
+        monkeypatch.setattr(c.wake, "set", lambda: wakes.append(True))
+        assert de.tick(c) and wakes
+        assert de.tick(c) and not de.tick(c)
+        assert [m["learned"] for m in c._deep["memo"]] == ["품질 A", "비용 B"]
+        assert len(seen) == 4
+        first, second = c.boundary(), c.boundary()
+        assert first and second and first["id"] != second["id"] and not c.boundary()
+
+
+def test_queued_replacement_and_sync_join(tmp_path, monkeypatch, scope):
+    _, c = make(tmp_path, monkeypatch, scope)
+    seen = script(monkeypatch, {"reflect": ["대안", SWITCH]})
+    with c.review_lock:
+        def send(text, wait):
+            return json.loads(c.reframe(dict(kind="checkpoint", chart=dict(branch="비용", judgment="대조"),
+                                             evidence=text, progress="비교", wait=wait)))
+        for text in ("초안", "정정"):
+            assert send(text, False)["status"] == "accepted"
+        assert send("정정", True)["status"] == "decided"
+        assert not de.tick(c) and len(seen) == 2 and not c.boundary()
+
+
+def test_queued_user_change_invalidates_old_only(tmp_path, monkeypatch, scope):
+    with steer_inbox.task_scope(["worker"], "task-deep-test"):
+        _, c = make(tmp_path, monkeypatch, scope)
+        seen = script(monkeypatch, {"reflect": ["대안", KEEP]})
+        with c.review_lock:
+            async_issue(c, "기존 조건")
+            steer_inbox.post("worker", "대상 변경", c.task)
+            async_issue(c, "새 조건")
+            de.tick(c)
+            de.tick(c)
+            assert len(seen) == 2 and c._deep["memo"][0]["learned"] == "새 조건"
+            steer_inbox.clear("worker", c.task)
+
+
+def test_watcher_reviews_results_and_conflicts_on_same_branch(tmp_path, monkeypatch, scope):
+    from reframe import chart_step
+    _, c = make(tmp_path, monkeypatch, scope, framing={"task_framing": "성능 비교", "first_step": "실측 대조"})
+    seen = script(monkeypatch, {"reflect": ["대안", KEEP] * 2})
+
+    def step(fact, **fields):
+        chart_step(c._framing_channel, dict(chart=dict(branch="성능 비교", judgment="수치 대조 필요", **fields),
+                                          evidence=fact, progress="원문 확인"), controller=c)
+        return de.tick(c)
+
+    with c.review_lock:
+        assert not step("준비만 완료. 파일명 목록 조회, 성능 미측정")
+        assert step("첫 실측 결과 A 20, B 10")
+        assert not step("첫 실측 결과 A 20, B 10")
+        assert step("독립 실측은 A 5, B 30으로 앞선 순위와 모순")
+        assert not de.tick(c) and len(seen) == 4
+
+
+def test_chart_signal_distinguishes_progress_from_evidence(tmp_path, monkeypatch, scope):
+    from reframe import chart_step
+    _, c = make(tmp_path, monkeypatch, scope)
+    seen = script(monkeypatch, {"reflect": ["대안", KEEP] * 3})
+
+    def step(fact, signal):
+        chart_step(c._framing_channel, dict(chart=dict(branch="A", judgment="검토", review=signal),
+                                          evidence=fact, progress="확인"), controller=c)
+
+    with c.review_lock:
+        with pytest.raises(ValueError, match="review"):
+            step("오입력", "invalid")
+        step("inventory", "progress")
+        assert not de.tick(c)
+        step("x", "result")
+        step("page 2", "progress")
+        assert de.tick(c)
+        step("y", "change")
+        assert de.tick(c)
+        step("z", "conflict")
+        assert de.tick(c)
+        assert not de.tick(c) and len(seen) == 6
+        assert [m["learned"] for m in c._deep["memo"]] == ["x", "y", "z"]
+
+
+def test_watcher_and_explicit_checkpoint_share_chart_evidence(tmp_path, monkeypatch, scope):
+    from reframe import chart_step
+    _, c = make(tmp_path, monkeypatch, scope)
+    seen = script(monkeypatch, {"reflect": ["대안", SWITCH]})
+    with c.review_lock:
+        chart_step(c._framing_channel, dict(chart=dict(branch="A", judgment="대조", review="result"),
+                                          evidence="실측 1", progress="확인"), controller=c)
+        result = json.loads(c.reframe(dict(kind="checkpoint", evidence="실측 1", progress="확인")))
+        assert result["status"] == "decided"
+        assert not de.tick(c) and len(seen) == 2 and not c.boundary()

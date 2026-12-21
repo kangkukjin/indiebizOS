@@ -471,6 +471,9 @@ class BaseProvider(ABC):
                 payload = {k: v for k, v in args.items() if k != 'finish_media'}
                 before = len(state.get('media_reports', ()))
         raw = self._execute_tool_to_completion(execute_tool, name, payload, cancel_check=cancel_check)
+        from execution_situation import HeldForInstruction
+        if isinstance(raw, HeldForInstruction):
+            return raw, None
         if (single and state is not None and args['finish_media'] is True
                 and not state['cancel'].is_set() and not (cancel_check and cancel_check())):
             from member_media import media_reply
@@ -485,13 +488,16 @@ class BaseProvider(ABC):
                                'completion_wait': 'cancelled', 'execution_status': 'not_started'}, ensure_ascii=False)
         def execute():
             from model_context import active_window
-            with active_window(self):
+            from tool_batch import submission
+            with active_window(self), submission(self.tools, name, arguments, self.project_path, self.agent_id) as allowed:
+                if not allowed:
+                    return HeldForInstruction()
                 raw = execute_tool(name, arguments, self.project_path, self.agent_id)
             try:
                 return await_completion(raw, cancel_check=cancel_check, notify=observe_wait)
             except CompletionWaitError as exc:
                 return json.dumps(exc.result, ensure_ascii=False)
-        from execution_situation import run_tool
+        from execution_situation import HeldForInstruction, run_tool
         return run_tool(name, arguments, execute)
 
     def __init__(

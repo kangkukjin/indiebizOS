@@ -217,12 +217,23 @@ def tool_call(name, payload, *, call_id=None):
         _call.reset(token)
 
 
+class HeldForInstruction(dict):
+    """실행 전 보류를 실제 도구가 반환한 실패와 구별한다."""
+
+    def __init__(self):
+        super().__init__(success=False, execution_status="not_started",
+                         error="추가 지시로 미실행. 새 지시를 반영해 다시 판단하세요.")
+
+
 def run_tool(name, payload, execute):
     with tool_call(name, payload) as key:
         result = execute()
         situation = current()
         if situation and key:
-            situation.tool_finished(key, result)
+            if isinstance(result, HeldForInstruction):
+                situation.tool_held(key, result)
+            else:
+                situation.tool_finished(key, result)
         return result
 
 

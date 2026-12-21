@@ -4,7 +4,7 @@ import threading
 import time
 import uuid
 import contextvars
-from collections import deque
+from collections import OrderedDict, deque
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -96,7 +96,7 @@ class Supervisor:
         self.pending = None
         import steer_inbox
         self.input_run = steer_inbox.current_run(self.owner, self.task)
-        self._language_advice = None
+        self._language_advice = OrderedDict()
         self.phase = "plan"
         self.preparing = None
         self.request_intent = "task"
@@ -301,8 +301,19 @@ class Supervisor:
         if "question_revision" in conditions and conditions["question_revision"] != len(
                 (self.context.get("research") or {}).get("checkpoint_decisions", [])):
             return False
-        if "chart_revision" in conditions and conditions["chart_revision"] != self._framing_channel.chart.steps:
-            return False
+        if "chart_revision" in conditions:
+            chart = self._framing_channel.chart
+            with chart.lock:
+                branch = conditions.get("chart_branch")
+                if branch is None:
+                    revision = chart.steps
+                else:
+                    current = chart.review_steps.get(branch)
+                    if not current:
+                        return False
+                    revision = current[1]["n"]
+                if conditions["chart_revision"] != revision:
+                    return False
         if self.input_run and conditions.get("user_sequence", 0) != self.input_run.sequence:
             return False
         if conditions["goal"] != digest(json.dumps(self.framing, sort_keys=True, ensure_ascii=False)):
@@ -819,13 +830,15 @@ class Supervisor:
     def _take_language_advice(self, *, attached=False):
         """호출자는 lock을 보유한다. 목표나 검토 사유가 사라지면 조언도 폐기한다."""
         from live_input import advice_enabled
-        item, self._language_advice = self._language_advice, None
         if not advice_enabled():
+            self._language_advice.clear()
             return None
-        if not item:
-            return None
-        if self.finalizing or self.cancelled() or not self.conditions_valid(item["conditions"]):
+        while self._language_advice:
+            _, item = self._language_advice.popitem(last=False)
+            if not self.finalizing and not self.cancelled() and self.conditions_valid(item["conditions"]):
+                break
             self.log("instruction.invalid", role="harness", instruction_id=item["id"], reason="conditions_changed")
+        else:
             return None
         notice = {"id": item["id"], "source": "supervisor", "advisory_only": True,
                   "instruction": "[언어 조언 · 사용자 조건 안에서 실행자가 선택] " + item["text"]}
@@ -1066,12 +1079,13 @@ class Supervisor:
             update = {k: v for k, v in decision.items() if k in REVISION_FIELDS} if decision["status"] == "REWORK" else {}
             advice = decision.get("language_advice")
             with self.lock:
-                self._language_advice = None
+                self._language_advice.pop("review", None)
                 if (decision["status"] in {"CONTINUE", "REWORK", "UNKNOWN"}
                         and isinstance(advice, str) and advice.strip()
                         and not self.finalizing and self.conditions_valid(conditions)):
-                    self._language_advice = {"id": uuid.uuid4().hex, "conditions": conditions,
-                                             "text": advice.strip()}
+                    self._language_advice["review"] = {"id": uuid.uuid4().hex, "conditions": conditions,
+                                                       "text": advice.strip()}
+                    self._language_advice.move_to_end("review", last=False)
                     if self.input_run:
                         from execution_signals import publish
                         publish(self.input_run.signal)
@@ -1215,7 +1229,7 @@ class Supervisor:
         with self.lock:
             self.finalizing = True
             self.pending = None
-            self._language_advice = None
+            self._language_advice.clear()
         from episode_logger import record_trajectory_event
         from supervisor_runtime import parse_decision
         from final_evaluator import invoke, prepare, snapshot_error

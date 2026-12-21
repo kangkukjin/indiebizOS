@@ -125,7 +125,8 @@ def test_reading_through_the_mcp_bridge_needs_no_evidence(tmp_path, monkeypatch,
     from fastapi.testclient import TestClient
     controller = turn()
     properties = mcp_server.REFRAME_SCHEMA["input_schema"]["properties"]["chart"]["properties"]
-    assert set(properties) == {"branch", "judgment", "state", "reopen", "others"}
+    assert set(properties) == {"branch", "judgment", "state", "reopen", "others", "review"}
+    assert set(properties["review"]["enum"]) == {"progress", "result", "change", "conflict"}
     app = FastAPI()
     app.include_router(router)
     monkeypatch.setattr(mcp_server, "_http_identity", lambda ctx: (controller.owner, "", controller.task, ""))
@@ -133,7 +134,7 @@ def test_reading_through_the_mcp_bridge_needs_no_evidence(tmp_path, monkeypatch,
         monkeypatch.setattr(mcp_server, "_post_backend", lambda path, body, timeout: client.post(path, json=body).text)
         told = json.loads(asyncio.run(mcp_server.reframe(
             kind="chart", evidence="목록 2건", progress="개별 글을 연다",
-            chart={"branch": "지역 공급", "judgment": "가까운 곳부터", "others": [{"branch": "장터", "why": "막히면"}]})))
+            chart={"branch": "지역 공급", "judgment": "가까운 곳부터", "review": "result", "others": [{"branch": "장터", "why": "막히면"}]})))
         assert "걸음 1 기록" in told["recorded"]
         view = json.loads(asyncio.run(mcp_server.reframe(kind="chart")))["chart"]
     assert "가까운 곳부터" in view and "안 감: 길2 장터 — 막히면" in view

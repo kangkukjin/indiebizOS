@@ -123,3 +123,51 @@ def test_request_boundary(name, mode, monkeypatch):
             assert data.index('미실행' if mode == 'request' else 'TOOL_MARK') < data.index('USER_MARK_2')
         if mode == 'both':
             assert data.index('ADVICE_MARK') < data.index('USER_MARK_2')
+
+
+@pytest.mark.parametrize("safe", [False, True])
+def test_instruction_at_submit_after_batch_check(monkeypatch, safe):
+    """배치를 통과한 뒤 실제 실행 콜백 직전에 지시가 접수된다."""
+    from types import SimpleNamespace
+    import execution_turn
+    import execution_situation
+    from model_call_context import call_scope
+
+    task = uuid.uuid4().hex
+    schema = {"name": "probe", "execution": {"concurrency": "reentrant",
+                                             "effects": ["read_external" if safe else "write_external"]}}
+    provider = get_provider("openai", api_key="test", agent_id="me", model="probe",
+                            system_prompt="", tools=[schema], context_window_tokens=65536)
+    original = execution_situation.run_tool
+    calls = []
+
+    def before_submit(name, arguments, execute):
+        si.post("me", "대상을 바꿔", task, require_active=True)
+        return original(name, arguments, execute)
+
+    def fake_tool(*args):
+        calls.append(args[0])
+        return "ok"
+
+    monkeypatch.setattr(execution_situation, "run_tool", before_submit)
+    with actor_context(agent_id="me", task_id=task, origin="training"), si.task_scope(["me"], task):
+        token = execution_turn.enter(SimpleNamespace(ai=SimpleNamespace(_provider=provider)), owner_turn=True)
+        try:
+            binding = execution_turn.current()
+            binding.situation = execution_situation.Situation(
+                binding.principal.key(), task, lambda *a, **kw: None,
+                lambda value: {"id": execution_situation.fingerprint(value), "chars": len(str(value))})
+            with call_scope(provider):
+                (call, result), = provider._tool_batch([dict(id="late", name="probe", input={})], fake_tool)
+            observations = binding.situation.snapshot()["observations"]
+            pending = si.take_or_seal("me", task)
+        finally:
+            execution_turn.leave(token)
+    assert pending == ["대상을 바꿔"] and call["id"] == "late"
+    assert calls == (["probe"] if safe else [])
+    assert result.started is safe
+    execution = next(r["latest"]["value"] for r in observations if r["latest"]["facet"] == "execution")
+    assert execution["state"] == ("returned" if safe else "held")
+    if not safe:
+        assert execution["effect"] == "not_started"
+        assert json.loads(result.unwrap())["execution_status"] == "not_started"

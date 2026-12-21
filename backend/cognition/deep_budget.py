@@ -207,32 +207,61 @@ def request(c, state, payload):
         state["end"].update(returned=True, note=note, stated=payload.get("progress", ""))
         de._write_ending(c, state, closed=False)
         return dict(checkpoint=True, status="closed")
-    step = None
-    if payload.get("chart") is not None:
-        step, _ = chart_step(c._framing_channel, payload, controller=c, riding=True)
-    records = de._decision_records(c, state)
-    revision, pins = records
-    recorded = bool(pins) if de.research_turn(c) else step or revision > state["chart_revision"]
-    if not (recorded or payload.get("unchanged_reason")):
-        return dict(checkpoint=False, status="held", reason=de.checkpoint_chart_instruction(de.research_turn(c)))
+    wait = payload.get("wait", True) is not False
     with c.lock:
-        # 가장 최근에 확정된 근거만 맡긴다. 같은 점검은 이미 진행 중인 판단에 합류한다.
-        job = dict(note=note, stated=payload.get("progress", ""), step=step, records=records,
-                   conditions=conditions_for(c, revision))
-        if payload.get("wait", True) is False:
-            state["queued"] = job
-    if payload.get("wait", True) is False:
-        c.wake.set()
-        return dict(checkpoint=True, status="accepted")
-    with c.review_lock:
-        return decide(c, state, sync=True, requested=job)
+        step = None
+        if payload.get("chart") is not None:
+            step, _ = chart_step(c._framing_channel, payload, controller=c, riding=True)
+        elif not de.research_turn(c) and not payload.get("unchanged_reason"):
+            # kind=chart 직후 그 근거로 점검하면 감시자와 같은 판본에 합류한다.
+            chart = c._framing_channel.chart
+            with chart.lock:
+                matches = [row for _, row, _ in chart.review_steps.values() if row["evidence"] == note]
+                if len(matches) == 1:
+                    step = matches[0]
+        revision, pins = de._decision_records(c, state)
+        recorded = bool(pins) if de.research_turn(c) else step or revision > state["chart_revision"]
+        if not (recorded or payload.get("unchanged_reason")):
+            return dict(checkpoint=False, status="held", reason=de.checkpoint_chart_instruction(de.research_turn(c)))
+        basis = None if payload.get("unchanged_reason") else revision
+        job = _job(c, basis, step, note, payload.get("progress", ""))
+        if not wait:
+            state["queued"][job["issue"]] = job
+            c.wake.set()
+            return dict(checkpoint=True, status="accepted")
+    try:
+        with c.review_lock:
+            return decide(c, state, sync=True, requested=job)
+    finally:
+        if state["queued"]:
+            c.wake.set()
 
 
-def conditions_for(c, revision):
+def _job(c, revision, step, note, stated):
     cond = c.review_conditions("deep")
-    cond["chart_revision"] = revision
     cond["question_revision"] = len((c.context.get("research") or {}).get("checkpoint_decisions", []))
-    return cond
+    if step:
+        cond["chart_branch"] = step["branch"]
+        cond["chart_revision"] = step["n"]
+        issue = ("branch", step["branch"])
+    else:
+        if revision is not None:
+            cond["chart_revision"] = revision
+        issue = ("note", note)
+    return dict(note=note, stated=stated, step=step, conditions=cond, issue=issue)
+
+
+def _observe(c, state, chart):
+    """깨우기가 합쳐져도 새 근거가 있는 각 길을 한 번씩 맡긴다. 점검에 붙인 걸음은 요청이 소유한다."""
+    with chart.lock:
+        if chart.steps == state["observed"]:
+            return
+        changes = sorted((r, step) for r, step, riding in chart.review_steps.values()
+                         if r > state["observed"] and not riding)
+        state["observed"] = chart.steps
+    for revision, step in changes:
+        job = _job(c, revision, step, step["evidence"], step["next"])
+        state["queued"][job["issue"]] = job
 
 
 def decide(c, state, *, sync=False, requested=None):
@@ -243,31 +272,33 @@ def decide(c, state, *, sync=False, requested=None):
         return dict(checkpoint=False, status="held")
     chart = c._framing_channel.chart
     with c.lock:
-        job = requested or state.get("queued")
-        if state.get("queued") is job:
-            state.pop("queued", None)
-        if not job:
-            revision, pins = de._decision_records(c, state)
-            if not pins and revision <= state["chart_revision"]:
-                return dict(checkpoint=False, status="unchanged")
-            step = next((r for r in reversed(chart.records) if r["kind"] == "step"), {})
-            if not pins and state["done"] and step.get("state") == step.get("was") == "going" and not step.get("others"):
-                return dict(checkpoint=False, status="unchanged")
-            job = dict(note=json.dumps(pins, ensure_ascii=False) if pins else step.get("evidence", ""),
-                       stated=step.get("next", ""), records=(revision, pins), step=step,
-                       conditions=conditions_for(c, revision))
-    revision, pins = job["records"]
+        _observe(c, state, chart)
+        queue = state["queued"]
+        # 대기 중 다른 점검이 연구 기록을 소비했다면 그 구간을 두 번 넘기지 않는다.
+        records = de._decision_records(c, state)
+        revision, pins = records
+        if requested:
+            job = requested
+            prior = queue.get(job["issue"])
+            if prior and prior["conditions"] == job["conditions"]:
+                queue.pop(job["issue"])
+        elif queue:
+            job = queue.pop(next(iter(queue)))
+        elif pins:
+            job = _job(c, revision, None, json.dumps(pins, ensure_ascii=False), "")
+        else:
+            return dict(checkpoint=False, status="unchanged")
     cond = state["conditions"] = job["conditions"]
     note = job["note"]
-    key = hashlib.sha256(json.dumps([cond["goal"], cond["user_sequence"], revision,
-                                    cond["question_revision"], note], ensure_ascii=False).encode()).hexdigest()
+    key = hashlib.sha256(json.dumps([cond["goal"], cond["user_sequence"], job["issue"],
+                                    cond.get("chart_revision"), cond["question_revision"], note],
+                                   ensure_ascii=False).encode()).hexdigest()
     if key in b.results:
         if not c.conditions_valid(cond):
             return dict(checkpoint=False, status="invalid")
         if sync:
             with c.lock:
-                if (c._language_advice or {}).get("issue") == key:
-                    c._language_advice = None
+                c._language_advice.pop(key, None)
             return b.results[key]
         return dict(checkpoint=False, status="unchanged")
     if not b.allowed(c):
@@ -280,7 +311,7 @@ def decide(c, state, *, sync=False, requested=None):
         state["issue"] = key
         with de._turn_context(c):
             row = de._round(c, state, note=note, by="executor" if sync else "watcher",
-                            stated=job["stated"], records=job["records"])
+                            stated=job["stated"], records=records)
         valid(c, state)
         content = row["judgment"] + "\n" + row["reason"] + "\n" + row["next"]
         result = dict(checkpoint=True, status="decided", level=b.level, round=row["round"],
@@ -288,14 +319,12 @@ def decide(c, state, *, sync=False, requested=None):
         if not sync and (row["verdict"] != "KEEP" or de._has_points(row["judgment"])):
             with c.lock:
                 valid(c, state)
-                if c._language_advice is not None and not c.conditions_valid(c._language_advice["conditions"]):
-                    c._take_language_advice()
-                if c._language_advice is None:
-                    c._language_advice = dict(id=uuid.uuid4().hex, conditions=cond, text=content, issue=key)
-                    c.log("deep.advice", issue=key, instruction_id=c._language_advice["id"])
-                    if c.input_run:
-                        from execution_signals import publish
-                        publish(c.input_run.signal)
+                item = dict(id=uuid.uuid4().hex, conditions=cond, text=content, issue=key)
+                c._language_advice[key] = item
+                c.log("deep.advice", issue=key, instruction_id=item["id"])
+                if c.input_run:
+                    from execution_signals import publish
+                    publish(c.input_run.signal)
     except Exception as exc:
         status = "invalid" if not c.conditions_valid(cond) else "exhausted" if b.reason else "held"
         result = dict(checkpoint=False, status=status, reason=str(exc))

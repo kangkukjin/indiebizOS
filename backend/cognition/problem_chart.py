@@ -56,6 +56,8 @@ STEP_SCHEMA = {
                      "description": "이 관측으로 내린 판단. 이 길을 가는 이유 또는 닫는 이유"},
         "state": {"type": "string", "enum": ["going", "closed"],
                   "description": "going=이 길을 간다(기본) · closed=이 길을 닫는다"},
+        "review": {"type": "string", "enum": ["progress", "result", "change", "conflict"],
+                   "description": "감독 검토 신호. 준비·단순 진행은 progress, 첫 실질 결과는 result, 선택을 바꾸는 근거는 change, 모순은 conflict"},
         "reopen": {"type": "string",
                    "description": "state=closed인 길을 다시 열 조건. 진행 중인 길의 다음 확인은 progress에 쓴다."},
         "others": {
@@ -219,6 +221,7 @@ class Chart:
         self.saved_snapshot = None
         self.sealed = False
         self.steps = 0         # 이 턴에 실행자가 적은 걸음 수(점검 관문이 본다). 이어받은 걸음은 세지 않는다
+        self.review_steps = {}  # 길별 최신 검토 근거. 단순 진행은 앞선 근거를 밀어내지 않는다.
         self.receipts_seen = 0
         self._receipt_ids = set()
         self.start = None      # 착수 때 규정에서 뜬 첫 걸음과 접근
@@ -268,10 +271,13 @@ class Chart:
         delta = dict(delta)
         if "subject" in delta and "branch" not in delta:
             delta["branch"] = delta.pop("subject")   # 옛 계약(2026-11-23). 오래 떠 있는 MCP 서버가 보여 줄 수 있다
-        unknown = set(delta) - {"branch", "judgment", "state", "reopen", "others"}
+        unknown = set(delta) - STEP_SCHEMA["properties"].keys()
         if unknown:
-            raise ValueError("chart에 쓸 수 있는 칸은 branch·judgment·state·reopen·others입니다. 모르는 칸: "
+            raise ValueError("chart에 쓸 수 있는 칸은 branch·judgment·state·review·reopen·others입니다. 모르는 칸: "
                              + ", ".join(sorted(map(str, unknown))))
+        review = delta.get("review")
+        if "review" in delta and review not in STEP_SCHEMA["properties"]["review"]["enum"]:
+            raise ValueError("chart.review는 progress, result, change, conflict 중 하나입니다")
         label = _text(delta.get("branch"), "chart.branch", LIMITS["branch"])
         judgment = _text(delta.get("judgment"), "chart.judgment", LIMITS["judgment"])
         seen = _text(evidence, "evidence", None if riding else LIMITS["evidence"])
@@ -312,8 +318,11 @@ class Chart:
                 record["others"].append({"branch": target["no"], "why": why})
             last = next((r for r in reversed(self.records)
                          if r["kind"] == "step" and r["branch"] == branch["no"]), None)
-            same = ("state", "evidence", "judgment", "next", "reopen", "others")
+            record["review"] = review
+            same = ("state", "evidence", "judgment", "next", "reopen", "others", "review")
             if last is not None and all(last[k] == record[k] for k in same):
+                if riding:
+                    self.review_steps[branch["no"]] = (self.steps, last, True)
                 return last, False   # 같은 걸음을 다시 보냈다. 한 번만 남긴다
             for item in record["others"]:
                 target = self.branches[item["branch"] - 1]
@@ -325,6 +334,14 @@ class Chart:
             branch["reopen"] = reopen
             self.records.append(record)
             self.steps += 1
+            choice = state == "closed" or was in ("closed", "unvisited") or record["others"]
+            # review가 없던 호출의 명시적인 준비 보고만 걸러 낸다. 길의 상태는 항상 선언값을 쓴다.
+            progress = review == "progress" or (review is None and re.match(
+                r"^(?:준비만|준비 단계|목록 조회만|준비 완료(?:[.!]|$))", seen))
+            prior = self.review_steps.get(branch["no"])
+            changed = not prior or any(prior[1][k] != record[k] for k in ("state", "evidence", "others"))
+            if riding or (changed and (choice or not progress)):
+                self.review_steps[branch["no"]] = (self.steps, record, riding)
             return record, True
 
     def _append(self, record):
@@ -451,6 +468,9 @@ class Chart:
             head += " · 다시 엶"
         elif record["was"] == "unvisited":
             head += " · 안 가던 길을 감"
+        if record.get("review"):
+            head += " · " + {"progress": "진행", "result": "첫 결과", "change": "근거 변경",
+                              "conflict": "근거 충돌"}[record["review"]]
         return head
 
     def _learned(self, number):

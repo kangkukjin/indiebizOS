@@ -586,6 +586,7 @@ async def reframe(evidence: str = "", broken_assumption: str = "", progress: str
         chart: 걸음 하나. branch(길의 이름. 이미 있는 길이면 번호 "길2"도 됩니다)와 judgment(그 길을 가는 이유나
             닫는 이유)는 꼭 적습니다. 길을 닫으면 state="closed" 와 reopen(무엇이 확인되면 다시 여는가),
             그 자리에서 보였지만 지금 가지 않는 길은 others=[{branch, why}]. 걸음은 쌓입니다.
+            review는 준비·진행 progress, 첫 실질 결과 result, 선택 근거 변경 change, 모순 conflict입니다.
             checkpoint와 함께 적어도 됩니다.
 
     ※ in-process 프로바이더는 같은 도구를 자기 프로세스에서 직접 갖는다(system_tools 'reframe').

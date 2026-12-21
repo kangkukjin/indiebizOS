@@ -80,6 +80,7 @@ class Supervisor:
         self.lock = threading.RLock()
         self.review_lock = threading.RLock()
         self.stopped = threading.Event()
+        self.wake = threading.Event()
         self.started = self.last_progress = self.last_review = time.monotonic()
         self.active = {}
         self.recent = deque(maxlen=24)
@@ -93,6 +94,8 @@ class Supervisor:
         self.tool_observations = deque(maxlen=24)
         self.trigger = ""
         self.pending = None
+        import steer_inbox
+        self.input_run = steer_inbox.current_run(self.owner, self.task)
         self._language_advice = None
         self.phase = "plan"
         self.preparing = None
@@ -164,6 +167,7 @@ class Supervisor:
         if not getattr(self, "execution_chart", None):
             save_chart(self, "turn_closed")   # 문제공간차트의 마지막 판본을 남긴다(관측용 — 못 남겨도 닫는다)
         self.stopped.set()
+        self.wake.set()
         self._framing_channel.closed = True
         unregister(self)
         self.log("turn.closed", role="harness", reviews=self.reviews, tools=self.tools_used)
@@ -221,6 +225,8 @@ class Supervisor:
             self.call_stop = task_limit
         elif self.cancelled():
             self.call_stop = {"kind": "cancelled", "reason": "사용자가 취소했거나 감독 턴이 종료되었습니다"}
+        elif self.phase == "reflect" and getattr(self, "deep_budget", None) and not self.model_admitted("reflect"):
+            self.call_stop = {"kind": "budget", "reason": "심층 판단 한도 또는 전제 변경"}
         elif time.monotonic() >= self.call_deadline:
             self.call_stop = {"kind": "deadline", "reason": "의식 호출 시간 한도를 초과했습니다"}
         elif self.config["budget_mode"] == "hard" and not self.model_budget_available():
@@ -250,14 +256,16 @@ class Supervisor:
 
     def model_admitted(self, phase):
         """입장 심사와 진행 중 취소를 분리한다. 기본 배분은 소프트 한도다."""
+        if phase == "reflect" and getattr(self, "deep_budget", None):
+            conditions = (getattr(self, "_deep", None) or {}).get("conditions")
+            if not conditions or not self.deep_budget.allowed(self) or not self.conditions_valid(conditions):
+                return False
         if self.config["budget_mode"] == "hard":
             return self.model_budget_available()
         if phase in {"final", "receipt", "plan_completion", "reflect"}:
             # 필수 종결 호출은 탐색의 soft 배분으로 막지 않는다. 최종 검수는
             # 결함 보완은 max_repairs, 근거 회수는 새 구간·작업 예산으로 제한한다.
-            # 심층실행의 되돌아보기(reflect)는 사람이 주문한 횟수이고 그 횟수가 곧 상한이다. 재규정이
-            # 계획 몫을 다 썼다고 건너뛰지 않는다(2026-11-16, 에피소드 6119: 재규정 두 번이 16만 8천
-            # 토큰을 써서 둘째 되돌아보기가 불리지 않았다).
+            # reflect는 위에서 독립 배정량을 검사한다.
             return True
         bucket = "review" if phase == "review" else "plan"
         spent = self.phase_usage.get(bucket, {})
@@ -273,7 +281,8 @@ class Supervisor:
     def review_conditions(self, reason):
         failure = self.failure_review.current if reason == 'repeated_failure' else {}
         sig = failure.get('signature', self.last_signature)
-        return {"trigger": reason, "failure_id": failure.get('key'),
+        return {"user_sequence": self.input_run.sequence if self.input_run else 0,
+                "trigger": reason, "failure_id": failure.get('key'),
                 "read_retry": failure.get('read_retry'), "structured": failure.get('structured'),
                 "call_signature": sig,
                 "goal": digest(json.dumps(self.framing, sort_keys=True, ensure_ascii=False)),
@@ -289,6 +298,13 @@ class Supervisor:
         return [state.get(k) for k in ("phase", "units", "job_status", "cleanup")]
 
     def conditions_valid(self, conditions):
+        if "question_revision" in conditions and conditions["question_revision"] != len(
+                (self.context.get("research") or {}).get("checkpoint_decisions", [])):
+            return False
+        if "chart_revision" in conditions and conditions["chart_revision"] != self._framing_channel.chart.steps:
+            return False
+        if self.input_run and conditions.get("user_sequence", 0) != self.input_run.sequence:
+            return False
         if conditions["goal"] != digest(json.dumps(self.framing, sort_keys=True, ensure_ascii=False)):
             return False
         if conditions.get('failure_id') in self.failure_review.recovered:
@@ -395,7 +411,7 @@ class Supervisor:
                  evidence=self.store.evidence(framing or {}))
         self._capture_goal_documents(framing)
         from deep_execution import prepare as deep_prepare
-        deep_prepare(self)  # 심층실행: 이 턴에 몇 번 되돌아볼지 이 스레드에서 정해 둔다
+        deep_prepare(self)  # 계획과 심층 예산은 작업 단위로 이어진다.
 
     def _capture_goal_documents(self, framing):
         """사용자가 가리킨 문서를 규정이 선 지금 떠 둔다 — 실행이 손대기 전의 판본이 평가의 목표가 된다."""
@@ -703,7 +719,8 @@ class Supervisor:
                                        "already_executed": True}, ensure_ascii=False)
         # API·MCP에서는 조언만으로 작업을 세우지 않고 결과 원장 기록 뒤 실행자에게만 붙인다.
         with self.lock:
-            notice = notice or self._take_language_advice()
+            if getattr(getattr(self.input_run, 'route', None), 'path', None) != 'api':
+                notice = notice or self._take_language_advice()
         if notice:
             try:
                 data = json.loads(result) if isinstance(result, str) else result
@@ -801,8 +818,14 @@ class Supervisor:
 
     def _take_language_advice(self, *, attached=False):
         """호출자는 lock을 보유한다. 목표나 검토 사유가 사라지면 조언도 폐기한다."""
+        from live_input import advice_enabled
         item, self._language_advice = self._language_advice, None
-        if not item or self.finalizing or self.cancelled() or not self.conditions_valid(item["conditions"]):
+        if not advice_enabled():
+            return None
+        if not item:
+            return None
+        if self.finalizing or self.cancelled() or not self.conditions_valid(item["conditions"]):
+            self.log("instruction.invalid", role="harness", instruction_id=item["id"], reason="conditions_changed")
             return None
         notice = {"id": item["id"], "source": "supervisor", "advisory_only": True,
                   "instruction": "[언어 조언 · 사용자 조건 안에서 실행자가 선택] " + item["text"]}
@@ -891,11 +914,23 @@ class Supervisor:
     def _watch(self):
         from thread_context import restore
         restore(self.context)
-        while not self.stopped.wait(self.config["tick_s"]):
-            try:
-                self.tick()
-            except Exception as exc:
-                self.log("watch.error", role="harness", error=str(exc))
+        from execution_signals import Subscription
+        sub = Subscription(self.input_run.signal, self.wake.set) if self.input_run else None
+        try:
+            if sub:
+                self.wake.set()
+            while not self.stopped.is_set():
+                self.wake.wait(self.config["tick_s"])
+                self.wake.clear()
+                if self.stopped.is_set():
+                    break
+                try:
+                    self.tick()
+                except Exception as exc:
+                    self.log("watch.error", role="harness", error=str(exc))
+        finally:
+            if sub:
+                sub.close()
 
     def tick(self, now=None):
         now = time.monotonic() if now is None else now
@@ -910,7 +945,7 @@ class Supervisor:
         if not self.enabled or self.finalizing or self.phase in {"plan", "reframe", "plan_completion"} or self.cancelled():
             return
         from deep_execution import tick as deep_tick  # 심층실행: 대신 되돌아봤으면 이번 주기는 그것만 한다
-        if deep_tick(self):
+        if not hasattr(self, "deep_budget") and deep_tick(self):
             return
         with self.lock:
             for job in self.jobs.values():
@@ -937,6 +972,8 @@ class Supervisor:
                 return
         if trigger:
             self.review(trigger)
+        elif hasattr(self, "deep_budget"):
+            deep_tick(self)
 
     def review_current(self, conditions):
         with self.lock:
@@ -1035,6 +1072,9 @@ class Supervisor:
                         and not self.finalizing and self.conditions_valid(conditions)):
                     self._language_advice = {"id": uuid.uuid4().hex, "conditions": conditions,
                                              "text": advice.strip()}
+                    if self.input_run:
+                        from execution_signals import publish
+                        publish(self.input_run.signal)
                 if decision["status"] in {"REWORK", "UNKNOWN"} and (update or decision.get("instruction") or decision.get("findings")):
                     from supervisor_interventions import refresh_notice, review_findings
                     notice = {"id": uuid.uuid4().hex, "reason": decision["reason"],
@@ -1080,6 +1120,8 @@ class Supervisor:
                                      else "감독 도구 예산 소진. 가능한 근거만으로 UNKNOWN/실행 위임을 판정하세요")
                 if self.phase not in {"final", "receipt"} and op in {"execute", "evidence"} and not self.model_admitted(self.phase):
                     raise ValueError("이번 단계의 추가 탐색 배분을 소진했습니다. 현재 근거로 판정을 마치고 미해결은 실행자에게 위임하세요")
+                if reading and getattr(self, "deep_budget", None):
+                    self.deep_budget.read(self, int(payload.get("limit", 12000)))
                 self.call_tools += 1
                 self.tools_used += 0 if reading else 1
             elif op not in {"state", "response", "evidence", "patch", "keep", "calculate"}:

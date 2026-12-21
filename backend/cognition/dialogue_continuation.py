@@ -93,6 +93,10 @@ def run(factory, message, history, agent_id, task_id, handoff=None, cancel_check
             texts = steer_inbox.take_or_seal(agent_id, task_id)
             if not texts:
                 # 같은 잠금 아래 접수가 닫혔다. 이후 입력은 명시적으로 거절한다.
+                if steer_inbox.uncertain(agent_id, task_id):
+                    steer_inbox.hold(agent_id, task_id, "input_unconfirmed")
+                    yield {"type": "error", "content": "추가 지시 수신을 확인하지 못했습니다. 자동 재전송 없이 보존했습니다.\n" + response}
+                    return
                 handoff.finish(True, response)
                 steer_inbox.complete(agent_id, task_id)
                 success = True

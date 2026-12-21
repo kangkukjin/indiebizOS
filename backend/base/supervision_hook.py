@@ -12,15 +12,17 @@ WRITE_URL = 'http://127.0.0.1:8765/ibl/turn/write'
 EDIT_TOOLS = ('Edit', 'Write', 'MultiEdit', 'NotebookEdit')
 
 
-def check():
+def check(advice_only=False):
     if os.environ.get("INDIEBIZOS_SUPERVISED") != "1":
         return None
     payload = {"agent_id": os.environ.get("INDIEBIZOS_AGENT_ID", ""),
-               "task_id": os.environ.get("INDIEBIZOS_TASK_ID", ""), "payload": {}}
+               "task_id": os.environ.get("INDIEBIZOS_TASK_ID", ""), "payload": {"advice_only": advice_only}}
     req = urllib.request.Request("http://127.0.0.1:8765/ibl/supervision/boundary",
                                  data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=220) as response:
+    with urllib.request.urlopen(req, timeout=2 if advice_only else 220) as response:
         result = json.load(response)
+    if advice_only:
+        return (result.get("advice") or {}).get("instruction", "")
     if not result.get("active"):
         return "감독 턴이 종료됐습니다. 더 실행하지 말고 현재 결과로 마무리하세요."
     if result.get("instruction"):
@@ -60,6 +62,13 @@ def write_refusal(tool):
         return f'Error: 쓰기 관문을 확인하지 못해 이번 편집은 실행하지 않았습니다: {type(exc).__name__}'
 
 
+def with_advice(context):
+    try:
+        return "\n".join(filter(None, (context, check(advice_only=True))))
+    except Exception:
+        return context
+
+
 def main():
     if '--post' in sys.argv:
         try:
@@ -70,7 +79,7 @@ def main():
                     turn_write('after', path)
                 except Exception:
                     pass  # 기록이 빠진 경로는 [self:patch]{op:"status"} 에서 주인 불확실로 보인다
-            context = situation_context(payload)
+            context = with_advice(situation_context(payload))
             if context:
                 print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PostToolUse',
                                                          'additionalContext': context}}, ensure_ascii=False))
@@ -90,7 +99,7 @@ def main():
         if refusal:
             sys.stderr.write(refusal + "\n")
             return 2
-        context = situation_context(payload)
+        context = with_advice(situation_context(payload))
         output = context_output(payload, context)
         if payload.get('tool_name') == 'Bash':
             from command_preflight import check as precheck, blocked, rejection

@@ -92,7 +92,13 @@ def work_record(controller):
     # 이미 돌고 있는 상태만 읽는다. 여기서 상태를 새로 만들면 끝나는 턴에 심층실행 시작 기록이 남는다.
     state = getattr(controller, "_deep", None)
     try:
-        if state and state["depth"] > 0:
+        if state and state.get("policy"):
+            b = controller.deep_budget.snapshot()
+            evidence = [row.get("failed") or (row["verdict"] + " " + row["reason"] + " " + row["judgment"][:500])
+                        for row in state["memo"]]
+            facts.append(f"심층실행 {b['level']}단계. 비교 근거와 한계 {evidence or '실질 결과 판단 미확인'}. "
+                         f"예산 {b}. 단계는 사고 깊이와 자원 배정이다. 판단 횟수나 남은 예산으로 감점하지 않는다.")
+        elif state and state["depth"] > 0:
             facts.append(f"이 턴은 {state['depth']}단계 심층실행으로 진행됐다. "
                          f"되돌아보기는 {state['depth']}번 가운데 {min(state['done'], state['depth'])}번을 마쳤다.")
     except (KeyError, TypeError):

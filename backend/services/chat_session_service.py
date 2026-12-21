@@ -182,16 +182,33 @@ def replacement_finished(store, sid, old, error=""):
 
 
 def steering_history(store, sid):
-    """접수 사건을 그대로 읽는다. 모델에 전달/처리됐다는 뜻으로 바꾸지 않는다."""
+    """작업의 원문은 접수 사건에서만 읽고, 각 ID의 가장 최근 증거를 함께 표시한다."""
     import json
     with sessions.connection(store.path) as conn:
         store.require(conn, sid)
         rows = conn.execute("SELECT turn_id,created_at,payload FROM conversation_events "
-                            "WHERE session_id=? AND json_extract(payload,'$.type')=? "
+                            "WHERE session_id=? AND json_extract(payload,'$.type') LIKE 'handoff.steer.%' "
                             "AND coalesce(json_extract(payload,'$.source'),'user')='user' ORDER BY id",
-                            (sid, "handoff.steer.accepted")).fetchall()
-    return [{**json.loads(row["payload"]), "turn_id": row["turn_id"],
-             "timestamp": row["created_at"]} for row in rows]
+                            (sid,)).fetchall()
+    receipts = {}
+    labels = {"accepted": "접수됨", "reserved": "전송 중", "released": "전송 대기",
+              "provider_accepted": "공급자 수락", "input_observed": "입력 확인",
+              "uncertain": "전달 미확인", "held": "미처리", "delivered": "실행 턴에 전달됨",
+              "completed": "후속 응답 완료"}
+    for row in rows:
+        event = json.loads(row["payload"])
+        state = event["type"].rsplit(".", 1)[-1]
+        if state == "accepted":
+            receipts[event["id"]] = dict(event, turn_id=row["turn_id"], timestamp=row["created_at"],
+                                         status=labels[state])
+        elif state in labels:
+            for ident in event.get("ids", []):
+                receipt = receipts.get(ident)
+                if receipt and receipt["turn_id"] == row["turn_id"]:
+                    if state == "held" and receipt["status"] == labels["uncertain"]:
+                        continue
+                    receipt["status"] = labels[state]
+    return list(receipts.values())
 
 
 def steer(store, sid, turn_id, request_id, message):

@@ -10,7 +10,7 @@ export interface SessionTarget { target: string; project_id?: string; agent_id?:
 export interface SavedSession { id: string; title: string; running?: boolean; created_at?: string; updated_at?: string }
 interface Event { type: string; id?: string; name?: string; input?: Record<string, unknown>; result?: string;
  content?: string; message?: string; is_error?: boolean; todos?: TodoItem[]; questions?: QuestionItem[] }
-interface Steering { id: string; instruction: string; timestamp: string; request_id: string; turn_id: string }
+interface Steering { id: string; status?: string; instruction: string; timestamp: string; request_id: string; turn_id: string }
 interface SteeringRequest { message: string; turn_id: string; request_id: string }
 interface Snapshot {
  continuity?: number;
@@ -101,7 +101,7 @@ export function useConversationSession(id: string, target: SessionTarget, active
  const failure = finalEvent?.type === 'error' ? finalEvent : undefined;
  // 영속 접수 기록을 먼저 합친 뒤 중간 서술을 배치해 최종 답 앞의 순서를 보존한다.
  const steering: ChatMessage[] = (snapshot?.steering || []).map(row => ({
-  id:`steer-${row.id}`, role:'user', content:row.instruction,
+  id:`steer-${row.id}`, role:'user', content:row.status ? row.instruction + '\n\n〔추가 지시 · ' + row.status + '〕' : row.instruction,
   timestamp:new Date(row.timestamp.endsWith('Z') || /[+-]\d\d:\d\d$/.test(row.timestamp)
    ? row.timestamp : `${row.timestamp.replace(' ', 'T')}Z`)
  }));

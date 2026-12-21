@@ -30,7 +30,10 @@ def dispatch(agent_id, task_id, payload, boundary=False, command=False):
         with adopt_turn_token_ledger(supervisor.owner, task_id), adopt_call_context(agent_id, task_id), \
                 trajectory_scope(task_id=task_id, episode_id=getattr(supervisor, "episode_id", None)):
             if boundary:
-                return {"active": True, "instruction": supervisor.boundary()}
+                if payload.get("advice_only"):
+                    with supervisor.lock:
+                        return {"active": True, "advice": supervisor._take_language_advice()}
+                return {"active": True, "instruction": supervisor.boundary(include_advice=False)}
             if command:
                 # CLI 실행자의 셸(docs/BODY_HELD_COMMANDS_DESIGN_2026_11_17.md 4.6·4.8). 자기 Bash로 하던 일과
                 # 같은 범위다: 승인 절차를 새로 걸지 않고, 사용자의 셸과 PATH로 돈다.

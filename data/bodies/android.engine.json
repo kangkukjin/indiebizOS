@@ -48,6 +48,8 @@
     "base/imap_reader",
     "base/korean_utils",
     "base/limb_keys",
+    "base/live_cli",
+    "base/live_input",
     "base/local_playback",
     "base/logging_utils",
     "base/lsp_positions",
@@ -149,6 +151,7 @@
     "cognition/component_lifecycle",
     "cognition/conscious_supervisor",
     "cognition/consciousness_agent",
+    "cognition/deep_budget",
     "cognition/deep_execution",
     "cognition/delegation_tasks",
     "cognition/derived_freshness",
@@ -686,8 +689,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 675,
-    "engine": 649,
+    "total": 678,
+    "engine": 652,
     "blocklist": 26
   }
 }

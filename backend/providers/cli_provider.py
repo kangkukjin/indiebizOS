@@ -784,6 +784,8 @@ class CliSubprocessProvider(BaseProvider):
             # 노출하지 않고 삼킨 뒤(deferred) 매핑을 폐기하고 fresh 로 한 번 더 돌린다.
             # 그래야 stale 매핑이 고착되지 않는다.
             # 과부하(529)는 입력과 무관한 서버측 신호 → 본문 미수신이면 backoff 후 같은 호출 반복.
+            allow_live = True
+            live = None
             resume_attempt = 0       # resume→fresh 폴백 횟수 (0 또는 1)
             overloaded_retries = 0   # 529 과부하 재시도 횟수
             while True:
@@ -833,6 +835,10 @@ class CliSubprocessProvider(BaseProvider):
                     tools_mode=_tools_mode,
                 )
 
+                from live_cli import select
+                live = select(self, cmd, cwd, resume_session_id, stored_session_id) if allow_live else None
+                if live:
+                    cmd = live.command
                 _sp_len = len(self.system_prompt or "")
                 _msg_len = len(full_prompt or "")
                 _resumed = "resume" if resume_session_id else "new"
@@ -901,7 +907,9 @@ class CliSubprocessProvider(BaseProvider):
 
                 # 유저 프롬프트 주입 후 stdin 닫기 (EOF 신호 → CLI 가 응답 시작)
                 try:
-                    if proc.stdin:
+                    if live:
+                        live.start(proc, full_prompt)
+                    elif proc.stdin:
                         proc.stdin.write(full_prompt)
                         proc.stdin.close()
                 except (BrokenPipeError, OSError) as e:
@@ -918,7 +926,7 @@ class CliSubprocessProvider(BaseProvider):
                 failed = False
                 deferred: List[Dict] = []  # resume 시도 중 보류한 터미널 이벤트(error/final)
                 try:
-                    for raw_line in proc.stdout:
+                    for raw_line in (live.lines() if live else proc.stdout):
                         _idle["last"] = time.monotonic()     # 한 줄 = 살아 있다는 신호
                         if cancel_check and cancel_check():
                             self._terminate_cli(proc)
@@ -974,7 +982,7 @@ class CliSubprocessProvider(BaseProvider):
                                 yield out_event
 
                         # 제공자가 최종성을 보증하는 단발 실행만 분리한다. 중간 result는 EOF까지 읽는다.
-                        if (confirmed and not failed and not observation and not watch.background_tasks
+                        if (not live and confirmed and not failed and not observation and not watch.background_tasks
                                 and getattr(self, 'execution_profile', '') != 'coding'
                                 and not _idle["reason"] and not _idle["cancelled"]
                                 and not pending_tickets(self._completion_channel)):
@@ -1028,11 +1036,16 @@ class CliSubprocessProvider(BaseProvider):
                            "content": f"{self.CLI_DISPLAY} 호출 타임아웃 ({self.DEFAULT_TIMEOUT_SEC}초)"}
                     return
                 except Exception as e:
+                    if live and not live.started:
+                        allow_live = False
+                        continue
                     self.metrics.record_error()
                     yield {"type": "error", "content": f"{self.CLI_DISPLAY} 스트림 오류: {e}"}
                     return
                 finally:
                     watch.close()
+                    if live:
+                        live.close()
                     if not detached:
                         if proc.poll() is None:
                             cancel_channel(self._completion_channel)
@@ -1055,7 +1068,7 @@ class CliSubprocessProvider(BaseProvider):
                 # session 만료/무효일 때만 재시도 — rate limit·인증 등 일시적 에러로는
                 # 멀쩡한 매핑을 폐기하지 않는다 (그 에러는 그대로 사용자에게 보고).
                 resume_failed = (
-                    is_resume_attempt and not committed and self._is_session_issue(combined)
+                    not live and is_resume_attempt and not committed and self._is_session_issue(combined)
                 )
 
                 if resume_attempt == 0 and resume_failed:
@@ -1076,7 +1089,7 @@ class CliSubprocessProvider(BaseProvider):
                 # (continue 시 deferred 가 다음 루프 진입부에서 초기화됨) 잠시 쉰 뒤 같은 호출 반복.
                 # 한 번의 transient 과부하가 강의 저작 같은 일회성 호출을 통째 실패시키던 걸 흡수.
                 if (
-                    not committed
+                    not live and not committed
                     and self._is_overloaded_error(combined)
                     and overloaded_retries < self.OVERLOADED_MAX_RETRIES
                 ):
@@ -1109,7 +1122,7 @@ class CliSubprocessProvider(BaseProvider):
                 # ★터미널 이벤트 없이 스트림이 끝난 경우(프로세스가 조용히 사라짐):
                 #  흘러나온 본문이라도 최종으로 올린다 — 안 그러면 한 턴이 통째로 증발한다
                 #  (2026-08-19 ep1251: 22분 작업 뒤 result 미도달 → 최종 0자).
-                if not final_seen and accumulated_text.strip():
+                if not live and not final_seen and accumulated_text.strip():
                     self._log(
                         f"종결 이벤트 없이 종료 — 누적 본문 {len(accumulated_text)}자를 최종으로 승격")
                     yield {"type": "final", "content": accumulated_text.strip()}
@@ -1121,7 +1134,7 @@ class CliSubprocessProvider(BaseProvider):
                     }
 
                 # 세션 매핑 갱신 (disable_session_persistence면 스킵)
-                if not self.disable_session_persistence and session_key_val:
+                if not (live and live.retired) and not self.disable_session_persistence and session_key_val:
                     if captured_session_id and captured_session_id != stored_session_id:
                         session_map[session_key_val] = captured_session_id
                         self._store.save_map(session_map)
@@ -1141,6 +1154,8 @@ class CliSubprocessProvider(BaseProvider):
                     self._record_context_size(session_key_val, self._last_context_size)
                 break
         finally:
+            if locals().get("live"):
+                live.close()
             cancel_channel(self._completion_channel)
             from cli_lifecycle import boundary
             boundary('channel_closed')

@@ -1,4 +1,5 @@
-"""심층실행 — 주문한 단계만큼 실행 도중에 의식이 돌아와 되돌아본다.
+"""심층실행 — 새 작업의 단계는 감독의 판단 범위와 예산이다(deep_budget).
+docs/LIVE_EXECUTION_INPUT_DESIGN_2026_12_21.md §8. 아래 횟수 규칙은 count_v1에만 적용한다.
 
 설계와 근거: docs/DEEP_EXECUTION_DESIGN_2026_11_15.md.
 
@@ -44,7 +45,10 @@ from contextlib import contextmanager
 
 from supervisor_runtime import LANGUAGE_REVIEW
 
+import deep_budget
+
 DEFAULTS = {
+    "policy": "budget_v1",
     "enabled": True,          # THINK 로 간 일은 말이 없어도 1단계다
     "default_depth": 1,
     # 단계의 상한은 두지 않는다. 사용자가 시킨 수가 곧 단계다(설계 4.1).
@@ -109,13 +113,14 @@ NO_PLAN = {"depth": 0, "ordered": False}
 
 
 def turn_plan(framing, cfg):
-    """이 턴에 되돌아보기가 몇 번 도는가. 감독(_state)과 실행자 안내(execution_block)가 이 함수 하나를 쓴다.
-
-    돌려주는 것: depth 이 턴에 도는 횟수 / ordered 그 단계가 사용자의 주문인가.
-    """
+    """감독과 실행자 안내가 동일한 정책 판본·요청 단계·배정을 읽는다."""
     if not cfg["enabled"] or not isinstance(framing, dict) or not framing or framing.get("needs_clarification"):
         return dict(NO_PLAN)
-    return {**NO_PLAN, "depth": depth_of(framing, cfg), "ordered": ordered_depth(framing) is not None}
+    level = depth_of(framing, cfg)
+    plan = {"depth": level, "ordered": ordered_depth(framing) is not None}
+    if cfg.get("policy") == deep_budget.POLICY:
+        plan.update(policy=deep_budget.POLICY, allocation=deep_budget.allocation(level))
+    return plan
 
 
 def checkpoint_chart_instruction(research):
@@ -163,6 +168,12 @@ def execution_block(framing, *, plan=None, research=None):
         from research_context import current as research_current
         research = bool(research_current())
     first = str(framing.get("first_step") or "").strip()
+    if plan.get("policy") == deep_budget.POLICY:
+        return "\n".join([deep_budget.scope(depth), "첫 걸음(내부 제안) " + first,
+            '첫 실질 결과와 방향이 바뀔 근거를 reframe(kind="checkpoint")의 evidence와 progress에 적는다. '
+            '독립 작업은 wait=false로 이어간다. 판단이 필요한 선택만 기다린다. ' + checkpoint_chart_instruction(research),
+            "같은 근거를 반복 보고하지 않는다. 새 쟁점이 없으면 마친다. 닫는 기록은 closing=true로 선택할 수 있다. "
+            "추가 사용자 지시가 이전 조언보다 우선한다. 별도로 주문한 점검 횟수와 미수행 사유는 따로 보고한다."])
     lines = [f"심층실행 {depth}단계: 실행 도중 {depth}번, 정해진 지점에서 방향 담당자에게 돌아가 방향을 다시 받는다."]
     if first:
         lines.append("첫 걸음(내부 제안): " + json.dumps({"source": "consciousness", "field": "first_step",
@@ -312,6 +323,17 @@ def prepare(controller):
     research = (getattr(controller, "context", None) or {}).get("research")
     plan["research"] = bool(research)   # 이 턴이 연구인가는 여기서 한 번 정한다(research_turn)
     controller._deep_plan = plan
+    run = getattr(controller, "input_run", None)
+    if run and controller.framing and not controller.framing.get("needs_clarification"):
+        if run.policy is None:
+            run.policy = plan.get("policy", "count_v1")
+        elif run.policy == deep_budget.POLICY:
+            plan["policy"] = deep_budget.POLICY
+        else:
+            plan.pop("policy", None)
+            plan.pop("allocation", None)
+    if plan.get("policy") == deep_budget.POLICY:
+        deep_budget.bind(controller, plan)
     channel = getattr(controller, "_framing_channel", None)
     chart = getattr(channel, "chart", None) if controller.framing or research else None
     if channel:
@@ -341,7 +363,10 @@ def _state(controller):
             "nudged_at": None, "busy": threading.Event(),
             # end = 의식이 더 돌아오지 않게 된 차례(마지막 차례·WRAP)의 판정. 닫는 점검이 여기에 적힌다.
             "end": None, "last_at": None}
-        if state["depth"] > state["done"]:
+        if eligible and plan.get("policy") == deep_budget.POLICY:
+            state["policy"] = deep_budget.POLICY
+            controller.log("deep.started", role="harness", depth=state["depth"], **controller.deep_budget.snapshot())
+        elif state["depth"] > state["done"]:
             controller.log("deep.started", role="harness", depth=state["depth"], done=state["done"],
                            ceilings=cfg["ceilings"])
     return state
@@ -514,6 +539,12 @@ def _ask(controller, prompt, *, reads=False):
     """
     from supervisor_runtime import invoke
     # reads=판정 호출 — 닫는 길의 근거가 된 호출의 원문을 감독 도구로 읽을 수 있다. 그 밖의 호출은 도구가 없다.
+    if getattr(controller, "deep_budget", None):
+        state = controller._deep
+        deep_budget.valid(controller, state)
+        users = controller.input_run.users if controller.input_run else []
+        prompt = (deep_budget.scope(state["depth"]) + "\n" +
+                  "\n".join("사용자 추가 지시 " + r["instruction"] for r in users) + "\n" + prompt)
     text = (invoke(controller, prompt, planning_prompt=SYSTEM_READ, phase="reflect", reads=True) if reads
             else invoke(controller, prompt, planning_prompt=SYSTEM, phase="reflect")) or ""
     if not text.strip():
@@ -610,19 +641,28 @@ def _round(controller, state, *, note, by, stated="", records=None):
                                              memo=_decision_memo(controller, state, pending_round=state["done"]),
                                              note=note + observed,
                                              by="실행자가 적음" if by == "executor" else "하네스가 실행 기록에서 적음"))
-        judgment = _ask(controller, R2.format(message=controller.message, r1=rethink, k=k, errors=errors,
+        budgeted = bool(state.get("policy"))
+        template = R2.replace("이번이 되돌아보기 {round}번째이고 모두 {depth}번이다.{last_note}",
+                              "심층실행 {depth}단계 · 판단 번호 {round}") if budgeted else R2
+        judgment = _ask(controller, template.format(message=controller.message, r1=rethink, k=k, errors=errors,
                                               reading=_reading(controller, note, by, since),
                                               source_failures=_source_failures(controller),
                                               actions=actions or "(아직 없음)", stated=stated or "(적지 않음)",
                                               round=state["done"], depth=state["depth"],
                                               last_note=LAST_NOTE if state["done"] >= state["depth"] else "",
-                                              next_rule=NEXT_CLOSING if state["done"] >= state["depth"] else NEXT_RETURN),
+                                              next_rule="다시 판단할 근거 변화 또는 없음" if budgeted else NEXT_CLOSING if state["done"] >= state["depth"] else NEXT_RETURN),
                         reads=True)
+        if budgeted:
+            deep_budget.valid(controller, state)
+            if not re.search(r"VERDICT:\s*\**\s*(KEEP|SWITCH|WRAP)", judgment):
+                raise ValueError("유효한 판정 누락")
     except Exception as exc:
         # 이루어지지 않은 차례를 메모에 남긴다. 다음 되돌아보기가 이 사실을 읽는다. 적어 온 것은 버리지 않는다.
         failed = {"round": state["done"], "by": by, "calls": k, "failed": str(exc)}
         if note and note.strip():
             failed["learned"] = note.strip()
+        if state.get("policy"):
+            failed.update(policy=state["policy"], issue=state["issue"])
         state["memo"].append(failed)
         chart.add_map(failed, state["depth"])
         save_chart(controller, "reflection")
@@ -631,18 +671,21 @@ def _round(controller, state, *, note, by, stated="", records=None):
     body = re.sub(r"\n?\s*\**(NEXT|VERDICT)\**:.*$", "", judgment.strip(), flags=re.S).strip()
     row = {"round": state["done"], "by": by, "calls": k, "learned": note.strip(), "rethink": rethink.strip(),
            "verdict": verdict, "reason": reason, "judgment": body, "next": parse_next(judgment)}
+    if budgeted:
+        row.update(policy=state["policy"], issue=state["issue"], budget=controller.deep_budget.snapshot())
     state["memo"].append(row)
     chart.add_map(row, state["depth"])   # 의식의 지도 — 다시 꼽은 길과 판정을 원문 그대로 차트에 쌓는다
     state["next"] = row["next"]
     state["nudged_at"] = None
     state["last_at"] = time.monotonic()
-    if verdict == "WRAP" or row["round"] >= state["depth"]:
+    if budgeted or verdict == "WRAP" or row["round"] >= state["depth"]:
         # 이 답 뒤로 의식은 돌아오지 않는다. 실행자가 한 번 더 돌아와 적는 닫는 점검이 이 판정 옆에 놓인다.
         state["end"] = {"round": row["round"], "verdict": verdict, "reason": reason, "next": row["next"],
                         "calls": k, "returned": False}
     save_chart(controller, "reflection")
     controller.log("deep.reflection", role="consciousness", round=row["round"], depth=state["depth"], calls=k,
                    by=by, verdict=verdict, reason=reason, next=row["next"],
+                   **({"policy": state["policy"], "issue": state["issue"], "budget": row["budget"]} if budgeted else {}),
                    learned=controller.store.evidence(note),
                    **({"observed": controller.store.evidence(observed)} if observed else {}), rethink=controller.store.evidence(rethink),
                    judgment=controller.store.evidence(judgment))
@@ -770,6 +813,9 @@ def _write_ending(controller, state, *, closed):
               "closing_s": end.get("closing_s"),
               "calls_after": total, "outside_after": outside, "acted_after": acted, "observed": observed,
               "elapsed_s": elapsed, "closed": closed}
+    if state.get("policy"):
+        fields.update(policy=state["policy"], terminal=last["verdict"] == "WRAP",
+                      budget=controller.deep_budget.snapshot())
     record = controller._framing_channel.chart.set_ending(fields)
     return fields if record is not None else None
 
@@ -845,8 +891,16 @@ def ending(controller):
     """
     try:
         state = getattr(controller, "_deep", None)   # 이미 돌던 상태만 읽는다. 끝나는 턴에 시작 기록을 남기지 않는다
+        if getattr(controller, "deep_budget", None):
+            state = _state(controller)
+            if state.get("policy"):
+                controller.deep_budget.update(controller, state)
         if not state or state["depth"] <= 0:
             return ""
+        if state.get("policy"):
+            controller.log("deep.summary", role="harness", judgments=sum("verdict" in r for r in state["memo"]),
+                           outcome="판단 기록" if state["memo"] else "첫 실질 결과 미확인",
+                           **controller.deep_budget.snapshot())
         fields = _write_ending(controller, state, closed=True)
         if fields is None:
             return ""
@@ -856,6 +910,8 @@ def ending(controller):
                            returned=fields["returned"], calls_after=fields["calls_after"],
                            outside_after=fields["outside_after"], acted_after=fields["acted_after"],
                            elapsed_s=fields["elapsed_s"])
+        if state.get("policy"):
+            return ""
         if not _tells_user(state) or not fields["next"]:
             return ""
         return _footer(fields)
@@ -875,6 +931,11 @@ def checkpoint(controller, payload):
         state = _state(controller)
     except Exception as exc:
         return reply(checkpoint=False, reason=str(exc), directive="하던 방향으로 진행한다.")
+    if state.get("policy"):
+        try:
+            return reply(**deep_budget.request(controller, state, payload or {}))
+        except ValueError as exc:
+            return reply(checkpoint=False, status="held", reason=str(exc))
     learned = str((payload or {}).get("evidence") or "").strip()
     stated = str((payload or {}).get("progress") or "").strip()
     if state["depth"] <= 0:
@@ -952,6 +1013,13 @@ def tick(controller):
     """
     try:
         state = _state(controller)
+        if state.get("policy"):
+            if controller.trigger or not controller.review_lock.acquire(blocking=False):
+                return False
+            try:
+                return deep_budget.decide(controller, state).get("status") == "decided"
+            finally:
+                controller.review_lock.release()
         if state["depth"] <= 0 or state["done"] >= state["depth"] or state.get("end") is not None:
             return False   # 횟수를 다 썼거나 의식이 정리로 판정했다. 닫는 점검은 재촉하지 않는다
         calls = controller.store.cost["execution_calls"]

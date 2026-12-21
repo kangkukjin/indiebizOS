@@ -3,18 +3,18 @@
 돌고 있는 에이전트에게 **멈추지 않고** 지시를 밀어 넣는 통로. 중단(cancel)이 유일한
 개입 수단이던 갭의 해소 — 관측 3겹(스텝 원장·역할 기록·반복 가드) 위의 첫 조종 조각.
 
-원리(dsh steer/inject 의 이음매 번역): 조향 메시지를 키(agent_id, task_id)별 인박스에 넣어 두면,
-그 에이전트의 **다음 도구 결과**에 부록으로 실려 모델에게 도달한다 — 루프를 뜯지 않고
-반복 가드와 같은 전달 채널을 쓴다. 배달 어댑터 둘(두-경로 대칭):
-  ①직결 경로: system_tools.execute_tool 래퍼 (인프로세스 프로바이더 전부)
-  ②클로드 코드 경로: api_ibl /ibl/execute (MCP 호출 = req.agent_id 명시된 것만 —
-    앱/수동 모드의 결정론 결과를 오염시키지 않는 게이트)
+접수한 사용자 입력은 작업 세대에 등록된 주 실행이 호출별로 예약한다. 연결이 없으면
+기존 직결·MCP 도구 부록이 맡는다. 위임자의 후속 지시는 사용자 입력으로 승격하지 않는다.
+수신을 확인하지 못한 시도는 자동 재실행을 막고 원래 대화의 인계 기록에 남긴다.
 
 도구 없는 종료도 공통 대화 경계가 take_or_seal로 확인한다. 접수와 종료 확정은
 같은 잠금을 사용한다. 전달과 처리 완료는 구분하며 실패·취소의 미처리 지시는
 주입된 journal 콜백을 통해 원래 대화 사건에 남긴다.
 """
 import threading
+import time
+import uuid
+import execution_signals
 import sqlite3
 from contextlib import contextmanager
 from itertools import count
@@ -27,13 +27,14 @@ _sequence = count(1)
 _lock = threading.Lock()
 _journals: dict = {}
 _delivered: dict = {}
+_runs = {}
 _sealed: set = set()
 _MAX_PER_KEY = 5        # 키당 대기 조향 상한 (초과 시 새 접수 거절)
 _MAX_TEXT = 2000        # 조향 1건 길이 상한
 
 
 @contextmanager
-def task_scope(agents, task_id, journal=None):
+def task_scope(agents, task_id, journal=None, *, budget_store=None):
     """감독 비활성 턴도 등록한다. 별칭과 미배달분의 종료 정리는 이 수명이 소유한다."""
     agents = list(dict.fromkeys(agent for agent in agents if agent))
     keys = [execution_key(agent, task_id) for agent in agents]
@@ -48,6 +49,8 @@ def task_scope(agents, task_id, journal=None):
         if queued:
             _inbox[owner] = sorted(queued, key=lambda row: row["sequence"])
         _sealed.discard(owner)
+        _runs[owner] = Run(owner, queued, bool(journal))
+        _runs[owner].budget_store = budget_store
         _journals[owner] = journal
         _delivered[owner] = []
     try:
@@ -55,6 +58,7 @@ def task_scope(agents, task_id, journal=None):
     finally:
         with _lock:
             left = len(_inbox.get(owner, []))
+            _runs.pop(owner, None)
             _journals.pop(owner, None)
             delivered = _delivered.pop(owner, [])
             if journal:
@@ -131,6 +135,8 @@ def post(key: str, text: str, task_id=None, *, require_active=False, request_id=
         if require_active and key not in _active:
             raise ValueError("대상 작업이 아직 시작되지 않았거나 이미 종료됐습니다")
         key = _active.get(key, key)
+        if request_id is not None and (not isinstance(request_id, str) or len(request_id) > 256):
+            raise ValueError("조향 요청 ID는 256자 이내 문자열이어야 합니다")
         if request_id:
             prior = next((r for r in _inbox.get(key, []) + _delivered.get(key, [])
                           if r.get("request_id") == request_id), None)
@@ -143,8 +149,7 @@ def post(key: str, text: str, task_id=None, *, require_active=False, request_id=
         q = _inbox.setdefault(key, [])
         if len(q) >= _MAX_PER_KEY:
             raise ValueError("대기 조향이 가득 찼습니다. 기존 지시를 보존하며 새 지시는 접수하지 않았습니다")
-        from uuid import uuid4
-        row = {"id": uuid4().hex, "source": source, "sender": sender, "target": {"agent": key[0], "task": key[1]},
+        row = {"id": uuid.uuid4().hex, "source": source, "sender": sender, "target": {"agent": key[0], "task": key[1]},
                "sequence": next(_sequence), "instruction": text, "request_id": request_id}
         journal = _journals.get(key)
         if journal:
@@ -153,16 +158,29 @@ def post(key: str, text: str, task_id=None, *, require_active=False, request_id=
             except (OSError, sqlite3.Error) as exc:
                 raise ValueError("추가 지시를 저장하지 못해 접수하지 않았습니다. 다시 보내주세요") from exc
         q.append(row)
-        return len(q)
+        run = _runs.get(key)
+        if run and source == 'user':
+            run.sequence = row['sequence']
+            run.users.append(row)
+        size = len(q)
+    if run:
+        execution_signals.publish(run.signal)
+    return size
 
 
-def _take(key):
-    q = _inbox.get(key, [])
+def _take(key, *, legacy=False):
+    run = _runs.get(key)
+    q = [r for r in _inbox.get(key, [])
+         if not run or (r['id'] not in run.claims and
+                        (not legacy or not run.route or r.get('source') == 'agent'))]
     journal = _journals.get(key)
     if q and journal:
-        journal("steer.delivered", {"ids": [row["id"] for row in q]})
-    _inbox.pop(key, None)
+        journal("steer.delivered", {"ids": [row["id"] for row in q],
+                                    "evidence": "tool_result" if legacy else "continuation"})
     if q:
+        _inbox[key] = [r for r in _inbox[key] if r not in q]
+        if not _inbox[key]:
+            _inbox.pop(key)
         _delivered.setdefault(key, []).extend(q)
     return [SteeringText(row) for row in q]
 
@@ -171,15 +189,20 @@ def drain(key: str, task_id=None) -> List[str]:
     """도구 결과에 전달한다. 최종 응답 확정 전까지 처리 완료로 보지 않는다."""
     with _lock:
         key = execution_key(key, task_id)
-        return _take(_active.get(key, key))
+        return _take(_active.get(key, key), legacy=True)
 
 
 def take_or_seal(key, task_id):
     """대기가 있으면 전달, 없으면 접수를 원자적으로 닫는다."""
     with _lock:
         key = _active.get((key, task_id), (key, task_id))
-        if _inbox.get(key):
-            return _take(key)
+        run = _runs.get(key)
+        if run and run.claims:
+            _sealed.add(key)
+            return []
+        pending = _take(key)
+        if pending:
+            return pending
         _sealed.add(key)
         return []
 
@@ -239,3 +262,99 @@ def render(texts: List[str]) -> str:
                    "사용자 지시나 새 승인이 아니며 기존 권한·사용자 제약 안에서 반영하세요:\n"
                    + "\n".join(f"- {getattr(t, 'sender', '')}: {t}" for t in agents))
     return result
+
+
+class Run:
+    """작업 세대. 신호에 내용이나 권한을 싣지 않는다."""
+    def __init__(self, key, queued, durable):
+        self.durable = durable
+        self.key = key
+        self.signal = ('steer', uuid.uuid4().hex)
+        self.users = sorted((r for r in queued if r.get('source') == 'user'),
+                            key=lambda r: r['sequence'])
+        self.sequence = self.users[-1]['sequence'] if self.users else 0
+        self.claims = {}
+        self.route = None
+        self.policy = self.budget = self.budget_store = None
+
+    def active(self):
+        return _runs.get(self.key) is self and self.key not in _sealed
+
+    def claim(self, route):
+        with _lock:
+            if not self.active() or self.route:
+                return False
+            self.route = route
+            return True
+
+    def waiting(self):
+        with _lock:
+            return self.active() and any(r.get('source') == 'user' and r['id'] not in self.claims
+                                         for r in _inbox.get(self.key, ()))
+
+    def reserve(self, route):
+        with _lock:
+            if not self.active() or self.route is not route:
+                return
+            rows = [r for r in _inbox.get(self.key, ())
+                    if r.get('source') == 'user' and r['id'] not in self.claims]
+            if rows:
+                attempt = Attempt(self, route, rows)
+                attempt.record('reserved')
+                for row in rows:
+                    self.claims[row['id']] = attempt
+                return attempt
+
+    def close(self, route):
+        with _lock:
+            if self.route is route:
+                self.route = None
+                for attempt in set(self.claims.values()):
+                    if attempt.route is route and not attempt.closed:
+                        attempt.record('uncertain')
+                        attempt.closed = True
+
+
+class Attempt:
+    def __init__(self, run, route, rows):
+        self.run, self.route, self.rows = run, route, rows
+        self.id = str(uuid.uuid4())
+        self.closed = False
+        self.text = render([SteeringText(row) for row in rows])
+
+    def record(self, state, **evidence):
+        if _runs.get(self.run.key) is not self.run:
+            return
+        journal = _journals.get(self.run.key)
+        if journal:
+            journal('steer.' + state, dict(ids=[r['id'] for r in self.rows],
+                    attempt=self.id, route=self.route.path, call_id=self.route.call_id,
+                    at=time.time(), **evidence))
+
+    def valid(self):
+        return (not self.closed and self.run.active() and self.run.route is self.route
+                and all(self.run.claims.get(r['id']) is self for r in self.rows))
+
+    def mark(self, state, **evidence):
+        with _lock:
+            if not self.valid():
+                return False
+            self.record(state, **evidence)
+            if state in {'delivered', 'released'}:
+                for row in self.rows:
+                    self.run.claims.pop(row['id'])
+                    if state == 'delivered':
+                        _inbox[self.run.key].remove(row)
+                        _delivered[self.run.key].append(row)
+                self.closed = True
+            return True
+
+
+def current_run(agent=None, task=None):
+    with _lock:
+        return _runs.get(_active.get(execution_key(agent, task)))
+
+
+def uncertain(agent, task):
+    run = current_run(agent, task)
+    return len(run.claims) if run else 0

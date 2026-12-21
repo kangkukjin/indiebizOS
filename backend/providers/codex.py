@@ -1057,6 +1057,8 @@ class CodexProvider(CliSubprocessProvider):
             # 원장 없는 구버전도 완결된 마지막 agent_message를 사용한다.
             final_text = (self._response_ledger.final_text
                           if self._response_ledger is not None else None)
+            if event.get("live_final"):
+                final_text = event["live_final"]
             if final_text is None:
                 final_text = self._last_agent_message
             if final_text is None:

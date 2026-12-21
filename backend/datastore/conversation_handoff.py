@@ -158,6 +158,32 @@ class Handoff:
                 store.event(conn, "handoff." + kind, {**payload, "type": "handoff." + kind},
                             c["thread_id"], c["run_id"])
 
+    def deep_balance(self, task_id):
+        """다른 대화나 새 요청의 예산은 물려받지 않는다."""
+        if self.binding:
+            b = self.binding
+            with sessions.connection(b.db_path) as conn:
+                row = conn.execute("""SELECT e.payload FROM conversation_events e
+                    JOIN conversation_sessions s ON s.id=e.session_id
+                    WHERE s.owner=? AND s.id=? AND e.turn_id=?
+                    AND json_extract(e.payload,'$.type')='handoff.deep.balance'
+                    AND json_extract(e.payload,'$.task_id')=? ORDER BY e.id DESC LIMIT 1""",
+                    (b.owner, b.session_id, b.turn_id, task_id)).fetchone()
+        elif self.research:
+            c = self.research
+            from research_store import ResearchStore
+            store = ResearchStore(c["path"])
+            if store.uid != c["project_uid"] or store.epoch != c["epoch"]:
+                raise ValueError("연구 예산의 소유권이 만료됐습니다")
+            with store.connect(False) as conn:
+                row = conn.execute("""SELECT payload FROM research_events
+                    WHERE thread_id=? AND run_id=? AND kind='handoff.deep.balance'
+                    AND json_extract(payload,'$.task_id')=? ORDER BY sequence DESC LIMIT 1""",
+                    (c["thread_id"], c["run_id"], task_id)).fetchone()
+        else:
+            return None
+        return json.loads(row[0]) if row else None
+
     def _previous(self):
         if self.binding:
             b = self.binding
@@ -230,13 +256,18 @@ class Handoff:
             if turn in acknowledged:
                 continue
             events = group.pop("events")
-            accepted, completed = {}, set()
+            accepted, completed, in_flight = {}, set(), set()
             for e in events:
                 if e.get("type") == "handoff.steer.accepted":
                     accepted[e["id"]] = e["instruction"]
+                elif e.get("type") in {"handoff.steer.reserved", "handoff.steer.uncertain"}:
+                    in_flight.update(e["ids"])
+                elif e.get("type") in {"handoff.steer.released", "handoff.steer.delivered"}:
+                    in_flight.difference_update(e["ids"])
                 elif e.get("type") == "handoff.steer.completed":
                     completed.update(e["ids"])
-            pending = [{"id": k, "instruction": v} for k, v in accepted.items() if k not in completed]
+            pending = [{"id": k, "instruction": v, **({"status": "수신 미확인 · 실행 여부 확인 전 반복 금지"}
+                                                      if k in in_flight else {})} for k, v in accepted.items() if k not in completed]
             if group["state"] not in {"failed", "interrupted", "cancelled", "running"} and not pending:
                 continue
             # 발췌 밖의 변경도 다시 전달한다. _calls/_text의 축약 이전 원문을 지문화한다.

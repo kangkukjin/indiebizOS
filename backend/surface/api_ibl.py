@@ -140,6 +140,8 @@ class ReframeRequest(BaseModel):
     chart: Optional[dict] = None
     chart_call_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     unchanged_reason: str = ""
+    wait: bool = True
+    closing: bool = False
     agent_id: Optional[str] = None
     task_id: Optional[str] = None
     ticket: Optional[str] = None
@@ -570,6 +572,8 @@ async def reframe_bridge(req: ReframeRequest):
         try:
             payload = {"broken_assumption": req.broken_assumption, "evidence": req.evidence,
                        "progress": req.progress, "kind": req.kind}
+            if not req.wait or req.closing:
+                payload.update(wait=req.wait, closing=req.closing)
             if req.unchanged_reason:
                 payload["unchanged_reason"] = req.unchanged_reason
             if req.chart is not None:

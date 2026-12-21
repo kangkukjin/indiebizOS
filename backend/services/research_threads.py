@@ -457,4 +457,4 @@ def steer(store, tid, message, request, attachments):
             db.execute("INSERT INTO messages(from_agent_id,to_agent_id,content,contact_type,thread_id,research_run,research_role,research_status) "
                        "VALUES (?,?,?,'research',?,?,'user','complete')", (*source, message, tid, run))
             store.event(db, 'chat.steer', {'request_id': request, 'message': message}, tid, run)
-    return {'success': True, 'steered': True, 'items': [], 'message': '추가 지시를 접수했습니다. 다음 도구 결과 또는 응답 후 이어서 반영합니다'}
+    return {'success': True, 'steered': True, 'items': [], 'message': '추가 지시를 접수했습니다. 실행 중 입력 또는 다음 요청에 전달합니다'}

@@ -96,6 +96,8 @@ class CliWatch:
                 if ((self.cancel_check and self.cancel_check()) or
                         (decision_cancel and decision_cancel())):
                     state['cancelled'] = True
+                    if callable(getattr(self.proc, 'live_interrupt', None)):
+                        self.proc.live_interrupt()
                     cancel_channel(p._completion_channel)
                 elif getattr(p, '_request_deadline', None) and now >= p._request_deadline:
                     state.update(fired=now - state['last'], reason='role_deadline')

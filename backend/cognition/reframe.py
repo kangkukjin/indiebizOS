@@ -26,9 +26,9 @@ TOOL_SCHEMA = {
         "깨진 계획 위에 계속 짓거나 혼자 목표를 바꾸지 말 것 — 이 도구가 새 규정(문제·접근·전제·달성 기준)을 "
         "돌려주고 작업은 그 자리에서 이어진다(처음부터 다시 시작하지 않는다). "
         "사소한 오류·재시도로 풀리는 실패에는 쓰지 않는다. 한 턴에 최대 2회. "
-        "심층실행의 되돌아보기도 이 도구로 한다: 정해진 지점에서 kind=\"checkpoint\" 로 부르고 evidence 에 "
-        "지금까지 알게 된 것, progress 에 다음에 하려는 것을 적으면 방향에 대한 판단과 다음에 돌아올 지점을 "
-        "돌려준다(재규정 횟수에 세지 않는다). kind=chart는 의식을 부르지 않고 이 턴의 문제공간차트에 걸음을 적거나 "
+        "심층실행의 되돌아보기도 이 도구로 한다: 새로운 실질 근거가 있을 때 kind=\"checkpoint\" 로 부르고 evidence 에 "
+        "지금까지 알게 된 것, progress 에 다음에 하려는 것을 적으면 접수 상태 또는 판단과 재검토 조건을 "
+        "돌려준다(재규정 횟수에 세지 않는다). kind=chart는 이 턴의 문제공간차트에 걸음을 적거나 "
         "(chart 있음) 차트를 읽는다(chart 없음). 차트에는 지나온 걸음, 닫은 길과 가지 않은 길, 지난 되돌아보기가 "
         "순서대로 쌓인다. "
     ),
@@ -48,6 +48,8 @@ TOOL_SCHEMA = {
                 "type": "string",
                 "description": "지금까지 확보한 사실·산출물 요약 (새 규정이 제약으로 흡수한다)"
             },
+            "wait": {"type": "boolean", "description": "checkpoint 판단을 기다릴지 지정. 독립 작업은 false."},
+            "closing": {"type": "boolean", "description": "새 판단 없이 마지막 관측만 기록."},
             "unchanged_reason": {"type": "string", "description": "checkpoint에서 이번 구간에 적을 걸음이 없을 때 그 이유."},
             "chart": STEP_SCHEMA,
             "kind": {
@@ -410,6 +412,8 @@ def chart_step(channel, payload, *, controller=None, riding=False):
                                    riding=riding)
     if added:
         _log_step(controller, chart, record)
+        if not riding and getattr(controller, "deep_budget", None):
+            controller.wake.set()
     return record, chart.receipt(record, added)
 
 

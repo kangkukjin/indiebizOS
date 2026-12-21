@@ -310,7 +310,8 @@ class CognitivePipelineMixin:
         from research_context import TurnResearch
         with TurnResearch() as research_session, self.turn_ai_scope(), actor_context(agent_id=agent_id, task_id=task_id), \
                 repeat_scope(steer_agents, task_id), \
-                task_scope(steer_agents, task_id, journal=handoff.record if handoff.available else None), \
+                task_scope(steer_agents, task_id, journal=handoff.record if handoff.available else None,
+                           budget_store=handoff if handoff.available else None), \
                 turn_token_scope(agent_id, task_id, (getattr(self.ai, "agent_id", None),),
                                  hard_token_limit=resource_limits.get("hard_token_limit"),
                                  deadline_s=resource_limits.get("deadline_s")):

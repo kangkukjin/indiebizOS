@@ -266,6 +266,10 @@ def invoke(controller, prompt, *, planning_prompt="", phase="review", reads=Fals
             if not controller.review_current(controller._review_conditions):
                 controller.log('model.skipped', phase=phase, stop_kind='trigger_changed')
                 return None
+        budget = getattr(controller, "deep_budget", None) if phase == "reflect" else None
+        if budget:
+            budget.start(controller, agent._provider, prompt, reads)
+            reserved = True
         snapshots = UsageSnapshots(controller)
         agent._provider.usage_snapshot_callback = snapshots.observe
         from model_call_context import call_scope
@@ -322,7 +326,11 @@ def invoke(controller, prompt, *, planning_prompt="", phase="review", reads=Fals
             if controller.finalizing:
                 controller.final_usage["input"] += controller.call_metrics.total_input_tokens
                 controller.final_usage["output"] += controller.call_metrics.total_output_tokens
+            if "reserved" in locals():
+                budget.finish(controller, controller.call_metrics)
             controller.call_metrics = None
+        elif "reserved" in locals():
+            budget.finish(controller, None)
         controller.call_usage = {}
         if "call_context" in locals():
             call_context.__exit__(None, None, None)

@@ -436,7 +436,7 @@ export function useChatHost({ chatTarget, layout = 'fullpage', show = true, onCl
           setMessages(prev => [...prev, {
             id: Date.now().toString(),
             role: 'assistant',
-            content: `*${data.message || '⤳ 조향 접수 — 다음 도구 완료 시 반영됩니다'}*`,
+            content: `*${data.message || '⤳ 조향 접수 — 실행 중 입력 또는 다음 요청에 전달합니다'}*`,
             timestamp: new Date(),
           }]);
           break;
@@ -780,12 +780,13 @@ export function useChatHost({ chatTarget, layout = 'fullpage', show = true, onCl
     }
     const hasContent = input.trim() || fileAttachments.hasAttachments;
     // (2026-08-15 조향) 실행 중에도 전송 허용 — 백엔드 WS 가 실행 중 도착한 메시지를
-    // 새 턴이 아니라 조향(steer)으로 접수해 다음 도구 결과에 배달한다(시스템 AI·에이전트 공통).
+    // 새 턴이 아니라 조향(steer)으로 접수해 지원하는 첫 입력 경계에 전달한다(시스템 AI·에이전트 공통).
     if (!hasContent || !ws || ws.readyState !== WebSocket.OPEN) return;
 
     const imageData = fileAttachments.prepareImageData();
     const documentData = fileAttachments.prepareDocumentData();
     const messageContent = fileAttachments.prepareMessageContent(input);
+    const requestId = crypto.randomUUID();
 
     setMessages(prev => [...prev, {
       id: Date.now().toString(),
@@ -802,6 +803,7 @@ export function useChatHost({ chatTarget, layout = 'fullpage', show = true, onCl
       ws.send(JSON.stringify({
         type: 'chat_stream',
         message: messageContent,
+        request_id: requestId,
         agent_name: agentName,
         project_id: projectId,
         images: imageData.length > 0 ? imageData : undefined,
@@ -812,6 +814,7 @@ export function useChatHost({ chatTarget, layout = 'fullpage', show = true, onCl
       ws.send(JSON.stringify({
         type: 'system_ai_stream',
         message: messageContent,
+        request_id: requestId,
         images: imageData.length > 0 ? imageData : undefined,
         documents: documentData.length > 0 ? documentData : undefined,
         action_hint: selectedAction || undefined,

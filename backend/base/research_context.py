@@ -63,6 +63,10 @@ def remember_question_decisions(context, rows):
     if pins:
         with _lock:
             context.setdefault('checkpoint_decisions', []).extend(pins)
+        from supervision_bus import current as supervisor
+        controller = supervisor()
+        if getattr(controller, 'deep_budget', None):
+            controller.wake.set()
 
 
 def question_decisions_since(context, offset):

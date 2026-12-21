@@ -257,7 +257,7 @@ class GeminiHTTPProvider(BaseProvider):
 
             # 도구 실행 (폰에서) → functionResponse
             resp_parts = []
-            calls = [{'name': fc.get('name', ''), 'input': fc.get('args') or {}} for fc in fcs]
+            calls = [{'id': fc.get('id'), 'name': fc.get('name', ''), 'input': fc.get('args') or {}} for fc in fcs]
             for call, outcome in self._tool_batch(calls, execute_tool, cancel_check):
                 name, args = call['name'], call['input']
                 try:
@@ -270,7 +270,8 @@ class GeminiHTTPProvider(BaseProvider):
                 from ibl_result_transport import provider_tool_result
                 out = provider_tool_result(out)
                 self.metrics.record_tool_call()
-                resp_parts.append({"functionResponse": {"name": name, "response": {"result": out}}})
+                resp_parts.append({"functionResponse": {"name": name, "response": {"result": out},
+                                                      **({"id": call["id"]} if call["id"] else {})}})
                 if outcome.final_reply:
                     return outcome.final_reply
             # functionResponse 턴 (role 은 google REST 규약상 'user')

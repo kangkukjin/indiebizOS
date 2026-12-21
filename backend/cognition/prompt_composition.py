@@ -571,7 +571,7 @@ def _assemble_evaluator(sample: str) -> Dict[str, Any]:
                  note="머리 아래 한 줄은 하네스가 아는 사실이다(발언마다 그 턴에서 응답이 나갔다). assistant 답변은 싣지 않는다.",
                  condition="이전 사용자 발언이 있을 때", included=False),
         _section("work_record", FE.WORK_RECORD, "user", "turn", "final_evaluator.work_record", "",
-                 note="결과물에 드러나지 않는 수행 사실(심층실행 단계와 마친 되돌아보기 수). 요구가 아니라 기록이다.",
+                 note="결과물에 드러나지 않는 수행 사실(심층실행 단계·판단 근거·자원 사용량과 미완료 사유). 요구가 아니라 기록이다.",
                  condition="이 턴이 심층실행으로 돌았을 때", included=False),
         _section("response", "## 최종 응답", "user", "turn", "실행자의 최종 응답 전문", ""),
         _section("created_files", "## 최종 제출물 본문", "user", "turn",

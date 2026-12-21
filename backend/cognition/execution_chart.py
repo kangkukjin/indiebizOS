@@ -142,6 +142,8 @@ def operate(payload, agent, task, call_id=None):
                 state.ensure_store()
                 if added:
                     _log_step(state, chart, record)
+                    if getattr(state.controller, "deep_budget", None):
+                        state.controller.wake.set()
             except Exception:
                 logger.exception("문제공간차트 걸음 저장소 열기 실패")
                 result["storage"] = "현재 턴에 기록됨. 저장소 연결 실패"

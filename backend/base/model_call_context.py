@@ -182,6 +182,9 @@ def call_scope(provider):
         if parent:
             finish_round(parent)  # A fallback provider replaces the waiting request.
         start_round(value)
+        if not value['_native_tools']:
+            from live_input import acquire
+            acquire(provider, value, 'api')
         yield
     finally:
         snapshots = value.get("_responses", {})
@@ -207,7 +210,11 @@ def call_scope(provider):
                     _registry.pop(key, None)
         from task_tree_budget import finish_round
         finish_round(value)
-        _call.reset(token)
+        try:
+            if value.get('_live_input'):
+                value['_live_input'].close()
+        finally:
+            _call.reset(token)
 
 
 def trace_provider_method(method):

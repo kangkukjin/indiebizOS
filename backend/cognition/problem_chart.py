@@ -481,7 +481,8 @@ class Chart:
             return "\n".join(lines)
         if kind == "map":
             row = record["row"]
-            where = f"되돌아보기 {row.get('round')}/{record['depth']}"
+            where = (f"심층실행 {record['depth']}단계 · 판단 {row.get('round')}" if row.get("policy") else
+                     f"되돌아보기 {row.get('round')}/{record['depth']}")
             if row.get("failed"):
                 lines = [f"{n}. [{where} · 이루어지지 않음] (도구 호출 {row.get('calls')}회 뒤)",
                          "   사유: " + str(row["failed"])]
@@ -512,7 +513,8 @@ class Chart:
             return "\n".join(lines)
         if kind == "ending":
             verdict = VERDICTS.get(record.get("verdict"), str(record.get("verdict")))
-            where = f"되돌아보기 {record.get('round')}/{record.get('depth')}"
+            where = (f"심층실행 {record.get('depth')}단계 · 판단 {record.get('round')}" if record.get("policy") else
+                     f"되돌아보기 {record.get('round')}/{record.get('depth')}")
             lines = [f"{n}. [{ENDING_HEAD}]",
                      f"   의식의 마지막 판정({where} · {verdict}): {record.get('reason') or '(이유를 적지 않음)'}",
                      "   그때의 다음 지점: " + (record.get("next") or "(정하지 않음)")]
@@ -521,6 +523,8 @@ class Chart:
                 lines += [f"   닫는 점검({when + ' ' if when else ''}실행자가 적음):", _indent(record.get("note", ""))]
                 if record.get("stated"):
                     lines.append("   그때 적은 다음 행동: " + _clip(record["stated"], 300))
+            elif record.get("policy"):
+                lines.append("   추가 관측 기록 없음")
             elif record.get("terminal"):
                 lines.append("   닫는 점검: 실행자는 돌아오지 않았다.")
             else:
@@ -550,7 +554,8 @@ class Chart:
             return f"{n}. [{self._step_head(record)}] 판단: {_clip(record['judgment'], 140)}"
         if kind == "map":
             row = record["row"]
-            where = f"되돌아보기 {row.get('round')}/{record['depth']}"
+            where = (f"심층실행 {record['depth']}단계 · 판단 {row.get('round')}" if row.get("policy") else
+                     f"되돌아보기 {row.get('round')}/{record['depth']}")
             if row.get("failed"):
                 return f"{n}. [{where} · 이루어지지 않음] {_clip(row['failed'], 140)}"
             verdict = VERDICTS.get(row.get("verdict"), str(row.get("verdict")))
@@ -596,7 +601,8 @@ class Chart:
             return []
         after = [str(r["n"]) for r in self.records if r["n"] > last["n"] and r["kind"] != "arrival"]
         line = (f"의식이 마지막으로 다시 꼽은 길(닫힌 길·새로 열린 길 포함): 걸음 {last['n']}의 '다시 생각한 것' — "
-                f"되돌아보기 {last['row'].get('round')}/{last['depth']}")
+                + (f"심층실행 {last['depth']}단계 · 판단 {last['row'].get('round')}" if last["row"].get("policy") else
+                   f"되돌아보기 {last['row'].get('round')}/{last['depth']}"))
         return [line + (f". 그 뒤에 쌓인 기록: 걸음 {'·'.join(after)}" if after else "")]
 
     def _state_lines(self):

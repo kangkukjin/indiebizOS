@@ -146,22 +146,22 @@ class SteerMessage(BaseModel):
     message: str
     agent_id: str = "system_ai"
     task_id: Optional[str] = None
+    request_id: Optional[str] = None
 
 
 @router.post("/system-ai/steer")
 async def steer(req: SteerMessage):
-    """조향 접수. 다음 도구 결과에 부록으로 배달된다 — 도구를 더 부르지 않는 턴이면
-    공통 종료 경계가 추가 실행으로 이어받는다. 접수 즉시 반환한다."""
+    """작업에 지시를 접수한다. 수신·완료 증거는 실행 원장에 별도로 기록한다."""
     from steer_inbox import post, resolve_task
     try:
         task_id = await asyncio.to_thread(resolve_task, req.agent_id or "system_ai", req.task_id)
-        pending = await asyncio.to_thread(post, req.agent_id or "system_ai", req.message, task_id, require_active=True)
+        pending = await asyncio.to_thread(post, req.agent_id or "system_ai", req.message, task_id, require_active=True, request_id=req.request_id)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if pending == 0:
         raise HTTPException(status_code=400, detail="빈 조향 메시지")
     return {"accepted": True, "pending": pending, "task_id": task_id,
-            "note": "다음 도구 결과 또는 응답 종료 뒤 이어지는 실행에 전달됩니다. 실패·취소 시 미처리 상태로 보존됩니다."}
+            "note": "실행 중 입력 또는 다음 요청에 전달합니다. 수신 여부는 별도 확인합니다. 실패·취소 시 미처리 상태로 보존됩니다."}
 
 
 class PromptConfigUpdate(BaseModel):

@@ -533,7 +533,7 @@ class ClaudeCodeProvider(CliSubprocessProvider):
             "hooks": [{"type": "command", "command": f'"{sys.executable}" "{root / "backend/base/supervision_hook.py"}"',
                        "timeout": 230}],
         }], "PostToolUse": [{
-            "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+            "matcher": "Edit|Write|MultiEdit|NotebookEdit|Read|Bash",
             "hooks": [{"type": "command", "command": f'"{sys.executable}" "{root / "backend/base/supervision_hook.py"}" --post',
                        "timeout": 12}],
         }]}}
@@ -808,6 +808,8 @@ class ClaudeCodeProvider(CliSubprocessProvider):
                     ))
 
         elif etype == "user":
+            if event.get("isReplay") or isinstance((event.get("message") or {}).get("content"), str):
+                return out
             # tool_result blocks (Claude Code가 자기 도구 호출한 결과)
             msg = event.get("message") or {}
             for block in msg.get("content", []):
@@ -888,6 +890,8 @@ class ClaudeCodeProvider(CliSubprocessProvider):
                 f"in={input_tokens} out={output_tokens}{cache_info}"
             )
 
+            if event.get("_intermediate"):
+                return out
             if event.get("is_error"):
                 if isinstance(final_text, str) and ("Not logged in" in final_text or "/login" in final_text):
                     out.append((

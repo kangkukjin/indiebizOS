@@ -114,8 +114,16 @@ class Delivery:
             self.situation.acknowledge(self.consumer, self.payload)
 
 
-@optional_observation
 def prepare(messages, provider, *, shape='openai'):
+    target = messages[-1] if messages else None
+    observation = _prepare(messages, provider, shape=shape)
+    from live_input import prepare as inputs
+    index = next((i for i in reversed(range(len(messages))) if messages[i] is target), -1)
+    return inputs(messages, provider, shape, observation, index)
+
+
+@optional_observation
+def _prepare(messages, provider, *, shape='openai'):
     situation = current()
     if not situation:
         return None

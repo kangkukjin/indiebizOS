@@ -22,7 +22,8 @@ KEEP_LAST = "1. 같은 길이다\n2. 없음\n3. 없음\nNEXT: 없음\nVERDICT: K
 @pytest.fixture(autouse=True)
 def no_live_config(monkeypatch):
     """운영 설정 파일의 값이 시험 결과를 바꾸지 않게 한다."""
-    monkeypatch.setattr(de, "_file_settings", lambda: {})
+    # 기존 작업·롤백의 횟수 정책 회귀. 새 작업은 test_deep_budget 에서 별도로 검사한다.
+    monkeypatch.setattr(de, "_file_settings", lambda: {"policy": "count_v1"})
 
 
 @pytest.fixture

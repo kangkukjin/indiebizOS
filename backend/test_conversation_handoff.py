@@ -368,3 +368,28 @@ def test_manual_prior_task_requires_same_owner_session_visible_turn_and_unique_e
         turn_checkpoints.switch(conn, store.table, sid, {"messages": []})
     with sessions.scope(store.begin(sid)):
         assert prior_task_episode("pickup") is None
+
+
+def test_deep_balance_only_recovers_same_turn_and_task(store):
+    from deep_budget import Budget
+    sid = store.create()["id"]
+    binding = store.begin(sid)
+    plan = {"depth": 2, "ordered": True}
+    with sessions.scope(binding):
+        h = Handoff()
+        b = Budget(plan)
+        b.attach(h, "a")
+        b.used.update(input=170000, output=2000, seconds=70, reads=4)
+        b.persist()
+        c = Budget({"depth": 1, "ordered": False})
+        c.attach(Handoff(), "a")
+        assert c.level == 2 and c.used == b.used
+        assert not h.deep_balance("other")
+        c.reserved["input"] = 1200
+        c.persist()
+        recovered = Budget(plan)
+        recovered.attach(h, "a")
+        assert recovered.unknown and recovered.reserved["input"] == 1200
+    store.finish(binding, "completed")
+    with sessions.scope(store.begin(sid)):
+        assert Handoff().deep_balance("a") is None

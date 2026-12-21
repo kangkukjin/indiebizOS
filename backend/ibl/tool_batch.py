@@ -139,6 +139,15 @@ started outcomes are published, and unstarted calls receive explicit results.
                 call, prepared = group[i]
                 if cancel_check and cancel_check():
                     return Outcome({'success': False, 'execution_status': 'not_started', 'error': '도구 제출 전 취소됨'}, started=False)
+                from live_input import pending_user
+                if pending_user():
+                    try:
+                        safe, prepared = _eligibility(schemas.get(call['name'], {}), call['input'], project_path, agent_id)
+                    except Exception:
+                        safe = False
+                    if not safe:
+                        return Outcome({'success': False, 'execution_status': 'not_started',
+                                        'error': '추가 지시로 미실행. 새 지시를 반영해 다시 판단하세요.'}, started=False)
                 token = _prepared.set(prepared)
                 identity = provider_tool_id.set(call.get("id"))
                 try:

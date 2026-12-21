@@ -556,7 +556,7 @@ def _chart_call_id(ctx):
 @mcp.tool()
 async def reframe(evidence: str = "", broken_assumption: str = "", progress: str = "",
                   kind: str = "other", ctx: Context = None, chart: ChartDelta | None = None,
-                  unchanged_reason: str = "") -> str:
+                  unchanged_reason: str = "", wait: bool = True, closing: bool = False) -> str:
     """규정(현재 태스크·이 계획의 전제)이 실행 중 사실이 아니게 됐을 때 의식에게 재규정을 요청합니다.
 
     전제가 깨졌거나, 이 틀 안에서는 풀 수 없거나, 그대로 하면 위험하다는 것을 알게 됐을 때 부르세요.
@@ -564,11 +564,11 @@ async def reframe(evidence: str = "", broken_assumption: str = "", progress: str
     돌아오고 작업은 그 자리에서 이어집니다(처음부터 다시 시작하지 않습니다). 사소한 오류·재시도로
     풀리는 실패에는 쓰지 않습니다. 한 턴에 최대 2회.
 
-    심층실행의 되돌아보기도 이 도구로 합니다. 정해진 지점에서 kind="checkpoint" 로 부르고 evidence 에
-    지금까지 알게 된 것, progress 에 다음에 하려는 것을 적으면, 방향에 대한 판단과 다음에 돌아올 지점이
+    심층실행의 되돌아보기도 이 도구로 합니다. 새로운 실질 근거가 있을 때 kind="checkpoint" 로 부르고 evidence 에
+    지금까지 알게 된 것, progress 에 다음에 하려는 것을 적으면, 접수 상태 또는 판단과 재검토 조건이
     돌아옵니다(재규정 횟수에 세지 않습니다. broken_assumption 은 비웁니다).
 
-    문제공간차트도 이 도구로 씁니다(kind="chart", 의식을 부르지 않습니다). 차트에는 지나온 걸음, 닫은 길과
+    문제공간차트도 이 도구로 씁니다(kind="chart", 새 선택 근거를 감독이 살펴볼 수 있습니다). 차트에는 지나온 걸음, 닫은 길과
     가지 않은 길, 지난 되돌아보기가 순서대로 쌓입니다. chart 를 주면 걸음 하나를 적고 영수증 한 줄을 받습니다.
     chart 없이 evidence·progress 를 비우면 차트 전체를 읽습니다.
 
@@ -580,6 +580,8 @@ async def reframe(evidence: str = "", broken_assumption: str = "", progress: str
         progress: 재규정이면 지금까지 확보한 사실·산출물 요약. 되돌아보기와 차트의 걸음이면 다음에 하려는 것.
         kind: impossible(이 틀 안에서 불가) · dangerous(그대로 하면 위해) · wrong_problem(문제가 다른 것) · other
             · checkpoint(심층실행의 되돌아보기) · chart(의식 호출 없이 이번 턴의 문제공간차트 읽기·쓰기).
+        wait: 독립 작업을 이어가면 false로 접수하고 판단이 필요하면 true로 기다린다.
+        closing: 새 판단 없이 마지막 관측만 기록한다.
         unchanged_reason: checkpoint에서 이번 구간에 적을 걸음이 없을 때 그 이유.
         chart: 걸음 하나. branch(길의 이름. 이미 있는 길이면 번호 "길2"도 됩니다)와 judgment(그 길을 가는 이유나
             닫는 이유)는 꼭 적습니다. 길을 닫으면 state="closed" 와 reopen(무엇이 확인되면 다시 여는가),
@@ -596,6 +598,8 @@ async def reframe(evidence: str = "", broken_assumption: str = "", progress: str
         "agent_id": h_agent or DEFAULT_AGENT_ID or None,
         "task_id": h_task or DEFAULT_TASK_ID or None,
     }
+    if not wait or closing:
+        payload.update(wait=wait, closing=closing)
     if unchanged_reason:
         payload["unchanged_reason"] = unchanged_reason
     if chart is not None:

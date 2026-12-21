@@ -80,3 +80,14 @@ input:focus,textarea:focus,button:focus-visible{outline:2px solid #5f9c82;outlin
 .bubble .shots{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.bubble .shots img{width:96px;height:96px;object-fit:cover;border-radius:8px}
 #gate .talk-install p{margin:0 0 10px;font-size:15px;word-break:keep-all}
 #talk button.ib-install{color:#245644;background:#e2e8e2;border-color:transparent}
+
+#pcFolder{max-width:100%;padding:6px 12px;background:#e2e8e2;color:#245644;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pcFolder.connected{background:#245644;color:white}
+.folderDialog{width:min(540px,calc(100vw - 32px));max-height:86dvh;border:1px solid #d4ded7;border-radius:18px;padding:20px;color:#203b31;background:#f7f8f2;font-size:16px;overflow-wrap:anywhere}
+.folderDialog::backdrop{background:rgba(31,45,42,.4)}
+.folderDialog h2{margin:0;font-size:21px}
+.folderDialog div{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+#folderPath,#folderStatus{font-weight:600;white-space:pre-wrap}
+#folderPreview{padding:12px;background:white;border:1px solid #d4ded7;border-radius:10px;white-space:pre-wrap;max-height:38dvh;overflow:auto}
+#folderClose,#folderDeny{color:#245644;background:#e2e8e2}
+#folderDisconnect,#folderAllow.danger{color:#fff;background:#92372c}

@@ -9,11 +9,73 @@ FILES = {
     'write_file': ('write', '회원 폴더에 파일 저장. 기존 파일은 읽을 때의 sha256을 expected_hash에 반드시 넣는다. 새 파일은 missing. 로컬 승인과 변경 전 사본 보관.'),
     'edit_file': ('file_edit', '회원 파일의 고유한 문자열을 바꾼다. 로컬 승인 필요.'),
 }
-NAMES = set(FILES) | {'computer'}
+PC_ACTIONS = {
+    "list": ("offset",), "read": (), "stat": (), "mkdir": (), "import": (),
+    "write": ("content", "expected_hash"), "edit": ("old_string", "new_string", "expected_hash"),
+    "export": ("hub_path", "expected_hash"), "delete": ("expected_hash",),
+}
+NAMES = set(FILES) | {'computer', 'pc_folder'}
+
+
+def _pc_tool():
+    fields = {field: {"type": "string"} for group in PC_ACTIONS.values() for field in group}
+    fields.update(action={"type": "string", "enum": list(PC_ACTIONS)},
+                  path={"type": "string"}, offset={"type": "integer", "minimum": 0})
+    return {
+        "name": "pc_folder",
+        "description": (
+            "현재 대화에 연결한 회원 PC의 실제 작업 폴더 전용. path는 / 구분 상대 경로. "
+            "list는 폴더(.부터, 다음 페이지 offset), read는 UTF-8 128KiB까지, stat은 파일 sha256. "
+            "mkdir은 폴더 하나 생성. write는 UTF-8 content 전체, edit는 고유 old_string을 new_string으로 교체. "
+            "import는 파일 사본을 허브 내 파일에 올리고 hub_path를 반환. export는 허브 hub_path를 PC에 저장. "
+            "전송·판본 검사 최대 20MiB. write/edit/export/delete는 expected_hash 필수 "
+            "(신규 missing, 기존 read/stat/import의 sha256). delete는 파일 하나만. 변경은 회원이 확인한다."
+        ),
+        "input_schema": {"type": "object", "properties": fields, "required": ["action", "path"]},
+    }
+
+
+def _pc_request(args, state):
+    import re
+    action = args.get("action")
+    path = args.get("path")
+    if (not isinstance(action, str) or action not in PC_ACTIONS or not isinstance(path, str)
+            or not 0 < len(path) <= 400):
+        return {"success": False, "error": "작업과 상대 경로를 확인하세요."}
+    command = {"op": "pc_folder", "action": action, "path": path}
+    for field in PC_ACTIONS[action]:
+        value = args.get(field)
+        if field == "offset":
+            if value is None:
+                continue
+            valid = type(value) is int and value >= 0
+        else:
+            valid = isinstance(value, str) and len(value) <= 131072
+            if valid and field == "expected_hash":
+                valid = bool(re.fullmatch(r"missing|[0-9a-f]{64}", value))
+            if valid and field in ("old_string", "hub_path"):
+                valid = bool(value)
+        if not valid:
+            return {"success": False, "error": f"{field} 값이 필요하거나 올바르지 않습니다."}
+        command[field] = value
+    # PC 폴더의 핸들은 이 턴을 시작한 페이지에만 있다. 일반 IBL 파일 요청으로 보내지 않는다.
+    import principal
+    from member_bridge import claim_home_job, home_served
+    p = principal.current()
+    emit = state.get("on_event")
+    if (p.kind != principal.KIND_MEMBER or state.get("device_id") != p.device_id
+            or not getattr(emit, "pc_folder", False) or not home_served(p.device_id)):
+        return {"success": False, "error": "현재 대화에 연결된 PC 작업 폴더가 없습니다."}
+    key = claim_home_job(p, state)
+    if isinstance(key, dict):
+        return key
+    return emit({"type": "pc_folder", "command": command, "deadline": state["deadline"]})
 
 
 def definitions(state):
     tools = []
+    if getattr(state.get('on_event'), 'pc_folder', False) and state.get('files_available'):
+        tools.append(_pc_tool())
     if state.get('files_available'):
         for name, (_, description) in FILES.items():
             properties = {'path': {'type': 'string'}}
@@ -28,6 +90,8 @@ def definitions(state):
                 properties.update(old_string={'type': 'string'}, new_string={'type': 'string'},
                                   replace_all={'type': 'boolean'})
                 required += ['old_string', 'new_string']
+            if getattr(state.get("on_event"), "pc_folder", False):
+                description = "허브 ‘내 파일’ 전용. PC 작업 폴더는 pc_folder 사용. " + description
             tools.append({'name': name, 'description': description,
                           'input_schema': {'type': 'object', 'properties': properties, 'required': required}})
     if state.get('screen_available'):
@@ -45,6 +109,8 @@ def execute(name, args):
     capability = 'screen_available' if name == 'computer' else 'files_available'
     if not state.get('local_task_id') or not state.get(capability):
         return {'success': False, 'error_type': 'permission', 'error': '회원 기기의 기능 허용이 필요합니다'}
+    if name == 'pc_folder':
+        return _pc_request(args, state)
     if name == 'computer':
         op = args.get('action')
         if op not in {'screen', 'click', 'move', 'type', 'key', 'scroll', 'drag'}:

@@ -26,6 +26,7 @@ router = APIRouter(route_class=MemberRoute)
 MEMBER_INSTRUCTIONS = (
     " 이 대화창은 회원용이고 여기서 사용자는 회원이다. 에이전트는 회원에게 허용된 도구로 질문에 답하고 작업을 수행한다. "
     "에이전트가 갖고 있는 기록은 이 회원의 것이다. 백엔드가 닿지 않는 것은 허브 주인의 기기·설정·파일·개인 자료다. "
+    "회원 PC 작업 폴더에 관한 요청은 원문 그대로 에이전트에 맡긴다. "
     "회원이 여기나 내 주변의 장소를 찾으면 회원 기기의 현재 위치를 써서 찾도록 원래 요청을 에이전트에 맡긴다. "
     "잘못 알아들은 대상을 바로잡는 말은 이름만 다시 말해도 즉시 위임한다. "
     "도구가 중단 요청과 정정 접수를 확인해 준 뒤에만 바꿔서 진행한다고 말한다. "
@@ -206,7 +207,11 @@ class ProgramAnswer(BaseModel):
     resume_only: bool = False
 
 
+_FOLDER = r"^[a-f0-9]{32}$"
+
+
 class Message(Keyed):
+    folder_id: str = Field(default="", pattern=_FOLDER)
     program_answer: ProgramAnswer | None = None
     memory: Literal["read", "write"] | None = None
     conversation: str = Field(pattern=_ID)
@@ -273,6 +278,8 @@ def messages(req: Message):
     rec, member_id, level = _member(req.key)
     from turn_followups import fingerprint
     excluded = {"key", "request_id", "after_turn_id"}
+    if not req.folder_id:
+        excluded.add("folder_id")
     if req.replace_turn_id:
         if (not re.fullmatch(_ID, req.replace_turn_id) or req.after_turn_id or req.images or req.attachments
                 or req.memory or not req.request_id.startswith("voice-") or not req.message.strip()):
@@ -285,8 +292,14 @@ def messages(req: Message):
     import member_receipts
     try:
         with member_receipts.preparing(member_id) as created:
+            def prepare():
+                payload = _attached(rec, member_id, req, created)
+                if req.folder_id:
+                    payload["folder_id"] = req.folder_id
+                return payload
+
             result = member_talk.submit(rec, member_id, level, req.conversation, req.request_id, digest,
-                                    req.after_turn_id, lambda: _attached(rec, member_id, req, created), req.replace_turn_id)
+                                        req.after_turn_id, prepare, req.replace_turn_id)
     except member_talk.Refused as exc:
         _trace(rec, f"요청 거절: {exc} — {req.message[:80]!r}")
         raise HTTPException(409, str(exc)) from exc
@@ -295,6 +308,7 @@ def messages(req: Message):
 
 
 class TurnRef(Keyed):
+    folder_id: str = Field(default="", pattern=_FOLDER)
     wait: bool = False
     interim_count: int | None = Field(default=None, ge=0)
     restore: bool = False
@@ -313,7 +327,8 @@ async def turn_state(req: TurnRef, request: Request):
     rec, _, _ = await asyncio.to_thread(_member, req.key)
     with member_player.listen(rec["device_id"], req.turn_id) as changed:
         result = await asyncio.to_thread(_read_state, req)
-        if (result.get("state") == "running" and not (result.get("media") or result.get("location_request"))
+        if (result.get("state") == "running" and not (result.get("media") or result.get("location_request")
+                                                       or result.get("folder_request"))
                 and (req.interim_count is None or len(result.get("interim", [])) <= req.interim_count)):
             try:
                 await asyncio.wait_for(changed.wait(), timeout=15)
@@ -329,7 +344,8 @@ def _read_state(req: TurnRef):
     import member_talk
     import member_player
     rec, _, _ = _member(req.key)
-    result = member_talk.state(rec, req.turn_id, req.conversation, req.restore)
+    result = member_talk.state(rec, req.turn_id, req.conversation, req.restore,
+                               "" if req.restore or req.observe else req.folder_id)
     import principal
     if (result.get("state") == "waiting_input" and result.get("conversation")
             and principal.current().kind == principal.KIND_MEMBER):
@@ -346,6 +362,48 @@ def _read_state(req: TurnRef):
         _trace(rec, f"재생 명령 {media.get('action')} {media.get('name') or ''}")
         result["media"] = media
     return result
+
+
+class FolderEntry(BaseModel):
+    name: str = Field(max_length=255)
+    kind: Literal["file", "directory"]
+
+
+class FolderReply(BaseModel):
+    success: bool
+    error: str | None = Field(default=None, max_length=500)
+    sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    content: str | None = Field(default=None, max_length=131072)
+    hub_path: str | None = Field(default=None, max_length=400)
+    entries: list[FolderEntry] | None = Field(default=None, max_length=100)
+    next_offset: int | None = Field(default=None, ge=0)
+    size: int | None = Field(default=None, ge=0)
+
+
+class FolderConnection(Keyed):
+    folder_id: str = Field(pattern=_FOLDER)
+
+
+@router.post("/m/talk/folder-close")
+def folder_close(req: FolderConnection):
+    import member_talk
+    rec, _, _ = _member(req.key)
+    member_talk.disconnect_folder(rec, req.folder_id)
+    return {"closed": True}
+
+
+class FolderResult(FolderConnection):
+    turn_id: str = Field(pattern=_ID)
+    id: str = Field(pattern=_FOLDER)
+    result: FolderReply | None = None  # 변경 직전 유효성 확인은 결과를 제출하지 않는다.
+
+
+@router.post("/m/talk/folder-result")
+def folder_result(req: FolderResult):
+    import member_talk
+    rec, _, _ = _member(req.key)
+    result = req.result.model_dump(exclude_none=True) if req.result else None
+    return {"accepted": member_talk.report_folder(rec, req.turn_id, req.folder_id, req.id, result)}
 
 
 class BrowserPosition(BaseModel):

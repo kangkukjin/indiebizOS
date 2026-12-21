@@ -43,6 +43,7 @@ async function signed(path, body) {
   return response;
 }
 async function call(path, body) {
+  if (path === '/m/talk/messages') body = {...pc.binding(), ...body};
   const response = await signed(path, body);
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -66,6 +67,7 @@ function gate(title, text, options = {}) {
 const FORM_TEXT = '비밀번호는 없습니다.\n이름을 적어 요청하면 관리자가 허락한 뒤 이 기기에서 바로 열립니다.';
 
 async function boot() {
+  pc.disconnect();
   stopVoice();
   if (device.key) {
     try { return openTalk(await call('/m/talk/hello', {key:device.key})); }
@@ -186,6 +188,214 @@ const recent = () => log.filter(item => item.text.trim()).slice(-4)
 let modern = false, lastTask = '', draft = null, epoch = 0;
 const tracking = new Set(), uploadPaths = new WeakMap();
 let waitingBox, observedTask, awaitingReply;
+/* ---- PC 작업 폴더. 핸들은 현재 페이지와 대화 안에만 둔다. ---- */
+const pc = (() => {
+  const button = $('pcFolder'), settings = $('folderSettings'), confirm = $('folderConfirm');
+  const TEXT_MAX = 128 * 1024;
+  let linked = null;
+  const binding = () => linked ? {folder_id:linked.id} : {};
+  function connect(root) {
+    if (linked) void call('/m/talk/folder-close',{key:device.key, ...binding()}).catch(()=>{});
+    linked = root ? {root, id:hex(crypto.getRandomValues(new Uint8Array(16)))} : null;
+    button.textContent = root ? '연결됨 · ' + root.name : '작업 폴더 연결';
+    button.classList.toggle('connected', Boolean(root));
+    button.title = root ? root.name + ' · 작업 폴더 관리' : '작업 폴더 연결';
+    settings.close();
+    confirm.close('deny');
+  }
+  button.hidden = typeof window.showDirectoryPicker !== 'function';
+  button.onclick = () => {
+    $('folderStatus').textContent = linked ? '연결된 폴더 · ' + linked.root.name : '이 PC에서 작업할 폴더를 선택하세요.';
+    $('folderDisconnect').hidden = !linked;
+    $('folderChoose').textContent = linked ? '다른 폴더 선택' : '폴더 선택';
+    settings.showModal();
+  };
+  $('folderClose').onclick = () => settings.close();
+  $('folderDisconnect').onclick = () => connect(null);
+  $('folderChoose').onclick = async () => {
+    const ticket = epoch;
+    try {
+      const root = await window.showDirectoryPicker({mode:'readwrite', id:'member-work'});
+      if (await root.queryPermission({mode:'readwrite'}) !== 'granted') throw Error();
+      if (ticket === epoch && settings.open) connect(root);
+    } catch (error) {
+      if (error.name !== 'AbortError') $('folderStatus').textContent = '읽기·쓰기 권한을 확인하고 폴더를 다시 선택하세요.';
+    }
+  };
+  $('folderDeny').onclick = () => confirm.close('deny');
+  $('folderAllow').onclick = () => confirm.close('allow');
+
+  function ask(title, path, summary, preview, timeout) {
+    $('folderAction').textContent = title;
+    $('folderPath').textContent = linked.root.name + '/' + path;
+    $('folderSummary').textContent = summary;
+    $('folderPreview').hidden = preview == null;
+    $('folderPreview').textContent = preview ?? '';
+    $('folderAllow').classList.toggle('danger', title === '파일 삭제');
+    $('folderAllow').textContent = title;
+    confirm.returnValue = 'deny';
+    confirm.showModal();
+    return new Promise(resolve => {
+      const timer = setTimeout(() => confirm.close('deny'), timeout);
+      confirm.onclose = () => {
+        clearTimeout(timer);
+        $('folderPreview').textContent = '';
+        resolve(confirm.returnValue === 'allow');
+      };
+    });
+  }
+
+  function partsOf(path, listing) {
+    if (listing && path === '.') return [];
+    const parts = path.split('/');
+    if (parts.some(p => !p || p === '.' || p === '..' || /[\\:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]|[ .]$/.test(p)))
+      throw Error('작업 폴더 안의 상대 경로만 사용하세요.');
+    return parts;
+  }
+  const digest = async data => hex(await crypto.subtle.digest('SHA-256', data));
+  async function snapshot(dir, name) {
+    let handle;
+    try { handle = await dir.getFileHandle(name); }
+    catch (e) { if (e.name === 'NotFoundError') return {sha256:'missing'}; throw e; }
+    const file = await handle.getFile();
+    if (file.size > FILE_MAX) throw Error('20MiB를 넘는 파일은 지원하지 않습니다.');
+    const data = await file.arrayBuffer();
+    return {handle, file, data, sha256:await digest(data)};
+  }
+  function decode(data) {
+    if (data.byteLength > TEXT_MAX) throw Error('128KiB 초과. import로 사본을 가져오세요.');
+    try {
+      const text = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(data);
+      if (!text.includes('\0')) return text;
+    } catch {}
+    throw Error('UTF-8 텍스트가 아닙니다. import로 사본을 가져오세요.');
+  }
+
+  async function execute(link, job, report) {
+    const cmd = job.command, {action,path} = cmd;
+    const until = performance.now() + job.remaining_ms;
+    function active() {
+      if (linked !== link || performance.now() >= until) throw Error('연결이 해제되었거나 시간이 지났습니다.');
+    }
+    async function approve(title, summary, preview) {
+      active();
+      if (!await ask(title,path,summary,preview,until-performance.now())) throw Error('회원이 거절했거나 확인 시간이 지났습니다.');
+      active();
+      if (!(await report()).accepted) throw Error('종료된 요청입니다.');
+      active();
+    }
+    active();
+    let dir = link.root;
+    const parts = partsOf(path, action === 'list');
+    const name = action === 'list' ? null : parts.pop();
+    for (const part of parts) dir = await dir.getDirectoryHandle(part);
+    active();
+    if (action === 'list') {
+      const entries = [], offset = cmd.offset || 0;
+      let index = 0;
+      for await (const entry of dir.values()) {
+        active();
+        if (index++ < offset) continue;
+        if (entries.length === 100) return {entries,next_offset:offset+100};
+        entries.push({name:entry.name,kind:entry.kind});
+      }
+      return {entries};
+    }
+    if (action === 'mkdir') {
+      await approve('폴더 만들기','이 위치에 폴더를 만듭니다.');
+      await dir.getDirectoryHandle(name,{create:true});
+      return {};
+    }
+    const before = await snapshot(dir,name);
+    const {file,sha256} = before;
+    if (!file && !['write','export'].includes(action)) throw Error('파일을 찾지 못했습니다.');
+    active();
+    if (action === 'stat') return {size:file.size,sha256};
+    if (action === 'read') return {content:decode(before.data),sha256};
+    if (action === 'import') {
+      if (!file.size) throw Error('빈 파일은 가져올 수 없습니다.');
+      const data = await asBase64(file);
+      await approve('사본 보내기',file.size + '바이트를 중앙 PC의 회원 전용 ‘내 파일’에 복사합니다.');
+      const saved = await call('/m/talk/upload',{key:device.key,request_id:'pc-'+job.id,name:file.name,data});
+      return {hub_path:saved.path,sha256,size:file.size};
+    }
+    const conflict = '파일이 바뀌었거나 이미 존재합니다. 다시 읽고 확인하세요.';
+    if (sha256 !== cmd.expected_hash) throw Error(conflict);
+    let bytes, preview, source = '';
+    if (action === 'delete') {
+      await approve('파일 삭제',file.size + '바이트 · 휴지통을 거치지 않을 수 있습니다. 삭제할까요?');
+    } else {
+      if (action === 'export') {
+        const response = await signed('/m/talk/file',{key:device.key,path:cmd.hub_path});
+        if (!response.ok) throw Error('내 파일에서 원본을 받지 못했습니다.');
+        bytes = new Uint8Array(await response.arrayBuffer());
+        if (bytes.length > FILE_MAX) throw Error('20MiB를 넘는 파일은 지원하지 않습니다.');
+        source = '내 파일 · ' + cmd.hub_path + ' → ';
+      } else if (action === 'write' || action === 'edit') {
+        let text = cmd.content;
+        if (action === 'edit') {
+          const current = decode(before.data), old = cmd.old_string;
+          const pos = current.indexOf(old);
+          if (!old || pos < 0 || pos !== current.lastIndexOf(old)) throw Error('바꿀 문자열이 정확히 한 곳에 있어야 합니다.');
+          text = current.slice(0,pos) + cmd.new_string + current.slice(pos+old.length);
+          preview = '변경 전\n' + old + '\n\n변경 후\n' + cmd.new_string;
+        } else {
+          preview = text || '(빈 파일)';
+        }
+        bytes = encoder.encode(text);
+        if (bytes.length > TEXT_MAX) throw Error('128KiB가 넘는 텍스트입니다.');
+      } else throw Error('지원하지 않는 작업입니다.');
+      await approve(file ? '덮어쓰기' : '파일 만들기',source +
+        (file ? '기존 ' + file.size + '바이트 → ' : '') + bytes.length + '바이트',preview);
+    }
+    const fresh = await snapshot(dir,name);
+    if (fresh.sha256 !== sha256) throw Error(conflict);
+    active();
+    if (action === 'delete') {
+      await dir.removeEntry(name,{recursive:false});
+      return {};
+    }
+    const handle = fresh.handle || await dir.getFileHandle(name,{create:true});
+    const stream = await handle.createWritable({mode:'exclusive'});
+    try {
+      await stream.write(bytes);
+      const current = await snapshot(dir,name);
+      if (file ? current.sha256 !== sha256 : current.file?.size !== 0) throw Error(conflict);
+      active();
+      await stream.close();
+    } catch (error) {
+      await stream.abort().catch(()=>{});
+      throw error;
+    }
+    const saved = await snapshot(dir,name);
+    if (saved.sha256 !== await digest(bytes)) throw Error('저장한 파일을 확인하지 못했습니다. 직접 확인하세요.');
+    return {sha256:saved.sha256,size:bytes.length};
+  }
+
+  function reporter(turn) {
+    let lastId, outcome;
+    return async (link, job) => {
+      const report = result => call('/m/talk/folder-result',{
+        key:device.key, folder_id:link.id, turn_id:turn, id:job.id, result
+      });
+      // 응답이 유실돼도 변경 작업은 반복하지 않고 같은 결과를 재전송한다.
+      if (lastId !== job.id) {
+        lastId = job.id;
+        try {
+          const value = await execute(link,job,report);
+          outcome = linked === link ? {success:true,...value} : {success:false,error:'연결 해제. 작업 결과를 확인하세요.'};
+        } catch (error) {
+          outcome = {success:false,error:error.name === 'NotAllowedError'
+            ? 'PC 폴더 권한을 다시 허용하세요.' : String(error.message || 'PC 파일 작업 실패').slice(0,480)};
+        }
+      }
+      try { await report(outcome); }
+      catch (error) { if (!lost(error)) await new Promise(resolve => setTimeout(resolve,1000)); }
+    };
+  }
+  return {binding,reporter,link:()=>linked,disconnect:()=>connect(null)};
+})();
+
 const defaultPrompt = $('message').placeholder;
 function markQuestion(element) {
   if (awaitingReply?.questionKey) {
@@ -328,6 +538,7 @@ async function accepted(result, ticket) {
 }
 
 function freshConversation(id = '') {
+  pc.disconnect();
   markQuestion(null);
   epoch++; draft = null; lastTask = ''; waitingBox = null;
   photos = []; documents = []; preparing = null; sending = false; chips();
@@ -499,6 +710,7 @@ async function follow(turn) {
   tracking.add(tag);
   try {
   const reportLocation = locationReporter(turn);
+  const reportFolder = pc.reporter(turn);
   let delay = 0, push = true;
   // 맡긴 요청은 글이든 음성이든 이 화면이 직접 결과를 기다린다. 음성 쪽도 상태를 묻지만, 음성은 화면이 꺼지거나
   // 연결이 한 번 끊기면 멈추고 그 턴을 놓는다 — 그때도 답은 화면에 와야 한다(2026-12-10 답이 사라진 일).
@@ -508,7 +720,8 @@ async function follow(turn) {
     let status;
     // 서버가 명령·상태 변경 즉시 응답한다. 옛 서버와 연결 오류 때만 주기 조회한다.
     delay = 1200;
-    try { status = await call('/m/talk/state', {key:device.key, turn_id:turn, conversation, ...(push ? {wait:true,interim_count:notes.get(turn)?.interim?.length || 0} : {})}); }
+    const link = pc.link();
+    try { status = await call('/m/talk/state', {key:device.key, turn_id:turn, conversation, ...pc.binding(), ...(push ? {wait:true,interim_count:notes.get(turn)?.interim?.length || 0} : {})}); }
     catch (error) {
       if (push && error.status === 422) { push = false; delay = 0; continue; }
       if (lost(error)) return;
@@ -517,7 +730,8 @@ async function follow(turn) {
     if (ticket !== epoch) return;
     if (shown.has(turn)) return;
     if (status.push && !status.location_request) delay = 0;
-    observedTask = {turn,at:Date.now(),status};
+    const {folder_request, ...observed} = status;
+    observedTask = {turn,at:Date.now(),status:observed};
     if (status.state === 'cancelled' && playingTurn === turn) stopAudio();
     void playCommand(status.media);
     void reportLocation(status.location_request);
@@ -526,6 +740,7 @@ async function follow(turn) {
       interimBubbles(status);
       const note = notes.get(turn);
       if (note?.firstChild && (status.attachments || status.detail)) note.firstChild.textContent = taskNotice(status) + ' ';
+      if (folder_request && link) await reportFolder(link,folder_request);
       continue;
     }
     settle(known(turn, status));
@@ -722,7 +937,7 @@ function attachmentDraft() {
   if (preparing || photos.length || documents.length) return attachmentVersion;
 }
 async function send(voiceBody = null) {
-  const ticket = epoch, target = conversation;
+  const ticket = epoch, target = conversation, link = pc.link();
   if (preparing) await preparing;
   if (ticket !== epoch) return;
   if (voiceBody && voiceBody.attachmentDraft !== attachmentDraft())
@@ -765,6 +980,7 @@ async function send(voiceBody = null) {
       }
       uploading?.remove();
       if (epoch !== ticket) return;
+      if (pc.link() !== link) throw Error('작업 폴더가 바뀌었습니다. 확인 후 다시 보내세요.');
       result = await call('/m/talk/messages',{key:device.key,conversation:target,message,request_id:current.key,
         ...(current.route?.after_turn_id ? {after_turn_id:current.route.after_turn_id} : {}),
         images:sendPhotos.map(photo=>({base64:photo.b64,media_type:'image/jpeg'})),attachments});

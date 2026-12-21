@@ -18,7 +18,7 @@
 <button id="gateRetry" type="button" hidden>다시 시도</button>
 </main>
 <main id="talk" hidden>
-<header><h1>IndieBiz 대화</h1><span id="who"></span><div class="talk-install"><span hidden data-apple>설치한 앱에서는 기기 등록을 다시 요청해야 합니다.</span></div><nav id="tools"><button id="pastTalks" type="button">지난 대화</button><button id="myFiles" type="button">내 파일</button><button id="newTalk" type="button">새 대화</button></nav></header>
+<header><h1>IndieBiz 대화</h1><span id="who"></span><div class="talk-install"><span hidden data-apple>설치한 앱에서는 기기 등록을 다시 요청해야 합니다.</span></div><button type="button" id="pcFolder" aria-haspopup="dialog" aria-controls="folderSettings" hidden>작업 폴더 연결</button><nav id="tools"><button id="pastTalks" type="button">지난 대화</button><button id="myFiles" type="button">내 파일</button><button id="newTalk" type="button">새 대화</button></nav></header>
 <section id="log" aria-live="polite"><div id="empty"><h2>무엇이든 물어보세요</h2><p>대화 시작을 누르고 말하거나, 아래에 글로 써 주세요.</p><p id="notice"></p></div></section>
 <footer><div id="player" hidden><span id="playerName"></span><audio id="playerAudio" controls preload="none"></audio><button id="playerStop" type="button">끄기</button></div>
 <p id="voiceStatus" role="status"></p>
@@ -31,6 +31,18 @@
 <input id="attachFile" type="file" multiple hidden>
 <textarea id="message" rows="1" maxlength="8000" placeholder="글로 물어보기" aria-label="메시지"></textarea><button id="sendButton">보내기</button></form></footer>
 </main>
+<dialog id="folderSettings" class="folderDialog" aria-labelledby="folderTitle">
+<h2 id="folderTitle">작업 폴더 연결</h2>
+<p id="folderStatus" role="status"></p>
+<p>이 대화에서 AI가 선택한 폴더와 하위 폴더를 탐색하고 파일을 읽습니다. 목록과 읽은 내용은 중앙 PC와 AI에 전달되며 작업 기록에 남을 수 있습니다.</p>
+<p>파일 변경과 ‘내 파일’로의 복사는 건별로 확인합니다. 대화를 바꾸거나 새로고침하면 연결이 끊어집니다.</p>
+<div><button type="button" id="folderClose">닫기</button><button type="button" id="folderDisconnect" hidden>연결 해제</button><button type="button" id="folderChoose">폴더 선택</button></div>
+</dialog>
+<dialog id="folderConfirm" class="folderDialog" aria-labelledby="folderAction">
+<h2 id="folderAction"></h2>
+<p id="folderPath" dir="ltr"></p><p id="folderSummary"></p><pre id="folderPreview" hidden></pre>
+<div><button type="button" id="folderDeny" autofocus>거절</button><button type="button" id="folderAllow">허용</button></div>
+</dialog>
 <dialog id="attachMenu" aria-labelledby="attachTitle">
 <h2 id="attachTitle">사진·파일 첨부</h2>
 <button type="button" data-picker="takePhoto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4l2-3h6l2 3h4a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="4"/></svg>사진 촬영</button>

@@ -58,6 +58,7 @@ def submit(rec, member_id, level, conversation, request_id, digest, after, prepa
 def _launch(rec, member_id, level, chat, turn, request_id, payload):
     row = {"id": turn, "device": rec["device_id"], "member": str(member_id), "request": request_id,
            "conversation": chat, "state": "running", "progress": "", "response": "", "error": "",
+           "folder_id": payload.get("folder_id", ""),
            "message": payload["message"], "started": time.monotonic(), "finished": None}
     # 접수 번호는 바로 돌려주고, 실행만 앞 작업이 회원 세션을 놓을 때까지 기다린다.
     previous = next((r for r in reversed(TURNS.values()) if r["device"] == row["device"]
@@ -89,6 +90,8 @@ def _run(row, rec, member_id, level, payload, previous):
 
     def event(value):
         nonlocal draft
+        if value.get("type") == "pc_folder":
+            return _request_folder(row, value["command"], value["deadline"])
         if value.get("type") == "text":
             draft = (draft + str(value.get("content") or ""))[-64000:]
             return
@@ -111,6 +114,7 @@ def _run(row, rec, member_id, level, payload, previous):
             draft = ""
             row["progress"] = str(value.get("name") or "")[:80]
             member_player.notify(row["device"], row["id"])
+    event.pc_folder = bool(row["folder_id"])
     event.track_receipt = True
     event.turn_id = row["id"]
     with TURN_CHANGED:
@@ -198,7 +202,55 @@ def report_location(device, turn_id, request_id, result):
         return True
 
 
-def state(rec, turn_id="", conversation="", restore=False):
+def _request_folder(row, command, deadline):
+    # 한 대화창에는 한 번에 하나의 승인만 표시한다. 재조회에는 같은 번호를 돌려준다.
+    end = min(deadline, time.monotonic() + 120)
+    with TURN_CHANGED:
+        TURN_CHANGED.wait_for(lambda: "folder_job" not in row or row["state"] != "running",
+                              timeout=max(0, end - time.monotonic()))
+        if not row["folder_id"] or row["state"] != "running" or time.monotonic() >= end:
+            return {"success": False, "error": "PC 작업을 시작하지 못했습니다."}
+        job = {"id": uuid.uuid4().hex, "command": command, "end": end, "result": None}
+        row["folder_job"] = job
+        try:
+            member_player.notify(row["device"], row["id"])
+            TURN_CHANGED.wait_for(lambda: job["result"] is not None or row["state"] != "running",
+                                  timeout=max(0, end - time.monotonic()))
+            return job["result"] or {"success": False, "error_type": "unknown",
+                                     "error": "PC 작업 회신 없음. 변경을 반복하지 말고 결과를 확인하세요."}
+        finally:
+            row.pop("folder_job", None)
+            TURN_CHANGED.notify_all()
+
+
+def disconnect_folder(rec, folder_id):
+    """기존 연결에서 승인·회신을 기다리던 호출을 깨운다. 새 폴더에 이어 보내지 않는다."""
+    with TURN_CHANGED:
+        for row in TURNS.values():
+            if (row["device"] == rec["device_id"] and row["member"] == str(rec["member_id"])
+                    and row.get("folder_id") == folder_id and row["state"] == "running"):
+                row["folder_id"] = ""
+                job = row.get("folder_job")
+                if job and job["result"] is None:
+                    job["result"] = {"success": False, "error": "PC 폴더 연결 해제. 변경 결과를 확인하세요."}
+                TURN_CHANGED.notify_all()
+
+
+def report_folder(rec, turn, folder_id, job_id, result):
+    with TURN_CHANGED:
+        row = TURNS.get(turn)
+        job = row and row.get("folder_job")
+        if (not job or row["device"] != rec["device_id"] or row["member"] != str(rec["member_id"])
+                or row["state"] != "running" or row["folder_id"] != folder_id or job["id"] != job_id
+                or job["result"] is not None or time.monotonic() >= job["end"]):
+            return False
+        if result is not None:
+            job["result"] = result
+            TURN_CHANGED.notify_all()
+        return True
+
+
+def state(rec, turn_id="", conversation="", restore=False, folder_id=""):
     with LOCK:
         _sweep()
         found = (receipts.status(rec, turn_id, conversation, restore) if rec.get("member_id") else None)
@@ -210,6 +262,11 @@ def state(rec, turn_id="", conversation="", restore=False):
         if row and row["state"] == "running":
             found["detail"] = row["progress"]
             found["voice_request"] = row["request"].startswith("voice-") and not found["attachments"]
+            pending = row.get("folder_job")
+            if (turn_id and folder_id and row.get("folder_id") == folder_id and pending
+                    and pending["result"] is None and time.monotonic() < pending["end"]):
+                found["folder_request"] = {"id": pending["id"], "command": pending["command"],
+                                           "remaining_ms": int(1000 * (pending["end"] - time.monotonic()))}
             job = row.get("location")
             if turn_id and job and job["result"] is None:
                 found["location_request"] = job["id"]

@@ -93,3 +93,72 @@ def test_ready_voice_screen_prepares_before_click_and_opens_its_own_session(phon
             assert not errors
         finally:
             browser.close()
+
+
+def test_remote_text_after_completion():
+    from launcher_surface_remote import launcher_html
+    with source_build():
+        html = launcher_html()
+    check_remote_text_after_completion(html)
+
+
+def check_remote_text_after_completion(html):
+    """제공된 런처 HTML에서도 실행할 수 있도록 대화 API만 대역으로 둔다."""
+    from playwright.sync_api import sync_playwright, expect
+
+    question = '언어에 대한 조언은 어땠지?'
+    posts = []
+    session = '/chat-sessions/sample'
+    turn = {'id': 'previous', 'state': 'completed'}
+    messages = [{'id': 1, 'role': 'assistant', 'content': '비교 결과입니다.'}]
+
+    def respond(route):
+        request = route.request
+        path = urlsplit(request.url).path
+        if path == '/launcher/app':
+            return route.fulfill(content_type='text/html', body=html)
+        if request.method == 'POST' and path.startswith('/chat-sessions/'):
+            posts.append((path, request.post_data_json))
+        body = {}
+        if path == '/launcher/config':
+            body = {'has_password': False, 'host': 'desktop'}
+        elif path == '/projects':
+            body = {'projects': []}
+        elif path == '/chat-sessions':
+            body = {'sessions': [{'id': 'sample', 'title': '분석', 'updated_at': '2026-12-21T00:21:02Z'}]}
+        elif path == session:
+            body = {'revision': 0, 'continuity': 1, 'turn': turn, 'messages': messages}
+        elif path == session + '/voice-state':
+            body = {'session_id': 'sample', 'turn_id': turn['id'], 'state': turn['state'], 'continuity': 1}
+        elif path == session + '/voice-intent':
+            body = {'kind': 'status', 'message': question}
+        elif path == session + '/messages':
+            messages.append({'id': 2, 'role': 'user', 'content': request.post_data_json['message']})
+            turn.update(id='next', state='running')
+            body = {'turn_id': 'next'}
+        route.fulfill(json=body)
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page(service_workers='block')
+            page.add_init_script("localStorage.setItem('indiebiz_ui_locale','ko');window.WebSocket=class {close(){}};")
+            page.route('**/*', respond)
+            page.goto('https://remote.test/launcher/app', wait_until='networkidle')
+            page.evaluate("""() => {
+                apAgents = [{id:'agent_001', name:'연구'}];
+                apAgProject = {id:'study', name:'연구'};
+                apPickAgent(0);
+            }""")
+            expect(page.locator('#apMsgs')).to_contain_text('비교 결과입니다.')
+            page.fill('#apInput', question)
+            page.click('#apSend')
+            expect(page.locator('#apInput')).to_have_value('')
+            assert [path for path, _ in posts] == [session + '/messages'], posts
+            payload = posts[0][1]
+            assert payload['message'] == question and payload['project_id'] == 'study'
+            assert payload['agent_id'] == 'agent_001' and payload['request_id']
+            assert 'after_turn_id' not in payload and 'replace_turn_id' not in payload
+            expect(page.locator('#apMsgs')).to_contain_text(question)
+        finally:
+            browser.close()

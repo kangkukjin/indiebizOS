@@ -11,7 +11,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from urllib.parse import urlencode
 
-from common.pkg_utils import load_singleton
+from common.pkg_utils import load_sibling, load_singleton
 
 MAX_RESULTS = 10
 MAX_QUERIES = 10
@@ -114,6 +114,10 @@ async def _collect(queries, limit, country, language, owner, batch, call=None):
                     except Exception as exc:
                         result = parser.failure('BROWSER_UNAVAILABLE', 'Google 브라우저 검색 실패: ' + type(exc).__name__)
                 result.update(query=query, source='google', method='browser', browser_driver=driver)
+                if result.get('success'):   # 첫 쪽만 읽는다 — 최대치로 물었으면 덜 차도 다음 쪽이 있을 수 있다
+                    found = len(result.get('items') or [])
+                    result.update(load_sibling(__file__, 'web_search_io').selection(
+                        limit, found, cut=found >= limit or limit == MAX_RESULTS))
                 results.append(result)
                 blocked = blocked or result.get('error_code') in ('CAPTCHA_REQUIRED', 'CONSENT_REQUIRED')
     finally:
@@ -133,6 +137,7 @@ async def _collect(queries, limit, country, language, owner, batch, call=None):
     out = {'success': not errors, 'source': 'google', 'method': 'browser', 'browser_driver': driver, 'queries': queries,
            'items': items, 'count': len(items), '_display': {'group_by': 'query'},
            'sections': [{k: r[k] for k in ('query', 'count', 'elapsed_ms', 'session_reused', 'error_code', 'message', 'cleanup_error') if k in r} for r in results]}
+    out.update(load_sibling(__file__, 'web_search_io').batch_selection(results))
     if errors:
         out.update(errors=errors, error=f'검색 {len(errors)}개 실패; 성공한 결과는 items에 보존')
     return out

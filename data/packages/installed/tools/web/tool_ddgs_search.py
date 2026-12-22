@@ -22,6 +22,7 @@ except ImportError:
 
     class DDGSException(Exception):
         pass
+from common.pkg_utils import load_sibling
 from common.response_formatter import format_json
 
 _HTML_ENDPOINT = "https://html.duckduckgo.com/html/"
@@ -141,6 +142,9 @@ def search_web(query: str, count: int = 5, country: str = "kr-kr") -> str:
                          "url": r.get("url", "")} for r in formatted_results],
             "_note": "검색 결과는 제목과 요약(snippet)만 포함합니다. 기사/페이지 본문이 필요하면 [sense:crawl]{url: \"...\"}로 URL을 크롤링하세요."
         }
+        # 최대치로 물었으면 첫 쪽이 다 차지 않아도 더 있을 수 있다 — 한 쪽만 읽는 원천이다.
+        out.update(load_sibling(__file__, "web_search_io").selection(
+            count, len(formatted_results), cut=len(formatted_results) + dropped >= count or count == SEARCH_COUNT_MAX))
         if dropped:
             out["dropped_unopenable"] = dropped   # 열 수 없는 추적 주소로 온 결과 — 버리고 지역 없이 다시 채웠다
         if requested != count:

@@ -2905,8 +2905,8 @@ nodes:
               - queries
         lands_on: hub
         path_audited:
-          at: '2026-12-17'
-          impl: 9302e310639b95b0
+          at: '2026-12-23'
+          impl: aa480ac16c94baa4
         aliases:
           limit:
           - count
@@ -3041,8 +3041,8 @@ nodes:
               items: List<Record>
         lands_on: hub
         path_audited:
-          at: '2026-12-17'
-          impl: 9302e310639b95b0
+          at: '2026-12-23'
+          impl: aa480ac16c94baa4
         returns: items
         side_effect: false
         fixture: '[sense:crawl]{url: "https://example.com"}'

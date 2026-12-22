@@ -969,7 +969,8 @@ class Runtime(ExpressionEvaluator):
         model_only = contract['effects'] == ['model'] and model_identity is not None
         reusable_read = (read_only or model_only) and not contract.get('per_run', False)
         from ibl_run_journal import call_resources, resources_overlap, request_fingerprints, receipt_access_scope
-        state_change = external and not read_only and contract['effects'] != ['model']
+        # 읽기와 모델 호출은 함께 있어도 바깥을 바꾸지 않는다. 쓰기로 세면 앞선 읽기의 영수증이 모두 무효가 된다(12-23, self:ask).
+        state_change = external and not read_only and not set(contract['effects']) <= {'pure', 'read_external', 'model'}
         if self.attention and self.attention.selection and external and not read_only:
             raise Fault('ATTENTION', '후보 선별 중에는 조회만 가능합니다.', node, kind='protocol')
         from ibl_v2_access import ensure_admitted
@@ -1144,7 +1145,7 @@ class Runtime(ExpressionEvaluator):
                                 self.journal.run_id if self.journal else None, call_id, request_hash,
                                 reuse_run=self.reuse_run):
                             from execution_signals import capture
-                            focused = bool((read_only or state_change) and not target_node and self.attention
+                            focused = bool(external and contract['effects'] != ['model'] and not target_node and self.attention
                                            and self.attention.state.accepts(key))
                             with capture(focused or (read_only and getattr(self, 'parts', None) is not None),
                                          ranges=focused) as sources:

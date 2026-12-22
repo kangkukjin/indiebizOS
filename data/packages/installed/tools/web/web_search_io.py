@@ -35,6 +35,27 @@ def query_notes(args):
     return notes
 
 
+def selection(limit, retained, *, cut=None):
+    """상한을 채운 검색은 원천의 일부를 고른 것이라고 말한다(12-23). 기본 개수도 같다.
+
+    검색은 순위를 매겨 앞에서부터 주므로 상한에 찬 결과는 실패도 전부도 아니다. scope 가 `source` 면
+    실행기가 결과를 거절하므로 `selection` 으로 적고, 명사의 `none`·`difference` 가 이것을 읽어 "없음"을 거절한다.
+    cut 은 원천이 더 있는지 생산자가 아는 경우의 답이다."""
+    if not retained or not (retained >= limit if cut is None else cut):
+        return {}
+    return {"truncations": [{"scope": "selection", "source": "search", "unit": "results",
+                             "reason": "limit", "limit": limit, "retained": retained}]}
+
+
+def batch_selection(sections):
+    """검색어별 표식을 한 줄로 모은다. 어느 검색어가 찼는지는 sections 의 건수로 보인다."""
+    cuts = [cut for section in sections for cut in section.get("truncations") or []]
+    if not cuts:
+        return {}
+    return {"truncations": [{**cuts[0], "limit": max(cut["limit"] for cut in cuts),
+                             "retained": sum(cut["retained"] for cut in cuts), "queries": len(cuts)}]}
+
+
 def download(url):
     """연결/읽기 5초, 수신 경과 20초. 실패를 빈 데이터로 바꾸지 않는다."""
     started = time.monotonic()

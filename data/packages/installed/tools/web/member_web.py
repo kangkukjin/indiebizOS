@@ -145,7 +145,10 @@ def execute(name, args):
                      if str(r.get('href', '')).startswith(('http://', 'https://'))]
             if not items:
                 raise ValueError('검색 결과에 열 수 있는 주소가 없습니다')
-            return {'success': True, 'items': items, 'query': query,
+            from common.pkg_utils import load_sibling
+            cut = load_sibling(__file__, 'web_search_io').selection(
+                requested, len(items), cut=len(rows) >= requested or requested == 10)
+            return {'success': True, 'items': items, 'query': query, **cut,
                     'message': '검색 요약입니다. 사실 확인에는 sense:crawl로 원문을 읽으세요.'}
         if name == 'crawl_website':
             limit = args.get('max_length', 60000)

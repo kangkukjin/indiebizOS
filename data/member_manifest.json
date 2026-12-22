@@ -303,8 +303,8 @@
       "package": "web",
       "side_effect": false,
       "path_audited": {
-        "at": "2026-12-17",
-        "impl": "9302e310639b95b0"
+        "at": "2026-12-23",
+        "impl": "aa480ac16c94baa4"
       }
     },
     "sense:crypto": {
@@ -463,8 +463,8 @@
       "package": "web",
       "side_effect": false,
       "path_audited": {
-        "at": "2026-12-17",
-        "impl": "9302e310639b95b0"
+        "at": "2026-12-23",
+        "impl": "aa480ac16c94baa4"
       }
     },
     "sense:search_shopping": {

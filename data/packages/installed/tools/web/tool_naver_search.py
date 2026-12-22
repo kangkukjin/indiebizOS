@@ -17,6 +17,7 @@ if _backend_dir not in sys.path:
 from common.api_client import api_call, api_call_raw
 from common.auth_manager import check_api_key
 from common.html_utils import clean_html
+from common.pkg_utils import load_sibling
 
 
 # 지원하는 검색 도메인 → 네이버 API endpoint
@@ -231,4 +232,5 @@ def search_naver(
         "source": "네이버 검색 API",
         "api_backend": "naver_api_hub" if use_hub else "naver_developers",
         **_empty_query_note(query, cards),
+        **load_sibling(__file__, "web_search_io").selection(display, len(cards)),
     }

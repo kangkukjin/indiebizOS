@@ -50,6 +50,14 @@ def _fetch_sections(jobs):
     return load_module("web_search_io").fetch_sections(jobs)
 
 
+def _selection(limit, retained, **known):
+    return load_module("web_search_io").selection(limit, retained, **known)
+
+
+def _batch_selection(sections):
+    return load_module("web_search_io").batch_selection(sections)
+
+
 # 배치 섹션이 단일 호출에서 그대로 넘겨받는 키 — 요청량·상한 조정·경고(행·오류만 꺼내던 2026-10-07 이전 누락 수리)
 _BATCH_KEEP_KEYS = ("clamped", "requested", "message", "warning", "total_estimate")
 
@@ -169,6 +177,8 @@ def _batch_search(tool_input: dict, inner: str, source: str, project_path) -> di
         for k in _BATCH_KEEP_KEYS:
             if k in r:
                 section[k] = r[k]
+        if r.get("truncations"):
+            section["truncations"] = r["truncations"]
         return section
 
     fetched = _fetch_sections([(q, (lambda qq: (lambda: one(qq)))(q)) for q in queries])
@@ -181,7 +191,8 @@ def _batch_search(tool_input: dict, inner: str, source: str, project_path) -> di
     resp = {"success": True, "source": source, "queries": queries, "count": len(items),
             "_display": {"group_by": "query"},
             "sections": sections,
-            "items": items}
+            "items": items,
+            **_batch_selection(fetched)}
     if any(sec.get("clamped") for sec in fetched):
         resp["clamped"] = True
     notes = []
@@ -416,6 +427,8 @@ def search_gnews(query: str = "", count: int = 10, language: str = "ko", region:
             "success": True,
             "query": query,
             "count": len(results),
+            # 피드는 한 번에 100건 남짓이 끝이다 — 피드가 그만큼 차 있으면 다 받아도 전부가 아니다.
+            **_selection(count, len(results), cut=len(entries) > count or len(feed.entries) >= 100),
             "language": language,
             "results": results,
             # 단일 통화 items(records-관습 카드 shape) — 뉴스 목록 >> 파이프/렌더러.
@@ -560,7 +573,8 @@ def _search_guardian(tool_input: dict) -> dict:
                 **_iso_date_field(published),
             })
 
-        return {"success": True, "message": "\n".join(output), "items": records, "count": len(records)}
+        return {"success": True, "message": "\n".join(output), "items": records, "count": len(records),
+                **_selection(page_size, len(records), cut=total > len(records))}
 
     except Exception as e:
         # requests의 HTTPError에는 api-key가 들어간 전체 URL이 포함된다.
@@ -668,7 +682,8 @@ def _hn_items(query: str = "", count: int = 30, front_page: bool = False, days: 
 
 def _hn_section(query="", count=30, front_page=False, days=0):
     try:
-        return {"items": _hn_items(query, count, front_page=front_page, days=days)}
+        items = _hn_items(query, count, front_page=front_page, days=days)
+        return {"items": items, **_selection(min(max(count, 1), 50), len(items))}  # clamp-ok: _hn_items 가 원천에 건 상한 50 을 그대로 신고
     except Exception as exc:
         return {"items": [], "error": str(exc)}
 
@@ -1140,7 +1155,8 @@ def _execute(tool_input: dict, context):
             # 직렬 (RSS+AI)×N 루프가 신문 조립을 느리게 하던 것을 해소(2026-07-11).
             def _to_items(res, tag):
                 # 행 조립은 단일 생성자 _gnews_item 한 벌 (date 포함, 2026-08-28)
-                section = {"items": [_gnews_item(r, tag) for r in (res.get("results") or [])]}
+                section = {"items": [_gnews_item(r, tag) for r in (res.get("results") or [])],
+                           "truncations": res.get("truncations")}
                 if not res.get("success"):
                     section["error"] = res.get("error") or "뉴스 검색 실패"
                 return section
@@ -1178,7 +1194,7 @@ def _execute(tool_input: dict, context):
                 all_items.extend(items)
                 sections.append({"query": jobs[i][0], "count": len(items)})
             resp = {"success": True, "queries": _queries, "count": len(all_items),
-                    "sections": sections, "items": all_items, "_display": {"group_by": "query"}}
+                    "sections": sections, "items": all_items, "_display": {"group_by": "query"}, **_batch_selection(secs)}
             errors = [{"query": sec["topic"], "error": sec["error"],
                        **({"source_errors": sec["source_errors"]} if sec.get("source_errors") else {})}
                       for sec in secs if sec.get("error")]
@@ -1274,7 +1290,7 @@ def _execute(tool_input: dict, context):
                 all_items.extend(items)
                 sections.append({"query": jobs[i][0], "count": len(items)})
             resp = {"success": True, "queries": _queries, "count": len(all_items),
-                    "sections": sections, "items": all_items, "_display": {"group_by": "query"}}
+                    "sections": sections, "items": all_items, "_display": {"group_by": "query"}, **_batch_selection(secs)}
             errors = [{"query": sec["topic"], "error": sec["error"]}
                       for sec in secs if sec.get("error")]
             if errors:
@@ -1293,7 +1309,8 @@ def _execute(tool_input: dict, context):
             return format_json({"success": False, "query": topic, "count": 0,
                                 "items": [], "error": section["error"]})
         items = [{**it, "query": topic} for it in section["items"]]
-        resp = {"success": True, "query": topic, "count": len(items), "items": items}
+        resp = {"success": True, "query": topic, "count": len(items), "items": items,
+                **{k: section[k] for k in ("truncations",) if k in section}}
         if _curate:
             cr = _curate_sections_batch([{"topic": topic, "items": items}], _curate)[0]
             resp["items"], resp["pool"] = cr["picks"], cr["rest"]
@@ -1318,6 +1335,14 @@ def _execute(tool_input: dict, context):
 def execute(tool_input: dict, context):
     result = _execute(tool_input, context)
     if context.tool_name == "search":
+        if _parse_curate(tool_input):
+            value = json.loads(result) if isinstance(result, str) else result
+            if isinstance(value, dict) and value.get("pool"):
+                # 편집장이 고른 행만 items 에 있다 — 안 뽑은 나머지는 pool.
+                value["truncations"] = [*(value.get("truncations") or []), {
+                    "scope": "selection", "source": "search", "unit": "results", "reason": "curate",
+                    "retained": len(value.get("items") or []), "total": len(value.get("items") or []) + len(value["pool"])}]
+                result = format_json(value) if isinstance(result, str) else value
         if _days_window(tool_input):
             value = json.loads(result) if isinstance(result, str) else result
             if isinstance(value, dict):

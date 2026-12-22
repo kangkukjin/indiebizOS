@@ -410,6 +410,15 @@ def test_network_capture_lifecycle_and_failed_requests(browser, tmp_path):
             await call(op='evaluate', expression="fetch('/broken').catch(()=>null)")
             logs = await call(op='logs', mode='network')
             assert any(x['status'] is None and x['failure'] for x in logs['logs']), logs
+            # 응답을 받은 요청이 본문을 읽기 전에 끊기면 새 실패 줄이 아니라 그 응답 줄에 적힌다.
+            class Request:
+                url, method, resource_type, failure = 'http://synthetic.test/late', 'POST', 'fetch', 'net::ERR_ABORTED'
+                frame = None
+            late = Request()
+            session._on_response(type('Response', (), dict(url=late.url, status=200, request=late))())
+            session._on_request_failed(late)
+            rows = [x for x in session.get_network_logs() if x['url'] == late.url]
+            assert [(x['status'], x['body_failure']) for x in rows] == [(200, 'net::ERR_ABORTED')], rows
             session.stop_network_capture()
             stopped = await call(op='logs', mode='network')
             assert not stopped['success'] and stopped['error_code']=='NETWORK_CAPTURE_INACTIVE'

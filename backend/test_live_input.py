@@ -3,6 +3,7 @@ import json
 import socket
 import threading
 import uuid
+from contextlib import ExitStack, contextmanager
 from unittest.mock import patch
 import httpx
 import pytest
@@ -12,6 +13,21 @@ import model_context
 import steer_inbox as si
 from thread_context import actor_context
 from providers import get_provider
+
+@contextmanager
+def replaced_transport(send):
+    """공급자 SDK 가 실제로 쓰는 전송 부품을 바꾼다 — 새 판 SDK 는 httpx 대신 httpx2 를 쓴다."""
+    clients = [httpx.Client]
+    try:
+        import httpx2
+        clients.append(httpx2.Client)
+    except ImportError:
+        pass
+    with ExitStack() as stack:
+        for client in clients:
+            stack.enter_context(patch.object(client, 'send', send))
+        yield
+
 
 @pytest.mark.parametrize('name', ['openai', 'anthropic', 'openrouter', 'deepseek', 'exaone', 'ollama', 'gemini', 'gemini_http', 'deepseek_http'])
 @pytest.mark.parametrize('mode', ['request', 'tool', 'finish', 'advice', 'both', 'revise'])
@@ -76,7 +92,9 @@ def test_request_boundary(name, mode, monkeypatch):
         return out if rest else 'data: ' + out + '\n\ndata: [DONE]\n\n'
 
     def send(c, r, **kw):
-        return httpx.Response(200, headers={'Content-Type': 'text/event-stream'}, content=capture(r.read()).encode(), request=r)
+        import importlib
+        transport = importlib.import_module(type(r).__module__.split('.')[0])
+        return transport.Response(200, headers={'Content-Type': 'text/event-stream'}, content=capture(r.read()).encode(), request=r)
 
     def sendrest(c, r, **kw):
         resp = requests.Response()
@@ -108,8 +126,6 @@ def test_request_boundary(name, mode, monkeypatch):
         monkeypatch.setattr(live_input, "before_send", before_send)
     if mode in ("both", "advice", "revise"):
         controller._language_advice["review"] = dict(id="a", text="ADVICE_MARK", conditions={})
-    from contextlib import contextmanager
-
     @contextmanager
     def active():
         token = et.enter(NS(ai=NS(_provider=p)), owner_turn=True)
@@ -117,7 +133,7 @@ def test_request_boundary(name, mode, monkeypatch):
             yield
         finally:
             et.leave(token)
-    with actor_context(agent_id='me', task_id=task, origin='training'), si.task_scope(['me'], task, lambda k, v: journal.append(k)), patch.object(httpx.Client, 'send', send), patch.object(requests.Session, 'send', sendrest), active(), patch.object(supervision_bus, 'current', lambda *a: controller):
+    with actor_context(agent_id='me', task_id=task, origin='training'), si.task_scope(['me'], task, lambda k, v: journal.append(k)), replaced_transport(send), patch.object(requests.Session, 'send', sendrest), active(), patch.object(supervision_bus, 'current', lambda *a: controller):
         out = p.process_message('USER_MARK_1', execute_tool=tool)
         end = si.take_or_seal('me', task)
     if mode not in ('finish', 'advice', 'revise'):

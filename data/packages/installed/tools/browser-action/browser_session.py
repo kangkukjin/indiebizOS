@@ -12,7 +12,7 @@ import re
 import json
 import asyncio
 import time
-from weakref import WeakValueDictionary
+from weakref import WeakKeyDictionary, WeakValueDictionary
 from contextvars import ContextVar
 from contextlib import contextmanager
 
@@ -152,6 +152,7 @@ class BrowserSession:
 
         # 네트워크 요청 캡처
         self._network_logs: deque = deque(maxlen=MAX_NETWORK_LOGS)
+        self._answered_requests = WeakKeyDictionary()   # 요청 → 응답 줄(뒤늦은 중단을 같은 줄에 적는다)
         self._capture_network = False
 
         # Dialog 기록
@@ -347,18 +348,27 @@ class BrowserSession:
         if not self._capture_network:
             return
         try:
-            self._network_logs.append({
+            row = {
                 "url": response.url,
                 "status": response.status,
                 "method": response.request.method,
                 "resource_type": response.request.resource_type,
                 "timestamp": datetime.now().isoformat(),
-            })
+            }
+            self._network_logs.append(row)
+            self._answered_requests[response.request] = row
         except Exception:
             pass
 
     def _on_request_failed(self, request):
-        """HTTP 응답 없는 연결/취소 실패도 요청 기록에 남긴다. 본문·헤더는 수집하지 않는다."""
+        """HTTP 응답 없는 연결/취소 실패도 요청 기록에 남긴다. 본문·헤더는 수집하지 않는다.
+
+        응답을 받은 요청도 본문을 읽지 않은 채 화면을 떠나면 뒤늦게 실패로 통지된다. 그것은 새 요청이
+        아니므로 줄을 더하지 않고 응답 줄에 끊긴 사유(`body_failure`)만 적는다."""
+        answered = self._answered_requests.pop(request, None)
+        if answered is not None:
+            answered["body_failure"] = request.failure
+            return
         if self._capture_network:
             self._network_logs.append({
                 "url": request.url, "status": None, "method": request.method,

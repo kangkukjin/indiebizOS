@@ -141,8 +141,13 @@ def pick_core_package(tree: Path, tag: str) -> tuple:
     상류가 고친 경우가 맨손 pull 이 깨지던 어려운 경우이고, update.py 의 배치 되돌림이 이걸 살린다.
     없으면 안 바뀐 것 중 가장 작은 것. 반환 (이름, 상류변경여부)."""
     base = tree / "data" / "packages" / "installed" / "tools"
+    import yaml
+    policy = yaml.safe_load((ROOT / "data" / "vocabulary_policy.yaml").read_text(encoding="utf-8"))
+    required = set(policy.get("required_packages") or {})   # 지금 판에서 끌 수 없는 묶음은 선택 보존의 대상이 아니다
     changed_c, stable_c = [], []
     for d in sorted(p for p in base.iterdir() if p.is_dir()):
+        if d.name in required:
+            continue
         rel = f"data/packages/installed/tools/{d.name}"
         changed = subprocess.run(["git", "diff", "--quiet", tag, "--", rel], cwd=str(ROOT)).returncode != 0
         untracked = sh(["git", "ls-files", "--others", "--exclude-standard", "--", rel]).strip()

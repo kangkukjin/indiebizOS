@@ -89,6 +89,9 @@ def test_member_oneshot_never_reuses_or_populates_owner_cache(monkeypatch, tmp_p
     from consciousness_agent import call_oneshot_provider
     descriptor = {'provider': name, 'model': 'test-model', 'api_key': ''}
     monkeypatch.setattr(provider_class, 'init_client', lambda self: setattr(self, '_client', True))
+    # 주인 쪽도 CLI 설치 여부와 무관하게 만든다(CI 에는 claude·codex 가 없다).
+    owner_class = next(c for c in provider_class.__mro__[1:] if 'init_client' in vars(c))
+    monkeypatch.setattr(owner_class, 'init_client', lambda self: setattr(self, '_client', True))
     # 실제 외부 호출 없이 원샷의 회원 허용과 모델 선택을 검사한다.
     monkeypatch.setattr(provider_class, 'process_message', lambda self, **kwargs: self.model)
     monkeypatch.setattr(resolver, '_provider_cache', {})

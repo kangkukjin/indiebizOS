@@ -54,6 +54,8 @@ SCAN_ROOTS = [
     ROOT / "scripts",
 ]
 SCAN_FILES = [ROOT / "mcp_server.py"]
+# 시험이 경로를 얹어 import 하는 저장소 모듈(이름만 로컬로 친다)
+LOCAL_ONLY_ROOTS = [ROOT / "data" / "scripts", ROOT / "phone-companion" / "app" / "src" / "main" / "python"]
 SKIP_DIRS = {"__pycache__", "_archive", "node_modules", ".git", ".venv"}
 
 # 별도 인터프리터가 제공하는 이름은 해당 진입 파일에서만 제외한다.
@@ -133,6 +135,10 @@ def local_module_names() -> set:
         for d in root.rglob("*"):
             if d.is_dir() and not any(part in SKIP_DIRS for part in d.parts):
                 names.add(d.name)
+    # 등록 스크립트와 폰 앱에 동봉한 모듈 — 감사 대상은 아니지만 저장소가 제공하는 이름이다.
+    for root in LOCAL_ONLY_ROOTS:
+        names.update(p.stem for p in root.glob("*.py"))
+        names.update(p.parent.name for p in root.glob("*/__init__.py"))
     # repo 루트 직속 .py (mcp_server 등 진입 파일)
     for p in ROOT.glob("*.py"):
         names.add(p.stem)

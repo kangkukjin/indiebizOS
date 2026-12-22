@@ -55,12 +55,17 @@ def servers(hubs, browser_assets):
         sock.close()
 
 
+# 두 화면이 한 기기 안에서 직접 잇는다. 주소를 mDNS 이름으로 가리면 멀티캐스트가 막힌 망(CI)에서 풀리지 않는다.
+LOCAL_PEERS = ['--allow-loopback-in-peer-connection', '--autoplay-policy=no-user-gesture-required',
+               '--disable-features=WebRtcHideLocalIpsWithMdns']
+
+
 @pytest.mark.parametrize('delay_capture', [0, 900], ids=['bundled', 'late-offer'])
 def test_call_accepts_before_capture_and_decodes_on_both_hubs(servers, delay_capture):
     a, b, urls = servers
     with sync_playwright() as pw:
         browser = pw.chromium.launch(args=['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
-                                          '--allow-loopback-in-peer-connection', '--autoplay-policy=no-user-gesture-required'])
+                                          *LOCAL_PEERS])
         caller, callee = browser.new_page(), browser.new_page()
         if delay_capture:
             caller.add_init_script(f'''const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
@@ -86,7 +91,7 @@ def test_recorded_video_element_stream_decodes_at_receiver(servers):
     _, _, urls = servers
     with sync_playwright() as pw:
         browser = pw.chromium.launch(args=['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
-                                          '--allow-loopback-in-peer-connection', '--autoplay-policy=no-user-gesture-required'])
+                                          *LOCAL_PEERS])
         page = browser.new_page()
         page.goto(urls[0])
         page.wait_for_function('window.harness != null')
@@ -144,7 +149,7 @@ def test_speaker_sends_live_microphone_without_camera(speaker_server):
     sid = session['session_id']
     with sync_playwright() as pw:
         browser = pw.chromium.launch(args=['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
-                                          '--allow-loopback-in-peer-connection', '--autoplay-policy=no-user-gesture-required'])
+                                          *LOCAL_PEERS])
         sender, receiver = browser.new_page(), browser.new_page()
         sender.add_init_script(_CAPTURE_PROBE)
         receiver.goto(url)

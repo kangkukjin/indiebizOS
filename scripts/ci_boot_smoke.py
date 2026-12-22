@@ -23,6 +23,16 @@ import tempfile
 import time
 import uuid
 
+def _venv_python():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return (os.path.join(root, ".venv", "Scripts", "python.exe") if os.name == "nt"
+            else os.path.join(root, ".venv", "bin", "python3"))
+
+
+# 부트스트랩을 돌린 파이썬에는 앱 의존성이 없다 — 관측도 앱과 같은 .venv 에서 한다.
+if __name__ == "__main__" and os.path.exists(_venv_python()) and sys.prefix != os.path.dirname(os.path.dirname(_venv_python())):
+    raise SystemExit(subprocess.call([_venv_python(), os.path.abspath(__file__), *sys.argv[1:]]))
+
 import psutil
 
 from remote_boot import BOOT_PROBE_ENV, wait_for_boot
@@ -35,8 +45,7 @@ API_PY = os.path.join(ROOT, "backend", "api.py")
 def _python() -> str:
     """bootstrap.py 가 만든 .venv 가 있으면 그걸로 — CI 가 README 레시피 그대로를 증명하게.
     없으면 현재 인터프리터(로컬 편의)."""
-    cand = (os.path.join(ROOT, ".venv", "Scripts", "python.exe") if os.name == "nt"
-            else os.path.join(ROOT, ".venv", "bin", "python3"))
+    cand = _venv_python()
     return cand if os.path.exists(cand) else sys.executable
 PORT = int(os.environ.get("INDIEBIZ_API_PORT", "8799"))  # 기본 8765 를 피해 로컬 실행과 충돌 없음
 DEADLINE_S = int(os.environ.get("BOOT_SMOKE_DEADLINE", "240"))  # 첫 부팅은 임포트가 무거움(윈도우 러너 여유)

@@ -50,6 +50,18 @@ def test_folder_location_is_not_selection_after_migration(box):
     assert not state.is_active("new")
 
 
+def test_first_ledger_inherits_the_folder_choice_of_older_releases(box):
+    """원장이 없던 판에서 꺼 둔 묶음은 업데이트로 installed 가 다시 채워져도 꺼진 채다. 필수 묶음은 예외."""
+    for pid in ("awake", "base"):
+        (box / "data/packages/not_installed/tools" / pid).mkdir(parents=True)
+    active = state.read_state()["active"]
+    assert active["awake"] is False and active["base"] is True
+    assert not state.is_active("awake") and state.is_active("base")
+    # 원장이 생긴 뒤에는 폴더가 선택을 바꾸지 않는다
+    state.write_state({**state.read_state(), "active": {**active, "awake": True}})
+    assert state.is_active("awake")
+
+
 def test_broken_state_does_not_wake_everything(box):
     state.read_state()
     state.state_path().write_text('{bad')

@@ -53,9 +53,11 @@ def assert_preserved(base: Path, expect: dict, label: str):
     print(f"[{label}] 보존 단언", flush=True)
     pk = base / "data" / "packages"
     disabled = expect["disabled_pkg"]
-    check(not (pk / "installed" / "tools" / disabled).exists()
-          and (pk / "not_installed" / "tools" / disabled).exists(),
-          f"사용자가 끈 코어 패키지 {disabled} 가 not_installed 에 그대로")
+    # 켜고 끄기의 정본은 활성 원장이다. 옛 판의 폴더 위치는 첫 부팅이 원장으로 옮긴다.
+    ledger = base / "data" / "vocabulary" / "activation.json"
+    active = json.loads(ledger.read_text(encoding="utf-8"))["active"] if ledger.is_file() else {}
+    check((pk / "not_installed" / "tools" / disabled).exists() and not active.get(disabled, False),
+          f"사용자가 끈 코어 패키지 {disabled} 는 업그레이드 뒤에도 꺼져 있다")
     upk = pk / "not_installed" / "tools" / fx.USER_PKG
     check(upk.exists(), f"사용자 패키지 {fx.USER_PKG} 존재")
     check(fx.tree_hashes(upk) == expect["user_pkg_hashes"], "사용자 패키지 내용 불변(해시)")

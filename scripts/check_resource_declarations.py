@@ -83,6 +83,7 @@ BASELINE = {
     "self:photo": "r",
     "self:project": "rw",
     "self:recent_chats": "r",
+    "self:record": "rw",
     "self:schedule": "w",
     "self:script": "u",
     "self:sheet": "rw",
@@ -132,7 +133,8 @@ def debts(registry) -> dict:
     return out
 
 
-def compare(current: dict, baseline: dict) -> list:
+def compare(current: dict, baseline: dict, loaded=None) -> list:
+    """loaded = 이 몸에서 켜진 낱말. 꺼 둔 묶음의 낱말은 보이지 않을 뿐 부채를 갚은 것이 아니다."""
     issues = []
     for key, marks in sorted(current.items()):
         allowed = set(baseline.get(key, ""))
@@ -141,6 +143,8 @@ def compare(current: dict, baseline: dict) -> list:
             what = {"r": "읽는 자원(read_resources)", "w": "쓰는 자원(write_resources)", "u": "효과(effects)"}
             issues.append(f"{key}: 선언 없음 — " + ", ".join(what[m] for m in sorted(extra)))
     for key, marks in sorted(baseline.items()):
+        if loaded is not None and key not in loaded:
+            continue
         paid = set(marks) - set(current.get(key, ""))
         if paid:
             left = "".join(sorted(set(marks) - paid))
@@ -156,12 +160,13 @@ def load():
 
 
 def main() -> int:
-    current = debts(load())
+    registry = load()
+    current = debts(registry)
     if "--list" in sys.argv:
         for key, marks in sorted(current.items()):
             print(f'    "{key}": "{marks}",')
         return 0
-    issues = compare(current, BASELINE)
+    issues = compare(current, BASELINE, registry)
     if issues:
         print(f"✗ 자원 선언 가드 {len(issues)}건:")
         for issue in issues:

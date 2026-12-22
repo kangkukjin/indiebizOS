@@ -153,14 +153,19 @@ def test_pc_only_operations_report_limitation_without_forwarding(yt, monkeypatch
     assert not result['success'] and 'PC' in result['error']
 
 
-def test_phone_bundle_contains_standalone_actions():
+def test_phone_bundle_contains_standalone_actions(monkeypatch, tmp_path):
     import yaml
+    monkeypatch.syspath_prepend(str(ROOT / 'scripts'))
+    import build_body_bundle
+    # 파생본은 저장소에 없다 — 커밋된 사전에서 그 자리에서 파생해 본다.
+    monkeypatch.setattr(build_body_bundle, 'BODIES', tmp_path)
+    _, derived = build_body_bundle.derive_nodes_registry('android')
     manifest = json.loads((ROOT / 'data/phone_manifest.json').read_text())
     assert {'youtube', 'music-player'} <= set(manifest['packages'])
     assert {'limbs:youtube', 'self:script'} <= set(manifest['runnable_actions'])
     assert {'음악보관함', '공모전검색'} <= manifest['local_scripts'].keys()
     assert {'내음악찾기', '캐글대회찾기'} <= manifest['local_idioms'].keys()
-    nodes = yaml.safe_load((ROOT / 'data/bodies/android.nodes.yaml').read_text())['nodes']
+    nodes = yaml.safe_load(derived.read_text())['nodes']
     assert 'youtube' in nodes['limbs']['actions']
 
 

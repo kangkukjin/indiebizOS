@@ -43,7 +43,7 @@ jobs:
           python-version: '3.11'
 
       - name: IBL 어휘 의존성
-        run: pip install pyyaml filelock
+        run: pip install pyyaml filelock packaging
 
       # 커밋된 트리만으로 --check 가 통과해야 한다. 실패하면 개발 기계에서만
       # 통과하는 상태를 커밋한 것이다.
@@ -66,7 +66,7 @@ jobs:
       # 파생이 환경(설치된 서드파티)에 의존하면 안 된다 — 2026-07-25 실측: auth
       # 레지스트리를 import 로 읽던 탓에 requests 없는 환경에서 조용히 빈 dict 가 되고
       # package_meta 의 needs_key/locale 이 통째로 틀리게 파생됐다. 이 잡 자체가
-      # pyyaml·filelock만 깔린 환경이므로, 아래 한 줄이 그 부류의 상시 회귀 가드다.
+      # pyyaml·filelock·packaging만 깔린 환경이므로, 아래 한 줄이 그 부류의 상시 회귀 가드다.
       - name: 파생 결정성 — 의존성 없이도 레지스트리가 온전한가
         run: |
           python - <<'PY'

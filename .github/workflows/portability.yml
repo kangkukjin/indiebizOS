@@ -187,6 +187,8 @@ jobs:
           node-version: '22'
       - name: 부트스트랩 (정본 레시피 — venv+코어)
         run: python scripts/bootstrap.py --core-only
+      - name: 동기화 스크립트(userdata_sync.js)의 노드 의존성
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix frontend
       - name: 직전 태그 설치본 → 업그레이드 → 부팅·보존·롤백·은퇴 (scripts/ci_upgrade_smoke.py)
         run: .venv/bin/python3 scripts/ci_upgrade_smoke.py
 

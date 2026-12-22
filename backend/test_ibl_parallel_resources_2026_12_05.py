@@ -462,7 +462,9 @@ def test_resource_declaration_guard_holds():
     guard = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(guard)
     from ibl_v2_adapters import load_registry
-    assert guard.compare(guard.debts(load_registry()), guard.BASELINE) == []
+    registry = load_registry()
+    assert guard.compare(guard.debts(registry), guard.BASELINE, registry) == []
+    assert guard.compare({}, {'x:asleep': 'r'}, loaded={}) == []   # 꺼 둔 낱말은 갚은 부채가 아니다
     # 새 낱말의 미선언은 잡고, 갚은 부채는 기록을 줄이라고 알린다.
     assert guard.compare({'x:new': 'w'}, {}) and guard.compare({}, {'x:old': 'r'})
 

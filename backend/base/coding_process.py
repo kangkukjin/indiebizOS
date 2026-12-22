@@ -28,7 +28,9 @@ def sandbox_command(command, workspace, runtime, *, local_network=False, externa
         import re
         from program_boundary import PROTECTED_FILENAMES
         names = '|'.join(re.escape(name) for name in sorted(PROTECTED_FILENAMES))
-        policy += [f'(deny file-write* (regex {quote("/(" + names + r"|\.env[^/]*|\.git)(/|$)")}))',
+        # f-string 식 안의 역슬래시는 3.12 부터다. 배포본은 3.11 로 돈다.
+        protected = quote("/(" + names + r"|\.env[^/]*|\.git)(/|$)")
+        policy += [f'(deny file-write* (regex {protected}))',
                    '(deny file-link)']
     # A nested check is spawned by the parent outside Seatbelt. Preserve every
     # ancestor's canonical write boundary as independent kernel deny rules.

@@ -38,7 +38,8 @@ def test_real_member_ibl_write_uses_member_device_and_rejects_hub_target(tmp_pat
     from member_session import MemberSession, MemberSessionManager
     monkeypatch.setattr(member_session, '_base', lambda: tmp_path)
     monkeypatch.setattr(vocabulary_state, 'read_state', lambda root=None: {
-        'version': 1, 'revision': 1, 'active': {'system_essentials': True}})
+        # 판본은 실제 원장과 겹치지 않아야 한다 — 어휘 캐시가 판본 번호로 갈린다.
+        'version': 1, 'revision': 1_000_001, 'active': {'system_essentials': True}})
     monkeypatch.setattr(member_bridge, 'connected', lambda device: True)
     monkeypatch.setattr(MemberSession, '_ensure_runner', lambda self: pytest.fail('시스템/회원 모델 불필요'))
     files = {}

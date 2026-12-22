@@ -181,6 +181,13 @@ def read_state(root: Path = None) -> dict:
         if not path.exists():
             state = {"version": 1, "revision": 0,
                      "active": {pid: p["initial_active"] for pid, p in inventory(root)["packages"].items()}}
+            # 원장이 없던 판(v1.5.2 까지)은 폴더 위치가 선택이었다 — 꺼 둔 묶음은 not_installed 에 남아 있다.
+            # 필수 묶음은 끌 수 없으므로 옮기지 않는다.
+            shelf = (Path(root) if root else get_base_path()) / "data" / "packages" / "not_installed"
+            for pid, package in inventory(root)["packages"].items():
+                if (package["location"] == "installed" and pid not in required_packages(root)
+                        and (shelf / package["path"].parent.name / pid).is_dir()):
+                    state["active"][pid] = False
             # 최초 설치에서도 원본이 잠든 위치라면 분리된 자식만 깨어나지 않는다.
             for pid, spec in _split_policy(root).items():
                 if spec["source"] in state["active"]:

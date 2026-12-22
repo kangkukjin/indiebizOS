@@ -24,7 +24,7 @@ def test_real_electron_webview_teardown(tmp_path):
         pytest.skip('Native Electron requires a graphical session')
     frontend = ROOT / 'frontend'
     binary = subprocess.check_output(
-        ['node', '-p', 'require("electron")'], cwd=frontend, text=True).strip()
+        ['node', '-p', 'require("electron")'], cwd=frontend, text=True).strip().splitlines()[-1]   # 첫 실행은 앞줄에 내려받기 안내를 찍는다
     env = dict(os.environ, CRASH_TEST_PROFILE=str(tmp_path / 'profile'))
     env.pop('ELECTRON_RUN_AS_NODE', None)
     result = subprocess.run(

@@ -245,3 +245,33 @@ def lookup(op, args):
                         break
     return {"success": True, "items": items[:300], "count": min(len(items), 300),
             "last_sample": _stamp(last), **bounded_selection(None, 300, 300, len(items) > 300)}
+
+
+def presence(args, registered):
+    """기기마다 하루 한 줄 — 언제 공유기에 붙어 있었나. registered(): MAC → 이 몸에 등록된 기기."""
+    start, before = args.get("start", ""), args.get("before", "")
+    if not all(isinstance(v, str) and re.fullmatch(r"(\d{4}-\d{2}-\d{2})?", v) for v in (start, before)):
+        raise RouterError("start와 before는 YYYY-MM-DD입니다. before 그날은 뺍니다.")
+    if not (folder() / "history.db").is_file():
+        return {"success": True, "items": [], "count": 0, "since": None, "last_sample": None}
+    known = registered()
+    with closing(_open()) as db:
+        db.execute("BEGIN")
+        first, last = db.execute("SELECT min(t), max(t) FROM polls WHERE state='ok'").fetchone()
+        rows = db.execute("""SELECT mac, date(t,'unixepoch','localtime') AS day, min(t) AS first, max(t) AS last,
+                count(*) AS seen, sum(received) AS down_bytes, sum(sent) AS up_bytes, max(nullif(name,'')) AS name
+            FROM samples WHERE day >= ? AND day < ? GROUP BY mac, day ORDER BY day, mac""",
+                          (start, before or "9999")).fetchall()
+    items = []
+    for r in rows:
+        own = known.get(r["mac"]) or {}
+        items.append({"device": own.get("device_id") or r["mac"], "kind": own.get("kind"),
+                      "label": own.get("alias") or r["name"] or r["mac"], "day": r["day"],
+                      "first": _stamp(r["first"]), "last": _stamp(r["last"]),
+                      "minutes": r["seen"] * INTERVAL // 60, "down_bytes": r["down_bytes"], "up_bytes": r["up_bytes"]})
+    since = _stamp(first)
+    # 기록이 시작되기 전을 물었으면 0건이 "없었다"가 아니다.
+    short = bool(start) and (since is None or start < since[:10])
+    return {"success": True, "items": items, "count": len(items), "since": since, "last_sample": _stamp(last),
+            **({"truncations": [{"scope": "selection", "reason": "retention", "limit": RETENTION,
+                                 "retained": len(items)}]} if short else {})}

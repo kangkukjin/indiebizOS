@@ -1,0 +1,6 @@
+#!ibl edition=2
+[noun:접속]($기기:"티비|폰|컴퓨터|기기"=null, $부터="", $까지="9999"):{뜻:"집 공유기에 붙어 있던 기기의 날짜별 기록(최근 30일, 5분마다 관측). 어느 사이트에 갔는지는 없다. 등록된 기기는 공유기가 본 주소와 등록 주소가 같을 때만 그 기기이고, 나머지는 공유기가 아는 이름의 기기다. 까지는 그날을 뺀다."} {
+  $행 = [self:script]{id:"공유기제어",args:{op:"presence",start:$부터,before:$까지 == "9999" ? "" : $까지}}
+  $종류 = {phone:"폰", pc:"컴퓨터", tv:"티비"}
+  return map($행.items, ($r)=>{기기:thing(get($종류, $r.kind == null ? "" : $r.kind, "기기"), $r.device, $r.label), 날짜:$r.day, 처음:$r.first, 마지막:$r.last, 분:$r.minutes, 받은바이트:$r.down_bytes, 보낸바이트:$r.up_bytes})
+}

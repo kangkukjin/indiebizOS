@@ -6013,8 +6013,8 @@ nodes:
       time:
         lands_on: hub
         path_audited:
-          at: '2026-12-20'
-          impl: fe5e73a5529f5aa6
+          at: '2026-12-22'
+          impl: 7dc02d477307186c
         callable_contract:
           version: 1
           params:
@@ -6041,8 +6041,8 @@ nodes:
       ask:
         lands_on: hub
         path_audited:
-          at: '2026-12-20'
-          impl: fe5e73a5529f5aa6
+          at: '2026-12-22'
+          impl: 7dc02d477307186c
         read_resources:
           model: []
         returns: scalar
@@ -6170,8 +6170,8 @@ nodes:
           path: $path
         member_transform: member_documents:read_document
         path_audited:
-          at: '2026-12-20'
-          impl: fe5e73a5529f5aa6
+          at: '2026-12-22'
+          impl: 7dc02d477307186c
         target_key: path
         aliases:
           offset:
@@ -6188,8 +6188,8 @@ nodes:
           path: $path
         member_transform: member_documents:fill_document
         path_audited:
-          at: '2026-12-20'
-          impl: fe5e73a5529f5aa6
+          at: '2026-12-22'
+          impl: 7dc02d477307186c
         returns: items
         side_effect: true
         exempt: 템플릿 문서 경로 인자 필요(고정 fixture 부적합)
@@ -6267,8 +6267,8 @@ nodes:
           content: $content
         member_transform: member_documents:write
         path_audited:
-          at: '2026-12-20'
-          impl: fe5e73a5529f5aa6
+          at: '2026-12-22'
+          impl: 7dc02d477307186c
         target_key: path
       list:
         execution_hint: path, pattern?, hash:true → List 행(name,path,is_dir,sha256). 직속만.
@@ -7218,8 +7218,8 @@ nodes:
             '
         member_transform: script_ops:member_script
         path_audited:
-          at: '2026-12-20'
-          impl: fe5e73a5529f5aa6
+          at: '2026-12-22'
+          impl: 7dc02d477307186c
           dependencies:
             backend/base/member_sandbox.py: 1e0cee42814162dd8ecc448d6c599bf3563834ce4f827e97722aac7ec6187b69
             backend/ibl/member_script.py: 1012f45df052d2c57612c4b629c2c80e75dfcb645acb4dff03811387ec2630c2

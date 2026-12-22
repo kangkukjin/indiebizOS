@@ -435,6 +435,23 @@ def test_registration_is_checked_before_login_and_after_approval(device, monkeyp
     assert not h.execute({})["success"]
 
 
+def test_presence_names_only_registered_addresses_and_admits_missing_past(watch, monkeypatch):
+    watch.responses[STATIONS] = [station(), station(mac=SECOND, ip="192.168.0.9")]
+    watch.collect(); watch.collect()
+    monkeypatch.setattr(h, "_registered", lambda: {FIRST: {"device_id": "tv-1", "alias": "거실TV", "kind": "tv"}})
+    data = h.execute({"op": "presence"})
+    rows = {r["device"]: r for r in data["items"]}
+    assert (rows["tv-1"]["kind"], rows["tv-1"]["label"]) == ("tv", "거실TV")
+    assert rows[SECOND]["kind"] is None           # 이름이 같아도 등록된 기기로 넘겨짚지 않는다
+    assert rows["tv-1"]["minutes"] == 10 and "truncations" not in data
+    day = rows["tv-1"]["day"]
+    assert h.execute({"op": "presence", "before": day})["items"] == []
+    assert "truncations" not in h.execute({"op": "presence", "start": day})
+    assert h.execute({"op": "presence", "start": "2000-01-01"})["truncations"][0]["scope"] == "selection"
+    assert not h.execute({"op": "presence", "start": "어제"})["success"]
+    assert not h.execute({"op": "presence", "days": 3})["success"]
+
+
 def test_scheduled_payload_and_summary_use_the_same_script(watch, registry):
     job = monitor.job("192.168.0.1")
     assert job["StartInterval"] == 300

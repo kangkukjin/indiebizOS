@@ -1,0 +1,13 @@
+#!ibl edition=2
+[noun:공고]($공고:"공고"=null, $발주처:"기관"=null, $분야:"분야"=null, $자료:"웹문서|파일"=null, $장터=null, $부터="", $까지="9999"):{뜻:"일감 시장을 조사한 날 저장해 둔 공고(위시켓·나라장터·NIA). 그날 본 표본이지 시장 전체가 아니고, 조사하지 않은 날은 없다. 위시켓은 발주처와 분야를 알리지 않는다. 자료=공고 화면. 까지는 그날을 뺀다."} {
+  $끝 = $까지 == "9999" ? $까지 : date_add($까지,-1)
+  $행 = ($장터 == null ? ["wishket","g2b","nia"] : [$장터]) >> [table:each]{mode:"flat_map"}{
+    $시장 = $it
+    return map([self:script]{id:"일감표본조회",args:{source:$시장,from:$부터,to:$끝,limit:100000}}.items, ($r)=>{시장:$시장,공고:$r})
+  }
+  return map($행, ($x)=>{
+    공고:thing("공고", get($x.공고,"bid_no","") == "" ? $x.공고.url : split($x.공고.bid_no,"-")[0], $x.공고.title),
+    발주처:thing("기관",get($x.공고,"agency","")), 분야:thing("분야",get($x.공고,"category_detail","")), 자료:thing("웹문서",$x.공고.url,$x.공고.title),
+    장터:$x.시장, 금액:$x.공고.price_number, 금액글:$x.공고.price_text, 게시:$x.공고.posted, 마감:get($x.공고,"deadline",null), 종류:get($x.공고,"kind",null),
+    처음본날:$x.공고.first_seen, 마지막본날:$x.공고.last_seen, 본날수:$x.공고.days_seen})
+}

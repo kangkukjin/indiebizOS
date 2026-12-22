@@ -1656,6 +1656,7 @@ web_component:
       - rename
       - set_led
       - reboot
+      - presence
     integers:
     - days
     maximum:
@@ -1665,12 +1666,14 @@ web_component:
     nonempty:
     - target
     params:
+      before: Text
       days: Number
       enabled: Bool
       gateway: Text
       name: Text
       op: Text
       query: Text
+      start: Text
       target: Text
     read_resources:
       router: []
@@ -1685,6 +1688,8 @@ web_component:
       - days
       - query
       - gateway
+      - start
+      - before
       result:
         count: Number
         items: List<Record>
@@ -1699,6 +1704,8 @@ web_component:
       - days
       - query
       - gateway
+      - start
+      - before
       result:
         count: Number
         items: List<Record>
@@ -1713,6 +1720,8 @@ web_component:
       - days
       - query
       - gateway
+      - start
+      - before
       result:
         count: Number
         items: List<Record>
@@ -1725,6 +1734,8 @@ web_component:
       - name
       - enabled
       - gateway
+      - start
+      - before
       result:
         count: Number
         items: List<Record>
@@ -1737,6 +1748,8 @@ web_component:
       - name
       - enabled
       - gateway
+      - start
+      - before
       result:
         count: Number
         items: List<Record>
@@ -1750,6 +1763,8 @@ web_component:
       - enabled
       - days
       - query
+      - start
+      - before
       required:
       - gateway
       when:
@@ -1762,6 +1777,8 @@ web_component:
       - days
       - query
       - gateway
+      - start
+      - before
       result:
         count: Number
         items: List<Record>
@@ -1776,6 +1793,8 @@ web_component:
       - days
       - query
       - gateway
+      - start
+      - before
       result:
         count: Number
         items: List<Record>
@@ -1790,6 +1809,8 @@ web_component:
       - days
       - query
       - gateway
+      - start
+      - before
       result:
         count: Number
         items: List<Record>
@@ -1804,6 +1825,8 @@ web_component:
       - days
       - query
       - gateway
+      - start
+      - before
       result:
         count: Number
         items: List<Record>
@@ -1818,6 +1841,8 @@ web_component:
       - days
       - query
       - gateway
+      - start
+      - before
       result:
         count: Number
         items: List<Record>
@@ -1831,6 +1856,8 @@ web_component:
       - days
       - query
       - gateway
+      - start
+      - before
       required:
       - name
       when:
@@ -1842,6 +1869,8 @@ web_component:
       - days
       - query
       - gateway
+      - start
+      - before
       required:
       - enabled
       when:
@@ -1854,16 +1883,34 @@ web_component:
       - days
       - query
       - gateway
+      - start
+      - before
       when:
         op: reboot
+    - effects:
+      - read_external
+      forbidden:
+      - name
+      - enabled
+      - days
+      - query
+      - gateway
+      result:
+        count: Number
+        items: List<Record>
+        success: Bool
+      when:
+        op: presence
     version: 1
     write_resources:
       router: []
+  created_at: null
   description: 손발에 등록한 ipTIME 한 대를 조회·제어한다. target 생략 시 등록 기기 사용. 변경은 맥 승인 필수. record는
     예약 수집 전용. iptime.md 참조.
   file: iptime_control.py
   interpreter: python
   registered_at: '2026-12-17T18:00:00'
+  registration_updated_at: '2026-12-22T07:17:56.005585+00:00'
   timeout: 90
 구성요소수명:
   created_at: '2026-10-20T02:46:40.371811+00:00'
@@ -3133,6 +3180,59 @@ web_component:
   registration_updated_at: '2026-12-05T05:30:48.243956+00:00'
   timeout: 240
 일감표본조회:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    defaults:
+      source: g2b
+    effects:
+    - read_external
+    enums:
+      sort:
+      - price
+      - first_seen
+      - last_seen
+      - days_seen
+      - deadline
+      source:
+      - g2b
+      - wishket
+      - nia
+    integers:
+    - days
+    - limit
+    - min_price
+    - max_price
+    params:
+      agency: Text
+      bid_no: Text
+      category: Text
+      days: Number
+      exclude: List<Text>
+      from: Text
+      kind: Text
+      limit: Number
+      max_price: Number
+      min_price: Number
+      open_only: Bool
+      sort: Text
+      source: Text
+      to: Text
+      url: Text
+      words: List<Text>
+    read_resources:
+      일감표본:
+      - source
+    required: []
+    result:
+      by_day: List<Record>
+      count: Number
+      dates: List<Text>
+      items: List<Record>
+      scope: Text
+      source: Text
+      success: Bool
+    version: 1
   created_at: '2026-11-29T08:36:59.597353+00:00'
   description: '저장된 날짜별 일감 표본(일감공고수집 track:true가 outputs/money_reports/samples/에 남긴
     것)을 다시 읽는다. 새 조회는 하지 않는다. 낱말·분류·발주기관·금액으로 걸러 날짜별 건수(by_day)와 공고 목록(items: first_seen·last_seen·days_seen·price_number가
@@ -3144,7 +3244,7 @@ web_component:
   file: work_market_samples.py
   interpreter: python
   registered_at: '2026-11-29T08:36:59.597343+00:00'
-  registration_updated_at: '2026-11-29T08:36:59.597354+00:00'
+  registration_updated_at: '2026-12-22T07:17:41.024764+00:00'
   timeout: 60
 잔여추정:
   description: '탐색 잔여 측정(Wilson CI 추정 + 미관측 표본) — 구 self:residual 대체. args: mode(estimate|sample),

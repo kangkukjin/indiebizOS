@@ -70,7 +70,7 @@
     "file": "work_market_samples.py",
     "description": "회원의 일감 표본 JSON만 조회합니다. _files에 outputs/money_reports/samples/<source>/YYYY-MM-DD.json 지정. source는 g2b(기본), wishket, nia.",
     "sha256": "7b52fd9a88fe15ec9e0a9f2419f51d016d3c09bb33be5e9c3936e9a45468b454",
-    "contract": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "contract": "4c3b647df321da68c3391560b20d059863fa0d8917228b7900cb2d51b372b38c",
     "limits": {
       "files_match": "outputs/money_reports/samples/{source}/[0-9]{4}-[0-9]{2}-[0-9]{2}\\.json"
     }

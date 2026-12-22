@@ -188,6 +188,8 @@ def _history(profile, op, args):
     try:
         if op == "record":
             return history.record(args["gateway"], profile, client, _read)
+        if op == "presence":
+            return history.presence(args, _registered)
         return history.lookup(op, args)
     except (OSError, sqlite3.Error):
         raise RouterError("로컬 접속 이력 저장소를 열거나 갱신할 수 없습니다.") from None
@@ -197,6 +199,18 @@ _READS = {
     "status": _read, "devices": _read, "leases": _read, "wifi": _read, "forwards": _read,
     "capabilities": _capabilities, "name": _current, "led": _current,
 }
+
+
+def _registered():
+    """MAC → 등록된 기기. 주소는 여기서만 견주고 결과에는 기기 번호와 이름만 싣는다."""
+    found = {}
+    for device in hardware.devices():
+        if device["approved"]:
+            address = history.mac(hardware.connection(device["device_id"])["connection"].get("mac"))
+            if address:
+                found[address] = {"device_id": device["device_id"], "alias": device["alias"],
+                                  "kind": device["registration"]["kind"]}
+    return found
 
 
 def _binding(target):
@@ -218,7 +232,7 @@ def _binding(target):
 def execute(tool_input):
     try:
         op = tool_input.get("op", "status")
-        if not isinstance(op, str) or op not in (*_READS, *_WRITES, "record", "history", "usage"):
+        if not isinstance(op, str) or op not in (*_READS, *_WRITES, "record", "history", "usage", "presence"):
             raise RouterError("알 수 없는 공유기 작업입니다.")
         args = {k: v for k, v in tool_input.items() if k not in ("op", "target")}
         rec = _binding(tool_input.get("target"))
@@ -229,10 +243,13 @@ def execute(tool_input):
                 raise RouterError("손발에 등록된 주소와 공유기 설정이 다릅니다. 연결하지 않았습니다.")
             return settings
 
-        if op in ("record", "history", "usage"):
+        if op in ("record", "history", "usage", "presence"):
             if op == "record":
                 if set(args) != {"gateway"} or not isinstance(args["gateway"], str):
                     raise RouterError("record는 수집기가 확인한 gateway만 받습니다.")
+            elif op == "presence":
+                if set(args) - {"start", "before"}:
+                    raise RouterError("presence는 start와 before만 받습니다.")
             elif set(args) - {"days", "query"}:
                 raise RouterError("history와 usage는 days와 query만 받습니다.")
             return _history(profile, op, args)

@@ -1,6 +1,8 @@
 node: sense
 actions:
   stock:
+    yields:   # 결과의 .웹문서 칸을 명사의 역할에 바로 넣는다(docs/IBL_THING_JOIN_DESIGN_2026_12_22.md §3)
+      market_news: [{noun: 웹문서, roles: {웹문서: {id: url, label: headline}}, values: {요약: summary}}]
     lands_on: hub
     path_audited: {at: "2026-12-10", impl: "36ef6f11b61cd7d5"}  # 2026-12-10 회원 개방 감사: 원격 조회만. 쓰기는 응답 캐시(outputs/investment·묶음 안 코드표)뿐이고 이름은 정제된다. 주인 보유 종목·계정을 읽지 않는다.
     # 자원 선언(2026-12-05, 핸들러 확인): 원격 시세 조회. 로컬에 쓰는 것은 이 패키지만 읽는 종목코드 캐시와 이름이 호출마다 다른
@@ -222,6 +224,8 @@ actions:
           - k: 거래량
             v: '{data.volume|num}'
   company:
+    yields:   # 결과의 .웹문서 칸을 명사의 역할에 바로 넣는다(docs/IBL_THING_JOIN_DESIGN_2026_12_22.md §3)
+      disclosures: [{noun: 웹문서, roles: {웹문서: {id: url, label: title}}, values: {요약: summary}}]
     lands_on: hub
     path_audited: {at: "2026-12-10", impl: "36ef6f11b61cd7d5"}  # 2026-12-10 회원 개방 감사: 원격 조회만. 쓰기는 응답 캐시(outputs/investment·묶음 안 코드표)뿐이고 이름은 정제된다. 주인 보유 종목·계정을 읽지 않는다.
     # 자원 선언(2026-12-05): 원격 조회 + 패키지 전용 코드 캐시(읽기 실패는 다시 받는다). 큰 재무제표는 호출마다 제 결과 파일에 적는다

@@ -655,8 +655,9 @@ def builtin_type(compiler, node, name, types, env=None, names=None, readonly=Non
         if sets is not None:
             return sets
     # 목록을 읽는 함수에 들어온 명사값은 그 행이다.
-    types = [dict(t.fields)['items'] if t.roles is not None and name not in ('has', 'get', 'json', 'evidence', 'keys', 'values', 'entries')
-             else t for t in types]
+    if name not in ('has', 'get', 'json', 'evidence', 'keys', 'values', 'entries'):
+        from ibl_v2_types import listed
+        types = [listed(t) for t in types]
     if name in CONTRACTS:
         spec = CONTRACTS[name]
         # join 은 두 인자의 순서를 묻지 않는다 — 첫 인자가 목록이거나, 둘째만 Text 로 확정이면 (목록, 구분자)로 읽는다.

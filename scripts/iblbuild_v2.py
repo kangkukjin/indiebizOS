@@ -10,7 +10,8 @@ from vocabulary_state import inventory_scope
 # 한 카탈로그를 검사할 때 액션마다 같은 설치 파일들을 다시 stat하지 않는다.
 @inventory_scope(pinned=True)
 def validate_v2_contracts(data):
-    issues = []
+    from ibl_noun_yields import forms_of
+    issues = forms_of(data.get("nodes"))[1]
     for name, node in (data.get("nodes") or {}).items():
         if not isinstance(node, dict):
             continue

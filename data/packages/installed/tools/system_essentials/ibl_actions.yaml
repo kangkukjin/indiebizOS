@@ -52,6 +52,7 @@ nodes:
         implementation: consciousness_agent.oneshot_ai_call(role="background") — 모델은 기어가 분류 축으로 해소(세 프리셋 모두 경량 티어). 도구·다단계·대화맥락 없음.
         keywords: [질문, 물어봐, 요약, 개선, 설명, 변환, 답변, ask, ai, summarize, rewrite]
       read:
+        thing_args: {path: {kind: 파일, form: path}}   # 명사가 낸 파일을 읽는다. form=같은 파일을 한 글자로(IBL_THING_JOIN §5)
         execution_hint: 'path 필수. 일반 글 → text. tail(끝 N줄), numbered:true(원래 줄번호와 탭). format:"json" → data.'
         callable_contract:
           version: 1
@@ -291,6 +292,7 @@ nodes:
         implementation: os.listdir/pathlib로 디렉토리 내용 조회
         target_key: path
       file_find:
+        yields: {'*': [{noun: 파일, roles: {파일: {id: path, label: name}}}]}   # 결과의 .파일 칸을 명사의 역할에 바로 넣는다
         per_run: true  # 유도 계약에도 전달: 검색 후보 집합은 매 실행 새로 관측한다.
         shape_variants:
           hash=true: '[self:file_find]{path:"~workspace/data/ibl_nodes_src",pattern:"table.yaml",hash:true}'

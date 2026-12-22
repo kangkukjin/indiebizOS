@@ -185,6 +185,8 @@
         - 멀티채팅
         - 에이전트 회의
       warehouse:
+        yields:   # 결과의 .웹문서 칸을 명사의 역할에 바로 넣는다(docs/IBL_THING_JOIN_DESIGN_2026_12_22.md §3)
+          feed: [{noun: 웹문서, roles: {웹문서: {id: url, label: [title, path]}}}]
         planning_hint: '이웃 공유창고 피드와 개별 창고 탐색'
         # ⑩ 이웃 창고(공유창고 피드) — 조종실 창고 창(api_warehouse_feed)과 같은 함수(warehouse_ops). 내 창고 관리는 [self:warehouse].
         open_params: false

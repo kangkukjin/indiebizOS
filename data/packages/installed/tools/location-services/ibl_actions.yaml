@@ -55,6 +55,8 @@ nodes:
             k: '{date}'
             v: '{condition} {min_temp|round}° / {max_temp|round}°{precipitation_mm|opt: ☔,mm}'
       restaurant:
+        yields:   # 결과의 .웹문서 칸을 명사의 역할에 바로 넣는다(docs/IBL_THING_JOIN_DESIGN_2026_12_22.md §3)
+          '*': [{noun: 웹문서, roles: {웹문서: {id: url, label: name}}}]
         lands_on: hub
         path_audited: {at: "2026-12-10", impl: "fc8b70bb65b68ebb"}  # 2026-12-10 회원 개방 감사: 원격 조회만, 경로 인자·디스크 쓰기 없음. 길찾기는 회원 턴에서 이 몸의 선언 위치를 출발지 기본값으로 쓰지 않는다.
         # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
@@ -99,6 +101,8 @@ nodes:
                 href: '{url}'
                 label: 지도/상세 →
       place:
+        yields:   # 결과의 .웹문서 칸을 명사의 역할에 바로 넣는다(docs/IBL_THING_JOIN_DESIGN_2026_12_22.md §3)
+          search: [{noun: 웹문서, roles: {웹문서: {id: url, label: name}}}]
         lands_on: hub
         path_audited: {at: "2026-12-10", impl: "fc8b70bb65b68ebb"}  # 2026-12-10 회원 개방 감사: 원격 조회만, 경로 인자·디스크 쓰기 없음. 길찾기는 회원 턴에서 이 몸의 선언 위치를 출발지 기본값으로 쓰지 않는다.
         # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
@@ -348,6 +352,8 @@ nodes:
         tool: reverse_geocode
         implementation: Kakao Map API로 GPS 좌표→주소 변환
       stay:
+        yields:   # 결과의 .웹문서 칸을 명사의 역할에 바로 넣는다(docs/IBL_THING_JOIN_DESIGN_2026_12_22.md §3)
+          '*': [{noun: 웹문서, roles: {웹문서: {id: url, label: title}}, values: {요약: summary}}]
         lands_on: hub
         path_audited: {at: "2026-12-10", impl: "fc8b70bb65b68ebb"}  # 2026-12-10 회원 개방 감사: 원격 조회만, 경로 인자·디스크 쓰기 없음. 길찾기는 회원 턴에서 이 몸의 선언 위치를 출발지 기본값으로 쓰지 않는다.
         # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).

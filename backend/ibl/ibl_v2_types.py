@@ -151,6 +151,16 @@ def is_bare(typ):
     return bool(typ.roles is not None and items and items.item and items.item.kind == "Thing")
 
 
+def listed(typ):
+    """목록을 읽는 자리에 온 명사값은 그 행이다 — 분기마다 푼다. 다른 레코드 봉투는 풀지 않는다."""
+    if typ.kind == "Union":
+        result = NEVER
+        for member in alternatives(typ):
+            result = join(result, listed(member))
+        return result
+    return dict(typ.fields)["items"] if typ.roles is not None else typ
+
+
 def rows_type(typ):
     """행 목록 자리의 봉투를 해소한다. 분기마다 해소하되 잘못된 갈래도 보존한다."""
     if typ.kind == "Union":

@@ -18,6 +18,9 @@ import ibl_noun_open as undecided
 from ibl_v2_ir import Fault, Node, digest
 from ibl_v2_types import (BOOL, NEVER, NULL, NUMBER, TEXT, Type, UNKNOWN, alternatives, is_bare, join,
                           noun_type, rows_type, thing_type)
+from ibl_noun_yields import spell
+
+algebra.spell = spell       # 표기는 어휘의 선언이라 대수가 모른다 — 여기서 이어 준다.
 
 EFFECTS = frozenset({'pure', 'read_external', 'model'})
 NULL_ROLE = ("{role} 자리의 값이 null입니다(식별자가 없는 사물). 조건 없이 전부 읽지 않습니다. "
@@ -585,6 +588,7 @@ class NounSpace:
         self.spelled = {}       # (종류, 물은 글자) → 원천의 식별자. 이 실행에서 배운 것
         self.known, self.missing = set(), {}    # 원천이 내놓은 사물 · 물었지만 원천이 모르거나 확인하지 못한 것
         self.assumed = {}       # 가정으로 채운 답의 사건 → 그 명사들(ibl_noun_open)
+        self.left = {}          # 종류가 달라 빼고 물은 자리 {명사.역할: {used, left_out}}
 
     def shared(self, runtime, key, compute):
         while True:
@@ -608,6 +612,13 @@ class NounSpace:
                 runtime.check_cancelled(force=True)
             if not entry.failed:
                 return entry.result
+
+    def leave(self, where, used, left):
+        """맞는 것만 쓴 자리를 적는다. 같은 자리에서 여러 번이면 가장 많이 뺀 것을 남긴다."""
+        with self.lock:
+            before = self.left.get(where)
+            if before is None or sum(before['left_out'].values()) < sum(left.values()):
+                self.left[where] = {'at': where, 'used': used, 'left_out': dict(left)}
 
     def version(self, key):
         with self.lock:
@@ -864,6 +875,15 @@ def call(runtime, node, args, piped):
         raise Fault('UNKNOWN_ROLE', f"{noun}에 없는 역할입니다: {', '.join(sorted(unknown))}. "
                     f"있는 역할: {algebra.role_text(roles)}", node, details={'roles': list(roles)})
     fixed, quants, plain, same = {}, {}, {}, runtime.nouns.same(runtime)
+    # 종류가 섞인 묶음에서 맞는 것만 써도 되는가(docs/IBL_THING_JOIN_DESIGN_2026_12_22.md §4). "하나라도"와 atleast 는
+    # 덜 찾을 뿐이다. every·through 는 물은 범위가 줄고, none 은 곁의 역할만 줄어도 "없음"이 거짓이 된다.
+    lenient = not any(isinstance(b.value, Quantifier) and b.value.mode == 'none' for b in given.values())
+
+    def group(role, value, allowed):
+        found = algebra.members(value, roles[role], f"{noun}.{role}: ", partial=lenient and allowed)
+        if found.left:
+            runtime.nouns.leave(f'{noun}.{role}', len(found.things), found.left)
+        return found
     apart = runtime.nouns.apart(runtime)
     for name, binding in given.items():
         value = binding.value
@@ -879,10 +899,9 @@ def call(runtime, node, args, piped):
         elif isinstance(value, Quantifier):
             if value.value is None:
                 raise Fault('NULL_ROLE', noun + ': ' + NULL_ROLE.format(role=name), node)
-            quants[name] = value.mode, value.count, algebra.members(algebra.canonical(value.value, same), roles[name],
-                                                                      f"{noun}.{name}: ")
+            quants[name] = value.mode, value.count, group(name, algebra.canonical(value.value, same), value.mode == 'atleast')
         else:
-            fixed[name] = algebra.members(value, roles[name], f"{noun}.{name}: ")
+            fixed[name] = group(name, value, True)
     out = d.get('project')
     if quants and (out is None or out in quants or out not in roles):
         raise Fault('QUANTIFIER_NEEDS_ROLE', f"{noun}: 무엇을 세는지 정하세요. 뒤에 .역할 을 붙입니다: "
@@ -928,18 +947,18 @@ def _known_at(value, noun, node):
 
 def past(runtime, node, args, spec, at):
     """`known_at` 안의 원천 읽기 — 지금의 원천 대신 그때까지의 관측을 쓴다."""
-    from ibl_noun_yields import remembered
+    from ibl_noun_yields import noun_value, remembered
     contract, key, rows = spec.contract, f"{node.data['node']}:{node.data['action']}", {}
     asked = node.data.get('yields', ())
     for noun in asked:
         if (found := remembered(contract, args.value, noun, at)) is not None:
-            rows[noun] = found
+            rows[noun] = noun_value(contract, args.value, noun, found)
     if not rows:
         why = ("검색어로 고른 결과는 그때의 검색을 되살릴 수 없습니다. 역할(대상)로 물으세요." if asked else
                "이 원천은 지금의 모습만 압니다. 이력이 든 원천이면 정의에 $known_at 인자를 두고 직접 거르세요.")
         raise Fault('NO_HISTORY', f"{key}: {at}에 알던 것을 알 수 없습니다. {why}", node)
     eid = runtime.event(node, 'recalled', args.evidence, action=key, known_at=at,
-                        rows={noun: len(found) for noun, found in rows.items()})
+                        rows={noun: len(found.rows) for noun, found in rows.items()})
     return Binding({'items': [], **rows}, frozenset({eid}))
 
 

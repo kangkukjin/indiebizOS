@@ -9,7 +9,7 @@ from pathlib import Path
 from functools import lru_cache
 
 from ibl_v2_ir import Node, digest, record_fields, parallel_branches, pack, unpack
-from ibl_v2_types import (Type, UNKNOWN, UNIT_T, BOOL, NUMBER, TEXT, NULL,
+from ibl_v2_types import (Type, UNKNOWN, listed, UNIT_T, BOOL, NUMBER, TEXT, NULL,
                           infer, ordered_list, concat_lists, describe_type, alternatives, join, NEVER)
 
 PROTOCOL = 'ibl-semantic/1'
@@ -924,6 +924,8 @@ def scalar_type(compiler, node, op, values, operand_nodes):
         return BOOL
     if op in ("==", "!=", "<", ">", "<=", ">=", "in"):
         return BOOL
+    if op == "+":
+        values = [listed(t) for t in values]
     if op == "+" and len(values) == 2 and values[0].kind == values[1].kind and values[0].kind in ("List", "Text"):
         if values[0].kind == "List":
             return concat_lists(*values)
@@ -956,6 +958,7 @@ def assertion_type(compiler, node, condition, known, failure):
 
 
 def slice_type(compiler, node, base, bounds, nodes):
+    base = listed(base)
     compiler.need(node, base, join(TEXT, Type('List', item=UNKNOWN)))
     for key, value in bounds.items():
         compiler.need(nodes[key], value, join(NUMBER, NULL))

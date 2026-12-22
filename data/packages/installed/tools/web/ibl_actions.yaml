@@ -5,6 +5,8 @@ nodes:
   sense:
     actions:
       search:
+        yields:   # 결과의 .웹문서 칸을 명사의 역할에 바로 넣는다(docs/IBL_THING_JOIN_DESIGN_2026_12_22.md §3)
+          '*': [{noun: 웹문서, roles: {웹문서: {id: url, label: title}}, values: {요약: summary}}]
         research_coverage: snippet
         callable_contract:
           # 자원 선언(2026-12-05): 원격 검색만 읽는다. source:"google" 은 내장 브라우저에 제 탭을 열어 읽으므로 브라우저 조작과는 겹친다.
@@ -125,8 +127,10 @@ nodes:
         implementation: source 분기 단일 도구 — ddg=DDGS 메타검색(키 불요, backend:auto), google=내장 브라우저(미연결이면 격리 Playwright)의 Google 검색→광고 제외 DOM 추출(중간 모델 호출 없음), naver=네이버 검색 API(NAVER_HUB_CLIENT_ID/SECRET 설정 시 API HUB, 미설정 시 기존 NAVER_CLIENT_ID/SECRET), gnews=Google News RSS(feedparser, 배치 팬아웃+curate 편집장+가디언 합류), hn=HN Algolia API(키 불요), guardian=Guardian Open Platform(GUARDIAN_API_KEY — 구 study search_guardian 흡수). gnews 언어 자동 감지.
         target_key: query
       crawl:
+        yields:   # 결과의 .웹문서 칸을 명사의 역할에 바로 넣는다(docs/IBL_THING_JOIN_DESIGN_2026_12_22.md §3)
+          links: [{noun: 웹문서, roles: {웹문서: {id: url, label: title}}}]
         thing_args:   # 사물을 받는다 — 종류가 다르면 실행 전 거절(설계서 §7.1). menu=앱 항목의 '할 수 있는 일'
-          url: {kind: 웹문서, menu: {label: 본문 보기, view: [{type: thread, from: items, text: '{text}'}]}}
+          url: {kind: 웹문서, form: url, menu: {label: 본문 보기, view: [{type: thread, from: items, text: '{text}'}]}}
         research_coverage: full
         callable_contract:
           version: 1
@@ -273,6 +277,8 @@ nodes:
         - curl
         - Range
       feed:
+        yields:   # 결과의 .웹문서 칸을 명사의 역할에 바로 넣는다(docs/IBL_THING_JOIN_DESIGN_2026_12_22.md §3)
+          '*': [{noun: 웹문서, roles: {웹문서: {id: url, label: title}}, values: {요약: summary}}]
         # 자원 선언(2026-12-05): 인자 url 의 RSS/Atom 만 읽는다(로컬 쓰기 없음).
         read_resources: {url: url}
         returns: items

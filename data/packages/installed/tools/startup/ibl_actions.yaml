@@ -1,6 +1,8 @@
 node: sense
 actions:
   startup:
+    yields:   # 결과의 .웹문서 칸을 명사의 역할에 바로 넣는다(docs/IBL_THING_JOIN_DESIGN_2026_12_22.md §3)
+      '*': [{noun: 웹문서, roles: {웹문서: {id: url, label: title}}, values: {요약: summary}}]
     lands_on: hub
     path_audited: {at: "2026-12-10", impl: "41f973092cc43b7d"}  # 2026-12-10 회원 개방 감사: 원격 조회만, 경로 인자·디스크 쓰기 없음.
     # 자원 선언(2026-12-05, 핸들러 확인): data.go.kr 조회뿐 — 로컬 상태 없음(tool_kstartup.py·tool_mss_biz.py).

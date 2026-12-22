@@ -856,6 +856,15 @@ nodes:
         - 개체해소
         - QID
       freelance:
+        yields:
+          '*':
+          - noun: 웹문서
+            roles:
+              웹문서:
+                id: url
+                label: title
+            values:
+              요약: summary
         lands_on: hub
         path_audited:
           at: '2026-12-10'
@@ -953,6 +962,15 @@ nodes:
                   href: '{url}'
                   label: 프로필 보기 →
       stock:
+        yields:
+          market_news:
+          - noun: 웹문서
+            roles:
+              웹문서:
+                id: url
+                label: headline
+            values:
+              요약: summary
         lands_on: hub
         path_audited:
           at: '2026-12-10'
@@ -1182,6 +1200,15 @@ nodes:
               - k: 거래량
                 v: '{data.volume|num}'
       company:
+        yields:
+          disclosures:
+          - noun: 웹문서
+            roles:
+              웹문서:
+                id: url
+                label: title
+            values:
+              요약: summary
         lands_on: hub
         path_audited:
           at: '2026-12-10'
@@ -1302,6 +1329,15 @@ nodes:
         - 물가
         - 실업률
       legal:
+        yields:
+          '*':
+          - noun: 웹문서
+            roles:
+              웹문서:
+                id: url
+                label: title
+            values:
+              요약: summary
         lands_on: hub
         path_audited:
           at: '2026-12-10'
@@ -1395,6 +1431,13 @@ nodes:
             k: '{date}'
             v: '{condition} {min_temp|round}° / {max_temp|round}°{precipitation_mm|opt: ☔,mm}'
       restaurant:
+        yields:
+          '*':
+          - noun: 웹문서
+            roles:
+              웹문서:
+                id: url
+                label: name
         lands_on: hub
         path_audited:
           at: '2026-12-10'
@@ -1441,6 +1484,13 @@ nodes:
                 href: '{url}'
                 label: 지도/상세 →
       place:
+        yields:
+          search:
+          - noun: 웹문서
+            roles:
+              웹문서:
+                id: url
+                label: name
         lands_on: hub
         path_audited:
           at: '2026-12-10'
@@ -1707,6 +1757,15 @@ nodes:
         tool: reverse_geocode
         implementation: Kakao Map API로 GPS 좌표→주소 변환
       stay:
+        yields:
+          '*':
+          - noun: 웹문서
+            roles:
+              웹문서:
+                id: url
+                label: title
+            values:
+              요약: summary
         lands_on: hub
         path_audited:
           at: '2026-12-10'
@@ -2287,6 +2346,13 @@ nodes:
                   lines:
                   - '{거래금액}만원 · {면적}㎡ · {층}층'
       search_shopping:
+        yields:
+          '*':
+          - noun: 웹문서
+            roles:
+              웹문서:
+                id: link
+                label: name
         lands_on: hub
         path_audited:
           at: '2026-12-22'
@@ -2399,6 +2465,15 @@ nodes:
         - 중고물건
         - 세컨핸드
       startup:
+        yields:
+          '*':
+          - noun: 웹문서
+            roles:
+              웹문서:
+                id: url
+                label: title
+            values:
+              요약: summary
         lands_on: hub
         path_audited:
           at: '2026-12-10'
@@ -2735,6 +2810,15 @@ nodes:
         - SQL
         - 테이블
       search:
+        yields:
+          '*':
+          - noun: 웹문서
+            roles:
+              웹문서:
+                id: url
+                label: title
+            values:
+              요약: summary
         research_coverage: snippet
         callable_contract:
           read_resources:
@@ -2883,9 +2967,17 @@ nodes:
         implementation: source 분기 단일 도구 — ddg=DDGS 메타검색(키 불요, backend:auto), google=내장 브라우저(미연결이면 격리 Playwright)의 Google 검색→광고 제외 DOM 추출(중간 모델 호출 없음), naver=네이버 검색 API(NAVER_HUB_CLIENT_ID/SECRET 설정 시 API HUB, 미설정 시 기존 NAVER_CLIENT_ID/SECRET), gnews=Google News RSS(feedparser, 배치 팬아웃+curate 편집장+가디언 합류), hn=HN Algolia API(키 불요), guardian=Guardian Open Platform(GUARDIAN_API_KEY — 구 study search_guardian 흡수). gnews 언어 자동 감지.
         target_key: query
       crawl:
+        yields:
+          links:
+          - noun: 웹문서
+            roles:
+              웹문서:
+                id: url
+                label: title
         thing_args:
           url:
             kind: 웹문서
+            form: url
             menu:
               label: 본문 보기
               view:
@@ -3066,6 +3158,15 @@ nodes:
         - curl
         - Range
       feed:
+        yields:
+          '*':
+          - noun: 웹문서
+            roles:
+              웹문서:
+                id: url
+                label: title
+            values:
+              요약: summary
         read_resources:
           url: url
         returns: items
@@ -4434,6 +4535,25 @@ nodes:
         - 데이터화
         - struct
       blog:
+        yields:
+          posts:
+          - noun: 웹문서
+            roles:
+              웹문서:
+                id: url
+                label: title
+          search:
+          - noun: 웹문서
+            roles:
+              웹문서:
+                id: url
+                label: title
+          latest:
+          - noun: 웹문서
+            roles:
+              웹문서:
+                id: url
+                label: title
         aliases:
           limit:
           - count
@@ -5918,14 +6038,14 @@ nodes:
           at: '2026-10-05'
           impl: 3c31b0566918933b
           dependencies:
-            backend/common/expression_eval.py: b6130b5b5591a3caf171769eb1c0bc274a7508e82805993b2dc5aefb166b0797
+            backend/common/expression_eval.py: b7a6f0942dca603d09d031ced6d53a5ff70fe2e9cae7c2e6663232a7540e204a
             backend/common/expression_functions.py: bb90e6f722742cc33286c96837c342fe7b443aaa1655ee93eeceb0a7d2abda0b
             backend/common/expression_ir.py: e356f55e7221f04a8d48f465017f79b238963615bffa0ac15e98aa9dc83f072f
             backend/common/expression_legacy.py: 4391fb9ad5b4ec2d606478fe3648644a12edbd4e4c0b6124aeec61625874eab9
             backend/common/expression_ops.py: 88e9edab150b0ada8554adcdb3c2f94311e2510872574e2e933366987f59359a
             backend/common/expression_parser.py: 88a9439716e27759b87eb37c1414990acb03015ad6b090fb6cc687b2644b641f
             backend/common/expression_things.py: e100841bc43b74e04443b743b2260ec5a83594733483d04ef55cf72e3a6c4117
-            backend/common/expression_nouns.py: dc55d4fc9efc6ec4620f3eca183792f280c256a63e04beb0c851fee3f43549e2
+            backend/common/expression_nouns.py: a8e911b8cdfe5e7acbef93152e192f27d837e15e1b07f4cc0d45dea8e2e7860b
             backend/base/principal.py: d7f943517c8ca857a01f8330c5b4a2695b2a999a8aa18962e380778bce3cc58a
             backend/base/runtime_utils.py: 73ae43267a0f942275d13548d0913fec3c7aecfbdcf9b3c5f28c6f0be93da580
             backend/common/field_path.py: b9126e62791f69d4a24bdb928dbbe582d795745a21951378a91cd43ed21449df
@@ -6087,6 +6207,10 @@ nodes:
         - summarize
         - rewrite
       read:
+        thing_args:
+          path:
+            kind: 파일
+            form: path
         execution_hint: path 필수. 일반 글 → text. tail(끝 N줄), numbered:true(원래 줄번호와 탭). format:"json" → data.
         callable_contract:
           version: 1
@@ -6337,6 +6461,13 @@ nodes:
         implementation: os.listdir/pathlib로 디렉토리 내용 조회
         target_key: path
       file_find:
+        yields:
+          '*':
+          - noun: 파일
+            roles:
+              파일:
+                id: path
+                label: name
         per_run: true
         shape_variants:
           hash=true: '[self:file_find]{path:"~workspace/data/ibl_nodes_src",pattern:"table.yaml",hash:true}'
@@ -8081,6 +8212,19 @@ nodes:
                 href: '{url}'
                 label: 열기 →
       youtube:
+        yields:
+          search:
+          - noun: 웹문서
+            roles:
+              웹문서:
+                id: url
+                label: title
+          channel:
+          - noun: 웹문서
+            roles:
+              웹문서:
+                id: url
+                label: title
         read_resources:
           youtube: []
         description: YouTube 탐색·조회·요약·재생·큐·다운로드를 한 대상의 op로 제공. search(기본), info/transcript/languages/channel/summarize, play/add/skip/seek/queue/stop/download/relay. 내 파일 음악은 음악보관함.
@@ -8604,6 +8748,15 @@ nodes:
         - 멀티채팅
         - 에이전트 회의
       warehouse:
+        yields:
+          feed:
+          - noun: 웹문서
+            roles:
+              웹문서:
+                id: url
+                label:
+                - title
+                - path
         planning_hint: 이웃 공유창고 피드와 개별 창고 탐색
         open_params: false
         params:

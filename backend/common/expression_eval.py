@@ -225,6 +225,8 @@ class ExpressionEvaluator:
                 b = sub(d["right"])
                 return Binding(boolean(b.value), self.parents([a, b]))
             b = sub(d["right"])
+            if op == "+":       # 이어 붙이는 자리의 명사값은 그 행이다(자르기·목록 함수와 같다).
+                a, b = (x.select("items") if isinstance(x.value, NounValue) else x for x in (a, b))
             if d.get("legacy") and op == "*":
                 sequence, count = (a.value, b.value) if isinstance(a.value, (str, list, tuple)) else (b.value, a.value)
                 if isinstance(sequence, (str, list, tuple)) and isinstance(count, int):

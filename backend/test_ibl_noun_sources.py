@@ -153,9 +153,9 @@ def test_a_registered_script_hands_rows_to_the_noun_it_declares(tmp_path, monkey
         plan = compile_program(code, {'self:script': replace(spec, run=run, dependency=None)}, definitions={})
         return plan.issues[0]['code'] if plan.issues else Runtime(plan).run()
     out = ask('$r=[self:script]{id:"수강편람",args:{}}; return $r.강의')
-    assert out['success'] and out['value'][0]['교수'] == {'kind': '사람', 'id': 'P9', 'label': None} | {
-        k: v for k, v in out['value'][0]['교수'].items() if k not in ('kind', 'id')}
-    assert out['value'][0]['학점'] == 3
+    row = out['value']['items'][0]
+    assert out['success'] and (row['교수']['kind'], row['교수']['id'], row['학점']) == ('사람', 'P9', 3)
+    assert ask('$r=[self:script]{id:"수강편람",args:{}}; return $r.강의.교수')['value']['items'][0]['id'] == 'P9'
     plain = ask('$r=[self:script]{id:"그냥",args:{}}; return $r')
     assert '강의' not in str(plain['value'])
 

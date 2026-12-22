@@ -2,6 +2,9 @@ nodes:
   limbs:
     actions:
       youtube:
+        yields:   # 결과의 .웹문서 칸을 명사의 역할에 바로 넣는다(docs/IBL_THING_JOIN_DESIGN_2026_12_22.md §3)
+          search: [{noun: 웹문서, roles: {웹문서: {id: url, label: title}}}]
+          channel: [{noun: 웹문서, roles: {웹문서: {id: url, label: title}}}]
         # 자원 선언(2026-12-05, 핸들러 확인): 조회 op(search·info·transcript·languages·channel·relay)는 원격만 읽는다. queue 는 전역 재생기를
         # 읽지만 그것을 바꾸는 op(play·add·skip·seek·stop)와 파일을 쓰는 op(download·summarize)는 쓰기 자원을 선언하지
         # 않았으므로 어떤 가지와도 함께 돌지 않는다 — 쓰기 선언을 붙일 때는 재생기와 출력 파일을 함께 적어야 한다.

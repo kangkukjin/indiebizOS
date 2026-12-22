@@ -156,7 +156,8 @@ def test_summary_keeps_live_results_when_static_fails(health, monkeypatch, capsy
     monkeypatch.setattr(health, "_first_op", lambda *args: None)
     monkeypatch.setattr(health, "_op_returns_of", lambda *args: "items")
     monkeypatch.setattr(health, "_is_safe", lambda *args: True)
-    monkeypatch.setattr(health, "execute", lambda *args: packet({"items": [{"title": "ok"}]}))
+    monkeypatch.setattr(health, "execute", lambda *args: packet(
+        {"items": [{"title": "ok", "url": "https://example.com/a", "summary": "s"}]}))
     monkeypatch.setattr(health, "run_contract_drift", lambda: {"compared": 1})
     monkeypatch.setattr(health, "PIPES", [])
     monkeypatch.setattr(health, "OPERATORS", [])

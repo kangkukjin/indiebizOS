@@ -21,6 +21,11 @@ def role_text(roles):
 
 
 # ── 사물 ─────────────────────────────────────────────────────────────────────
+def spell(kind, ident):
+    """종류가 정한 표기. 어떤 종류가 어떤 표기인지는 어휘의 선언(`form`)이라 여기서는 모른다 — 명사 실행층이 채운다."""
+    return ident
+
+
 def make_thing(kind, ident, label=None):
     import unicodedata
     from common.expression_ops import scalar_text
@@ -35,16 +40,19 @@ def make_thing(kind, ident, label=None):
         return None
     if label is not None and label != "":
         label = scalar_text(label)
-    return Thing(unicodedata.normalize("NFC", kind.strip()), ident, label or ident)
+    kind = unicodedata.normalize("NFC", kind.strip())
+    ident = spell(kind, ident)
+    return Thing(kind, ident, label or ident)
 
 
 # ── 묶음으로 읽기 ─────────────────────────────────────────────────────────────
 class Members:
     """역할 자리·집합 연산에 들어온 값을 중복 없는 사물 묶음으로 읽은 것."""
-    __slots__ = ("things", "complete", "source")
+    __slots__ = ("things", "complete", "source", "left")
 
-    def __init__(self, things, complete, source):
+    def __init__(self, things, complete, source, left=None):
         self.things, self.complete, self.source = things, complete, source
+        self.left = left or {}      # 종류가 맞지 않아 뺀 것 {종류: 수}
 
     def settle(self, same):
         """원천을 읽고서야 알게 된 표기를 입힌다. things 는 제자리에서 고친다 — 이어 가는 계산이 같은 묶음을 쥐고 있다."""
@@ -79,7 +87,8 @@ def pick_role(value, kinds=None, where=""):
                 + ", ".join("." + n for n in names), details={"roles": names})
 
 
-def members(value, kinds=None, where=""):
+def members(value, kinds=None, where="", *, partial=False):
+    """partial = 종류가 섞였으면 맞는 것만 쓴다. 덜 찾을 뿐 거짓이 생기지 않는 자리에서만 켠다."""
     complete, found, pending = True, {}, [value]
     while pending:
         item = pending.pop(0) if len(pending) < 64 else pending.pop()
@@ -104,10 +113,25 @@ def members(value, kinds=None, where=""):
             raise Fault("KIND", f"{where}사물이나 명사값이 필요합니다. 글자·숫자는 thing(\"{shown}\", 식별자)로 만들고, "
                                 "행 목록은 사물이 든 칸을 고르세요.", details={"actual": _shape(item)})
     if kinds:
-        bad = sorted({t["kind"] for t in found if t["kind"] not in kinds})
-        if bad:
-            raise Fault("KIND", f"{where}{kind_text(kinds)} 자리에 {kind_text(bad)}을(를) 넣을 수 없습니다.",
-                        details={"expected": list(kinds), "actual": bad})
+        left = {}
+        for thing in found:
+            if thing["kind"] not in kinds:
+                left[thing["kind"]] = left.get(thing["kind"], 0) + 1
+        fit = len(found) - sum(left.values())
+        if left and not fit:
+            raise Fault("KIND", f"{where}{kind_text(kinds)} 자리에 {kind_text(sorted(left))}을(를) 넣을 수 없습니다.",
+                        details={"expected": list(kinds), "actual": sorted(left)})
+        if left and not partial:
+            only = " or ".join(f'$t.kind == "{k}"' for k in kinds)
+            raise Fault("KIND", f"{where}{kind_text(kinds)} {fit}개에 " + ", ".join(f"{k} {n}개" for k, n in sorted(left.items()))
+                        + "가 섞여 있습니다. 여기서 일부를 빼면 답이 틀릴 수 있어 멈췄습니다. "
+                        f"{kind_text(kinds)}만 묻는 것이면 먼저 filter(묶음.items, ($t)=>{only}) 로 좁히세요.",
+                        details={"expected": list(kinds), "fit": fit, "left_out": left})
+        if left:
+            found = {t: None for t in found if t["kind"] in kinds}
+            if isinstance(value, NounValue) and value.bare:
+                value = value.with_rows(list(found), complete=False, lineage=("rename", value))
+            return Members(found, False, value, left)
     return Members(found, complete, value)
 
 
@@ -279,7 +303,7 @@ def set_call(name, args):
                                 "종류가 달라 함께 셀 수 없습니다.")
     first, rest = groups[0], groups[1:]
     if name == "difference" and not rest[0].complete:
-        raise Fault("INCOMPLETE_NONE", "difference: 빼는 묶음을 끝까지 읽지 않았거나 원천이 알아보지 못한 대상이 있어 \"없음\"을 판정할 수 없습니다.",
+        raise Fault("INCOMPLETE_NONE", "difference: 빼는 묶음을 끝까지 읽지 않았거나, 원천이 알아보지 못했거나 종류가 달라 뺀 대상이 있어 \"없음\"을 판정할 수 없습니다.",
                     details={"source_complete": False})
     if name == "union":
         chosen = {}

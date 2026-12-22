@@ -179,10 +179,31 @@ def given_by(allowed=None):
     return out
 
 
-def render(rows, able, given, budget=BUDGET, telling=False):
+def _defined():
+    from ibl_v2_store import library
+    from noun_scope import base
+    return {base(key)[5:] for key in library() if base(key).startswith('noun:')}
+
+
+def columns(given):
+    """{사물 칸: [그 칸을 내는 동사]} — 명사가 아니라 사물 하나씩을 내는 선언(이름이 어느 명사도 아닌 것)."""
+    out, known = {}, _defined()
+    for verb, nouns in given.items():
+        for noun in nouns:
+            if noun not in known:
+                out.setdefault(noun, []).append(verb)
+    return out
+
+
+def _columns_line(given):
+    said = ' / '.join(f".{name}({len(verbs)}개 동사)" for name, verbs in sorted(columns(given).items()))
+    return f'주소나 경로를 내는 동사의 결과에는 역할에 바로 넣는 사물 칸이 있다: {said}. 동사마다의 칸은 describe의 result_nouns.' if said else ''
+
+
+def render(rows, able, given, budget=BUDGET, telling=False, things=''):
     if not rows and not able and not telling:
         return ''
-    tail = []
+    tail = [things] if things and rows else []
     if given:
         tail.append('동사 결과에 붙는 명사: ' + ' / '.join(f"{verb} → {'·'.join('.' + n for n in nouns)}" for verb, nouns in given.items()))
     if able:
@@ -244,8 +265,9 @@ def nouns_map(allowed=None, project_path=None):
         shown, kinds = {r['name'] for r in rows}, {k for r in rows for given in r['roles'].values() for k in given}
         # 실리지 않은 명사와 그 종류의 이야기는 describe 와 업무 가이드에 있다.
         able = {kind: verbs for kind, verbs in abilities(allowed).items() if kind in kinds}
-        given = {verb: nouns for verb, nouns in given_by(allowed).items() if set(nouns) & shown}
-        text = render(rows, able, given, telling=_may_tell(allowed))
+        every = given_by(allowed)
+        given = {verb: nouns for verb, nouns in every.items() if set(nouns) & shown}
+        text = render(rows, able, given, telling=_may_tell(allowed), things=_columns_line(every))
     except Exception:
         # 사전 하나가 막혀 대화가 멈추면 안 된다. 다만 조용히 비우지 않는다.
         logging.getLogger(__name__).warning('명사 사전을 만들지 못했습니다', exc_info=True)

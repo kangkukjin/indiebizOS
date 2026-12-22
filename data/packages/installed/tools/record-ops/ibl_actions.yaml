@@ -12,14 +12,14 @@ actions:
       at: '2026-10-05'
       impl: 3c31b0566918933b
       dependencies:
-        backend/common/expression_eval.py: b6130b5b5591a3caf171769eb1c0bc274a7508e82805993b2dc5aefb166b0797 # 재감사 2026-12-22: 명사값의 역할 읽기·행 순회, 사물을 견줄 때 확인된 표기 맞추기 추가 (언어 개정). 받은 값만 계산한다 — I/O·인증·주체·경로 접근 추가 없음. 업무 기록의 식은 safe_expr 문법만 받아 명사 호출이 들어올 길이 없다.
+        backend/common/expression_eval.py: b7a6f0942dca603d09d031ced6d53a5ff70fe2e9cae7c2e6663232a7540e204a # 재감사 2026-12-22: 명사값의 역할 읽기·행 순회, 이어 붙이기, 사물을 견줄 때 확인된 표기 맞추기 추가 (언어 개정). 받은 값만 계산한다 — I/O·인증·주체·경로 접근 추가 없음. 업무 기록의 식은 safe_expr 문법만 받아 명사 호출이 들어올 길이 없다.
         backend/common/expression_functions.py: bb90e6f722742cc33286c96837c342fe7b443aaa1655ee93eeceb0a7d2abda0b # 재감사 2026-12-22: 명사 함수 6개(thing·every·atleast·none·through·why) 추가 (언어 개정). 받은 값만 계산한다 — I/O·인증·주체·경로 접근 추가 없음. 업무 기록의 식은 safe_expr 문법만 받아 명사 호출이 들어올 길이 없다.
         backend/common/expression_ir.py: e356f55e7221f04a8d48f465017f79b238963615bffa0ac15e98aa9dc83f072f # 재감사 2026-12-22: 사물·명사값의 전송 표현 추가 (언어 개정). 받은 값만 계산한다 — I/O·인증·주체·경로 접근 추가 없음. 업무 기록의 식은 safe_expr 문법만 받아 명사 호출이 들어올 길이 없다.
         backend/common/expression_legacy.py: 4391fb9ad5b4ec2d606478fe3648644a12edbd4e4c0b6124aeec61625874eab9
         backend/common/expression_ops.py: 88e9edab150b0ada8554adcdb3c2f94311e2510872574e2e933366987f59359a # 재감사 2026-12-22: 사물·명사값의 길이·소속·안내문 추가 (언어 개정). 받은 값만 계산한다 — I/O·인증·주체·경로 접근 추가 없음. 업무 기록의 식은 safe_expr 문법만 받아 명사 호출이 들어올 길이 없다.
         backend/common/expression_parser.py: 88a9439716e27759b87eb37c1414990acb03015ad6b090fb6cc687b2644b641f # 재감사 2026-12-22: 명사 정의·가정 구문 추가 (언어 개정). 받은 값만 계산한다 — I/O·인증·주체·경로 접근 추가 없음. 업무 기록의 식은 safe_expr 문법만 받아 명사 호출이 들어올 길이 없다.
         backend/common/expression_things.py: e100841bc43b74e04443b743b2260ec5a83594733483d04ef55cf72e3a6c4117 # 감사 2026-12-22: 사물·명사값 타입. 입출력·실행·경로 호출 없음.
-        backend/common/expression_nouns.py: dc55d4fc9efc6ec4620f3eca183792f280c256a63e04beb0c851fee3f43549e2 # 재감사 2026-12-22: 확인된 같음·표기 입히기 추가 (언어 개정). 받은 값만 계산한다 — I/O·인증·주체·경로 접근 추가 없음. 업무 기록의 식은 safe_expr 문법만 받아 명사 호출이 들어올 길이 없다.
+        backend/common/expression_nouns.py: a8e911b8cdfe5e7acbef93152e192f27d837e15e1b07f4cc0d45dea8e2e7860b # 재감사 2026-12-22: 확인된 같음·표기 입히기, 섞인 종류에서 맞는 것만 쓰기, 표기 훅(기본은 그대로) 추가 (언어 개정). 받은 값만 계산한다 — I/O·인증·주체·경로 접근 추가 없음. 업무 기록의 식은 safe_expr 문법만 받아 명사 호출이 들어올 길이 없다.
         backend/base/principal.py: d7f943517c8ca857a01f8330c5b4a2695b2a999a8aa18962e380778bce3cc58a # 재감사 2026-10-15: PC별 회원 ID 설명만 수정. 인증·권한·실행 로직 불변.
         backend/base/runtime_utils.py: 73ae43267a0f942275d13548d0913fec3c7aecfbdcf9b3c5f28c6f0be93da580 # 재감사 2026-12-03: 수리 사본·게시 판본 선택 제거(코드 root 는 도는 세대 하나). get_base_path·주체·회원 경로 권한은 유지.
         backend/common/field_path.py: b9126e62791f69d4a24bdb928dbbe582d795745a21951378a91cd43ed21449df

@@ -1,6 +1,10 @@
 node: self
 actions:
   blog:
+    yields:   # 결과의 .웹문서 칸을 명사의 역할에 바로 넣는다(docs/IBL_THING_JOIN_DESIGN_2026_12_22.md §3)
+      posts: [{noun: 웹문서, roles: {웹문서: {id: url, label: title}}}]
+      search: [{noun: 웹문서, roles: {웹문서: {id: url, label: title}}}]
+      latest: [{noun: 웹문서, roles: {웹문서: {id: url, label: title}}}]
     aliases:   # ★정본(check_param_canon) — 관습어는 별칭으로 수용
       limit: [count]
     returns: items

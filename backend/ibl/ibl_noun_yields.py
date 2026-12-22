@@ -4,12 +4,62 @@
 프로그램에만 `.명사이름` 칸이 붙는다 — 검색 결과를 보는 모든 대화의 글자를 두 배로 만들지 않기 위해서다.
 """
 import logging
+import os
+import time
 
-from common.expression_things import Thing
+from common.expression_ir import Fault
+from common.expression_nouns import make_thing
+from common.expression_things import NounValue, Thing
 
 logger = logging.getLogger(__name__)
 FIELDS = {'noun', 'each', 'items', 'roles', 'values', 'asks', 'neutral'}
 ROLE_FIELDS = {'kind', 'id', 'label', 'also'}
+
+
+# ── 표기 ─────────────────────────────────────────────────────────────────────
+def _url(ident):
+    return ident.split('#', 1)[0] or ident
+
+
+def _path(ident):
+    from member_runtime import is_member
+    if ident.split('/', 1)[0] == '~turn' or ident.startswith('~') and is_member():
+        return ident        # ~turn 은 그 턴 안에서만 뜻이 있고, 회원에게는 몸의 설치 자리를 펼쳐 보이지 않는다.
+    from runtime_utils import expand_body_path
+    full = expand_body_path(ident)
+    if not os.path.isabs(full):
+        raise Fault('KIND', f'경로로 적는 종류의 식별자는 절대경로이거나 ~ 로 시작합니다. 상대경로는 무엇을 가리키는지 정해지지 않습니다: {ident[:200]}')
+    return os.path.normpath(full)
+
+
+FORMS = {'url': _url, 'path': _path}      # 같은 것을 같은 글자로. 종류와 형식의 짝은 어휘의 thing_args 가 말한다
+_forms = {'t': 0.0, 'source': None, 'table': {}}
+
+
+def forms_of(nodes):
+    """어휘 → ({종류: 형식}, 문제들). 형식은 그 종류를 받는 동사 하나가 말하면 된다."""
+    table, issues = {}, []
+    for node, spec in (nodes or {}).items():
+        for action, config in ((spec or {}).get('actions') or {}).items():
+            for arg, given in ((config.get('thing_args') if isinstance(config, dict) else None) or {}).items():
+                form = given.get('form') if isinstance(given, dict) else None
+                for kind in _kinds(given) if form else ():
+                    if table.setdefault(kind, form) != form:
+                        issues.append(f'{node}:{action} thing_args.{arg}: {kind}의 표기가 {table[kind]}와 {form} 둘입니다')
+    return table, issues
+
+
+def spell(kind, ident):
+    """어느 동사·명사·글로 만들든 같은 사물은 같은 식별자를 갖게 한다."""
+    now = time.monotonic()
+    if _forms['source'] is None or now - _forms['t'] > 2:
+        from ibl_access import load_nodes_raw
+        source = load_nodes_raw().get('nodes', {})
+        if source is not _forms['source']:
+            _forms.update(source=source, table=forms_of(source)[0])
+        _forms['t'] = now
+    form = _forms['table'].get(kind)
+    return FORMS[form](ident) if form else ident
 
 
 def declared(config, op):
@@ -115,7 +165,10 @@ def _thing(role, spec, row):
     if ident is None or isinstance(ident, (dict, list, bool)):
         return None
     label = _field(row, spec['label']) if spec.get('label') else None
-    return Thing(spec.get('kind', role), str(ident), None if label is None else str(label))
+    try:
+        return make_thing(spec.get('kind', role), str(ident), None if label is None else str(label))
+    except Fault:
+        return None     # 그 종류의 식별자가 될 수 없는 글자(상대경로 등) — 버리고 센다.
 
 
 def rows_of(declarations, value):
@@ -155,10 +208,11 @@ def argument_problems(entry):
         own = spec.get('kind') if isinstance(spec, dict) else None
         if name not in params:
             yield f'{name}: 선언에 없는 인자입니다'
-        if not own or not all(isinstance(k, str) and k for k in _kinds(spec)) or set(spec) - {'kind', 'value', 'as', 'menu'} \
+        if not own or not all(isinstance(k, str) and k for k in _kinds(spec)) or set(spec) - {'kind', 'value', 'as', 'menu', 'form'} \
+                or spec.get('form', 'url') not in FORMS \
                 or spec.get('value', 'id') not in ('id', 'label') and '{id}' not in str(spec['value']) \
                 or spec.get('as', 'integer') != 'integer':
-            yield f'{name}: {{kind: 종류(또는 목록), value: id|label|"앞{{id}}뒤", as: integer}} 이 필요합니다'
+            yield f'{name}: {{kind: 종류(또는 목록), value: id|label|"앞{{id}}뒤", as: integer, form: url|path}} 이 필요합니다'
         menu = spec.get('menu') if isinstance(spec, dict) else None
         if menu is not None and (not isinstance(menu, dict) or not isinstance(menu.get('label'), str) or set(menu) - {'label', 'view', 'confirm'}):
             yield f'{name}.menu: {{label: 버튼 글, view: 앱 뷰 목록, confirm: 물음}} 입니다'
@@ -263,7 +317,7 @@ def result_type(compiler, node, contract, params, result):
     if not table or result.kind not in ('Record', 'Unknown'):
         return result
     from dataclasses import replace
-    from ibl_v2_types import Type, UNKNOWN, thing_type
+    from ibl_v2_types import Type, UNKNOWN, noun_type
     rows, wanted = _spec(contract, params)[1], mentioned(compiler)
     if result.kind == 'Unknown':
         if not any(row['noun'] in wanted for row in rows):
@@ -272,8 +326,8 @@ def result_type(compiler, node, contract, params, result):
     fields = dict(result.fields)
     for row, roles in zip(rows, kinds(rows).values()):
         if row['noun'] in wanted and row['noun'] not in fields:
-            fields[row['noun']] = Type('List', item=Type('Record', tuple(
-                [(r, thing_type((k,))) for r, k in roles.items()] + [(v, UNKNOWN) for v in row.get('values') or {}])))
+            fields[row['noun']] = noun_type({r: (k,) for r, k in roles.items()},
+                                            row=Type('Record', tuple((v, UNKNOWN) for v in row.get('values') or {})))
             node.data.setdefault('yields', [])
             if row['noun'] not in node.data['yields']:
                 node.data['yields'].append(row['noun'])
@@ -281,6 +335,12 @@ def result_type(compiler, node, contract, params, result):
 
 
 # ── 실행 ─────────────────────────────────────────────────────────────────────
+def noun_value(contract, args, noun, rows, complete=True):
+    """동사가 낸 행도 명사를 부른 답과 같은 값이다 — `.역할`·한정·집합·why 가 똑같이 듣는다."""
+    roles = kinds(_spec(contract, args)[1])[noun]
+    return NounValue(rows, {role: (kind,) for role, kind in roles.items()}, noun=noun, complete=complete, lineage=('base',))
+
+
 def kept(runtime, noun):
     """관측을 남길 명사인가 — 이 프로그램이 정의했거나 원장의 활성 정의인 것만."""
     if any(f.data.get('noun') and f.data['name'] == noun for f in runtime.plan.functions.values()):
@@ -349,11 +409,13 @@ def attach(runtime, node, contract, args, value, evidence, *, key, call_id):
     made = rows_of(declarations, value)
     if wanted:
         apart = runtime.nouns.apart(runtime)
-        value = {**value, **{noun: [apart.row(r) for r in made[noun][0]] for noun in wanted if noun in made}}
+        rows = {noun: [apart.row(r) for r in made[noun][0]] for noun in wanted if noun in made}
         lost = {noun: made[noun][1] for noun in wanted if noun in made and made[noun][1]}
         if lost:    # 식별자가 없는 것을 뺐으면 "이것이 전부"가 아니다.
             evidence = {**evidence, 'bounded': [*evidence.get('bounded', []), {
                 'scope': 'selection', 'reason': 'unidentified', 'dropped': lost}]}
+        whole = not evidence.get('bounded')
+        value = {**value, **{noun: noun_value(contract, args, noun, found, whole) for noun, found in rows.items()}}
     import noun_observations as ledger
     try:
         shape = kinds(declarations)

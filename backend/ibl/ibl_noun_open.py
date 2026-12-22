@@ -141,6 +141,9 @@ def report(runtime, result):
         out['not_found'] = {'note': '물은 대상을 원천이 알아보지 못했습니다(found:false=원천에 그런 번호가 없음, null=있는지 확인하지 못함). '
                                     '이 대상의 0건은 "관계가 없다"는 뜻이 아닙니다. 답에 그렇게 밝히고, 다른 번호나 이름으로 찾아보세요.',
                             'count': len(lost), 'items': lost[:20]}
+    if left := list(runtime.nouns.left.values()):
+        out['left_out'] = {'note': '종류가 섞여 맞는 것만 물은 자리입니다. 찾은 것은 맞지만 전부가 아닙니다 — 뺀 종류와 수를 답에 밝히세요.',
+                           'items': left[:20]}
     if records := list(runtime.nouns.told.values()):
         from noun_library import told
         out['confirmed'] = {'note': '읽은 원천 행에 사람이 확인한 것이 걸려 있습니다. 원천의 칸에는 이 확인이 들어 있지 않습니다 — 명사(예: [noun:저작], .저작)로 읽거나 '

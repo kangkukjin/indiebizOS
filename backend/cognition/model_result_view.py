@@ -42,7 +42,7 @@ def repeat_observation(result):
     if not isinstance(value, dict) or value.get("edition") != 2 or value.get("executed") is not True:
         return value
     fields = ("success", "executed", "source_complete", "error", "diagnostic",
-              "status", "undecided", "assumed", "suspended", "waiting", "partial_wire", "run_status", "completion", "component_completion", "component_certificates", "repair")
+              "status", "undecided", "assumed", "confirmed", "suspended", "waiting", "partial_wire", "run_status", "completion", "component_completion", "component_certificates", "repair")
     observed = {key: value[key] for key in fields if key in value}
     # typed wire는 값의 종류를, value는 생산자의 작업 상태 구조를 보존한다.
     for key in ("value_wire", "value"):

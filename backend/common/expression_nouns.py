@@ -387,6 +387,72 @@ def canonical(value, same):
     return value
 
 
+class Apart:
+    """한 번호를 함께 쓰는 다른 것들(원장의 apart). 행에 함께 나온 사물을 보고 가른다.
+
+    대상은 대표로 맞춰 견준다 — 어느 식별자로 말했든 같다. 가르기가 먼저고 같음(canonical)이 다음이다.
+    """
+
+    def __init__(self, records, same):
+        self.same, self.rules, self.base = same, {}, {}
+        for r in records:
+            self.rules.setdefault((r["kind"], self.rep(r["kind"], r["id"])), {})[r["in_kind"], self.rep(r["in_kind"], r["in_id"])] = r["other"]
+            self.base[r["kind"], r["other"]] = r["id"]
+
+    def rep(self, kind, ident):
+        return self.same.get((kind, ident), (ident,))[0]
+
+    def root(self, thing):
+        """원천이 아는 원래 번호."""
+        ident = thing["id"]
+        while (thing["kind"], ident) in self.base:
+            ident = self.base[thing["kind"], ident]
+        return thing if ident == thing["id"] else Thing(thing["kind"], ident, thing["label"])
+
+    def _other(self, thing, name, cells):
+        ident, seen = thing["id"], set()
+        while (cell := (thing["kind"], self.rep(thing["kind"], ident))) in self.rules and cell not in seen:
+            seen.add(cell)
+            found = {self.rep(thing["kind"], o): o for key, c in cells.items() if key != name and (o := self.rules[cell].get(c))}
+            if len(found) > 1:
+                raise Fault("APART_CONFLICT", f"{thing['label']}({ident})을(를) 이 행이 서로 다른 둘로 가리킵니다: {', '.join(sorted(found.values()))}. "
+                                              "둘이 같으면 [self:workflow]{op:\"same\"}로 잇고, 아니면 잘못 가른 쪽을 undo:true로 되돌리세요.")
+            if not found:
+                break
+            ident = next(iter(found.values()))
+        return ident
+
+    def row(self, row):
+        if not self.rules or not isinstance(row, dict) or isinstance(row, Thing):
+            return row
+        cells, out = {k: (v["kind"], self.rep(v["kind"], v["id"])) for k, v in row.items() if isinstance(v, Thing)}, None
+        for name, cell in cells.items():
+            if cell in self.rules and (other := self._other(row[name], name, cells)) != row[name]["id"]:
+                out = out or dict(row)
+                out[name] = Thing(cell[0], other, row[name]["label"])
+        return out or row
+
+    def value(self, value):
+        """명사의 답을 가른다. 근거는 원천이 준 행을 가리킨다."""
+        if not self.rules or not isinstance(value, NounValue) or value.bare:
+            return value
+        rows, origins = [], {}
+        for row in value.rows:
+            new = self.row(row)
+            if new is not row:
+                origins[id(new)] = row
+            rows.append(new)
+        return value.with_rows(rows, lineage=("same", value, {}, origins)) if origins else value
+
+    def asked(self, value):
+        """본문에 물을 때 — 무리 전원과 원래 번호까지 넘긴다. 돌아온 답은 가른 뒤 역할로 다시 걸러진다."""
+        value = expanded(value, self.same)
+        extra = [t for one in value.rows if (t := self.root(one)) is not one] if self.base else []
+        if not extra:
+            return value
+        return expanded(value.with_rows(list(dict.fromkeys([*value.rows, *extra])), lineage=("same", value, {}, {})), self.same)
+
+
 def expanded(value, same):
     """원천에 물을 때는 무리 전원의 식별자로 묻는다 — 대표만 물으면 다른 식별자로 적힌 행을 놓친다."""
     if not same or not any((t["kind"], t["id"]) in same for t in value.rows):

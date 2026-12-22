@@ -70,6 +70,7 @@ HINTS = {
     "UNDECIDED_SHADOW": "미정인 점을 정하는 선택이면 사용자에게 보여 주세요. 시험 삼아 계산하는 것이면 본문 대신 [suppose:{명사:{rows:[행]}}]{…}을 쓰면 답에 가정이라고 표시됩니다.",
     "SUPPOSE_EFFECT": "가정은 셈입니다. 블록에서 답만 받아 나온 뒤, 실제 세계를 다시 확인하고 쓰세요.",
     "NO_LINEAGE": "why는 명사가 낸 묶음과 그 안의 사물에 답합니다. 보통 목록으로 바꾸기 전의 값을 넘기세요.",
+    "APART_CONFLICT": "한 행이 같은 번호를 서로 다른 둘로 가리킵니다. [self:workflow]{op:\"same\"}로 지금 기록을 보고, 어느 쪽인지 모르면 사용자에게 물으세요.",
     "NON_JSON_RESULT": JSON_RUNTIME_HINTS['unsupported_type'] + ' ' + RESULT_JSON_HINT,
     "RECORD_RELATION_LIMIT": "확장할 레코드 후보를 조건으로 먼저 좁히거나 필요한 공통 필드를 선택하세요. 후보별 나머지 필드는 실행 때 확인합니다.",
     "REQUIREMENT_CONFLICT": "같은 입력의 무조건 요구를 함께 만족시킬 수 없습니다. 별개 입력으로 나누거나 조건/복구 경계를 명시하세요.",

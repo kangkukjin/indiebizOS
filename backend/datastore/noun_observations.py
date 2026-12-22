@@ -2,7 +2,7 @@
 
 검색 결과는 실행이 끝나면 사라진다. 정의된 명사의 행만 여기 남고, 본문과 원문은 복사하지 않는다.
 이미 우리 디스크에 있는 원천(열람 기록·음악 장서 등)은 옮기지 않는다 — 사본이 둘이면 어긋난다.
-같음은 행을 고치지 않는 별도 기록이라 언제든 되돌린다. 원장은 주체마다 따로다.
+같음(same)과 다름(apart)은 행을 고치지 않는 별도 기록이라 언제든 되돌린다. 원장은 주체마다 따로다.
 """
 import hashlib
 import json
@@ -19,6 +19,10 @@ CREATE TABLE IF NOT EXISTS observed (
     PRIMARY KEY (noun, key, version));
 CREATE TABLE IF NOT EXISTS same (
     seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL,
+    said_by TEXT NOT NULL, basis TEXT NOT NULL, created_at TEXT NOT NULL, revoked_at TEXT);
+CREATE TABLE IF NOT EXISTS apart (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, id TEXT NOT NULL, other TEXT NOT NULL,
+    in_kind TEXT NOT NULL, in_id TEXT NOT NULL,
     said_by TEXT NOT NULL, basis TEXT NOT NULL, created_at TEXT NOT NULL, revoked_at TEXT);
 CREATE INDEX IF NOT EXISTS same_open ON same(kind, a, b) WHERE revoked_at IS NULL;
 """
@@ -116,7 +120,8 @@ def join(kind, ids, *, said_by, basis):
     with closing(_open(write=True)) as conn, conn:
         for other in ids[1:]:
             a, b = sorted((first, other))
-            if conn.execute('SELECT 1 FROM same WHERE kind=? AND a=? AND b=? AND revoked_at IS NULL', (kind, a, b)).fetchone():
+            old = conn.execute('SELECT revoked_at IS NULL FROM same WHERE kind=? AND a=? AND b=?', (kind, a, b)).fetchall()
+            if (1,) in old or old and said_by == SOURCE:     # 사람이 되돌린 이음을 원천이 다시 잇지 못한다.
                 continue
             conn.execute('INSERT INTO same(kind,a,b,said_by,basis,created_at) VALUES (?,?,?,?,?,?)',
                          (kind, a, b, said_by, basis, _now()))
@@ -130,8 +135,88 @@ def split(kind, ids):
     marks = ','.join('?' * len(ids))
     word = 'OR' if len(ids) == 1 else 'AND'
     with closing(_open(write=True)) as conn, conn:
-        return conn.execute(f'UPDATE same SET revoked_at=? WHERE kind=? AND revoked_at IS NULL AND (a IN ({marks}) {word} b IN ({marks}))',
+        done = conn.execute(f'UPDATE same SET revoked_at=? WHERE kind=? AND revoked_at IS NULL AND (a IN ({marks}) {word} b IN ({marks}))',
                             (_now(), kind, *ids, *ids)).rowcount
+        for other in ids[1:]:       # 외부 식별자를 거쳐 이어진 것은 뒤에 적은 쪽의 이음을 끊는다.
+            outer = lambda one: {x for r in conn.execute('SELECT a,b FROM same WHERE kind=? AND revoked_at IS NULL AND ? IN (a,b)', (kind, one))
+                                 for x in r if x.startswith(EXTERNAL)}
+            for link in outer(ids[0]) & outer(other):       # 두 칸은 글자 차례로 놓인다 — 어느 칸이 외부인지 가정하지 않는다.
+                done += conn.execute('UPDATE same SET revoked_at=? WHERE kind=? AND revoked_at IS NULL AND a=? AND b=?',
+                                     (_now(), kind, *sorted((other, link)))).rowcount
+        return done
+
+
+def _alike(kind, one, known):
+    """이 식별자와 같은 것으로 확인된 전원 — 답에 보이는 대표로 말해도 같은 기록을 가리킨다."""
+    return known.get((kind, one), (one, [one]))[1]
+
+
+def part(kind, one, where, *, said_by, basis):
+    """번호 one 이 where 의 사물들과 함께 나온 행에서는 다른 것이라고 적는다. (갈라낸 쪽의 식별자, 새로 적은 수)."""
+    known = groups()
+    ids = _alike(kind, one, known)
+    marks = ','.join('?' * len(ids))
+    with closing(_open(write=True)) as conn, conn:
+        told = {(k, same): other for k, i, other in conn.execute(
+            f'SELECT in_kind,in_id,other FROM apart WHERE kind=? AND id IN ({marks}) AND revoked_at IS NULL', (kind, *ids))
+            for same in _alike(k, i, known)}
+        new = [w for w in dict.fromkeys(where) if w not in told]
+        if not new:
+            return told[where[0]], 0
+        count = conn.execute('SELECT count(DISTINCT other) FROM apart WHERE kind=? AND id=?', (kind, one)).fetchone()[0]
+        other = f'{one}~{count + 1}'        # 되돌려도 다시 쓰지 않는다.
+        conn.executemany('INSERT INTO apart(kind,id,other,in_kind,in_id,said_by,basis,created_at) VALUES (?,?,?,?,?,?,?,?)',
+                         [(kind, one, other, *w, said_by, basis, _now()) for w in new])
+        return other, len(new)
+
+
+def unpart(kind, one, where):
+    """그 자리들에서 가른 것을 되돌린다. 되돌린 수."""
+    known = groups()
+    with closing(_open(write=True)) as conn, conn:
+        return sum(conn.execute('UPDATE apart SET revoked_at=? WHERE kind=? AND id=? AND in_kind=? AND in_id=? AND revoked_at IS NULL',
+                                (_now(), kind, each, in_kind, place)).rowcount
+                   for each in _alike(kind, one, known) for in_kind, in_id in where for place in _alike(in_kind, in_id, known))
+
+
+def parts():
+    """되돌리지 않은 다름. 이 표가 없던 때의 원장이면 빈 목록."""
+    conn = _open()
+    if conn is None:
+        return []
+    with closing(conn):
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='apart'").fetchone():
+            return []
+        found = conn.execute('SELECT seq,kind,id,other,in_kind,in_id,said_by,basis,created_at FROM apart WHERE revoked_at IS NULL ORDER BY seq').fetchall()
+    return [dict(zip(('seq', 'kind', 'id', 'other', 'in_kind', 'in_id', 'said_by', 'basis', 'created_at'), r)) for r in found]
+
+
+def label(kind, one):
+    """관측에 남은 표시 이름. 없으면 식별자."""
+    conn = _open()
+    if conn is None:
+        return one
+    with closing(conn):
+        for (row,) in conn.execute('SELECT row FROM observed WHERE instr(row, ?)', ('"id": ' + json.dumps(one, ensure_ascii=False),)):
+            for v in json.loads(row).values():
+                if isinstance(v, dict) and (v.get('kind'), v.get('id')) == (kind, one) and v.get('label'):
+                    return v['label']
+    return one
+
+
+def beside(kind, one, in_kinds):
+    """관측에서 이 사물과 한 행에 나온 in_kinds 종류의 사물들 [(종류, 식별자, 표시)] — 원천이 준 번호 그대로."""
+    conn, out = _open(), {}
+    if conn is None:
+        return []
+    with closing(conn):
+        for each in _alike(kind, one, groups()):
+            mark = '"id": ' + json.dumps(each, ensure_ascii=False)
+            for (row,) in conn.execute('SELECT row FROM observed WHERE instr(row, ?) ORDER BY rowid', (mark,)):
+                cells = [v for v in json.loads(row).values() if isinstance(v, dict) and {'kind', 'id'} <= v.keys()]
+                if any(v['kind'] == kind and v['id'] == each for v in cells):
+                    out.update({(v['kind'], v['id']): v.get('label') for v in cells if v['kind'] in in_kinds})
+    return [(*key, label) for key, label in out.items()]
 
 
 def links(kind=None):
@@ -139,9 +224,9 @@ def links(kind=None):
     if conn is None:
         return []
     with closing(conn):
-        found = conn.execute('SELECT kind,a,b,said_by,basis,created_at FROM same WHERE revoked_at IS NULL'
+        found = conn.execute('SELECT seq,kind,a,b,said_by,basis,created_at FROM same WHERE revoked_at IS NULL'
                              + (' AND kind=?' if kind else '') + ' ORDER BY seq', (kind,) if kind else ()).fetchall()
-    return [dict(zip(('kind', 'a', 'b', 'said_by', 'basis', 'created_at'), row)) for row in found]
+    return [dict(zip(('seq', 'kind', 'a', 'b', 'said_by', 'basis', 'created_at'), row)) for row in found]
 
 
 def groups():
@@ -163,7 +248,7 @@ def groups():
     return {(root[0], one): (min(all_), sorted(all_)) for root, all_ in members.items() if len(all_) > 1 for one in all_}
 
 
-EXTERNAL = '외부:'
+EXTERNAL, SOURCE = '외부:', '원천'
 
 
 def retire(noun):

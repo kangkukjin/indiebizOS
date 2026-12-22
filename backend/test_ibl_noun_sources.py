@@ -46,7 +46,7 @@ def world(tmp_path, monkeypatch):
             return plan.issues[0]['code']
         out = Runtime(plan).run()
         return out['value'] if out['success'] else out['diagnostic']['code']
-    run.calls = calls
+    run.calls, run.registry = calls, registry
     return run
 
 

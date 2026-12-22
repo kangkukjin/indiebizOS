@@ -136,7 +136,13 @@ def before_write(runtime, node, roots, key):
 def report(runtime, result):
     """실행 결과에 붙는 표시."""
     found = names(runtime, result.evidence) if result is not None else []
-    return {'assumed': found} if found else {}
+    out = {'assumed': found} if found else {}
+    if records := list(runtime.nouns.told.values()):
+        from noun_library import told
+        out['confirmed'] = {'note': '읽은 원천 행에 사람이 확인한 것이 걸려 있습니다. 원천의 칸에는 이 확인이 들어 있지 않습니다 — 명사(예: [noun:저작], .저작)로 읽거나 '
+                                    '직접 반영하고, 확인을 뒤집는 답을 말없이 하지 마세요.', 'items': [told(r) for r in records[:8]],
+                            **({'more': len(records) - 8} if len(records) > 8 else {})}
+    return out
 
 
 # ── 개정 ─────────────────────────────────────────────────────────────────────

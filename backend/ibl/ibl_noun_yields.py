@@ -216,7 +216,7 @@ def lower_types(compiler, node, contract, args):
     return out
 
 
-def lower_args(node, contract, args):
+def lower_args(node, contract, args, apart=None):
     """실행: 사물 → 선언한 칸(식별자·표시). 글자는 지금처럼 그대로 둔다."""
     table = (contract.get('analysis') or {}).get('thing_args')
     given = args.value
@@ -232,6 +232,8 @@ def lower_args(node, contract, args):
             out.pop(name)
         elif _is_things(value):
             things = members(value, _kinds(spec), f"[{node.data['node']}:{node.data['action']}].{name}: ").things
+            if apart is not None:       # 갈라낸 쪽은 원천이 모르는 이름이다 — 원래 번호로 묻는다.
+                things = list(dict.fromkeys(apart.root(t) for t in things))
             found = [_given(t, spec) for t in things]
             out[name] = found[0] if isinstance(value, Thing) else found
     return Binding(out, args.evidence)
@@ -298,11 +300,12 @@ def attach(runtime, node, contract, args, value, evidence, *, key, call_id):
     if not declarations:
         return value, evidence
     keep = {d['noun'] for d in declarations if kept(runtime, d['noun'])}
-    if not keep and not wanted:
+    if not keep and not wanted and not runtime.nouns.confirmed(runtime):
         return value, evidence
     made = rows_of(declarations, value)
     if wanted:
-        value = {**value, **{noun: made[noun][0] for noun in wanted if noun in made}}
+        apart = runtime.nouns.apart(runtime)
+        value = {**value, **{noun: [apart.row(r) for r in made[noun][0]] for noun in wanted if noun in made}}
         lost = {noun: made[noun][1] for noun in wanted if noun in made and made[noun][1]}
         if lost:    # 식별자가 없는 것을 뺐으면 "이것이 전부"가 아니다.
             evidence = {**evidence, 'bounded': [*evidence.get('bounded', []), {
@@ -310,6 +313,8 @@ def attach(runtime, node, contract, args, value, evidence, *, key, call_id):
     import noun_observations as ledger
     try:
         shape = kinds(declarations)
+        if not any(runtime.plan.functions[c].data.get('noun') for c in getattr(runtime.local, 'components', None) or () if c in runtime.plan.functions):
+            runtime.nouns.touch(runtime, [row for rows, *_ in made.values() for row in rows])     # 명사의 본문이 읽은 것은 명사가 입힌다
         for noun in keep:
             rows, _, also = made[noun]
             ledger.record(noun, shape[noun], rows, action=key, call_id=call_id,
@@ -318,7 +323,7 @@ def attach(runtime, node, contract, args, value, evidence, *, key, call_id):
             for kind, ident, outside in also:
                 by_outside.setdefault((kind, outside), []).append(ident)
             for (kind, outside), ids in by_outside.items():
-                ledger.join(kind, [ledger.EXTERNAL + outside, *ids], said_by='원천', basis=f'{key} 이 같은 외부 식별자를 주었다')
+                ledger.join(kind, [ledger.EXTERNAL + outside, *ids], said_by=ledger.SOURCE, basis=f'{key} 이 같은 외부 식별자를 주었다')
     except Exception as error:      # 관측은 답의 일부가 아니다 — 못 남겼으면 그 사실만 증거에 적는다.
         logger.warning('명사 관측을 남기지 못했습니다: %s', error)
         evidence = {**evidence, 'observation_error': str(error)[:300]}

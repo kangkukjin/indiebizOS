@@ -581,6 +581,7 @@ class NounSpace:
 
     def __init__(self):
         self.lock, self.memo, self.versions, self.reach, self.seen, self.alike = threading.RLock(), {}, {}, {}, {}, None
+        self.told = {}          # 이 실행의 원천 읽기가 닿은, 사람이 확인한 같음·다름
         self.assumed = {}       # 가정으로 채운 답의 사건 → 그 명사들(ibl_noun_open)
 
     def shared(self, runtime, key, compute):
@@ -617,8 +618,35 @@ class NounSpace:
         with self.lock:
             if self.alike is None or self.alike[0] != stamp:
                 import noun_observations
-                self.alike = stamp, noun_observations.groups()
+                from noun_library import said
+                same = noun_observations.groups()
+                self.alike = stamp, same, algebra.Apart(noun_observations.parts(), same), said()
             return self.alike[1]
+
+    def apart(self, runtime):
+        """확인된 다름. 같음과 한 번에 읽는다."""
+        with self.lock:
+            self.same(runtime)
+            return self.alike[2]
+
+    def confirmed(self, runtime):
+        with self.lock:
+            self.same(runtime)
+            return self.alike[3]
+
+    def touch(self, runtime, rows):
+        """사람이 확인한 것에 닿은 원천 행 — 명사로 읽지 않으면 확인이 입혀지지 않으므로 결과에 그 사실을 알린다."""
+        with self.lock:
+            apart = self.apart(runtime)
+            left = [r for r in self.confirmed(runtime) if (r['relation'], r['seq']) not in self.told]
+            if not left:
+                return
+            cells = [{(v['kind'], apart.rep(v['kind'], v['id'])) for v in row.values() if isinstance(v, Thing)} for row in rows]
+            for r in left:
+                need = {(r['kind'], apart.rep(r['kind'], r['a']))} if r['relation'] == '같음' else {
+                    (r['kind'], apart.rep(r['kind'], r['id'])), (r['in_kind'], apart.rep(r['in_kind'], r['in_id']))}
+                if any(need <= cell for cell in cells):
+                    self.told[r['relation'], r['seq']] = r
 
     def reads(self, definition):
         """본문과 기본값이 실제로 보는 인자."""
@@ -823,6 +851,7 @@ def call(runtime, node, args, piped):
         raise Fault('UNKNOWN_ROLE', f"{noun}에 없는 역할입니다: {', '.join(sorted(unknown))}. "
                     f"있는 역할: {algebra.role_text(roles)}", node, details={'roles': list(roles)})
     fixed, quants, plain, same = {}, {}, {}, runtime.nouns.same(runtime)
+    apart = runtime.nouns.apart(runtime)
     for name, binding in given.items():
         value = binding.value
         if name in roles and not isinstance(value, Quantifier):
@@ -860,7 +889,7 @@ def call(runtime, node, args, piped):
             raise Fault('NEEDS_ROLE', f"{noun}은(는) 전부 셀 수 없습니다. {'·'.join(lacking)}을(를) 정하세요.", node)
         values = {**plain, **{role: Binding(None) for role in roles if role not in pushed},
                   # 본문이 보지 않는 역할은 넘기지 않는다 — 어느 쪽에서 물어도 같은 읽기를 함께 쓴다.
-                  **{role: Binding(algebra.expanded(group.value(role, roles[role]), same) if role in read else None)
+                  **{role: Binding(apart.asked(group.value(role, roles[role])) if role in read else None)
                      for role, group in pushed.items()}}
         value, roots = _answer(runtime, node, definition, roles, values, layers, changes, whole,
                                None if KNOWN_AT in params else at)
@@ -930,7 +959,7 @@ def _answer(runtime, node, definition, roles, values, layers, changes, whole, at
                 except Fault as exc:
                     undecided.through(exc, noun)
                     raise
-                value = algebra.canonical(_shape(noun, roles, bound.value, runtime.expression_tick), space.same(runtime))
+                value = algebra.canonical(space.apart(runtime).value(_shape(noun, roles, bound.value, runtime.expression_tick)), space.same(runtime))
                 roots = bound.evidence
                 if not value['as_of']:
                     dict.__setitem__(value, 'as_of', started)

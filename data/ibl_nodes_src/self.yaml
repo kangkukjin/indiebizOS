@@ -340,7 +340,8 @@
           bundle: array     # save — 다른 몸에서 온 정의 묶음(detail의 bundle 그대로)
           query: string     # search에서 이름 일부 또는 필요한 결과
           dry_run: boolean  # save — 저장하지 않고 답의 차이·쓰는 곳·깨지는 예만
-          things: array     # same — 같은 것으로 확인할 사물들
+          things: array     # same — 같은 것으로 확인할 사물들. apart와 함께면 번호를 함께 쓰는 사물 하나
+          apart: array      # same — 동명이인처럼 한 번호를 둘이 쓸 때, 그 사물이 아닌 쪽이 나온 다른 종류의 사물들
           basis: string     # same — 무엇을 보고 확인했는지
           undo: boolean     # same — 확인을 되돌리기
           limit: integer    # search 1~10, 기본 3
@@ -400,7 +401,7 @@
             save: '함수·명사 저장 (code에 [def:…] 또는 [noun:…] 정의 하나). dry_run:true=저장하지 않고 달라지는 답과 쓰는 곳만'
             delete: 워크플로우 삭제 (workflow_id)
             run: 판본 2 관용구 실행 — workflow_id/name + params
-            same: 두 사물이 같다는 확인 기록·되돌리기 (things, basis, undo)
+            same: 두 사물이 같다, 또는 한 번호를 다른 이가 함께 쓴다(apart)는 확인 기록·되돌리기 (things, apart, basis, undo)
         implementation: workflow_engine.execute_workflow_action 입구에서 op→action 재매핑 후 기존 분기 활용.
         keywords:
         - 워크플로우

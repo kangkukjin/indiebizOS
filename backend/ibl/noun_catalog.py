@@ -15,6 +15,16 @@ HEAD = ('<ibl_nouns note="[noun:이름]{역할:값}=그 관계의 행, 뒤의 .�
         '정의·예·쓰는 곳은 describe:[&quot;noun:이름&quot;].">')
 
 
+TELLING = ('같다·다르다는 말을 들으면 적는다(답에만 말하면 다음에 잊는다). 둘이 하나: [self:workflow]{op:"same",things:[둘],basis:"근거"}. '
+           '동명이인처럼 한 번호를 다른 이가 함께 씀: things:[그것],apart:[다른 쪽이 나온 사물]. 되돌리기: undo:true.')
+
+
+def _may_tell(allowed):
+    from ibl_access import action_visible, load_nodes_raw
+    config = (load_nodes_raw().get('nodes', {}).get('self', {}).get('actions') or {}).get('workflow')
+    return bool(config) and (allowed is None or 'self' in allowed) and _own_ledger() and action_visible('self', 'workflow', config)
+
+
 def _own_ledger():
     """이 주체가 읽어도 되는 정의 원장이 있는가 — 회원은 자기 폴더의 것뿐이다."""
     from boot_paths import member_folder
@@ -165,7 +175,7 @@ def given_by(allowed=None):
     return out
 
 
-def render(rows, able, given, budget=BUDGET):
+def render(rows, able, given, budget=BUDGET, telling=False):
     if not rows and not able:
         return ''
     tail = []
@@ -173,6 +183,8 @@ def render(rows, able, given, budget=BUDGET):
         tail.append('동사 결과에 붙는 명사: ' + ' / '.join(f"{verb} → {'·'.join('.' + n for n in nouns)}" for verb, nouns in given.items()))
     if able:
         tail.append('종류별로 그 사물을 바로 받는 동사: ' + ' / '.join(f"{kind} → {', '.join(verbs)}" for kind, verbs in able.items()))
+    if telling:
+        tail.append(TELLING)
     fixed = len(HEAD) + sum(len(x) + 1 for x in tail) + 200
     noted = [bool(r['note'] or 'undecided' in r) for r in rows]
     plain = True
@@ -210,7 +222,7 @@ def nouns_map(allowed=None, project_path=None):
     if _cache['key'] == key and time.time() - _cache['t'] < 300:
         return _cache['text']
     try:
-        text = render(entries(allowed, known), abilities(allowed), given_by(allowed))
+        text = render(entries(allowed, known), abilities(allowed), given_by(allowed), telling=_may_tell(allowed))
     except Exception:
         # 사전 하나가 막혀 대화가 멈추면 안 된다. 다만 조용히 비우지 않는다.
         logging.getLogger(__name__).warning('명사 사전을 만들지 못했습니다', exc_info=True)
@@ -222,7 +234,7 @@ def nouns_map(allowed=None, project_path=None):
 def details(name, allowed=None):
     """describe:["noun:이름"] 에 더하는 것 — 예, 이 명사를 쓰는 정의, 이 종류로 할 수 있는 일."""
     from ibl_v2_store import library
-    from noun_library import examples, used_by
+    from noun_library import confirmed, examples, used_by
     from noun_scope import base, find, project_of
     known = library()
     key = find(known, 'noun:' + name, known.project)
@@ -234,6 +246,6 @@ def details(name, allowed=None):
     able, own = abilities(allowed), terms(_node(known[key]))
     kinds = {k for kinds in noun_roles(_node(known[key])).values() for k in kinds}
     return {'source': known[key], **own, **({'state': MARK, 'answering': ANSWERING} if is_open(_node(known[key])) else {}), 'examples': len(examples(known[key])), 'used_by': used_by(key, known),
-            'can_do': {kind: able[kind] for kind in sorted(kinds) if kind in able},
+            'can_do': {kind: able[kind] for kind in sorted(kinds) if kind in able}, **confirmed(kinds),
             **({'renamed_to': base(key)[5:]} if base(key) != 'noun:' + name else {}),
             **({'project': project_of(key), 'shadows_personal': base(key) in known} if project_of(key) else {})}

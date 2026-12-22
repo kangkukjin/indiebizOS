@@ -858,7 +858,7 @@ class Runtime(ExpressionEvaluator):
         args = self.inject(node, args, pipe_receiver(spec.contract, args.value), piped)
         from ibl_run_control import boundary
         from ibl_noun_yields import lower_args
-        args = boundary(self, node, lower_args(node, spec.contract, args), spec)
+        args = boundary(self, node, lower_args(node, spec.contract, args, self.nouns.apart(self)), spec)
         if node.data["node"] == "table":
             from ibl_v2_nouns import table_call
             return table_call(self, node, args, spec)

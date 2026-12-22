@@ -3,6 +3,7 @@
 예는 `suppose` 의 rows 로 차린 작은 세계에서 돈다. 원천을 읽지 않으므로 세상이 변해도 깨지지 않는다.
 판본·충돌·은퇴는 함수 원장이 하던 대로 한다. 여기서는 명사라서 더 보는 것만 다룬다.
 """
+from common.expression_nouns import Apart
 from common.expression_parser import definition_key
 from common.expression_things import NounValue, Thing
 from ibl_noun_open import is_open, settle
@@ -87,7 +88,7 @@ def _evaluate(text, library, registry, inputs=None, *, alone=False):
         raise Fault(plan.issues[0]['code'], plan.issues[0]['message'], kind='compile')
     runtime = Runtime(plan, inputs or {})
     if alone:
-        runtime.nouns.alike = 0, {}     # 예의 세계에는 이 몸이 확인한 같음이 없다.
+        runtime.nouns.alike = 0, {}, Apart((), {}), []     # 예의 세계에는 이 몸이 확인한 같음도 다름도 없다.
     out = runtime.run()
     if not out['success']:
         raise Fault(out['diagnostic']['code'], out['error'])
@@ -244,14 +245,59 @@ def review(source, previous, library, registry, params, *, name=None, was=None):
     return report
 
 
+def _part(ledger, principal, things, params):
+    """원천이 한 번호를 둘에게 준 경우 — apart 의 사물과 함께 나온 쪽은 다른 것이라고 적거나 되돌린다."""
+    given = params['apart']
+    where = [_lift(t, None) for t in (given if isinstance(given, list) else [given])]
+    if len(things) != 1 or any(not isinstance(t, Thing) for t in where) or any(t['kind'] == things[0]['kind'] for t in where):
+        return {'success': False, 'error': 'things에는 번호를 함께 쓰는 사물 하나, apart에는 그 사물이 아닌 쪽이 나온 다른 종류의 사물들을 적으세요. '
+                                           '예: things:[thing("사람","A1")], apart:[thing("논문","p3")]'}
+    kind, one, places = things[0]['kind'], things[0]['id'], [(t['kind'], t['id']) for t in where]
+    if params.get('undo') is True:
+        return {'success': True, 'undone': ledger.unpart(kind, one, places), 'kind': kind, 'id': one}
+    if not str(params.get('basis') or '').strip():
+        return {'success': False, 'error': '무엇을 보고 다르다고 하는지 basis에 적으세요.'}
+    other, added = ledger.part(kind, one, places, said_by=str(principal.current()), basis=str(params['basis']).strip())
+    apart = Apart(ledger.parts(), ledger.groups())
+    rest = [label or ident for k, ident, label in ledger.beside(kind, one, {k for k, _ in places})
+            if apart.row({'이것': things[0], '자리': Thing(k, ident)})['이것'] == things[0]]
+    return {'success': True, 'recorded': added, 'kind': kind, 'id': one, 'other': {'kind': kind, 'id': other, 'label': things[0]['label']},
+            'remaining': {'count': len(rest), 'examples': rest[:5],
+                          'note': '원래 번호에 남은 관측입니다. 이쪽이 누구인지는 확인된 적이 없습니다. 답에 그렇게 밝히세요.'}}
+
+
+def said():
+    """사람이 적은 같음과 다름, 새것부터 — [{relation, …}]. 원천이 외부 식별자로 이은 것은 뺀다."""
+    import noun_observations as ledger
+    rows = [{'relation': '같음', **r} for r in ledger.links() if r['said_by'] != ledger.SOURCE] + [{'relation': '다름', **r} for r in ledger.parts()]
+    return sorted(rows, key=lambda r: r['created_at'], reverse=True)
+
+
+def told(record):
+    import noun_observations as ledger
+    name, kind = (lambda k, i: f'{ledger.label(k, i)}({i})'), record['kind']
+    if record['relation'] == '같음':
+        return f"{kind} {name(kind, record['a'])} = {name(kind, record['b'])} — {record['basis']}"
+    return (f"{kind} {name(kind, record['id'])}: {record['in_kind']} {name(record['in_kind'], record['in_id'])}에 나온 쪽은 "
+            f"다른 {kind}({record['other']}) — {record['basis']}")
+
+
+def confirmed(kinds, limit=12):
+    """이 종류들에 대해 사람이 확인한 것 — 이름으로 다른 원천을 뒤질 때도 지켜야 하므로 describe 에 싣는다."""
+    rows = [r for r in said() if r['kind'] in kinds]
+    return {'confirmed': {'note': '사람이 확인한 것입니다. 명사는 이대로 답합니다. 다른 원천에서 직접 찾은 것이 이와 어긋나면 말없이 뒤집지 말고 답에 밝히세요.',
+                          'items': [told(r) for r in rows[:limit]], **({'more': len(rows) - limit} if len(rows) > limit else {})}} if rows else {}
+
+
 def same(params):
-    """[self:workflow]{op:"same"} — 두 사물이 하나라는 확인을 적거나(basis) 되돌린다(undo). 사물이 없으면 지금 기록."""
+    """[self:workflow]{op:"same"} — 두 사물이 하나라는 확인을 적거나(basis) 되돌린다(undo). apart 가 있으면 다르다는 확인. 사물이 없으면 지금 기록."""
     import noun_observations as ledger
     import principal
     given = params.get('things')
     if given in (None, []):
-        rows = ledger.links()
-        return {'success': True, 'items': rows, 'count': len(rows)}
+        links = ledger.links()      # 원천이 외부 식별자로 이은 것은 수천이라 수만 알린다 — 사람이 적은 것이 묻히지 않게.
+        rows = said()
+        return {'success': True, 'items': rows, 'count': len(rows), 'joined_by_source': sum(r['said_by'] == ledger.SOURCE for r in links)}
     things = [_lift(t, None) for t in (given if isinstance(given, list) else [given])]
     if any(not isinstance(t, Thing) for t in things):
         return {'success': False, 'error': 'things는 사물 목록입니다. 예: things:[thing("사람","A1"),thing("사람","A2")]'}
@@ -261,8 +307,12 @@ def same(params):
     if ledger.path() is None:
         return {'success': False, 'error': '이 주체에게는 기록할 자리가 없습니다.'}
     kind, ids = kinds.pop(), [t['id'] for t in things]
+    if params.get('apart') not in (None, []):
+        return _part(ledger, principal, things, params)
     if params.get('undo') is True:
-        return {'success': True, 'undone': ledger.split(kind, ids), 'kind': kind, 'ids': ids}
+        made = [r for r in ledger.parts() if r['kind'] == kind and r['other'] in ids]
+        return {'success': True, 'undone': ledger.split(kind, ids), 'kind': kind, 'ids': ids, **({'hint':
+                f"{made[0]['other']}은(는) 가른 것입니다. 가른 것을 되돌리려면 things:[원래 것 {made[0]['id']}], apart:[그 자리], undo:true."} if made else {})}
     if not str(params.get('basis') or '').strip():
         return {'success': False, 'error': '무엇을 보고 같다고 하는지 basis에 적으세요. 이름이 같은 것만으로는 근거가 되지 않습니다.'}
     try:

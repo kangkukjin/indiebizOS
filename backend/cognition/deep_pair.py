@@ -8,7 +8,16 @@ V1, V2 = "budget_v1", "budget_v2"
 VARIANTS = ("current", "time", "pair", "paired", "paired_time", "paired_full")
 _TRIAL = ContextVar("deep_trial", default=None)
 TOKENS = ("input", "output")
-UNIT = {"input": 70000, "output": 1000, "seconds": 30, "reads": 3}
+# 단계 L의 배정 = 단위 × (L+2). 1단계가 판단 다섯 번쯤을 담는다. (2026-12-22: 끝난 판단 30번의 중앙값이 41초·출력
+# 1,216이고, 1단계 24턴이 필요로 한 판단은 많아야 다섯 번이었다. 앞의 값은 턴마다 한 번만 되돌아보던 때의 사용량에서
+# 정한 것이라 두 번이면 다 찼다.)
+UNIT = {"input": 140000, "output": 2700, "seconds": 80, "reads": 6}
+# 2026-12-21~22 의 배정. 그때 시작한 작업을 이어받고, 그때 값으로 한 증액 비교 조건을 재현할 때만 쓴다.
+FORMER_UNIT = {"input": 70000, "output": 1000, "seconds": 30, "reads": 3}
+# 시작한 판단을 끝낼 몫. 쌍을 미리 예약하지 않는 판본에서 호출마다 적어도 이만큼은 쓰게 한다. 새 판단을 시작할지는
+# 남은 배정이 정하고, 넘겨 쓴 양은 그대로 적혀 다음 시작을 막는다. (2026-12-22: 26턴에서 끊긴 판단 가운데 9건이
+# 배정 시간이 12~50초 남은 채 시작했다가 도중에 끊겼다. 끊긴 호출은 답도 사용량도 남기지 않아 그 뒤의 판단까지 닫았다.)
+FINISH = {"input": 0, "output": 2000, "seconds": 60, "reads": 0}
 
 
 @contextmanager
@@ -27,9 +36,14 @@ def variant_for(policy):
     return _TRIAL.get() or ("paired" if policy == V2 else "current")
 
 
+def scaled(level, unit):
+    return {k: v * (level + 2) if level else 0 for k, v in unit.items()}
+
+
 def allocation(level, variant="current"):
-    result = {k: v * (level + 2) if level else 0 for k, v in UNIT.items()}
-    if level and variant in ("time", "paired_time", "paired_full"):
+    raised = variant in ("time", "paired_time", "paired_full")
+    result = scaled(level, FORMER_UNIT if raised else UNIT)
+    if level and raised:
         result["seconds"] = 60 * (level + 1)
     if level == 3 and variant == "paired_full":
         result.update(input=450000, output=7000, reads=21)
@@ -52,7 +66,7 @@ def estimate(provider, prompt, tools, reserve=0):
 
 def required(provider, prompt, reads, forecast, paired):
     size = estimate(provider, prompt, getattr(provider, "tools", []) or [])
-    current = dict(input=size, output=400 if reads else 800, seconds=1 if reads else 2, reads=0)
+    current = dict(input=size, output=400 if reads else 800, seconds=1 if reads else 25, reads=0)
     future = empty()
     if not reads:
         future["input"] = size + 2048
@@ -60,7 +74,6 @@ def required(provider, prompt, reads, forecast, paired):
             from supervisor_runtime import TOOL_SCHEMA
             future.update(input=max(future["input"], estimate(provider, forecast, [TOOL_SCHEMA], 800) + 800),
                           output=400, seconds=15)
-            current["seconds"] = 25
     elif paired:
         current["seconds"] = 15
     return current, future
@@ -134,7 +147,8 @@ class PairAccounting:
     def recover(self, prior):
         variant = prior.get("variant", "current" if prior.get("policy") == V1 else "paired")
         if (variant not in VARIANTS or prior.get("policy") != (V2 if variant in VARIANTS[2:] else V1)
-                or prior.get("allocated") != allocation(prior["level"], variant)):
+                or prior.get("allocated") not in (allocation(prior["level"], variant),
+                                                  scaled(prior["level"], FORMER_UNIT))):
             raise ValueError("인식할 수 없는 심층 정책 또는 잔액")
         if (type(prior["level"]) is not int or prior["level"] < 0
                 or any(not isinstance(prior[field][key], (int, float)) or prior[field][key] < 0
@@ -198,7 +212,13 @@ class PairAccounting:
                 raise ValueError("대조 예약 없음")
             # 대조는 자기 예약을 잔여에 되돌려 실제 크기로 교체한다.
             left = {k: max(0, v - self.used[k]) for k, v in allocation(self.level, self.variant).items()}
+            short = []
+            if not self.paired:
+                short = [] if reads else [k for k in UNIT if need[k] > left[k]]
+                left = {k: max(v, FINISH[k]) for k, v in left.items()}
+            # 턴·위임 트리·hard 한도는 여기서 다시 줄인다. 끝낼 몫이 상위 한도를 넘지 못한다.
             quota, failures = limits(c, left, need, paired=self.paired)
+            failures = list(dict.fromkeys(short + failures))
             if failures:
                 self.causes = failures
                 self.reason = ",".join(failures)
@@ -242,13 +262,14 @@ class PairAccounting:
         actual = measured(c, "input")
         if actual + self.reserved["input"] + length > self.limit["input"]:
             return "input"
+        # 결론을 쓸 시간과 출력을 남기고 열람을 닫는다.
+        if c.call_deadline - time.monotonic() < 30:
+            return "conclusion_time"
+        if self.limit["output"] - measured(c, "output") < 400:
+            return "conclusion_output"
         if self.paired:
             if c.call_tools >= c.config["max_tools_per_call"]:
                 return "call_reads"
-            if c.call_deadline - time.monotonic() < 30:
-                return "conclusion_time"
-            if self.limit["output"] - measured(c, "output") < 400:
-                return "conclusion_output"
             next_input = self.reserved["input"] + length + measured(c, "output")
             if next_input > self.context_limit:
                 return "context"

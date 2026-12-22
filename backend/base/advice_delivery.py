@@ -42,11 +42,13 @@ def reserve(c, route):
             if not valid(c, item):
                 c.log("instruction.invalid", role="harness", instruction_id=ident, reason="conditions_changed")
                 continue
+            changes = item.get("changes")
             item.update(sent=False, key=key)
             c.advice_reservations[ident] = item
             c.log("instruction.reserved", role="harness", instruction_id=ident, route=route)
             return {"id": ident, "source": "supervisor", "advisory_only": True,
-                    "instruction": "[감독 조언 · 사용자 조건 안에서 실행자가 선택] " + item["text"]}
+                    "instruction": "[감독 조언 · 사용자 조건 안에서 실행자가 선택] " + item["text"]
+                                   + (changes() if changes else "")}
 
 
 def submit(c, ident):

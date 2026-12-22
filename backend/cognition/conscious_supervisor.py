@@ -236,7 +236,8 @@ class Supervisor:
         elif self.cancelled():
             self.call_stop = {"kind": "cancelled", "reason": "사용자가 취소했거나 감독 턴이 종료되었습니다"}
         elif self.phase == "reflect" and getattr(self, "deep_budget", None) and not self.model_admitted("reflect"):
-            self.call_stop = {"kind": "budget", "reason": "심층 판단 한도 또는 전제 변경"}
+            causes = self.deep_budget.stop_causes(self)
+            self.call_stop = {"kind": "budget", "reason": "심층 판단 중단 · " + (", ".join(causes) or "잔여 예산 없음")}
         elif time.monotonic() >= self.call_deadline:
             self.call_stop = {"kind": "deadline", "reason": "의식 호출 시간 한도를 초과했습니다"}
         elif self.config["budget_mode"] == "hard" and not self.model_budget_available():

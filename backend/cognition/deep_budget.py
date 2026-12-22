@@ -168,20 +168,48 @@ def request(c, state, payload):
 
 def _job(c, revision, step, note, stated, pins=()):
     cond = c.review_conditions("deep")
-    cond["question_revision"] = len((c.context.get("research") or {}).get("checkpoint_decisions", []))
+    # 선별 판본은 근거의 의존 관계를 따로 대조한다. 그 밖에는 어느 기록을 보고 한 판단인지만 적는다(*_basis).
+    # 실행자가 다음 걸음을 적은 것은 판단을 버릴 까닭이 아니다. 달라진 것은 progress_since 가 판단과 함께 알린다.
+    kind = "revision" if c.deep_budget.selective else "basis"
+    cond["question_" + kind] = len((c.context.get("research") or {}).get("checkpoint_decisions", []))
     if step:
         cond["chart_branch"] = step["branch"]
-        cond["chart_revision"] = step["n"]
+        cond["chart_" + kind] = step["n"]
         issue = ("branch", step["branch"])
     else:
         if revision is not None:
-            cond["chart_revision"] = revision
+            cond["chart_" + kind] = revision
         issue = ("note", note)
     if c.deep_budget.selective:
         deep_review.capture(c, cond, step, pins)
         if pins and not step:
             issue = ("questions", tuple(sorted(cond.get("questions", {}))) or note)
     return dict(note=note, stated=stated, step=step, conditions=cond, issue=issue)
+
+
+def chart_mark(c):
+    """지금까지 쌓인 차트 기록의 끝. 뒤에 progress_since 로 그 다음 것만 읽는다."""
+    from problem_chart import sync_research
+    channel = c._framing_channel
+    sync_research(channel.chart, getattr(channel, "research_context", None))
+    with channel.chart.lock:
+        return len(channel.chart.records)
+
+
+def progress_since(c, mark, title, limit=6):
+    """mark 뒤에 실행자가 적은 걸음과 저장한 연구 판단. 없으면 빈 문자열이다."""
+    end = chart_mark(c)
+    chart = c._framing_channel.chart
+    with chart.lock:
+        rows = [r for r in chart.records[mark:end] if r["kind"] in ("step", "receipt")]
+    if not rows:
+        return ""
+    lines = [f"- 걸음 {r['n']} · 길{r['branch']} · 본 것: {r['evidence'][:300]} / 판단: {r['judgment'][:200]} / 다음: {r['next'][:200]}"
+             if r["kind"] == "step" else f"- 연구 질문 판단 저장: {str(r.get('answer_excerpt') or '')[:300]}"
+             for r in rows[-limit:]]
+    if len(rows) > limit:
+        lines.insert(0, f"- (앞선 {len(rows) - limit}건은 줄임)")
+    return f"\n\n[{title}]\n" + "\n".join(lines)
 
 
 def _observe(c, state, chart):
@@ -224,7 +252,8 @@ def decide(c, state, *, sync=False, requested=None):
     cond = state["conditions"] = job["conditions"]
     note = job["note"]
     key = hashlib.sha256(json.dumps([cond["goal"], cond["user_sequence"], job["issue"],
-                                    cond.get("chart_revision"), cond.get("questions", cond.get("question_revision")),
+                                    cond.get("chart_revision", cond.get("chart_basis")),
+                                    cond.get("questions", cond.get("question_revision", cond.get("question_basis"))),
                                     cond.get("sources"), cond.get("authority"), cond.get("unscoped"), note],
                                    sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     if key in b.results:
@@ -267,6 +296,10 @@ def decide(c, state, *, sync=False, requested=None):
                 valid(c, state)
                 item = dict(id=uuid.uuid4().hex, conditions=cond, text=send, issue=key)
                 item["topic"] = job["issue"]
+                if not b.selective:
+                    # 전달되는 순간까지 늘어난 걸음을 그때 읽어 붙인다. 이미 한 일을 다시 시키지 않게 한다.
+                    item["changes"] = lambda mark=state["compared_at"]: progress_since(
+                        c, mark, "이 판단 뒤에 적힌 걸음 — 이미 반영했다면 그대로 진행한다")
                 from advice_delivery import enqueue
                 enqueue(c, key, item)
                 c.log("deep.advice", issue=key, instruction_id=item["id"])

@@ -10,10 +10,13 @@ _TRIAL = ContextVar("deep_trial", default=None)
 TOKENS = ("input", "output")
 # 단계 L의 배정 = 단위 × (L+2). 1단계가 판단 다섯 번쯤을 담는다. (2026-12-22: 끝난 판단 30번의 중앙값이 41초·출력
 # 1,216이고, 1단계 24턴이 필요로 한 판단은 많아야 다섯 번이었다. 앞의 값은 턴마다 한 번만 되돌아보던 때의 사용량에서
-# 정한 것이라 두 번이면 다 찼다.)
-UNIT = {"input": 140000, "output": 2700, "seconds": 80, "reads": 6}
+# 정한 것이라 두 번이면 다 찼다. 그 30번은 모두 Codex 였다. 같은 날 Claude Opus 로 돈 두 턴은 판단 한 번에 출력 약 8,550·
+# 열람 10회를 써서 한 번에 다 찼다. 출력과 열람은 이쪽에 맞춰 세 번을 담는다.)
+UNIT = {"input": 140000, "output": 9000, "seconds": 80, "reads": 10}
 # 2026-12-21~22 의 배정. 그때 시작한 작업을 이어받고, 그때 값으로 한 증액 비교 조건을 재현할 때만 쓴다.
 FORMER_UNIT = {"input": 70000, "output": 1000, "seconds": 30, "reads": 3}
+# 이어받을 수 있는 앞선 배정 전부.
+PRIOR_UNITS = (FORMER_UNIT, {"input": 140000, "output": 2700, "seconds": 80, "reads": 6})
 # 시작한 판단을 끝낼 몫. 쌍을 미리 예약하지 않는 판본에서 호출마다 적어도 이만큼은 쓰게 한다. 새 판단을 시작할지는
 # 남은 배정이 정하고, 넘겨 쓴 양은 그대로 적혀 다음 시작을 막는다. (2026-12-22: 26턴에서 끊긴 판단 가운데 9건이
 # 배정 시간이 12~50초 남은 채 시작했다가 도중에 끊겼다. 끊긴 호출은 답도 사용량도 남기지 않아 그 뒤의 판단까지 닫았다.)
@@ -148,7 +151,7 @@ class PairAccounting:
         variant = prior.get("variant", "current" if prior.get("policy") == V1 else "paired")
         if (variant not in VARIANTS or prior.get("policy") != (V2 if variant in VARIANTS[2:] else V1)
                 or prior.get("allocated") not in (allocation(prior["level"], variant),
-                                                  scaled(prior["level"], FORMER_UNIT))):
+                                                  *(scaled(prior["level"], u) for u in PRIOR_UNITS))):
             raise ValueError("인식할 수 없는 심층 정책 또는 잔액")
         if (type(prior["level"]) is not int or prior["level"] < 0
                 or any(not isinstance(prior[field][key], (int, float)) or prior[field][key] < 0

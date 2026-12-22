@@ -142,9 +142,24 @@ def test_first_level_holds_five_ordinary_judgments(clock):
     assert not b.unknown and b.used["output"] == 6080
 
 
-def test_work_started_under_the_former_allocation_continues(clock):
+def test_first_level_holds_three_heavy_judgments(clock):
+    """ep7944·7945(Claude Opus)의 실제 사용량. 한 번에 출력 8,524~8,560·열람 10회를 써서 두 번째가 시작되지 못했다."""
+    c, b, now = clock
+    for _ in range(3):
+        for reads, seconds, inp, out in [(False, 25, 9158, 2534), (True, 53, 100115, 5990)]:
+            c.call_deadline = float("inf")
+            b.start(c, MODEL, "근거", reads)
+            now[0] += seconds
+            b.finish(c, SimpleNamespace(total_input_tokens=inp, total_output_tokens=out))
+        b.used["reads"] += 10
+    assert not b.unknown and b.used["output"] == 25572
+    assert b.used["reads"] <= pair.allocation(1)["reads"]
+
+
+@pytest.mark.parametrize("unit", pair.PRIOR_UNITS)
+def test_work_started_under_a_former_allocation_continues(clock, unit):
     c, b, _ = clock
-    prior = dict(b.snapshot(), number=1, attempted=[], allocated=pair.scaled(1, pair.FORMER_UNIT),
+    prior = dict(b.snapshot(), number=1, attempted=[], allocated=pair.scaled(1, unit),
                  used=dict(input=28395, output=1202, seconds=50.18, reads=0))
     b.recover(prior)
     assert b.used["seconds"] == 50.18 and b.snapshot()["remaining"]["seconds"] == pytest.approx(189.82)

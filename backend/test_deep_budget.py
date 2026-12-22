@@ -24,7 +24,7 @@ def checkpoint(c, issue, **kw):
 def test_depth(level):
     plan = de.turn_plan({"deep_execution": level}, de.settings())
     assert plan["policy"] == "budget_v1"
-    assert plan["allocation"]["reads"] == (6 * (level + 2) if level else 0)
+    assert plan["allocation"]["reads"] == (10 * (level + 2) if level else 0)
     assert de.turn_plan({}, de.settings())["depth"] == 0
     assert de.turn_plan({"deep_research": True}, de.settings())["depth"] == 1
     assert de.turn_plan({"task_framing": "세 번 점검해"}, de.settings())["depth"] == 1
@@ -70,11 +70,11 @@ def test_budget_limits_and_level_change(tmp_path, monkeypatch, scope):
         _, c = make(tmp_path, monkeypatch, scope, framing={"deep_execution": 2})
         b = c.deep_budget
         b.used.update(input=170000, output=2000, seconds=70, reads=4)
-        assert b.snapshot()["remaining"] == dict(input=390000, output=8800, seconds=250, reads=20)
+        assert b.snapshot()["remaining"] == dict(input=390000, output=34000, seconds=250, reads=36)
         steer_inbox.post("worker", "1단계로 낮춰", c.task)
         steer_inbox.post("worker", "5단계로 올려", c.task, source="agent")
         b.update(c, de._state(c))
-        assert b.snapshot()["remaining"] == dict(input=250000, output=6100, seconds=170, reads=14)
+        assert b.snapshot()["remaining"] == dict(input=250000, output=25000, seconds=170, reads=26)
         steer_inbox.clear("worker", c.task)
 
 

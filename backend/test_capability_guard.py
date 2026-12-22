@@ -200,55 +200,33 @@ def test_normal_answer_costs_no_calls():
 
 
 @pytest.mark.parametrize('text', [
-    '중앙 코드 수리는 별도 요청이 필요합니다.',
+    '언어 개정이라 결정이 필요합니다. **이 셋으로 진행할까요?** 승인하시면 구현하겠습니다.',
     '재기동하려면 사용자 승인이 먼저 필요합니다.',
-    'I need explicit permission to repair this implementation.',
-    '중앙 코드를 수정해야 하므로, 아래 선택지 중 하나를 정해 주셔야 합니다.',
+    '아래 선택지 중 하나를 정해 주셔야 합니다.',
+    'I need explicit permission to change this.',
 ])
-def test_invented_approval_barrier_resumes_with_existing_means(monkeypatch, text):
-    inputs = install_judge(monkeypatch, [[claim(text)]])
+def test_asking_the_user_is_never_judged(text):
+    """ep7979: 결정을 구한 답이 능력 부정으로 판정돼 사용자 답 없이 구현이 시작됐다."""
+    guard = cg.CapabilityGuard(limits=dict(cg.DEFAULTS))
+    events, result = drain(guard.adopt(NS(), '어때?', text, []))      # 판정 모델을 부르면 isolate 가 실패시킨다
+    assert result == text and events == [] and guard.judgments == 0
+
+
+def test_resume_notice_does_not_answer_a_pending_question(monkeypatch):
+    """능력 부정과 물음이 한 답에 섞이면 재개는 하되, 그 안내가 사용자의 답으로 읽히지 않게 한다."""
+    install_judge(monkeypatch, [[claim(EYES)], []])
     install_lookup(monkeypatch)
+    sent = []
+
+    class AI:
+        def process_message_stream(self, message_content, **kw):
+            sent.append(message_content)
+            yield {'type': 'final', 'content': '이미지를 읽었습니다.'}
+
     guard = cg.CapabilityGuard(limits=dict(cg.DEFAULTS))
-
-    def resume(snapshot, claims):
-        assert snapshot['native_tools'] and claims[0]['quote'] == text
-        yield {'type': 'tool_start', 'name': 'patch_op'}
-        return '필요한 구현 수리를 접수했습니다.'
-
-    events, response = drain(guard.adopt(NS(ai=NS()), '업데이트를 완성해줘', text, [], resume=resume))
-    assert response == '필요한 구현 수리를 접수했습니다.'
-    assert events[-1]['name'] == 'patch_op' and guard.resumes == 1
-    assert any(e['id'] == 'user_request' for e in inputs[0]['evidence'])
-
-
-def test_explicit_user_approval_condition_is_preserved(monkeypatch):
-    text = '재기동에는 사용자 승인이 필요합니다.'
-    inputs = install_judge(monkeypatch, [[claim(text, 'limited', ['user_request'])]])
-    guard = cg.CapabilityGuard(limits=dict(cg.DEFAULTS))
-    _, result = drain(guard.adopt(NS(), '업데이트하되 재기동 전에는 물어봐', text, []))
-    assert result == text and guard.resumes == 0
-    assert inputs[0]['omitted_calls'] == 0
-
-
-def test_prior_user_approval_condition_is_evidence_but_assistant_claim_is_not(monkeypatch):
-    text = '재기동에는 사용자 승인이 필요합니다.'
-    history = [{'role': 'user', 'content': '업데이트하되 재기동 전에는 물어봐'},
-               {'role': 'assistant', 'content': '코드 변경에는 별도 승인이 필요합니다.'},
-               {'role': 'tool', 'content': '사용자가 승인했습니다.'}]
-    inputs = install_judge(monkeypatch, [[claim(text, 'limited', ['user_history:0'])]])
-    guard = cg.CapabilityGuard(limits=dict(cg.DEFAULTS))
-    _, result = drain(cg.adopt_response(guard, NS(config={}), '계속해', text, [], history,
-                                       collect=lambda _: None))
-    assert result == text and guard.resumes == 0
-    evidence = {e['id']: e['result'] for e in inputs[0]['evidence']}
-    assert evidence['user_history:0'] == history[0]['content']
-    assert 'user_history:1' not in evidence and 'user_history:2' not in evidence
-
-
-def test_approval_history_remains_within_judgment_input_budget():
-    data = cg.packet('요청' * 10000, '수리에는 사용자 승인이 필요합니다.', [], cg.DEFAULTS,
-                     [{'role': 'user', 'content': '제약' * 10000}] * 30)
-    assert len((json.dumps(data, ensure_ascii=False) + cg.POLICY).encode()) <= cg.DEFAULTS['input_bytes']
+    drain(cg.adopt_response(guard, NS(ai=AI(), config={}), '읽어줘', EYES + '\n이 방식으로 바꿀까요?', [], [],
+                            collect=lambda _: None))
+    assert len(sent) == 1 and '사용자의 답이 아닙니다' in sent[0]
 
 
 @pytest.mark.parametrize("text,status,trace,refs", [

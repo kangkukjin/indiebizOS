@@ -58,7 +58,7 @@
       "side_effect": false,
       "path_audited": {
         "at": "2026-12-22",
-        "impl": "7dc02d477307186c"
+        "impl": "b4ea340e0e50d1c6"
       }
     },
     "self:ask_user": {
@@ -86,7 +86,7 @@
       },
       "path_audited": {
         "at": "2026-12-22",
-        "impl": "7dc02d477307186c"
+        "impl": "b4ea340e0e50d1c6"
       }
     },
     "self:list": {
@@ -129,7 +129,7 @@
       },
       "path_audited": {
         "at": "2026-12-22",
-        "impl": "7dc02d477307186c"
+        "impl": "b4ea340e0e50d1c6"
       }
     },
     "self:record": {
@@ -190,7 +190,7 @@
       },
       "path_audited": {
         "at": "2026-12-22",
-        "impl": "7dc02d477307186c",
+        "impl": "b4ea340e0e50d1c6",
         "dependencies": {
           "backend/base/member_sandbox.py": "1e0cee42814162dd8ecc448d6c599bf3563834ce4f827e97722aac7ec6187b69",
           "backend/ibl/member_script.py": "1012f45df052d2c57612c4b629c2c80e75dfcb645acb4dff03811387ec2630c2",
@@ -223,7 +223,7 @@
       "side_effect": false,
       "path_audited": {
         "at": "2026-12-22",
-        "impl": "7dc02d477307186c"
+        "impl": "b4ea340e0e50d1c6"
       }
     },
     "self:workflow": {
@@ -259,7 +259,7 @@
       },
       "path_audited": {
         "at": "2026-12-22",
-        "impl": "7dc02d477307186c"
+        "impl": "b4ea340e0e50d1c6"
       }
     },
     "sense:book": {
@@ -472,8 +472,8 @@
       "package": "shopping-assistant",
       "side_effect": false,
       "path_audited": {
-        "at": "2026-12-10",
-        "impl": "77b602be2e81805a"
+        "at": "2026-12-22",
+        "impl": "ff0f348c4b7cb251"
       }
     },
     "sense:startup": {
@@ -508,8 +508,8 @@
       "package": "shopping-assistant",
       "side_effect": false,
       "path_audited": {
-        "at": "2026-12-10",
-        "impl": "77b602be2e81805a"
+        "at": "2026-12-22",
+        "impl": "ff0f348c4b7cb251"
       }
     },
     "sense:weather": {

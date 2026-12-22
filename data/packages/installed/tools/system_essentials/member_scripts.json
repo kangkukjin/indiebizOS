@@ -8,7 +8,7 @@
   "이베이리서치행": {
     "file": "이베이리서치행.py",
     "description": "eBay 제품 리서치 화면의 한국어 text에서 판매 요약과 상품 행을 추출합니다.",
-    "sha256": "c024aa0f0ad7c2453efa505e85622d61b03097b567809952ffcd04e3c5b0cf58",
+    "sha256": "3854ef19a593a23ef55c08b6c973ad3955395bb57f1d3459b05bd5c6a8471983",
     "contract": "277d6f0228249af247c7e31599af3420b286372bc86613d28d16ec5dde36ad8d"
   },
   "팁중첩변환": {
@@ -87,7 +87,7 @@
   "야후옥션낙찰": {
     "file": "야후옥션낙찰.py",
     "description": "저장된 야후옥션 HTML의 낙찰가와 분포를 추출합니다. 저장된_페이지에 _files로 복사한 HTML의 경로를 지정하세요. 온라인 검색은 없습니다.",
-    "sha256": "6b35f5421097d36d94926ecd0310313ce6c215f0b1acdb71940ecf21d3aad50b",
+    "sha256": "360eebebe213c87da4df9f9aca68d590ca8813d9b086d088ba8ffca45c312c16",
     "contract": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
     "limits": {
       "input": "저장된_페이지",

@@ -201,3 +201,46 @@ def test_personal_task_scripts_stay_out_of_the_installer():
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, *sys.argv[1:]]))
+
+
+# ── 글의 신원과 판매 (docs/IBL_RESALE_NOUNS_DESIGN_2026_12_22.md) ──────────────
+
+def _yahoo_page(tmp_path, page, rows):
+    data = {"page": page, "props": {"pageProps": {"initialState": {"search": {"items": {"listing": {"items": rows}}}}}}}
+    path = tmp_path / "page.html"
+    path.write_text(f'<script id="__NEXT_DATA__" type="application/json">{json.dumps(data)}</script>', encoding="utf-8")
+    return str(path)
+
+
+YAHOO = [{"auctionId": "g1", "title": "a", "price": 100, "endTime": "2026-12-22T13:20:01+09:00", "bidCount": 2},
+         {"auctionId": "z2", "title": "b", "price": 200, "endTime": "2026-12-21T13:20:01+09:00", "isFleamarketItem": True},
+         {"title": "번호가 없는 행", "price": 300}]
+
+
+def test_yahoo_closed_list_gives_sold_identity(tmp_path, monkeypatch, capsys):
+    out = run(load("야후옥션낙찰"), {"저장된_페이지": _yahoo_page(tmp_path, "/closedsearch/closedsearch/[[...params]]", YAHOO)}, monkeypatch, capsys)
+    assert [r["sold_id"] for r in out["items"]] == ["야후옥션:g1", "야후플리마켓:z2", None]      # 번호를 지어내지 않는다
+    assert {r["currency"] for r in out["items"]} == {"JPY"} and out["items"][0]["price_kind"] == "낙찰가"
+    assert out["items"][1]["url"] == "https://paypayfleamarket.yahoo.co.jp/item/z2"
+
+
+def test_yahoo_ongoing_list_is_never_a_sale(tmp_path, monkeypatch, capsys):
+    out = run(load("야후옥션낙찰"), {"저장된_페이지": _yahoo_page(tmp_path, "/search/search/[[...params]]", YAHOO)}, monkeypatch, capsys)
+    assert not any(r["sold_id"] for r in out["items"]) and out["items"][0]["listing_id"] == "야후옥션:g1"
+    assert out["items"][0]["price_kind"] == "현재가" and "진행 중" in out["주의"]
+
+
+def test_ebay_identity_comes_only_from_the_link():
+    rows = [{"title": "Pen A"}, {"title": "Pen B"}]
+    load("이베이리서치행").attach_links(rows, [{"name": "Pen A", "href": "https://www.ebay.com/itm/some-pen/377684157331?x=1"}])
+    assert [r["listing_id"] for r in rows] == ["eBay:377684157331", None]
+
+
+@pytest.mark.parametrize("name, nouns", [("야후옥션낙찰", {"판매": "sold_id", "매물": "listing_id"}),
+                                         ("이베이리서치행", {"판매": "listing_id"})])
+def test_scripts_declare_their_nouns(name, nouns):
+    import boot_paths  # noqa: F401
+    from ibl_noun_yields import script_problems
+    entry = yaml.safe_load((SCRIPTS / "registry.yaml").read_text(encoding="utf-8"))[name]
+    assert not script_problems(entry["yields"])
+    assert {y["noun"]: y["roles"]["매물"]["id"] for y in entry["yields"]} == nouns

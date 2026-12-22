@@ -2,7 +2,7 @@ node: sense
 actions:
   search_shopping:
     lands_on: hub
-    path_audited: {at: "2026-12-10", impl: "77b602be2e81805a"}  # 2026-12-10 회원 개방 감사: 원격 조회만(다나와 대체 경로는 프로필 없는 헤드리스 브라우저), 경로 인자·디스크 쓰기 없음.
+    path_audited: {at: "2026-12-22", impl: "ff0f348c4b7cb251"}  # 2026-12-10 회원 개방 감사: 원격 조회만(다나와 대체 경로는 프로필 없는 헤드리스 브라우저), 경로 인자·디스크 쓰기 없음. 2026-12-22 재감사: 중고 행에 글 번호·상태·통화 칸과 개수에서 끊김 표시만 더함.
     # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
     read_resources: {search_shopping: []}
     aliases:   # ★정본(check_param_canon) — 관습어는 별칭으로 수용
@@ -39,7 +39,7 @@ actions:
     target_key: query
   used:
     lands_on: hub
-    path_audited: {at: "2026-12-10", impl: "77b602be2e81805a"}  # 2026-12-10 회원 개방 감사: 원격 조회만(다나와 대체 경로는 프로필 없는 헤드리스 브라우저), 경로 인자·디스크 쓰기 없음.
+    path_audited: {at: "2026-12-22", impl: "ff0f348c4b7cb251"}  # 2026-12-10 회원 개방 감사: 원격 조회만(다나와 대체 경로는 프로필 없는 헤드리스 브라우저), 경로 인자·디스크 쓰기 없음. 2026-12-22 재감사: 중고 행에 글 번호·상태·통화 칸과 개수에서 끊김 표시만 더함.
     # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
     read_resources: {used: []}
     # ★B35-3 ①(2026-08-24 #repair): op 하위 param 의 타입 단일 소스.
@@ -48,7 +48,16 @@ actions:
     aliases:
       query: [q]          # ★정본은 query(check_param_canon) — 관습어 q 는 별칭으로 수용
     returns: items
-    fixture: '[sense:used]{source: "bunjang", query: "맥미니 m4 pro"}'
+    # 결과의 글마다 붙는 명사(docs/IBL_RESALE_NOUNS_DESIGN_2026_12_22.md). 번호를 주지 않는 원천(네이버 카페)의 행은
+    # '식별 안 됨'으로 세어진다.
+    yields:
+      '*':
+      - noun: 매물
+        roles:
+          매물: {id: listing_id, label: title}
+          자료: {kind: 웹문서, id: url, label: title}
+        values: {값: price, 통화: currency, 상태: status, 바뀐때: updated_at}
+    fixture: '[sense:used]{source: "bunjang", query: "맥미니 m4 pro", limit: 15}'
     # 원천별 변이 축(79회차 B79-3): fixture 하나(bunjang)로는 당근 경로 드리프트가 자가점검에 안 닿았다.
     # 원천마다 한 줄 — 주간 관측 스윕·정직성 스윕이 돌린다(0행 = 불변식 G 경보).
     shape_variants:
@@ -61,7 +70,7 @@ actions:
       sold=true: '[sense:used]{source: "bunjang", query: "게임보이 어드밴스 SP", sold: true, limit: 3}'
     description: 중고 C2C 매물 검색 (source 분기). 당근·번개장터·중고나라·네이버카페 중고 매물을 items 통화로. 자주 하는 중고 검색을 어휘화.
     group: research
-    target_description: "중고 거래 매물 검색. source로 플랫폼 선택.\n- source=bunjang(기본): 번개장터 웹 검색 API — 제목·가격·링크·판매상태. 외부·유료 광고와 추천 목록은 제외한다. 현재 응답은 위치를 제공하지 않을 수 있다. region=지역이름(예 \"청주\") 주면 위치 substring 후필터(반경 아님). ★번개장터엔 지역 검색 인자가 없어 커서로 전국 최신순을 최대 5쪽·200매물까지 훑어 거른다 — 위치 미표기 매물(대다수)은 판정 불가로 빠진다(unlocated). 봉투의 scanned=훑은 행 수, 상한에 닿아 limit 을 못 채우면 truncations(reason scan_limit). 0건은 '그 지역 매물 없음'이 아니라 '최신 표본에 없음'이다.\n- source=danggeun: 당근 — region=동이름(예 \"죽백동\", 필수) 그 동네+인근 동으로 스코프('내동네' 검색, 지역ID 자동 해소). ★동네 매물 검색엔 이걸 우선. 제목·가격·설명·사진·링크·매물 동(region)·상태. 당근 검색이 같은 요청에 간헐적으로 빈 목록을 주는 현상이 있어 0건이면 몇 번 다시 묻고, 그래도 0건이면 empty_notes 로 미확인임을 말한다.\n- source=joongna: 중고나라 web 검색(제목·가격·링크, best-effort 파싱).\n- source=naver: 네이버 카페 통합검색(중고나라 카페 등 게시글).\nquery=검색어(필수). limit=개수(기본15). region=지역 필터(bunjang=위치 substring 후필터 / danggeun=동네 스코프, 필수).\n- sold=true: 판매완료 매물만(source=bunjang 전용). 실제로 팔린 값과 팔린 때를 읽을 때 쓴다 — 판매 중인 글의 값은 팔리지 않고 남은 글의 값이다. 원천이 판매중과 섞어 주므로 최대 5쪽·200매물을 훑어 판매완료만 남긴다(scanned=훑은 수, 못 채우면 truncations scan_limit). 가격은 판매자가 마지막에 적은 표시가(실제 결제액과 다를 수 있음), updated_at=글이 마지막으로 바뀐 시각(팔린 때의 근사). 판매완료로 바꾸지 않은 거래는 보이지 않는다. 다른 source 는 unsupported_option 으로 거절한다(당근 검색은 판매중 글만 준다 — 2026-11-29 실측)."
+    target_description: "중고 거래 매물 검색. source로 플랫폼 선택.\n- source=bunjang(기본): 번개장터 웹 검색 API — 제목·가격·링크·판매상태(status)·글 번호(listing_id=`장터:번호`). 외부·유료 광고와 추천 목록은 제외한다. 현재 응답은 위치를 제공하지 않을 수 있다. region=지역이름(예 \"청주\") 주면 위치 substring 후필터(반경 아님). ★번개장터엔 지역 검색 인자가 없어 커서로 전국 최신순을 최대 5쪽·200매물까지 훑어 거른다 — 위치 미표기 매물(대다수)은 판정 불가로 빠진다(unlocated). 봉투의 scanned=훑은 행 수, 상한에 닿아 limit 을 못 채우면 truncations(reason scan_limit). 0건은 '그 지역 매물 없음'이 아니라 '최신 표본에 없음'이다.\n- source=danggeun: 당근 — region=동이름(예 \"죽백동\", 필수) 그 동네+인근 동으로 스코프('내동네' 검색, 지역ID 자동 해소). ★동네 매물 검색엔 이걸 우선. 제목·가격·설명·사진·링크·매물 동(region)·상태. 당근 검색이 같은 요청에 간헐적으로 빈 목록을 주는 현상이 있어 0건이면 몇 번 다시 묻고, 그래도 0건이면 empty_notes 로 미확인임을 말한다.\n- source=joongna: 중고나라 web 검색(제목·가격·링크, best-effort 파싱).\n- source=naver: 네이버 카페 통합검색(중고나라 카페 등 게시글).\nquery=검색어(필수). limit=개수(기본15). region=지역 필터(bunjang=위치 substring 후필터 / danggeun=동네 스코프, 필수).\n- sold=true: 판매완료 매물만(source=bunjang 전용). 실제로 팔린 값과 팔린 때를 읽을 때 쓴다 — 판매 중인 글의 값은 팔리지 않고 남은 글의 값이다. 원천이 판매중과 섞어 주므로 최대 5쪽·200매물을 훑어 판매완료만 남긴다(scanned=훑은 수, 못 채우면 truncations scan_limit). 가격은 판매자가 마지막에 적은 표시가(실제 결제액과 다를 수 있음), updated_at=글이 마지막으로 바뀐 시각(팔린 때의 근사). 판매완료로 바꾸지 않은 거래는 보이지 않는다. 다른 source 는 unsupported_option 으로 거절한다(당근 검색은 판매중 글만 준다 — 2026-11-29 실측)."
     target_key: query
     router: handler
     tool: used_search

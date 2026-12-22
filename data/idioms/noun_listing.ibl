@@ -1,0 +1,18 @@
+#!ibl edition=2
+[noun:매물]($매물:"매물"=null, $자료:"웹문서|파일"=null, $검색어=null, $장터="번개장터", $지역=null, $팔린것=false, $개수=40):{뜻:"중고 장터에 올라온 글 하나와 그 화면. 검색어를 주면 지금 올라온 글(당근은 지역 필요), 비우면 매물찾기에서 전에 본 글이고 값은 본때의 것이다. 전에 본 외국 글의 값은 원으로 환산한 것."} {
+  [if:$검색어 != null] {
+    $곳 = get({번개장터:"bunjang", 당근:"danggeun", 중고나라:"joongna"}, $장터, null)
+    assert $곳 != null, "매물: 장터는 번개장터·당근·중고나라 중 하나입니다"
+    $찾음 = [if:$지역 == null] { [sense:used]{source:$곳, query:$검색어, sold:$팔린것, limit:$개수} } [else] { [sense:used]{source:$곳, query:$검색어, sold:$팔린것, region:$지역, limit:$개수} }
+    return map($찾음.매물, ($x)=>{매물:$x.매물, 자료:$x.자료, 장터:$장터, 값:$x.값, 통화:$x.통화, 상태:$x.상태, 바뀐때:$x.바뀐때, 본때:null, 물건글:"", 판독:null})
+  }
+  $파일들 = [self:list]{path:"~workspace/data/task_memory/매물찾기/관측"}
+  return sorted($파일들, "name") >> [table:each]{mode:"flat_map"}{
+    $파일 = $it
+    return map(from_json([self:read]{path:$파일.path}.text).items, ($x)=>{
+      매물:thing("매물", $x.시장 + ":" + text($x.pid), $x.title), 자료:thing("웹문서", get($x,"url","") ?? "", $x.title), 장터:$x.시장,
+      값:$x.price, 통화:"KRW", 상태:get({SELLING:"판매중", open:"판매중", RESERVED:"예약중", SOLD_OUT:"판매완료"}, get($x,"status","") ?? "", null),
+      바뀐때:null, 본때:split($파일.name,"_")[0], 물건글:get($x,"model_key","") ?? "",
+      판독:join("", map(["판본","색","흠","부속"], ($칸)=>get($x,$칸,""))) == "" ? null : {판본:get($x,"판본",""), 색:get($x,"색",""), 흠:get($x,"흠",""), 부속:get($x,"부속","")}})
+  }
+}

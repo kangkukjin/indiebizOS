@@ -104,6 +104,11 @@ def _bunjang_page(query, cursor, n, sold=False):
     return {"list": rows, "num_found": grid.get("totalCount"), "cursor": cursor or None}
 
 
+def _listing_id(market, number):
+    """`장터:글번호` — 원천이 준 번호만 쓴다. 없으면 None(주소나 제목으로 지어내지 않는다)."""
+    return f"{market}:{number}" if number not in (None, "") else None
+
+
 def _bunjang_record(it, loc):
     pid = it.get("pid")
     status = {"SELLING": "판매중", "RESERVED": "예약중", "SOLD_OUT": "판매완료"}.get(it.get("status"))
@@ -124,6 +129,9 @@ def _bunjang_record(it, loc):
         # R7 — meta 에 접힌 거래 지역·거래완료 여부의 구조 칸
         "location": loc or None,
         "sold": status == "판매완료" if status else None,
+        "status": status,
+        "listing_id": _listing_id("번개장터", pid),
+        "currency": "KRW",
         # 글이 마지막으로 바뀐 시각(원천 표기 그대로). 판매완료 행에서는 팔린 때의 근사다 — 한 달에 몇 건
         # 팔렸는지를 읽으려면 이 칸이 있어야 한다(2026-11-29).
         "updated_at": it.get("updatedAt") or None,
@@ -139,7 +147,7 @@ def search_bunjang(query, limit=20, region=None, sold=False):
         return {"success": False, "source": "bunjang", "error": "limit은 양의 정수여야 합니다", "items": []}
     n, pages = BUNJANG_PAGE_SIZE, BUNJANG_REGION_SCAN_PAGES
     scan_limit = n * pages
-    records, scanned, unlocated, num_found, exhausted = [], 0, 0, None, False
+    records, scanned, unlocated, num_found, exhausted, cut = [], 0, 0, None, False, False
     cursor, cursors, product_ids = None, set(), set()
     try:
         for _ in range(pages):
@@ -147,7 +155,7 @@ def search_bunjang(query, limit=20, region=None, sold=False):
             rows = data["list"]
             if num_found is None and isinstance(data.get("num_found"), int):
                 num_found = data["num_found"]
-            for it in rows:
+            for at, it in enumerate(rows):
                 if it.get("type") == "EXT_AD":
                     continue
                 if it.get("type") != "PRODUCT":
@@ -174,6 +182,8 @@ def search_bunjang(query, limit=20, region=None, sold=False):
                         continue
                 records.append(_bunjang_record(it, loc))
                 if len(records) >= limit:
+                    # 채워서 멈췄다 — 이 행이 원천의 마지막이 아니면 뒤에 더 있다.
+                    cut = at + 1 < len(rows) or bool(data["cursor"])
                     break
             else:
                 # A response can exceed size or mix ads. Only its cursor proves
@@ -197,7 +207,11 @@ def search_bunjang(query, limit=20, region=None, sold=False):
                 "truncations": [{"scope": "source", "reason": "fetch_error", "scanned": scanned,
                                  "retained": len(records), "error": str(e)[:200]}]}
 
-    res = {"source": "bunjang", "total": len(records), "items": records}
+    from common.currency import bounded_selection
+    # 개수를 채워 멈춘 것도 "이것이 전부"라는 근거는 아니므로 말한다. 못 채운 채 멈춘 것은 아래 scan_limit 이 신고한다.
+    # truncation-scope: selection — 개수(적지 않으면 선언한 기본값)를 채워 멈춘 것은 실패가 아니라 선택이다
+    res = {"source": "bunjang", "total": len(records), "items": records, **({"truncated": True} if cut else {}),
+           **bounded_selection(limit, limit, len(records), cut)}
     if sold:
         res["sold_only"] = True
     elif num_found is not None:
@@ -228,6 +242,9 @@ def search_bunjang(query, limit=20, region=None, sold=False):
 
 # ============ joongna — RSC 스트림 파싱 (best-effort) ============
 
+JOONGNA_PAGE_SIZE = 50        # 검색 첫 화면이 싣는 글 수(2026-12-22 실측). 다음 화면은 읽지 않는다
+
+
 def search_joongna(query, limit=20):
     """중고나라 web 검색. Next.js RSC 스트림에서 상품 필드 추출(best-effort)."""
     url = f"https://web.joongna.com/search/{query}"
@@ -249,6 +266,8 @@ def search_joongna(query, limit=20):
         if seq in seen:
             continue
         seen.add(seq)
+        if len(records) >= limit:
+            continue                # 남은 글은 세기만 한다 — 더 있다는 것을 말하려면 알아야 한다
         win = text[m.start(): m.start() + 700]
         tm = re.search(r'"title"\s*:\s*"((?:[^"\\]|\\.)*)"', win)
         pm = re.search(r'"price"\s*:\s*"?(\d+)"?', win)
@@ -264,10 +283,15 @@ def search_joongna(query, limit=20):
             "url": f"https://web.joongna.com/product/{seq}",
             "image": "",
             "price": _num_or_none(pm.group(1)) if pm else None,
+            "listing_id": _listing_id("중고나라", seq),
+            "currency": "KRW",
         })
-        if len(records) >= limit:
-            break
-    return {"source": "joongna", "total": len(records), "items": records,
+    from common.currency import bounded_selection
+    cut = len(seen) > len(records) or len(seen) >= JOONGNA_PAGE_SIZE
+    reason = "limit" if len(records) >= limit else "first_page_only"
+    # truncation-scope: bounded — 개수를 채웠으면 선택, 첫 화면이 가득 찼는데 개수를 못 채웠으면 원천 절단
+    return {"source": "joongna", "total": len(records), "items": records, **({"truncated": True} if cut else {}),
+            **bounded_selection(limit, limit, len(records), cut, reason=reason),
             "note": "RSC 파싱(best-effort) — 제목/가격 일부 누락 가능"}
 
 
@@ -439,6 +463,8 @@ def search_danggeun(query, limit=20, region=None, requested_limit=None):
         if status and status != "판매중":
             meta_bits.append(status)
         href = it.get("href") or it.get("id") or ""
+        # 주소는 `/kr/buy-sell/<제목>-<번호>/` — 제목은 판매자가 고치면 바뀌므로 끝의 번호만 글의 신원이다.
+        number = re.search(r"/buy-sell/(?:[^/?#]*-)?([a-z0-9]{8,})/?(?:[?#].*)?$", str(href))
         records.append({
             "title": (it.get("title") or "").strip(),
             "meta": " · ".join(b for b in meta_bits if b),
@@ -451,6 +477,8 @@ def search_danggeun(query, limit=20, region=None, requested_limit=None):
             "search_region": region_full,
             "status": status or None,
             "sold": sold,
+            "listing_id": _listing_id("당근", number and number.group(1)),
+            "currency": "KRW",
             "created_at": it.get("createdAt"),
             "nearby": _is_near(it),
         })

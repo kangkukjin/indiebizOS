@@ -59,8 +59,16 @@ def test_latest_observation_changes_and_unknown_cost():
     assert third["items"][0]["상한여유"] == -10
 
 
+def test_reading_columns_are_kept_and_are_not_listing_changes():
+    """명사 `동급`이 견주는 판독. 전에 안 읽은 글을 이번에 읽은 것은 글이 달라진 것이 아니다."""
+    read = dict(ROW, 판본="A", 색="검정", 흠="쓴흔적", 부속="상자 없음")
+    row = run(이전=[ROW], 목록=[read])["items"][0]
+    assert [row[k] for k in ("판본", "색", "흠", "부속")] == ["A", "검정", "쓴흔적", "상자 없음"]
+    assert row["달라진칸"] == [] and run(목록=[ROW])["items"][0]["판본"] == ""
+
+
 @pytest.mark.parametrize("args", [
-    {}, {"목록": [], "오타": 1}, {"목록": [{}]}, {"목록": [ROW, dict(ROW, price=500)]},
+    {}, {"목록": [dict(ROW, 흠="조금 낡음")]}, {"목록": [], "오타": 1}, {"목록": [{}]}, {"목록": [ROW, dict(ROW, price=500)]},
     {"목록": [dict(ROW, 매입총액=True)]}, {"목록": [dict(ROW, 조사="거래확인")]},
     {"목록": [dict(ROW, 조사="조건부", 근거="상태 미확인")]},
 ])

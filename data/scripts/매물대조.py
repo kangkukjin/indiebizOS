@@ -5,7 +5,9 @@ import unicodedata
 
 STATES = {"미식별", "미조회", "접근실패", "비교불가", "조건부", "거래확인", "제외"}
 FIELDS = ("시장", "pid", "title", "price", "url", "status", "model_key", "경로",
-          "매입총액", "매입상한", "조사", "근거", "다음확인")
+          "매입총액", "매입상한", "조사", "근거", "다음확인",
+          "판본", "색", "흠", "부속")
+FLAWS = {"", "새것같음", "쓴흔적", "고장·파손"}
 COMPARE = ("title", "price", "status", "model_key", "경로", "매입총액", "매입상한", "조사")
 
 
@@ -30,8 +32,10 @@ def normalize(row):
         value = data[key]
         if value is not None and (type(value) is not int or (key != "매입상한" and value < 0)):
             raise ValueError(f"{key}은 원 단위 정수 또는 null이어야 합니다")
-    for key in ("url", "status", "model_key", "경로", "근거", "다음확인", "조사"):
+    for key in ("url", "status", "model_key", "경로", "근거", "다음확인", "조사", "판본", "색", "흠", "부속"):
         data[key] = text(data[key]) if data[key] is not None else ""
+    if data["흠"] not in FLAWS:
+        raise ValueError("흠은 새것같음·쓴흔적·고장·파손 중 하나이고 모르면 비웁니다")
     data["조사"] = data["조사"] or ("미조회" if data["model_key"] else "미식별")
     state = data["조사"]
     if state not in STATES:

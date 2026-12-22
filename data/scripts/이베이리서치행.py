@@ -11,7 +11,8 @@
 
 돌려주는 것:
   summary  평균 판매 가격·가격 범위·평균 배송비·무료 배송 비율·판매율(화면의 ‘판매량 %’)·총 판매자 수
-  items    리스팅 한 줄씩 — title · price · format · shipping · sold(기간 안에 그 리스팅이 판 수) · revenue · last_sold · url
+  items    리스팅 한 줄씩 — title · price · format · shipping · sold(기간 안에 그 리스팅이 판 수) · revenue · last_sold · url ·
+           listing_id(`eBay:상품번호`, 주소를 붙인 행만)
   sold_sum 읽은 행의 판 수 합. 판매자별 합이 아니다(리스팅은 판매자가 아니다)
 
 행의 ₩ 표기는 달러 금액이라 $ 로 바꿔 적는다(2026-11-28 행 매출 ÷ 수량으로 확인). 요약이나 행을 읽지 못하면
@@ -71,7 +72,7 @@ def parse_rows(text):
                      "price": money(lines[at + 1]), "format": lines[at + 2].strip(),
                      "shipping": money(lines[at + 3]), "sold": sold,
                      "revenue": money(lines[at + 6]), "last_sold": lines[at + 8].strip() if len(lines) > at + 8 else None,
-                     "currency": "USD"})
+                     "currency": "USD", "price_kind": "체결가"})
     return rows
 
 
@@ -88,6 +89,8 @@ def attach_links(rows, links):
     hit = 0
     for row in rows:
         row["url"] = by_title.get(" ".join(row["title"].split()))
+        number = re.search(r"/itm/(?:[^/]+/)?(\d+)", row["url"] or "")
+        row["listing_id"] = f"eBay:{number[1]}" if number else None      # 주소를 못 붙인 행은 신원을 모른다
         hit += row["url"] is not None
     return hit
 

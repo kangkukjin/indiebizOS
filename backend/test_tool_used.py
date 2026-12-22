@@ -154,7 +154,9 @@ def test_sold_scan_limit_is_reported_when_sold_rows_are_scarce(monkeypatch):
 def test_sold_stops_when_limit_is_filled(monkeypatch):
     mod, calls = source(monkeypatch, [response([product(i, status="SOLD_OUT") for i in range(1, 41)], "next")])
     result = mod.search_bunjang("RAM", limit=3, sold=True)
-    assert len(calls) == 1 and len(result["items"]) == 3 and "truncations" not in result
+    assert len(calls) == 1 and len(result["items"]) == 3
+    # 조회 상한에 닿은 것이 아니라 요청한 개수만 고른 것이다 — 그래도 "이것이 전부"라고는 하지 않는다.
+    assert [(t["scope"], t["reason"]) for t in result["truncations"]] == [("selection", "limit")]
 
 
 def _used(tool_input):
@@ -178,3 +180,62 @@ def test_sold_must_be_boolean():
 def test_unknown_source_with_sold_still_reports_unknown_source():
     result = _used({"query": "자전거", "source": "ebay", "sold": True})
     assert result["success"] is False and "알 수 없는 source" in result["error"]
+
+
+# ── 글의 신원과 끊김 (docs/IBL_RESALE_NOUNS_DESIGN_2026_12_22.md) ──
+
+def test_bunjang_rows_carry_listing_identity_and_status(monkeypatch):
+    mod, _ = source(monkeypatch, [response([product(7), product(8, status="SOLD_OUT"), product(9, status="NEW_STATE")])])
+    rows = mod.search_bunjang("RAM", limit=10)["items"]
+    assert [(r["listing_id"], r["status"], r["currency"]) for r in rows] == [
+        ("번개장터:7", "판매중", "KRW"), ("번개장터:8", "판매완료", "KRW"), ("번개장터:9", None, "KRW")]
+
+
+def test_filled_limit_says_whether_more_remains(monkeypatch):
+    mod, _ = source(monkeypatch, [response([product(1), product(2)], None)])
+    assert "truncated" not in mod.search_bunjang("RAM", limit=2)      # 원천의 마지막 행에서 멈췄다
+    mod, _ = source(monkeypatch, [response([product(1), product(2), product(3)], None)])
+    assert mod.search_bunjang("RAM", limit=2)["truncated"] is True
+    mod, _ = source(monkeypatch, [response([product(1), product(2)], "next")])
+    assert mod.search_bunjang("RAM", limit=2)["truncations"][0]["scope"] == "selection"
+
+
+def test_search_without_a_limit_is_a_selection_not_a_failure(monkeypatch):
+    """개수를 적지 않은 검색은 기본 개수를 준다. 원천 절단으로 신고하면 판본 2 가 PARTIAL_SOURCE 로 거절한다."""
+    from types import SimpleNamespace
+    handler, rows = module("handler"), json.dumps(response([product(i) for i in range(1, 41)], "next"))
+    monkeypatch.setattr("requests.Session.request", lambda *a, **k: SimpleNamespace(
+        text=rows, encoding="utf-8", status_code=200, content=rows.encode(), json=lambda: json.loads(rows), headers={}))
+    result = json.loads(handler.execute({"query": "RAM"}, SimpleNamespace(tool_name="used_search")))
+    assert len(result["items"]) == 15 and [t["scope"] for t in result["truncations"]] == ["selection"], result
+
+
+def _joongna(monkeypatch, count):
+    mod = module("tool_used")
+    page = "".join(f'{{"seq":{235000000 + i},"title":"펜 {i}","price":1000}}' + " " * 800 for i in range(count))
+    monkeypatch.setattr(mod, "_get", lambda url, params=None: (page, 200))
+    return mod
+
+
+def test_joongna_counts_what_it_left_out(monkeypatch):
+    whole = _joongna(monkeypatch, 3).search_joongna("펜", limit=5)
+    assert [r["listing_id"] for r in whole["items"]] == ["중고나라:235000000", "중고나라:235000001", "중고나라:235000002"]
+    assert "truncated" not in whole
+    assert _joongna(monkeypatch, 3).search_joongna("펜", limit=2)["truncated"] is True
+    full = _joongna(monkeypatch, 50).search_joongna("펜", limit=60)
+    assert len(full["items"]) == 50 and (full["truncations"][0]["scope"], full["truncations"][0]["reason"]) == ("source", "first_page_only")   # 다음 화면은 읽지 않았다
+
+
+def _danggeun(monkeypatch, href):
+    mod = module("tool_used")
+    monkeypatch.setattr(mod, "_resolve_danggeun_region", lambda region: (1, "서울 역삼동"))
+    monkeypatch.setattr(mod, "_danggeun_loader", lambda query, rid: ({"buySellArticles": [
+        {"title": "펜", "price": "1000", "status": "Ongoing", "href": href}]}, None))
+    return mod.search_danggeun("펜", limit=5, region="역삼동")["items"][0]["listing_id"]
+
+
+def test_danggeun_identity_survives_a_title_edit(monkeypatch):
+    a = _danggeun(monkeypatch, "/kr/buy-sell/%EB%A7%8C%EB%85%84%ED%95%84-146-do2uc9z4pwut/")
+    b = _danggeun(monkeypatch, "/kr/buy-sell/%EA%B8%89%EC%B2%98-do2uc9z4pwut/?in=x")
+    assert a == b == "당근:do2uc9z4pwut"
+    assert _danggeun(monkeypatch, "") is None and _danggeun(monkeypatch, "/kr/other/1") is None

@@ -11,7 +11,7 @@ nodes:
     actions:
       time:
         lands_on: hub
-        path_audited: {at: "2026-12-22", impl: "7dc02d477307186c"}  # 2026-12-10 회원 개방 감사: 시계 읽기와 도구 없는 원샷 모델 호출만, 경로 인자·디스크 쓰기 없음. 재감사 2026-12-22: sqlite 조회의 행 상한·LIMIT 표지와 스크립트 등록의 명사 선언(yields) 칸만 바뀌었다. 여는 파일·경로·주체 처리는 그대로.
+        path_audited: {at: "2026-12-22", impl: "b4ea340e0e50d1c6"}  # 2026-12-10 회원 개방 감사: 시계 읽기와 도구 없는 원샷 모델 호출만, 경로 인자·디스크 쓰기 없음. 재감사 2026-12-22: sqlite 조회의 행 상한·LIMIT 표지와 스크립트 등록의 명사 선언(yields) 칸만 바뀌었다. 여는 파일·경로·주체 처리는 그대로.
         callable_contract:
           version: 1
           params: {format: Text}
@@ -34,7 +34,7 @@ nodes:
         implementation: Python datetime으로 현재 시간 조회 (로컬 시스템 시계)
       ask:
         lands_on: hub
-        path_audited: {at: "2026-12-22", impl: "7dc02d477307186c"}  # 2026-12-10 회원 개방 감사: 시계 읽기와 도구 없는 원샷 모델 호출만, 경로 인자·디스크 쓰기 없음.
+        path_audited: {at: "2026-12-22", impl: "b4ea340e0e50d1c6"}  # 2026-12-10 회원 개방 감사: 시계 읽기와 도구 없는 원샷 모델 호출만, 경로 인자·디스크 쓰기 없음.
         # 자원 선언(2026-12-05): 모델 한 번 호출뿐 — 로컬 파일·DB 를 건드리지 않는다. 가지마다 판정을 맡기는 병렬이 "자원 미상"으로 거절됐다(11-18).
         read_resources: {model: []}
         returns: scalar
@@ -148,7 +148,7 @@ nodes:
         lands_on: body
         limb_op: {op: read, path: $path}
         member_transform: member_documents:read_document
-        path_audited: {at: "2026-12-22", impl: "7dc02d477307186c"}  # 회원 문서·스크립트 위임 경로 확인. 개인 등록부는 주인 쪽에서만 읽고 쓴다. 12-08 재감사: 프로젝트 경로는 로컬 등록 스크립트의 자식 환경에만 전달한다. 회원 문서 변환과 회원 기기 스크립트 위임 경로 확인.
+        path_audited: {at: "2026-12-22", impl: "b4ea340e0e50d1c6"}  # 회원 문서·스크립트 위임 경로 확인. 개인 등록부는 주인 쪽에서만 읽고 쓴다. 12-08 재감사: 프로젝트 경로는 로컬 등록 스크립트의 자식 환경에만 전달한다. 회원 문서 변환과 회원 기기 스크립트 위임 경로 확인.
         target_key: path
         # start/end 흡수(2026-07-18): 모델이 ~30% 확률로 start/end 를 써 조용히 무시되고
         # 통파일이 오던 것(file_size_modularization 측정). start=offset 은 1:1 별칭,
@@ -161,7 +161,7 @@ nodes:
         lands_on: body
         limb_op: {op: document_fill, path: $path}
         member_transform: member_documents:fill_document
-        path_audited: {at: "2026-12-22", impl: "7dc02d477307186c"}  # 회원 문서·스크립트 위임 경로 확인. 개인 등록부는 주인 쪽에서만 읽고 쓴다. 12-08 재감사: 프로젝트 경로는 로컬 등록 스크립트의 자식 환경에만 전달한다. 회원 문서 변환과 회원 기기 스크립트 위임 경로 확인.
+        path_audited: {at: "2026-12-22", impl: "b4ea340e0e50d1c6"}  # 회원 문서·스크립트 위임 경로 확인. 개인 등록부는 주인 쪽에서만 읽고 쓴다. 12-08 재감사: 프로젝트 경로는 로컬 등록 스크립트의 자식 환경에만 전달한다. 회원 문서 변환과 회원 기기 스크립트 위임 경로 확인.
         # data 없이 부르는 introspection 모드가 필드 목록을 items 로 이미 내고 있었다
         # (office_ops._fill_pdf/_fill_docx) — 라벨만 effect 로 뒤처져 설명과 어긋났다.
         returns: items
@@ -241,7 +241,7 @@ nodes:
         lands_on: body   # 회원 개방 — 회원 기기의 파일에 쓴다(§3-4). 번역표는 데이터.
         limb_op: {op: write, path: $path, content: $content}
         member_transform: member_documents:write
-        path_audited: {at: "2026-12-22", impl: "7dc02d477307186c"}  # 회원 문서·스크립트 위임 경로 확인. 개인 등록부는 주인 쪽에서만 읽고 쓴다. 12-08 재감사: 프로젝트 경로는 로컬 등록 스크립트의 자식 환경에만 전달한다. 회원 문서 변환과 회원 기기 스크립트 위임 경로 확인.
+        path_audited: {at: "2026-12-22", impl: "b4ea340e0e50d1c6"}  # 회원 문서·스크립트 위임 경로 확인. 개인 등록부는 주인 쪽에서만 읽고 쓴다. 12-08 재감사: 프로젝트 경로는 로컬 등록 스크립트의 자식 환경에만 전달한다. 회원 문서 변환과 회원 기기 스크립트 위임 경로 확인.
         target_key: path
       list:
         execution_hint: 'path, pattern?, hash:true → List 행(name,path,is_dir,sha256). 직속만.'
@@ -1047,7 +1047,7 @@ nodes:
         member_transform: script_ops:member_script
         path_audited:
           at: "2026-12-22"
-          impl: "7dc02d477307186c"  # 재감사 2026-12-22: 일감표본조회에 읽기 계약이 붙어 그 지문만 바뀌었다(본문·파일 경로 제한은 그대로). 회원 위임 유지. 허브 조회는 감사한 Kaggle만, 폰 로컬은 주인·APK 동봉 모듈만 허용.
+          impl: "b4ea340e0e50d1c6"  # 재감사 2026-12-22: 일감표본조회에 읽기 계약이 붙어 그 지문만 바뀌었다(본문·파일 경로 제한은 그대로). 회원 위임 유지. 허브 조회는 감사한 Kaggle만, 폰 로컬은 주인·APK 동봉 모듈만 허용.
           dependencies:
             backend/base/member_sandbox.py: "1e0cee42814162dd8ecc448d6c599bf3563834ce4f827e97722aac7ec6187b69"
             backend/ibl/member_script.py: "1012f45df052d2c57612c4b629c2c80e75dfcb645acb4dff03811387ec2630c2"

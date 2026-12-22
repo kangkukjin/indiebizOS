@@ -2289,8 +2289,8 @@ nodes:
       search_shopping:
         lands_on: hub
         path_audited:
-          at: '2026-12-10'
-          impl: 77b602be2e81805a
+          at: '2026-12-22'
+          impl: ff0f348c4b7cb251
         read_resources:
           search_shopping: []
         aliases:
@@ -2338,15 +2338,31 @@ nodes:
       used:
         lands_on: hub
         path_audited:
-          at: '2026-12-10'
-          impl: 77b602be2e81805a
+          at: '2026-12-22'
+          impl: ff0f348c4b7cb251
         read_resources:
           used: []
         aliases:
           query:
           - q
         returns: items
-        fixture: '[sense:used]{source: "bunjang", query: "맥미니 m4 pro"}'
+        yields:
+          '*':
+          - noun: 매물
+            roles:
+              매물:
+                id: listing_id
+                label: title
+              자료:
+                kind: 웹문서
+                id: url
+                label: title
+            values:
+              값: price
+              통화: currency
+              상태: status
+              바뀐때: updated_at
+        fixture: '[sense:used]{source: "bunjang", query: "맥미니 m4 pro", limit: 15}'
         shape_variants:
           source=danggeun: '[sense:used]{source: "danggeun", query: "자전거", region: "역삼동", limit: 5}'
           source=joongna: '[sense:used]{source: "joongna", query: "자전거", limit: 5}'
@@ -2356,7 +2372,7 @@ nodes:
         group: research
         target_description: '중고 거래 매물 검색. source로 플랫폼 선택.
 
-          - source=bunjang(기본): 번개장터 웹 검색 API — 제목·가격·링크·판매상태. 외부·유료 광고와 추천 목록은 제외한다. 현재 응답은 위치를 제공하지 않을 수 있다. region=지역이름(예 "청주") 주면 위치 substring 후필터(반경 아님). ★번개장터엔 지역 검색 인자가 없어 커서로 전국 최신순을 최대 5쪽·200매물까지 훑어 거른다 — 위치 미표기 매물(대다수)은 판정 불가로 빠진다(unlocated). 봉투의 scanned=훑은 행 수, 상한에 닿아 limit 을 못 채우면 truncations(reason scan_limit). 0건은 ''그 지역 매물 없음''이 아니라 ''최신 표본에 없음''이다.
+          - source=bunjang(기본): 번개장터 웹 검색 API — 제목·가격·링크·판매상태(status)·글 번호(listing_id=`장터:번호`). 외부·유료 광고와 추천 목록은 제외한다. 현재 응답은 위치를 제공하지 않을 수 있다. region=지역이름(예 "청주") 주면 위치 substring 후필터(반경 아님). ★번개장터엔 지역 검색 인자가 없어 커서로 전국 최신순을 최대 5쪽·200매물까지 훑어 거른다 — 위치 미표기 매물(대다수)은 판정 불가로 빠진다(unlocated). 봉투의 scanned=훑은 행 수, 상한에 닿아 limit 을 못 채우면 truncations(reason scan_limit). 0건은 ''그 지역 매물 없음''이 아니라 ''최신 표본에 없음''이다.
 
           - source=danggeun: 당근 — region=동이름(예 "죽백동", 필수) 그 동네+인근 동으로 스코프(''내동네'' 검색, 지역ID 자동 해소). ★동네 매물 검색엔 이걸 우선. 제목·가격·설명·사진·링크·매물 동(region)·상태. 당근 검색이 같은 요청에 간헐적으로 빈 목록을 주는 현상이 있어 0건이면 몇 번 다시 묻고, 그래도 0건이면 empty_notes 로 미확인임을 말한다.
 
@@ -6014,7 +6030,7 @@ nodes:
         lands_on: hub
         path_audited:
           at: '2026-12-22'
-          impl: 7dc02d477307186c
+          impl: b4ea340e0e50d1c6
         callable_contract:
           version: 1
           params:
@@ -6042,7 +6058,7 @@ nodes:
         lands_on: hub
         path_audited:
           at: '2026-12-22'
-          impl: 7dc02d477307186c
+          impl: b4ea340e0e50d1c6
         read_resources:
           model: []
         returns: scalar
@@ -6171,7 +6187,7 @@ nodes:
         member_transform: member_documents:read_document
         path_audited:
           at: '2026-12-22'
-          impl: 7dc02d477307186c
+          impl: b4ea340e0e50d1c6
         target_key: path
         aliases:
           offset:
@@ -6189,7 +6205,7 @@ nodes:
         member_transform: member_documents:fill_document
         path_audited:
           at: '2026-12-22'
-          impl: 7dc02d477307186c
+          impl: b4ea340e0e50d1c6
         returns: items
         side_effect: true
         exempt: 템플릿 문서 경로 인자 필요(고정 fixture 부적합)
@@ -6268,7 +6284,7 @@ nodes:
         member_transform: member_documents:write
         path_audited:
           at: '2026-12-22'
-          impl: 7dc02d477307186c
+          impl: b4ea340e0e50d1c6
         target_key: path
       list:
         execution_hint: path, pattern?, hash:true → List 행(name,path,is_dir,sha256). 직속만.
@@ -7219,7 +7235,7 @@ nodes:
         member_transform: script_ops:member_script
         path_audited:
           at: '2026-12-22'
-          impl: 7dc02d477307186c
+          impl: b4ea340e0e50d1c6
           dependencies:
             backend/base/member_sandbox.py: 1e0cee42814162dd8ecc448d6c599bf3563834ce4f827e97722aac7ec6187b69
             backend/ibl/member_script.py: 1012f45df052d2c57612c4b629c2c80e75dfcb645acb4dff03811387ec2630c2

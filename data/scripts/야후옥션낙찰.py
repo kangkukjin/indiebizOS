@@ -9,6 +9,9 @@
   포함 · 제외    제목에 거는 정규식(선택). 주면 고른 행의 건수·중앙값·사분위를 함께 낸다
   값_상한       이 값을 넘는 행은 고른 것에서 뺀다(선택)
 
+행마다 글 번호 listing_id(`야후옥션:g123…`, 플리마켓은 `야후플리마켓:z123…`)와 주소 url 이 온다.
+sold_id 는 종료 목록의 글에만 있다. 진행 중 목록을 저장한 페이지를 주면 status 가 판매중이고 sold_id 는 비어 있다.
+
 경로 인자는 절대 경로 또는 저장소 기준 상대 경로다. 이 조회 경로는 사이트의 robots.txt 가
 자동 접근을 막아 둔 곳이고, 운영자가 2026-11-29에 해당 업무 조사에 써도 된다고 정했다. 필요한 만큼만 연다.
 """
@@ -29,6 +32,16 @@ UA = {'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit
 def fail(msg, **more):
     print(json.dumps({'success': False, 'error': msg, **more}, ensure_ascii=False))
     sys.exit(1)
+
+
+def identity(i):
+    """글의 신원 `장터:번호`와 주소 — 원문의 auctionId 만 쓴다. 번호가 없으면 비운다."""
+    number = i.get('auctionId')
+    if not number:
+        return {'listing_id': None, 'url': None}
+    if i.get('isFleamarketItem') or str(number).startswith('z'):
+        return {'listing_id': f'야후플리마켓:{number}', 'url': f'https://paypayfleamarket.yahoo.co.jp/item/{number}'}
+    return {'listing_id': f'야후옥션:{number}', 'url': f'https://auctions.yahoo.co.jp/jp/auction/{number}'}
 
 
 def resolve(p):
@@ -73,17 +86,25 @@ def main():
     if not m:
         fail('페이지에서 __NEXT_DATA__ 를 찾지 못했다. 화면 구조가 바뀌었거나 차단 화면이다', 주소=source, 앞부분=html[:200])
     try:
-        listing = json.loads(m.group(1))['props']['pageProps']['initialState']['search']['items']['listing']
+        page = json.loads(m.group(1))
+        listing = page['props']['pageProps']['initialState']['search']['items']['listing']
     except (KeyError, ValueError) as e:
         fail(f'행이 있던 자리가 달라졌다: {e}. 장터/야후옥션.md 의 읽는 법을 고친다', 주소=source)
     rows = [{'title': i.get('title'), 'price': i.get('price'), 'end': (i.get('endTime') or '')[:10], 'bids': i.get('bidCount'),
-             'cond': i.get('itemCondition'), 'ship': i.get('currentPriceShippingFee')} for i in listing.get('items', [])]
+             'cond': i.get('itemCondition'), 'ship': i.get('currentPriceShippingFee'),
+             **identity(i), 'currency': 'JPY'} for i in listing.get('items', [])]
+    # 저장된 페이지는 진행 중 목록일 수도 있다. 그 값은 지금의 입찰가·정가이지 팔린 값이 아니다.
+    closed = str(page.get('page') or '').startswith('/closedsearch')
+    for row in rows:
+        row.update(price_kind='낙찰가' if closed else '현재가', status='판매완료' if closed else '판매중',
+                   sold_id=row['listing_id'] if closed else None)
     head = re.search(r'約([\d,]+)件の落札価格は平均([\d,]+)', html)
     ends = sorted(r['end'] for r in rows if r['end'])
     out = {'success': True, '주소': source, 'items': rows, '행_수': len(rows),
            '머리말': {'전체_건수': int(head.group(1).replace(',', '')), '전체_평균_엔': int(head.group(2).replace(',', ''))} if head else None,
            '행의_기간': {'처음': ends[0], '끝': ends[-1]} if ends else None,
-           '주의': '머리말의 평균은 정크·묶음·개조품이 섞인 값이다. 제목으로 가른 뒤 중앙값을 쓴다. 행은 최근 것부터 개수만큼만 온다.'}
+           '종료_목록': closed,
+           '주의': ('' if closed else '종료(낙찰) 목록이 아니라 진행 중 목록이다. 값은 팔린 값이 아니다. ') + '머리말의 평균은 정크·묶음·개조품이 섞인 값이다. 제목으로 가른 뒤 중앙값을 쓴다. 행은 최근 것부터 개수만큼만 온다.'}
     if a.get('포함') or a.get('제외') or a.get('값_상한'):
         inc = re.compile(a['포함']) if a.get('포함') else None
         exc = re.compile(a['제외']) if a.get('제외') else None

@@ -145,7 +145,7 @@
     "sense:stock#price_target": "[sense:stock]{op: \"price_target\", ticker: \"AAPL\"}",
     "sense:stock#recommendations": "[sense:stock]{op: \"recommendations\", ticker: \"AAPL\"}",
     "sense:stock#search": "[sense:stock]{op: \"search\", query: \"삼성\"}",
-    "sense:used": "[sense:used]{source: \"bunjang\", query: \"맥미니 m4 pro\"}",
+    "sense:used": "[sense:used]{source: \"bunjang\", query: \"맥미니 m4 pro\", limit: 15}",
     "sense:weather": "[sense:weather]{city: \"서울\"}",
     "sense:world": "[sense:world]{op: \"snapshot\"}",
     "sense:world#trend": "[sense:world]{op: \"trend\"}",

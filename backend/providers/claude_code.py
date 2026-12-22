@@ -41,6 +41,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from .shell_door import BODY_SHELL_USAGE, BodyShell
 from .cli_provider import (
     CliSessionStore,
     CliSubprocessProvider,
@@ -181,7 +182,7 @@ def clear_session_size(session_key: str):
 _CONTEXT_WINDOWS: Dict[str, int] = {}
 
 
-class ClaudeCodeProvider(CliSubprocessProvider):
+class ClaudeCodeProvider(BodyShell, CliSubprocessProvider):
     """Claude Code CLI를 subprocess로 호출하는 provider."""
 
     CLI_LABEL = "ClaudeCode"
@@ -404,7 +405,6 @@ class ClaudeCodeProvider(CliSubprocessProvider):
     # 사라지고 MCP 두 도구가 init 부터 eager 로 뜬다(왕복 1회 절감 + 왕복당 컨텍스트 45K→20K 토큰).
     # 환경변수(ENABLE_TOOL_SEARCH)는 쓰지 않는다 — 플래그 하나가 더 좁고 이식성 있다.
     EAGER_BUILTIN_TOOLS = [t for t in EAGER_TOOLS if not t.startswith("mcp__")]
-    BODY_SHELL_TOOL = "mcp__indiebizos__run_command"
 
     # ── 셸의 문(2026-11-17, docs/BODY_HELD_COMMANDS_DESIGN_2026_11_17.md 4.6) ──
     # 자기 Bash는 명령이 끝날 때까지 모델을 붙잡는다(`--print`에서 최대 10분, 그동안 아무도 명령을 보지
@@ -412,45 +412,9 @@ class ClaudeCodeProvider(CliSubprocessProvider):
     # 끝나거나 제한 시간이 지나면 살아 있다는 신호와 함께 돌아온다. 'native'는 예전 그대로다.
     # 고르는 곳: data/world_pulse_config.json 의 {"executor": {"claude_code_shell": "native"}}.
     NATIVE_SHELL_TOOLS = ("Bash", "BashOutput", "KillShell")
+    SHELL_DOOR_KEY = "claude_code_shell"
     BODY_SHELL_POLICY = (
-        "\n셸 명령 도구의 정확한 이름은 `mcp__indiebizos__run_command` 다(Bash 도구는 없다). "
-        "명령은 사용자의 셸 환경(그 셸의 PATH와 내보낸 변수)에서 돌고, cwd로 위치를 정한다(호출 사이에 cd·변수는 이어지지 않는다). "
-        "timeout(초, 기본 60·최대 300) 안에 끝나면 출력이 그대로 오고, 끝나지 않으면 명령을 계속 돌린 채 "
-        "task_ref와 그때까지의 출력, signs(시작 뒤 초·마지막 출력 뒤 초·쓴 CPU 초·살아 있는 프로세스·입력 통로 "
-        "상태)가 온다. 그 뒤는 `[self:task]{op:\"wait\"|\"status\"|\"cancel\", ref:task_ref}`로 기다리거나 본다. "
-        "명령의 입력 통로는 닫혀 있다 — 입력을 주고받을 프로세스는 mode:\"session\"으로 시작한다."
-    )
-
-    @classmethod
-    def shell_door(cls) -> str:
-        """'body' 또는 'native'. 설정 파일이 없거나 읽히지 않으면 'body'."""
-        try:
-            from world_pulse import PULSE_CONFIG_PATH
-            raw = json.loads(PULSE_CONFIG_PATH.read_text(encoding="utf-8"))
-            value = (raw.get("executor") or {}).get("claude_code_shell")
-        except (OSError, ValueError, ImportError):
-            value = None
-        return "native" if value == "native" else "body"
-
-    def _body_shell(self) -> bool:
-        """이 턴의 실행자가 몸의 셸을 쓰는가 — 문이 'body'이고, 몸의 셸이 기대는 감독 작업대가 이 턴에 있다."""
-        if self.shell_door() != "body" or getattr(self, "agent_role", "execution") == "consciousness":
-            return False
-        # 도구 표면이 따로 정해진 턴(응답 보완·코딩 프로필·자료실 전용 조사)은 그 표면을 따른다.
-        if getattr(self, "restricted_response_repair", False) or getattr(self, "execution_profile", "") == "coding":
-            return False
-        from research_context import library_only
-        if library_only():
-            return False
-        agent = getattr(self, "agent_id", None)
-        if not agent:
-            return False
-        from supervision_bus import current as supervisor_current
-        return bool(supervisor_current(agent, self._current_task_id()))
-
-    def tool_policy(self) -> str:
-        policy = self.TOOL_POLICY
-        return policy + self.BODY_SHELL_POLICY if policy and self._body_shell() else policy
+        "\n셸 명령 도구의 정확한 이름은 `mcp__indiebizos__run_command` 다(Bash 도구는 없다). " + BODY_SHELL_USAGE)
 
     # 명시적으로 차단할 도구 — 우회 로드되더라도 호출 거부됨.
     # AskUserQuestion: indiebizOS UI 미연결, 응답 채널 없음 → IBL [user:ask] 사용.

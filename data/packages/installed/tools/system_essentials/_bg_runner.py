@@ -65,6 +65,9 @@ def main():
             cancelled, code, out, err = True, -3, "", ""
         else:
             with registered_command(job["interpreter"], job["script"], job.get("stdin")) as (argv, feed):
+                if job.get("write_rule"):
+                    from coding_process import bounded
+                    argv = bounded(argv, job.pop("write_rule"))
                 proc = subprocess.Popen(argv,
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         stderr=(log_fh if log_fh else subprocess.PIPE), text=True,

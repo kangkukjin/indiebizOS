@@ -50,7 +50,8 @@ class Session:
         try:
             command = [interpreter, '-I', str(worker), str(Path(boot_paths.__file__).parent), str(get_base_path() / "pylibs")]
             environment = None
-            self.proc = subprocess.Popen(command, env=environment, stdin=subprocess.PIPE,
+            from coding_process import turn_command
+            self.proc = subprocess.Popen(turn_command(command), env=environment, stdin=subprocess.PIPE,
                                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
                                          cwd=self.project, start_new_session=True, bufsize=1)
         except OSError as exc:

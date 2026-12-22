@@ -50,8 +50,8 @@ def execute_command(h, tool_input, project_path):
     if not approved and h.is_dangerous_command(command):
         return f"__REQUIRES_APPROVAL__:{command}"
 
-    # 명령어 실행. 셸은 경로를 미리 알 수 없어 쓰기 관문을 지나지 않는다 — 셸이 정본에 남긴 변경은 턴 기록의
-    # other 로 보이고([self:patch]{op:"status"}), 고를 때만 확정하거나 되돌린다.
+    # 명령어 실행. 셸은 경로를 미리 알 수 없어 쓰기 관문을 지나지 않는다. 그래서 프로그램 원천에 쓰는 것은 커널이
+    # 거절하고(coding_process.turn_command), 그 밖의 정본에 남긴 변경은 턴 기록의 other 로 보인다.
     try:
         from code_analysis_scope import working_directory
         project_path = str(working_directory(tool_input.get('cwd'), project_path))
@@ -87,6 +87,10 @@ def render_held(held, timeout, structured=False):
     output = held.get('stdout') or ''
     if held.get('stderr'):
         output += f"\n[stderr]\n{held['stderr']}" if output else held['stderr']
+    from coding_process import write_note
+    refused = write_note(output)
+    if refused:
+        output += f"\n[{refused}]"
     if held.get('truncated'):
         output += "\n[출력이 보존 한도(1MB)를 넘어 앞부분만 실었습니다]"
     state, code = held['state'], held.get('exit_code')

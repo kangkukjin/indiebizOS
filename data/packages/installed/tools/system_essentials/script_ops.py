@@ -709,12 +709,13 @@ def op_run(tool_input):
     started = time.time()
     try:
         from script_process import run_process
+        from coding_process import turn_command
         from tv_transport import registered_process
         proc = registered_process(p, entry, args, timeout=timeout)
         if proc is None:
             with registered_command(interp, p, stdin_data) as (argv, feed):
                 proc = run_process(
-                    argv, (feed or '').encode('utf-8'),
+                    turn_command(argv), (feed or '').encode('utf-8'),
                     timeout=timeout, cwd=str(p.parent),
                     env=_child_env("foreground", tool_input.get("_project_path")),
                 )
@@ -767,6 +768,10 @@ def op_run(tool_input):
                        ("blocked", "denied", "permission_denied", "error_type",
                         "error_code", "failure", "recovery") if k in failure_value}
             details["result"] = failure_value
+        from coding_process import write_note
+        note = write_note(stderr)
+        if note:
+            details["note"] = note
         return {**details, "success": False, "id": sid, "exit_code": exit_code, "duration_ms": duration_ms,
                 **({"timed_out": True, "error": f"타임아웃 {timeout}초 초과 — 스크립트 중단."} if timed_out
                    else {"error": result_error or f"스크립트 실패 (exit {exit_code}) — 로그를 보고 self:edit 또는 run_command로 수정하세요. 같은 파일이면 재등록은 필요하지 않습니다."}),
@@ -845,6 +850,10 @@ def _run_background(sid, entry, script_path, stdin_data, timeout, interp, interp
            "created_epoch": time.time(), "timeout": timeout, "log": str(log_path), "interpreter": interp,
            "script": str(script_path), "stdin": stdin_data,
            "value_edition": 2 if v2 else 1, "callable_contract": entry.get('callable_contract')}
+    from coding_process import turn_write_rule
+    rule = turn_write_rule()   # 러너는 턴 밖의 프로세스라, 이 턴의 쓰기 경계를 작업 기록으로 건넨다
+    if rule:
+        job["write_rule"] = rule
     _atomic_write(job_path, json.dumps(job, ensure_ascii=False))
     # 러너는 부모(백엔드)의 죽음·리로드를 넘어 살아야 한다 — 분리 방식은 OS 마다 다르므로
     # 공용 spawn_detached 에 맡긴다(유닉스=새 세션 / 윈도우=DETACHED_PROCESS, 세션 개념 없음).

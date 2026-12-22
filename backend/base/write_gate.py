@@ -5,8 +5,9 @@
 에이전트는 정본을 직접 고친다. 관문은 술어 하나(program_boundary.write_decision)이고 거절은 둘뿐이다 —
 보호 목록 / 주인이 시킨 턴이 아님. 통과한 쓰기는 앞·뒤 내용을 턴 기록(turn_changes)에 남겨 그 턴의 변경만
 되돌릴 수 있게 한다. 파일 도구(system_essentials)·대화 추적 쓰기(file_changes)·CLI 실행자의 네이티브 편집
-훅(supervision_hook)이 모두 여기를 지난다. 셸은 경로를 미리 알 수 없어 이 관문을 지나지 않는다 — 셸이 바꾼
-것은 턴 기록의 other(주인 불확실)로만 보이고, 고를 때만 되돌리거나 확정한다.
+훅(supervision_hook)이 모두 여기를 지난다. 셸은 경로를 미리 알 수 없어 이 관문을 지나지 않는다. 대신
+에이전트 턴의 셸·스크립트가 프로그램 원천에 쓰면 커널이 거절한다(coding_process.turn_command, macOS). 셸이 그 밖의
+정본에 남긴 것은 턴 기록의 other(주인 불확실)로만 보이고, 고를 때만 되돌리거나 확정한다.
 """
 import os
 import subprocess

@@ -53,6 +53,86 @@ def sandbox_command(command, workspace, runtime, *, local_network=False, externa
     return ["/usr/bin/sandbox-exec", "-p", "\n".join(policy), *command]
 
 
+# ── 에이전트 턴이 띄우는 셸·스크립트의 쓰기 경계(docs/SHELL_WRITE_BOUNDARY_DESIGN_2026_12_23.md) ──
+# 셸은 프로그램 원천에 쓰지 않는다. 고치는 길은 파일 도구 하나이고, 그 길만 기록되고 되돌려진다.
+BYPRODUCTS = ('__pycache__', '.pytest_cache', '.hypothesis', 'node_modules', 'dist', 'dist-surfaces')
+# 격리 안에서 자기 격리를 걸거나(sandbox-exec·앱) 특권으로 도는(ps·top) 실행 파일. 이것들만 바깥 격리를 벗는다.
+UNCONFINED = ('(allow process-exec (with no-sandbox) (literal "/bin/ps") (literal "/usr/bin/top") '
+              '(literal "/usr/bin/sandbox-exec") (regex #"^/Applications/[^/]+\\.app/"))')
+WRITE_NOTE = ('Operation not permitted 가 프로그램 원천(backend·scripts·data/packages/installed·data/ibl_nodes_src·'
+              'frontend)에 쓰다 난 것이면, 셸과 스크립트는 그곳에 쓰지 못하기 때문입니다. 파일 도구로 고치면 '
+              '이 턴의 변경으로 기록되고 되돌릴 수 있습니다.')
+
+
+def _literal(text):
+    """Seatbelt 정규식 안의 글자 그대로. 따옴표가 든 이름은 규칙을 끊으므로 아무 글자 하나로 둔다."""
+    return ''.join('.' if ch == '"' else '\\' + ch if ch in '\\.[]{}()*+?^$|' else ch for ch in text)
+
+
+def program_write_rule(root):
+    """프로그램 원천에 쓰는 것을 거절하는 규칙 한 줄. 거절만 하고 아무것도 허용하지 않으므로 다른 격리에 덧붙일 수 있다.
+
+    경로 목록은 program_boundary 의 것이다. git 이 무시하는 파일(패키지의 상태·캐시)과 어휘 빌더의 산출물은 뺀다.
+    """
+    from program_boundary import SEALED_FILES, SEALED_TREES
+    root = os.path.realpath(str(root))
+    quote = lambda path: json.dumps(path, ensure_ascii=False)
+    trees = (*SEALED_TREES, 'frontend')
+    targets = [f'(subpath {quote(root + "/" + tree)})' for tree in trees]
+    targets += [f'(literal {quote(root + "/" + name)})' for name in SEALED_FILES if name != 'data/ibl_nodes.yaml']
+    base = _literal(root)
+    free = [f'(regex #"^{base}/(' + '|'.join(map(_literal, trees)) + ')/(.*/)?('
+            + '|'.join(map(_literal, BYPRODUCTS)) + ')(/|$)")',
+            f'(regex #"^{base}/data/packages/installed/.*/(tool\\.json|\\.tool\\.json\\.[^/]+\\.tmp)$")']
+    try:
+        listed = subprocess.run(['git', '--no-optional-locks', '-C', root, 'ls-files', '-z', '-o', '-i',
+                                 '--exclude-standard', '--directory', '--', *trees],
+                                capture_output=True, timeout=20)
+        ignored = listed.stdout.decode('utf-8', 'surrogateescape').split('\0') if listed.returncode == 0 else []
+    except (OSError, subprocess.SubprocessError):
+        ignored = []
+    for name in ignored:
+        path = name.rstrip('/')
+        if not path or any(part in BYPRODUCTS for part in path.split('/')):
+            continue
+        if name.endswith('/'):
+            free.append(f'(subpath {quote(root + "/" + path)})')
+        else:   # 옆에 생기는 임시·저널 파일(.이름.xxx.tmp, 이름-wal)까지 — 원자 교체와 SQLite 가 만든다
+            folder, _, leaf = path.rpartition('/')
+            free.append(f'(regex #"^{base}/{_literal(folder)}/\\.?{_literal(leaf)}[^/]*$")')
+    return ('(deny file-write* (require-all (require-any ' + ' '.join(targets) + ') '
+            '(require-not (require-any ' + ' '.join(free) + '))))')
+
+
+def turn_write_rule():
+    """지금 에이전트 턴의 셸·스크립트에 걸 거절 규칙. 턴 밖이거나 이 몸이 격리를 지원하지 않으면 None."""
+    import write_gate
+    root = write_gate.source_root()
+    if write_gate.turn() is None or not root or not available():
+        return None
+    return program_write_rule(root)
+
+
+def turn_command(command):
+    """에이전트 턴이 띄우는 명령에 쓰기 경계를 씌운다. 턴 밖이면 그대로 돌려준다."""
+    rule = turn_write_rule()
+    return bounded(command, rule) if rule else list(command)
+
+
+def bounded(command, rule):
+    return ['/usr/bin/sandbox-exec', '-p', '\n'.join(['(version 1)', '(allow default)', rule, UNCONFINED]), *command]
+
+
+def write_note(text):
+    """실패한 출력에 커널의 쓰기 거절이 보이면 붙일 한 줄, 아니면 ''."""
+    return WRITE_NOTE if 'Operation not permitted' in (text or '') and turn_active() else ''
+
+
+def turn_active():
+    import write_gate
+    return write_gate.turn() is not None and available()
+
+
 class CodingProcesses:
     def __init__(self, workspace, runtime, own_sandbox=False, on_spawn=None, local_network=False):
         """own_sandbox: 실행자가 자기 명령을 같은 OS 샌드박스로 가두는 네이티브 CLI.

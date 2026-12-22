@@ -196,7 +196,8 @@ def _execute(source, stdin, workspace, *, interpreter=None, timeout=300,
         meta.update(state='running', pid=pid)
         atomic_json(directory / 'meta.json', meta)
     try:
-        process = run_process(command, stdin if script.suffix == '.py' else b'',
+        from coding_process import turn_command
+        process = run_process(turn_command(command), stdin if script.suffix == '.py' else b'',
                               cwd=meta['cwd'], env=child_env, timeout=timeout, check=check,
                               stdout_file=directory / 'stdout.log', stderr_file=directory / 'stderr.log',
                               started=started, terminate_descendants=True)
@@ -217,7 +218,11 @@ def _execute(source, stdin, workspace, *, interpreter=None, timeout=300,
     if meta['timed_out']:
         error = {'code': 'SCRIPT_TIMEOUT', 'message': '시간 한도로 프로세스를 중단했습니다. 외부 효과는 되돌리지 않았습니다.'}
     elif meta['exit_code'] != 0:
-        error = {'code': 'SCRIPT_EXIT', 'message': f"Script 종료 코드 {meta['exit_code']}. stderr 원문을 확인하세요."}
+        from coding_process import write_note
+        path = directory / 'stderr.log'
+        note = write_note(path.read_text(encoding='utf-8', errors='replace')[-20000:] if path.is_file() else '')
+        error = {'code': 'SCRIPT_EXIT', 'message': f"Script 종료 코드 {meta['exit_code']}. stderr 원문을 확인하세요."
+                 + (' ' + note if note else '')}
     meta.update(state='failed' if error else 'completed', ended=time.time(),
                 has_value=has_value, error=error)
     for name in ('stdout.log', 'stderr.log', 'result.json'):

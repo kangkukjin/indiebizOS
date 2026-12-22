@@ -39,15 +39,18 @@ def dispatch(agent_id, task_id, payload, boundary=False, command=False):
                 # 같은 범위다: 승인 절차를 새로 걸지 않고, 사용자의 셸과 PATH로 돈다.
                 if agent_id != supervisor.owner:
                     return {"success": False, "error": "이 턴의 실행자만 명령을 실행할 수 있습니다"}
-                from providers.claude_code import ClaudeCodeProvider
+                from execution_turn import adopt_session
+                from providers.shell_door import door_of
                 from research_context import library_only
-                if ClaudeCodeProvider.shell_door() != "body" or library_only():
-                    return {"success": False, "error": "이 턴에는 몸의 셸이 열려 있지 않습니다"}
-                payload = {**payload, "approved": True, "_door": "cli"}
                 from system_tools import execute_tool
-                result = supervisor.run_tool("run_command", payload, lambda: execute_tool(
-                    "run_command", payload, supervisor.project_path,
-                    agent_id=agent_id, cancel_check=supervisor.cancelled))
+                # 활성 턴을 잇는다 — 이것이 없으면 명령이 턴 밖의 실행으로 보여 쓰기 경계가 걸리지 않는다.
+                with adopt_session(agent_id, task_id) as binding:
+                    if door_of(binding) != "body" or library_only():
+                        return {"success": False, "error": "이 턴에는 몸의 셸이 열려 있지 않습니다"}
+                    payload = {**payload, "approved": True, "_door": "cli"}
+                    result = supervisor.run_tool("run_command", payload, lambda: execute_tool(
+                        "run_command", payload, supervisor.project_path,
+                        agent_id=agent_id, cancel_check=supervisor.cancelled))
                 if isinstance(result, str):
                     try:
                         return json.loads(result)

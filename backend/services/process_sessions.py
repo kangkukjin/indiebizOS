@@ -69,6 +69,14 @@ def start(command, cwd, *, io='pipe', request_id=None, yield_ms=1000, lifetime='
         if sandbox:
             from coding_process import sandbox_command
             argv = sandbox_command(argv, cwd, folder)
+            # 작업 폴더가 정본 안이어도 프로그램 원천은 셸이 고치지 않는다. 거절 한 줄이라 세션의 격리는 넓어지지 않는다.
+            from coding_process import turn_write_rule
+            rule = turn_write_rule()
+            if rule:
+                argv[2] += '\n' + rule
+        else:
+            from coding_process import turn_command
+            argv = turn_command(argv)
         row = {'id': task_id, 'command': command, 'cwd': cwd, 'io': io, 'argv': argv, 'preflight': preflight,
                'lifetime': lifetime, 'attribution': owner, 'request_id': request_id, 'signature': signature,
                'generation': secrets.token_hex(16), 'token': secrets.token_hex(32), 'created_at': time.time(),

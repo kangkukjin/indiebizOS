@@ -103,6 +103,9 @@ p = run("posts", [PY, "scripts/export_posts.py"])
 summary = json.loads(p.stdout.strip().splitlines()[-1])
 rec["new_posts"] = summary["new"]; rec["total_posts"] = summary["posts"]; rec["houses"] = summary["houses"]
 lock_after = json.loads(lock.read_text())["posts"]
+# 글 속 사진(2026-12-23): 앞 단계가 본문 JSON 을 새로 쓰므로 매번 다시 싣는다(그림은 새것만 만든다). 실패한 채 배포하면 사진이 통째로 빠지므로 멈춘다.
+ph = run("photos", [PY, "scripts/export_photos.py"], timeout=600)
+rec["photos"] = json.loads(ph.stdout.strip().splitlines()[-1])
 moved = [k for k, v in lock_before.items() if lock_after.get(k) != v]
 if moved: fail(f"기존 배치가 바뀜 {moved[:5]}")
 if not summary["new"] and not rec["videos_changed"] and not args.get("force"):
@@ -143,12 +146,17 @@ rec["version_id"] = vid.group(1) if vid else None
 # 실서버 확인: 가장 최근 글 페이지·본문, 뉴스 API
 new_ids = sorted(set(lock_after) - set(lock_before))
 probe = new_ids[-1] if new_ids else next(iter(lock_after))
-checks = {}
-time.sleep(5)
-for path in [f"/p/{probe}/", f"/b/{probe}.json", "/api/news", "/"]:
-    try:
-        with urllib.request.urlopen(urllib.request.Request(SITE + path, headers={"User-Agent": "blog3d-weekly"}), timeout=20) as r: checks[path] = r.status
-    except Exception as e: checks[path] = str(e)[:80]
+# 새 파일이 모든 곳에 퍼지는 데는 시간이 걸린다(2026-12-20: 5초 뒤 본문 하나가 404, 그 뒤 정상 — 회귀 검사와 커밋이 통째로 빠졌다).
+# 아직 안 되는 주소만 90초까지 다시 묻고, 그래도 안 되면 실패다.
+checks = {path: None for path in [f"/p/{probe}/", f"/b/{probe}.json", "/api/news", "/"]}
+rec["live_check_rounds"] = 0; until = time.time() + 90
+while True:
+    time.sleep(5 if not rec["live_check_rounds"] else 10); rec["live_check_rounds"] += 1
+    for path in [k for k, v in checks.items() if v != 200]:
+        try:
+            with urllib.request.urlopen(urllib.request.Request(SITE + path, headers={"User-Agent": "blog3d-weekly", "Cache-Control": "no-cache"}), timeout=20) as r: checks[path] = r.status
+        except Exception as e: checks[path] = str(e)[:80]
+    if all(v == 200 for v in checks.values()) or time.time() > until: break
 rec["live_checks"] = checks
 rec["deployed"] = True; rec["new_ids"] = new_ids
 if any(v != 200 for v in checks.values()): after_deploy_fail(f"실서버 확인 실패 {checks}")

@@ -42,7 +42,7 @@ def repeat_observation(result):
     if not isinstance(value, dict) or value.get("edition") != 2 or value.get("executed") is not True:
         return value
     fields = ("success", "executed", "source_complete", "error", "diagnostic",
-              "status", "suspended", "waiting", "partial_wire", "run_status", "completion", "component_completion", "component_certificates", "repair")
+              "status", "undecided", "assumed", "suspended", "waiting", "partial_wire", "run_status", "completion", "component_completion", "component_certificates", "repair")
     observed = {key: value[key] for key in fields if key in value}
     # typed wire는 값의 종류를, value는 생산자의 작업 상태 구조를 보존한다.
     for key in ("value_wire", "value"):
@@ -253,6 +253,21 @@ def _selected_wire(stored, selection):
             path += [index]
             value = ["scalar", value[index]] if part == "ok" else value[index]
             continue
+        if value[0] == "thing" and len(value) == 4 and part in ("kind", "id", "label"):
+            path += [{"kind": 1, "id": 2, "label": 3}[part]]
+            value = ["scalar", value[path[-1]]]
+            continue
+        if value[0] == "noun" and len(value) == 4 and isinstance(value[1], dict):
+            # 명사값은 봉투 Record 로 읽힌다 — 행은 items, 읽은 때·완전성은 머리, 그 밖의 칸은 덧칸이다.
+            dependencies.append(path + [1])
+            if part in ("as_of", "source_complete"):
+                path += [1, part]
+                value = ["scalar", value[1][part]]
+                continue
+            path += [2 if part == "items" else 3]
+            value = value[path[-1]]
+            if part == "items":
+                continue
         if len(value) != 2:
             raise ValueError(f"저장된 결과에 경로 {selection!r}가 없습니다")
         tag, body = value
@@ -439,6 +454,8 @@ def input_ref_evidence(stored, *, certified_id=None):
         # `error` or `source_complete` key is ordinary data.
         out["incomplete"] = stored.get("source_complete") is False
         out["execution_success"] = stored.get("success")
+        if stored.get("assumed"):
+            out["assumed"] = stored["assumed"]      # 가정한 답은 다음 실행에서도 가정이다
         if isinstance(stored.get('completion'), dict):
             out['completion'] = stored['completion']
         if isinstance(stored.get('component_certificates'), dict):
@@ -689,12 +706,14 @@ def _bound(value, cap=1000):
     return clip(value)
 
 
-def retained_value_reference(value, *, complete=True, origin=None):
+def retained_value_reference(value, *, complete=True, origin=None, assumed=()):
     """Reuse the existing typed, secret-masked evidence channel for repair values."""
     from ibl_v2_ir import pack, projection
+    from common.foreign_ref import wire_protocol
     stored = {"edition": 2, "success": True, "source_complete": complete,
               "value": projection(value),
-              "value_wire": {"protocol": "ibl-value/2", "data": pack(value)}}
+              "value_wire": {"protocol": wire_protocol(value), "data": pack(value)},
+              **({"assumed": sorted(assumed)} if assumed else {})}
     if origin:
         stored["origin"] = origin
     ref = evidence_store().evidence(json.dumps(stored, ensure_ascii=False))
@@ -714,7 +733,8 @@ def retain_failed_inputs(result, inputs, notes=()):
         from ibl_v2_ir import Fault
         try:
             ref = retained_value_reference(value, complete=not any(
-                n.get("evidence", {}).get("incomplete") for n in origins), origin=origins)
+                n.get("evidence", {}).get("incomplete") for n in origins), origin=origins,
+                assumed={a for n in origins for a in n.get("evidence", {}).get("assumed", ())})
         except Fault:
             unavailable[name] = "입력값의 손실 없는 전송을 지원하지 않습니다. 원래 입력 오류를 먼저 수정하세요."
             continue
@@ -1285,7 +1305,7 @@ def describe_actions(names, allowed_nodes, edition=None, program=None):
         raise ValueError("describe는 node:action 또는 fn:이름 1~6개 배열입니다")
     if any(not isinstance(name, str) or name.count(":") != 1
            or any(not part.strip() for part in name.split(":")) for name in names):
-        raise ValueError('describe는 ["node:action"] 또는 ["fn:함수이름"] 형식입니다. 함수 이름 앞에 fn:을 붙이세요.')
+        raise ValueError('describe는 ["node:action"], ["fn:함수이름"], ["noun:명사이름"] 형식입니다. 함수 이름 앞에 fn:, 명사 이름 앞에 noun:을 붙이세요.')
     from ibl_edition import require_current
     require_current(program or "", 2 if edition is None else edition)
     allowed = resolve_allowed_nodes(allowed_nodes)
@@ -1295,7 +1315,8 @@ def describe_actions(names, allowed_nodes, edition=None, program=None):
     local = None
     for name in dict.fromkeys(names):
         node, action = name.split(":", 1)
-        if node == "fn":
+        if node in ("fn", "noun"):
+            action = name if node == "noun" else action
             from ibl_v2_store import describe, program_functions
             if local is None:
                 # 함께 온 코드의 지역 정의가 저장 함수보다 먼저 — 실행기의 이름 해소 순서와 같다.
@@ -1304,13 +1325,16 @@ def describe_actions(names, allowed_nodes, edition=None, program=None):
                 answer.append({"action": name, "definition": _function_description(local[action])})
                 continue
             definition = describe(action, allowed)
+            if node == "noun" and not definition.get("error"):
+                from noun_catalog import details
+                definition = {**definition, **details(action[5:], allowed)}
             if definition.get("error"):
                 from reusable_search import inspection_hint
                 answer.append({"action": name, **inspection_hint(node, allowed), **definition})
                 continue
             from reusable_usage import described
             described(name, definition, bool(program))
-            observed = observed_returns_of_alias(action)
+            observed = observed_returns_of_alias(action) if node == "fn" else None
             if observed:
                 definition = {**definition, "observed_returns": observed,
                               "observed_note": "실행이 실제로 돌려준 최상위 필드(선언 아님). runs=관측 횟수."}

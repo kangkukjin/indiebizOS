@@ -66,6 +66,8 @@ def reference_binding(runtime, value, note):
     if 'refs' not in note:
         eid = runtime.event(runtime.plan.root, 'input_ref', origin=note,
                             incomplete=(note.get('evidence') or {}).get('incomplete') is True)
+        if assumed := (note.get('evidence') or {}).get('assumed'):
+            runtime.nouns.assumed[eid] = tuple(assumed)
         path = tuple(note.get('path', ()))
         if path == ('value_wire',):
             path = ('value',)

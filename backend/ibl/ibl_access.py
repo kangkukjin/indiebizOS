@@ -588,6 +588,10 @@ def planning_catalog(allowed=None, *, planning=True, expose_idioms=True):
         result["action_hints"] = hints
         result["action_hint"] = ("*는 기본 op. 대상과 용도에 맞는 행동, 다음 단계에 넘길 값과 "
                                  "확인할 결과를 짚는다. 상세 조회는 불명확할 때만 권한다.")
+    # 명사는 어느 경우에나 보인다 — 어휘를 알아야 조합한다(설계서 §5).
+    from noun_catalog import nouns_map
+    if nouns := nouns_map(set(nodes)):
+        result["available_nouns"] = nouns
     if planning and expose_idioms:
         result["available_idioms"] = idioms_map(set(nodes))
         result["idiom_hint"] = ("반복 읽기·필터·누적이 있으면 지도에서 맞는 관용구를 검토하고 "
@@ -602,7 +606,7 @@ def build_planning_environment(allowed_nodes=None, *, expose_idioms=True):
     hints = catalog.get("action_hints", {})
     lines = ["<ibl_actions>", catalog.get("action_hint", "")]
     lines.extend(f"[{name}] {hints.get(name, '')}".rstrip() for name in catalog["available_actions"])
-    lines.extend(["</ibl_actions>", catalog.get("available_idioms", ""), catalog.get("idiom_hint", "")])
+    lines.extend(["</ibl_actions>", catalog.get("available_nouns", ""), catalog.get("available_idioms", ""), catalog.get("idiom_hint", "")])
     return "\n".join(filter(None, lines))
 
 
@@ -807,6 +811,10 @@ def build_environment(
     # 그래서 ①소개에 선정된 이름만 선다(function_exposure) ②그 선정은 사람이 부정기로 고른다
     # (scripts/register_idiom.py). 선정되지 않은 등록 관용구는 이름으로 부를 수는 있으나 소개되지
     # 않는다 — 앱 버튼 같은 명시 호출의 자리다.
+    from noun_catalog import nouns_map
+    if nouns := nouns_map(allowed, project_path):
+        parts.append(nouns)
+
     idioms = idioms_map(allowed) if expose_idioms else ""
     if idioms:
         parts.append(idioms)
@@ -1082,7 +1090,7 @@ def _anchor_action(code: str) -> str:
     from common.ibl_language_tokens import CONTROL_NODES as _FN_RESERVED_NAMES
     last = ""
     for node, act in _re.findall(r'\[([a-z_]+):\s*([a-z_]+)', code or ""):
-        if node in _FN_RESERVED_NAMES or node == "fn":
+        if node in _FN_RESERVED_NAMES or node in ("fn", "noun"):
             continue
         last = f"{node}:{act}"
     return last
@@ -1153,7 +1161,7 @@ def _skeleton(code: str) -> str:
             heads.append("try")
             continue
         node, act = m.group(1), m.group(2)
-        if node == "fn":
+        if node in ("fn", "noun"):
             continue
         if node in ("repeat", "if", "else", "case", "goal", "def", "on_error"):
             heads.append(node)

@@ -58,7 +58,7 @@
       "side_effect": false,
       "path_audited": {
         "at": "2026-12-20",
-        "impl": "06c547201fca6218"
+        "impl": "fe5e73a5529f5aa6"
       }
     },
     "self:ask_user": {
@@ -86,7 +86,7 @@
       },
       "path_audited": {
         "at": "2026-12-20",
-        "impl": "06c547201fca6218"
+        "impl": "fe5e73a5529f5aa6"
       }
     },
     "self:list": {
@@ -129,7 +129,7 @@
       },
       "path_audited": {
         "at": "2026-12-20",
-        "impl": "06c547201fca6218"
+        "impl": "fe5e73a5529f5aa6"
       }
     },
     "self:record": {
@@ -140,12 +140,14 @@
         "at": "2026-10-05",
         "impl": "3c31b0566918933b",
         "dependencies": {
-          "backend/common/expression_eval.py": "74b1ed51ed295103c27e8429a65758008387e2b1c30a0916ec6045d23e2380e4",
-          "backend/common/expression_functions.py": "d228e2285c565b6dd4aa205b532dc06de201eb13ce600eb678ccecfc603f18ec",
-          "backend/common/expression_ir.py": "710e17b44f5836e1dd6504f519449e75e645fe6835cfaa63cba9b5f31b465fc6",
+          "backend/common/expression_eval.py": "5fa2061671ca599e60d51af839198556d0aec46c0b02686424bce928ce65aca3",
+          "backend/common/expression_functions.py": "bb90e6f722742cc33286c96837c342fe7b443aaa1655ee93eeceb0a7d2abda0b",
+          "backend/common/expression_ir.py": "e356f55e7221f04a8d48f465017f79b238963615bffa0ac15e98aa9dc83f072f",
           "backend/common/expression_legacy.py": "4391fb9ad5b4ec2d606478fe3648644a12edbd4e4c0b6124aeec61625874eab9",
-          "backend/common/expression_ops.py": "2e68c9dcd64e5d5108ee08e1d5cfc7671d47f73e31ed379e204bd2df43f2227a",
-          "backend/common/expression_parser.py": "41d1f9e33fc7f2411f772fa450637b4827838bfc3af545d6110ff95a33ca8e11",
+          "backend/common/expression_ops.py": "88e9edab150b0ada8554adcdb3c2f94311e2510872574e2e933366987f59359a",
+          "backend/common/expression_parser.py": "88a9439716e27759b87eb37c1414990acb03015ad6b090fb6cc687b2644b641f",
+          "backend/common/expression_things.py": "e100841bc43b74e04443b743b2260ec5a83594733483d04ef55cf72e3a6c4117",
+          "backend/common/expression_nouns.py": "39a927b7a8b4253db09d0966c35d2848d1ff7d1388e8616f91eec2ba427135b3",
           "backend/base/principal.py": "d7f943517c8ca857a01f8330c5b4a2695b2a999a8aa18962e380778bce3cc58a",
           "backend/base/runtime_utils.py": "73ae43267a0f942275d13548d0913fec3c7aecfbdcf9b3c5f28c6f0be93da580",
           "backend/common/field_path.py": "b9126e62791f69d4a24bdb928dbbe582d795745a21951378a91cd43ed21449df",
@@ -153,7 +155,7 @@
           "backend/common/record_contract.py": "ae4ef8cd12cc2d659a1604a896fdf3884a9643042df96ad323f7ae8392fc3fe5",
           "backend/common/row_conditions.py": "154e8ad5edd447ac46996d174a7cb94e6bb1cfa7f4472cf1b6389d227ae9b9ce",
           "backend/common/safe_expr.py": "393baf8c10b1d7d25fe5ecbf40f5b44b8a1e9e12149e1be6bcda36db8c2cc360",
-          "backend/common/value_semantics.py": "e14e1e35c5cbe5eceddd5cc5b3017031a7d4543a7081d1ed4d39349edf0ae036",
+          "backend/common/value_semantics.py": "448db5852f0a917d7faad1880cdf7abc04f75ef2cca8fcb52d205935decce6c3",
           "backend/datastore/record_admin.py": "26d13e5e73c42d56a8d6ed2119a81e0a7738c897c535ca3281311f05fcaa9dab",
           "backend/datastore/record_assets.py": "b2271b04ac857ba746e8d883b756b7219d4ac0e4367f6a8ee718bc7d6caf5da9",
           "backend/datastore/record_commands.py": "294276901dfa8bc052ae82cbfdeb460e5c2a555c60c75477a6d37093cc832c53",
@@ -188,7 +190,7 @@
       },
       "path_audited": {
         "at": "2026-12-20",
-        "impl": "06c547201fca6218",
+        "impl": "fe5e73a5529f5aa6",
         "dependencies": {
           "backend/base/member_sandbox.py": "1e0cee42814162dd8ecc448d6c599bf3563834ce4f827e97722aac7ec6187b69",
           "backend/ibl/member_script.py": "1012f45df052d2c57612c4b629c2c80e75dfcb645acb4dff03811387ec2630c2",
@@ -221,7 +223,28 @@
       "side_effect": false,
       "path_audited": {
         "at": "2026-12-20",
-        "impl": "06c547201fca6218"
+        "impl": "fe5e73a5529f5aa6"
+      }
+    },
+    "self:workflow": {
+      "lands_on": "hub",
+      "package": null,
+      "side_effect": true,
+      "path_audited": {
+        "at": "2026-12-22",
+        "impl": "workflow_engine",
+        "dependencies": {
+          "backend/ibl/ibl_routing.py": "b08be7bd9c144e240d69586ba15df8a279e3a5ba1bb7ce4554afcfc605ccb4de",
+          "backend/ibl/ibl_questions.py": "210e8429da82fda8273d69a8061e4b5592400065ad274cdff653732cd8b49e0c",
+          "backend/boot_paths.py": "9e71687f5634852d94bb9983e6ef555e3e7268f6ce964a8b7f924d250322e190",
+          "backend/ibl/workflow_engine.py": "171fb26d27ef97a502a02a73ed6c3f39d3eb81d4db9108fff6e170fa48d401d5",
+          "backend/ibl/workflow_store.py": "964a3414d425be42f11b070bdd7bade5791121076a8ba27981e4b7cea915d049"
+        }
+      },
+      "resource_scope": "member_private",
+      "op_lands_on": {
+        "search": false,
+        "run": false
       }
     },
     "self:write": {
@@ -236,7 +259,7 @@
       },
       "path_audited": {
         "at": "2026-12-20",
-        "impl": "06c547201fca6218"
+        "impl": "fe5e73a5529f5aa6"
       }
     },
     "sense:book": {
@@ -375,7 +398,7 @@
       },
       "path_audited": {
         "at": "2026-12-10",
-        "impl": "dc515509da97b270"
+        "impl": "29f046d748033f81"
       },
       "op_lands_on": {
         "download": "body"
@@ -414,7 +437,7 @@
       "side_effect": false,
       "path_audited": {
         "at": "2026-12-10",
-        "impl": "dc515509da97b270"
+        "impl": "29f046d748033f81"
       }
     },
     "sense:restaurant": {

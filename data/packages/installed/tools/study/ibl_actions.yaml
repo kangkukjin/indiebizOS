@@ -5,7 +5,7 @@ actions:
     execution_hint:
       download: '(source:arxiv 또는 pubmed,id:논문번호 또는 PMC번호,filename?) → path'
     lands_on: hub
-    path_audited: {at: "2026-12-10", impl: "dc515509da97b270"}  # 2026-12-10 회원 개방 감사: 검색은 원격 조회만. 내려받기(download)는 회원의 자리로 간다(ops.lands_on: body) — 허브는 턴 임시 폴더에 받아 회원 쓰기 봉투로 넘긴다(member_paper).
+    path_audited: {at: "2026-12-10", impl: "29f046d748033f81"}  # 2026-12-10 회원 개방 감사: 검색은 원격 조회만. 내려받기(download)는 회원의 자리로 간다(ops.lands_on: body) — 허브는 턴 임시 폴더에 받아 회원 쓰기 봉투로 넘긴다(member_paper). 재감사 2026-12-22: 저자·논문 식별자 칸과 식별자 조회(OpenAlex 필터 문자열로만 감)를 더했다. 내려받기·경로·주체 처리는 그대로.
     limb_op: {op: write, path: "$filename"}     # download 가 회원의 자리에 놓는 봉투(경로는 변환기가 papers/<파일 이름>으로 정한다)
     member_transform: member_paper:download
     # 자원 선언(2026-12-05): search 는 원격 조회뿐. download 는 <project>/papers/ 에 쓰므로 쓰기 선언을 두지 않는다
@@ -25,6 +25,8 @@ actions:
       year_from: integer         # search — 발행연도 하한(원천별 지원은 param_support)
       year_to: integer           # search — 발행연도 상한
       open_access: boolean       # search — true=오픈액세스만(arXiv 는 전부 공개)
+      paper_id: [string, array]  # search source=openalex — 이 논문들(DOI·arXiv 번호·OpenAlex W번호, 5000개까지)
+      author_id: [string, array] # search source=openalex — 이 저자들의 논문(author_refs[].id, 5000개까지)
       sort_by: string            # search — relevance(기본)|cited|recent, 원천별 허용 값은 param_support
     # ★77회차 B77-1(2026-09-29): 원천마다 읽는 선택 인자가 달라 arXiv 최신순·연도 하한이 조용히 버려졌다.
     #   이 표가 단일 소스 — 판본 2 계약 생성기가 source 조건부 계약(금지 인자·허용 값)으로 투영해 check 가
@@ -32,14 +34,30 @@ actions:
     param_support:
       axis: source
       default: openalex
-      params: [year, year_from, year_to, sort_by, open_access, type, page]
+      params: [year, year_from, year_to, sort_by, open_access, type, page, paper_id, author_id]
       aliases: {pmc: pubmed, semantic_scholar: semantic, s2: semantic, kr: nanet, dissertation: nanet, 국회도서관: nanet}
       values:
-        openalex: {year: any, year_from: any, year_to: any, open_access: any, sort_by: [relevance, cited, recent]}
+        openalex: {year: any, year_from: any, year_to: any, open_access: any, sort_by: [relevance, cited, recent], paper_id: any, author_id: any}
         arxiv: {year: any, year_from: any, year_to: any, open_access: any, sort_by: [relevance, recent]}
         pubmed: {year: any, year_from: any, year_to: any, open_access: any, sort_by: [relevance, recent]}
         semantic: {year: any, year_from: any, year_to: any, open_access: any, sort_by: [relevance]}
         nanet: {year: any, year_from: any, year_to: any, type: any, page: any}
+    # 이 낱말이 내놓는 명사(2026-12-22 언어 개정, docs/IBL_NOUN_LANGUAGE_DESIGN_2026_12_22.md §4.2).
+    # 결과에 .논문 · .저작 이 붙는 것은 그것을 읽는 프로그램에서뿐이다. 식별자가 없는 저자는 빠지고 그 수를 증거에 적는다.
+    yields:
+      search:
+        - noun: 논문
+          roles: {논문: {id: paper_id, label: title}}
+          values: {발표일: published, 연도: year, 주소: url, 인용수: citations}
+          asks: {paper_id: 논문}
+          neutral: [source, limit, sort_by]
+        - noun: 저작
+          each: author_refs
+          roles: {논문: ^논문, 저자: {kind: 사람, id: id, label: name, also: orcid}}
+          values: {순서: order}
+          asks: {paper_id: 논문, author_id: 저자}
+          neutral: [source, limit, sort_by]
+    thing_args: {paper_id: {kind: 논문}, author_id: {kind: 사람}}
     returns: items
     side_effect: true    # download 가 PDF 를 로컬에 저장한다
     fixture: '[sense:paper]{query: "attention"}'
@@ -51,7 +69,7 @@ actions:
       source=semantic: '[sense:paper]{op: "search", query: "attention", source: "semantic", limit: 3}'
       source=nanet: '[sense:paper]{op: "search", query: "인공지능", source: "nanet", limit: 3}'
     description: 학술 논문·학위논문 검색·다운로드 (op 분기). source로 DB 선택. 웹 검색은 search, 라이브러리 문서는 devdocs.
-    target_description: "선택 필터(원천별 지원 밖이면 check·실행이 거절) — 연도 year·year_from·year_to=전 원천, open_access=nanet 외, sort_by=openalex(relevance|cited|recent)·arxiv/pubmed(relevance|recent)·semantic(relevance), type·page=nanet. 반환 열: title·authors(전원)·year·journal/venue·citations·doi·arxiv_id/pmid 등 구조 칸 + 표시용 meta·summary·url. op로 분기 (기본 search).\n- search: query(필수) + source(기본 openalex) + max_results.\n  · openalex=범용 학술(분야무관, 기본), arxiv=AI/CS/물리/수학 프리프린트, pubmed=생의학/의학, semantic=AI/ML 심층(인용그래프·관련논문).\n  · nanet=국내 학술논문·학위논문(국회도서관 국가학술정보). 한국 인물·국내 학위 추적의 핵심 — 서울대 박사논문 등 신원의 결정적 닻. type(예 학위논문)·year로 좁힘.\n- download: source(arxiv|pubmed) + id(arxiv_id 예 2301.07041 / PMC ID 예 PMC1234567) + filename(선택).\n"
+    target_description: "선택 필터(원천별 지원 밖이면 check·실행이 거절) — 연도 year·year_from·year_to=전 원천, open_access=nanet 외, sort_by=openalex(relevance|cited|recent)·arxiv/pubmed(relevance|recent)·semantic(relevance), type·page=nanet. 반환 열: title·authors(전원)·year·journal/venue·citations·doi·arxiv_id/pmid 등 구조 칸 + 표시용 meta·summary·url. op로 분기 (기본 search).\n- search: query 또는 (openalex) paper_id·author_id + source(기본 openalex) + max_results. paper_id=그 논문들, author_id=그 저자들의 논문(author_refs[].id). 행의 paper_id는 원천이 달라도 같은 논문이면 같고, author_refs는 [{id,name,order}] 전원(식별자를 안 주는 원천은 id null).\n  · openalex=범용 학술(분야무관, 기본), arxiv=AI/CS/물리/수학 프리프린트, pubmed=생의학/의학, semantic=AI/ML 심층(인용그래프·관련논문).\n  · nanet=국내 학술논문·학위논문(국회도서관 국가학술정보). 한국 인물·국내 학위 추적의 핵심 — 서울대 박사논문 등 신원의 결정적 닻. type(예 학위논문)·year로 좁힘.\n- download: source(arxiv|pubmed) + id(arxiv_id 예 2301.07041 / PMC ID 예 PMC1234567) + filename(선택).\n"
     target_key: op
     group: research
     router: handler
@@ -77,7 +95,7 @@ actions:
     - 학위논문
   researcher:
     lands_on: hub
-    path_audited: {at: "2026-12-10", impl: "dc515509da97b270"}  # 2026-12-10 회원 개방 감사: 검색은 원격 조회만. 내려받기(download)는 허브 디스크에 쓰므로 회원에게 닫는다(ops.lands_on).
+    path_audited: {at: "2026-12-10", impl: "29f046d748033f81"}  # 2026-12-10 회원 개방 감사: 검색은 원격 조회만. 내려받기(download)는 허브 디스크에 쓰므로 회원에게 닫는다(ops.lands_on).
     # 자원 선언(2026-12-05): 제 원격 서비스만 읽는다(로컬 쓰기 없음 — 패키지 전수 확인).
     read_resources: {researcher: []}
     aliases:   # ★정본(check_param_canon) — 관습어는 별칭으로 수용

@@ -1413,6 +1413,10 @@
           "query": {
             "type": "string",
             "description": "self:script 파라미터"
+          },
+          "yields": {
+            "type": "array",
+            "description": "self:script 파라미터"
           }
         }
       }

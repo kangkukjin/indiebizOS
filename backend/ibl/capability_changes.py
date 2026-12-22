@@ -167,8 +167,8 @@ def plan(request):
             if not path.is_file() or not path.is_relative_to(directory):
                 raise ValueError('등록할 실존 파일을 data/scripts 안에 준비하세요.')
             registration = request.get('registration') or {}
-            if not isinstance(registration, dict) or set(registration) - {'interpreter', 'timeout', 'callable_contract'}:
-                raise ValueError('registration: interpreter/timeout/callable_contract만 지원합니다.')
+            if not isinstance(registration, dict) or set(registration) - {'interpreter', 'timeout', 'callable_contract', 'yields'}:
+                raise ValueError('registration: interpreter/timeout/callable_contract/yields만 지원합니다.')
             entry = {**(old['record'] or {}), **registration, 'file': path.relative_to(directory).as_posix()}
             from script_languages import INTERPRETERS
             if 'interpreter' not in registration and entry['file'] != (old['record'] or {}).get('file'):
@@ -185,7 +185,7 @@ def plan(request):
             expected = {k: entry.get(k) for k in FIELDS}
             files[path.relative_to(root).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
             mutation = ('self:script', {'op': 'register', 'id': target, 'path': str(path),
-                                       **{k: entry[k] for k in ('interpreter', 'timeout', 'callable_contract') if k in entry},
+                                       **{k: entry[k] for k in ('interpreter', 'timeout', 'callable_contract', 'yields') if k in entry},
                                        'description': entry['description'],
                                        'expected_source_hash': files[path.relative_to(root).as_posix()],
                                        'expected_revision': old['revision']})
@@ -257,6 +257,8 @@ def batch(requests):
             identity = ('action', data['node'] + ':' + data['action'])
             if data['node'] == 'fn':
                 identity = ('idiom', data['action'])
+            elif data['node'] == 'noun':
+                identity = ('idiom', 'noun:' + data['action'])
             if (data['node'], data['action']) == ('self', 'script'):
                 sid = data['params'].data.get('fields', {}).get('id')
                 if sid is not None and sid.kind == 'literal':

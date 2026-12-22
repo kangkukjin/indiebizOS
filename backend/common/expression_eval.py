@@ -2,6 +2,7 @@
 from dataclasses import dataclass, field, replace
 import copy
 from common.expression_ir import Fault, UNIT
+from common.expression_things import NounValue
 from common.value_semantics import integer_value, TextView
 from common.expression_ops import (Builtin, Closure, binary, boolean, number,
                                    scalar_text, pure_call, check_arity, free_names,
@@ -29,10 +30,13 @@ class Binding:
         return replace(self, shape=self.shape | frozenset(roots))
 
     def with_roots(self, roots):
-        return replace(self, evidence=frozenset(roots))
+        roots = frozenset(roots)
+        return self if roots == self.evidence else replace(self, evidence=roots)
 
     def controlled(self, roots):
         roots = frozenset(roots)
+        if roots <= self.control and roots <= self.evidence:
+            return self     # 바뀌지 않는 값 — 순수 계산 시간의 3분의 1이 같은 값을 다시 만드는 데 들었다.
         return replace(self, evidence=self.evidence | roots, control=self.control | roots)
 
     def select(self, key):
@@ -136,6 +140,8 @@ class ExpressionEvaluator:
             return Binding.record(values)
         if kind == "slice":
             base = sub(d["base"])
+            if isinstance(base.value, NounValue):
+                base = base.select("items")
             bounds = [sub(d[k]) if d[k] is not None else Binding(None) for k in ("lower", "upper", "stride")]
             if not isinstance(base.value, (list, str)):
                 raise Fault("SLICE_TYPE", "슬라이싱에는 List 또는 Text가 필요합니다.", node)
@@ -160,6 +166,17 @@ class ExpressionEvaluator:
             return Binding(result, self.parents([base, *bounds]))
         if kind in ("field", "index"):
             base = sub(d["base"])
+            if isinstance(base.value, NounValue):
+                if kind == "field" and d["key"] not in base.value:
+                    from common.expression_nouns import project
+                    return Binding(project(base.value, d["key"]), base.evidence)
+                if kind == "index":
+                    position = sub(d["key"])
+                    if isinstance(position.value, str) and position.value not in base.value:
+                        from common.expression_nouns import project
+                        return Binding(project(base.value, position.value), base.evidence | position.evidence)
+                    if not isinstance(position.value, str):
+                        base = base.select("items")
             view = TextView(base.value) if isinstance(base.value, str) else None
             key = Binding(d["key"]) if kind == "field" else sub(d["key"])
             if isinstance(base.value, dict) and isinstance(key.value, str):
@@ -237,6 +254,8 @@ class ExpressionEvaluator:
         if isinstance(fn, Builtin):
             self.check()
             check_arity(fn.name, len(args))
+            if fn.name in ("reduce", "map", "filter") and isinstance(args[0].value, NounValue):
+                args = [args[0].select("items"), *args[1:]]
             if fn.name == "reduce":
                 rows = args[0].value
                 if not isinstance(rows, list):

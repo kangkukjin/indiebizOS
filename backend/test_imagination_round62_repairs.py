@@ -64,6 +64,13 @@ EXAMPLES = {
     'find': ('"가나다라","다"', 2),
     'find_all': ('"a1b22","[0-9]+"', [{'text': '1', 'start': 1, 'end': 2, 'groups': [], 'named': {}},
                                      {'text': '22', 'start': 3, 'end': 5, 'groups': [], 'named': {}}]),
+    'thing': ('"논문",7,"제목"', {'$ibl': 'thing', 'kind': '논문', 'id': '7', 'label': '제목'}),
+    # 한정은 역할 자리의 조건이라 혼자서는 답이 아니고, why는 명사의 답에만 묻는다.
+    'every': ('[1]', 'QUANTIFIER_NEEDS_ROLE'),
+    'atleast': ('1,[1]', 'QUANTIFIER_NEEDS_ROLE'),
+    'none': ('thing("논문",1)', 'QUANTIFIER_NEEDS_ROLE'),
+    'through': ('thing("논문",1)', 'QUANTIFIER_NEEDS_ROLE'),
+    'why': ('from_json("[1]"),thing("논문",1)', 'KIND'),
     'from_json': ('"{\\"a\\":[1,null]}"', {'a': [1, None]}),
 }
 
@@ -85,6 +92,9 @@ def test_every_builtin_can_be_passed_as_an_existing_callable(name, placement):
         'container': f'$ops={{functions:[{name}]}}; $f=$ops.functions[0]; return $f({args})',
     }
     result = run(setup + forms[placement])
+    if name in ('every', 'atleast', 'none', 'through', 'why'):
+        assert result['diagnostic']['code'] == expected, result
+        return
     assert result['success'], result
     if name == 'evidence':
         assert result['value']['events']

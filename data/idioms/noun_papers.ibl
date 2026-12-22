@@ -1,0 +1,4 @@
+#!ibl edition=2
+[noun:논문]($논문:"논문"=null):{뜻:"논문의 발표일과 인용수. OpenAlex에서 그때 조회한다.",needs:"논문"} {
+  return [sense:paper]{paper_id:$논문, max_results:5000}.논문
+}

@@ -89,7 +89,8 @@ def _functions(purpose, allowed, limit):
     definitions = {r['name']: r for r in view['records'].values()
                    if r.get('state') == 'active' and not r.get('problem')}
     sources = {name: row['source'] for name, row in definitions.items()}
-    rows = [{'id': 'fn:' + name, 'name': name, 'revision': row['revision'],
+    from common.expression_parser import called_as
+    rows = [{'id': called_as(name), 'name': name, 'revision': row['revision'],
              'description': row.get('description') or ''} for name, row in definitions.items()]
     visible = []
 
@@ -115,7 +116,7 @@ def _functions(purpose, allowed, limit):
             name = row['name']
             if not eligible(row):
                 continue
-            definition = inspect(name)
+            definition = inspect(row['id'].removeprefix('fn:'))
             if not definition.get('error'):
                 visible.append({**row, 'summary': _summary(definition.get('callable_contract'))})
                 if len(visible) > limit:
@@ -125,7 +126,7 @@ def _functions(purpose, allowed, limit):
 
 def _card(row, reason):
     kind = row['id'].partition(':')[0]
-    inspect = ({'describe': [row['id']]} if kind == 'fn' else
+    inspect = ({'describe': [row['id']]} if kind in ('fn', 'noun') else
                {'code': '[self:script]' + json.dumps({'op': 'list', 'id': row['name']}, ensure_ascii=False)})
     return {'id': row['id'], 'description': '', 'kind': kind, 'name': row['name'],
             'revision': row['revision'], 'matched_by': reason, 'inspect': inspect,

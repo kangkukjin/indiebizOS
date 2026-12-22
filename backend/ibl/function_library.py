@@ -22,7 +22,19 @@ def definitions(view=None):
         result.references[name] = store.reference(row)
         from ibl_v2_semantic_store import attach
         attach(result, row, view)
+    for row in view['records'].values():
+        for old in row.get('legacy_ids') or ():
+            if row.get('state') == 'active' and old.startswith('noun:') and old not in result and old not in result.conflicts:
+                result.aliases[old] = row['name']
     return result
+
+
+def opened():
+    """주인이 `members:true` 로 열어 준 정의만 → {이름: 활성 레코드}. 회원 턴이 주인 원장에서 보는 것은 이것뿐이다."""
+    from workflow_store import _get_workflows_path
+    view = store.snapshot(_get_workflows_path())
+    return {r['name']: r for r in view['records'].values() if r.get('state') == 'active' and not r.get('problem')
+            and (r.get('provenance') or {}).get('members') is True}
 
 
 def validate_changes(before, after, changed):
@@ -60,7 +72,9 @@ def _validate_changes(before, after, changed):
         after['records'][fid].pop('semantic_limit', None)
     prior, following = definitions(before), definitions(after)
 
-    def issues(source, library):
+    def issues(source, library, name=''):
+        from noun_library import _at
+        _at(library, name)
         try:
             return compile_program(source, prior_registry if library is prior else registry, definitions=library).issues
         except (Fault, ValueError) as exc:
@@ -71,9 +85,13 @@ def _validate_changes(before, after, changed):
         row = after['records'][fid]
         if row.get('state') != 'active':
             continue
-        if definition_name(row['source']) != row['name']:
+        from ibl_v2_methods import overlap, overlap_message
+        if other := overlap(row['name'], following):
+            raise ValueError(overlap_message(row['name'], other))
+        from noun_scope import base
+        if definition_name(row['source']) != base(row['name']):
             raise ValueError('관용구 이름과 정의 머리가 다릅니다.')
-        errors = issues(row['source'], following)
+        errors = issues(row['source'], following, row['name'])
         if errors:
             raise ValueError('저장 전 검사 거절: ' + errors[0]['message'])
     # Certify leaves first. The resulting references are the final immutable
@@ -99,6 +117,14 @@ def _validate_changes(before, after, changed):
             progressed = True
         if not progressed:
             break
+    # 명사는 뜻을 예로 고정한다 — 바뀐 명사와 그것에 기대는 명사의 예를 모두 돌린다. 원천은 읽지 않는다.
+    nouns = {after['records'][fid]['name'] for fid in changed if after['records'][fid].get('state') == 'active'}
+    if any(name.startswith('noun:') for name in nouns):
+        from noun_library import verify
+        try:
+            verify(nouns, following, registry)
+        except Fault as exc:
+            raise ValueError(str(exc)) from exc
     # A fresh name cannot change bindings in previously valid callers. Keep
     # validation/certification of new definitions above; revisions, retirement,
     # and reused names still need the complete consumer check below.
@@ -110,8 +136,8 @@ def _validate_changes(before, after, changed):
     for fid, old in before['records'].items():
         if fid in changed or old.get('state') != 'active':
             continue
-        if not issues(old['source'], prior):
-            errors = issues(old['source'], following)
+        if not issues(old['source'], prior, old['name']):
+            errors = issues(old['source'], following, old['name'])
             if errors:
                 broken.append({'name': old['name'], 'origin': '관용구:' + fid,
                                'code': errors[0].get('code', 'FUNCTION'), 'message': errors[0]['message']})
@@ -239,5 +265,6 @@ def compile_current(source, project_path='.', agent_id=None, inputs=None, **kwar
     from ibl_v2_store import definitions
     from ibl_v2_adapters import load_registry
     from ibl_v2_compile import compile_program
+    from noun_scope import scoped
     with nullcontext() if is_member() else store.using(store.snapshot()):
-        return compile_program(source, load_registry(project_path, agent_id), inputs or {}, definitions(), **kwargs)
+        return compile_program(source, load_registry(project_path, agent_id), inputs or {}, scoped(definitions(), project_path), **kwargs)

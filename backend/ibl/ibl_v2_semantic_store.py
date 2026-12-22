@@ -14,6 +14,8 @@ def interface_digest(interface):
 
 def certify(row, library, registry):
     try:
+        if '@' in row['name']:
+            raise Unsupported('method of a verb: source checking required')
         interface = derive(row['source'])
         dependencies = {}
         for name in interface['functions']:

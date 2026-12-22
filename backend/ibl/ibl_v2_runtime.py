@@ -4,7 +4,7 @@ One shared budget, explicit Outcome boundaries and evidence sidecars. No source
 is reparsed while mapping rows. External calls use only the plan's adapters.
 """
 from contextlib import ExitStack
-from common.foreign_ref import wire_protocol
+from common.foreign_ref import transportable, WIRE_PROTOCOLS
 from dataclasses import dataclass, field
 import copy
 import threading
@@ -16,9 +16,9 @@ from ibl_v2_ir import (Node, Fault, UNIT, Unit, digest, digest_packed, pack, pro
 from ibl_v2_expr import (Builtin, Closure, binary, boolean, number, scalar_text,
                          pure_call, check_arity, free_names)
 from ibl_v2_types import guard
-
-
+import ibl_noun_open as undecided
 from common.expression_eval import Binding, ExpressionEvaluator
+from common.expression_parser import called_as
 
 #: 취소 확인 간격(초). 확인 함수가 파일·프로세스를 보는 경로가 있어 걸음마다 부르지 않는다.
 _CANCEL_CHECK_INTERVAL_S = 0.02
@@ -50,6 +50,8 @@ class Returned(BaseException):
 @dataclass
 class Budget:
     REQUEST_LIMITS = {"steps": 10_000_000, "rows": 100_000}
+    # 명사의 본문은 원천 전체를 행마다 사물로 바꾼다 — 만 행짜리 기록 몇 개를 이으면 100만 단계를 넘는다.
+    NOUN_STEPS = 5_000_000
     steps: int = 1_000_000
     rows: int = 10000
     seconds: float | None = None
@@ -58,6 +60,7 @@ class Budget:
     used_steps: int = 0
     used_rows: int = 0
     by_node: dict = field(default_factory=dict)
+    requested: bool = False
     lock: object = field(default_factory=threading.RLock)
 
     @classmethod
@@ -68,7 +71,7 @@ class Budget:
         if (not isinstance(value, dict) or set(value) - limits.keys()
                 or any(type(v) is not int or not 1 <= v <= limits[k] for k, v in value.items())):
             raise Fault("BUDGET_ARGUMENT", f"budget은 steps(1~{limits['steps']}), rows(1~{limits['rows']}) 정수만 지정합니다.", kind="compile")
-        return cls(**value)
+        return cls(**value, requested="steps" in value)
 
     def tick(self, row=False, depth=0, node_id=None):
         with self.lock:
@@ -133,8 +136,10 @@ class Runtime(ExpressionEvaluator):
         from uuid import uuid4
         self.completion_scope = uuid4().hex + ":"
         self.strict_composition = strict_composition
+        from ibl_v2_nouns import NounSpace
+        self.nouns = NounSpace()
         self.component_outcomes = []
-        self.value_protocols = set(value_protocols or ("ibl-value/1", "ibl-value/2"))
+        self.value_protocols = set(value_protocols or WIRE_PROTOCOLS)
         self.resources = ExitStack()
         self.foreign_sessions = {}
         self.foreign_evidence = frozenset()
@@ -151,6 +156,8 @@ class Runtime(ExpressionEvaluator):
         self.cancel_check = cancel_check
         self._cancelled = False
         self.budget = budget or Budget()
+        if not self.budget.requested and self.budget.steps == Budget.steps and any(f.data.get("noun") for f in plan.functions.values()):
+            self.budget.steps = max(self.budget.steps, Budget.NOUN_STEPS)
         self.trace, self.recordings = [], []
         self.tool_time = {}   # node_id → [호출 수, 초, 액션, 구간들] — 걸음 수가 세지 않는 도구 시간을 줄별로 보인다
         self.model_usage = []
@@ -379,11 +386,18 @@ class Runtime(ExpressionEvaluator):
             args = sub(d["params"])
             if d["node"] == "table" and d["action"] == "each":
                 return self.each(node, env, args, piped)
-            if d["node"] == "fn" and "symbol" in d:
+            if d["node"] == "fn" and ("symbol" in d or "methods" in d):
                 from common.expression_ops import CallableRef
-                fn = Binding(CallableRef('fn', d['action'], d['symbol']))
+                from ibl_v2_methods import symbol
+                fn = Binding(CallableRef('fn', d['action'], symbol(node, args, piped)))
                 return self.apply_component(node, fn, args, piped, fallback=fallback)
+            if d["node"] == "noun":
+                from ibl_v2_nouns import call
+                return call(self, node, args, piped)
             return self.invoke(node, args, piped)
+        if kind == "suppose":
+            from ibl_v2_nouns import suppose
+            return suppose(self, node, env)
         if kind == "if":
             condition = sub(d["value"])
             try:
@@ -608,6 +622,9 @@ class Runtime(ExpressionEvaluator):
         options = args.value
         from ibl_v2_types import rows_value
         items = guard(rows_value(options["items"]), "List", "each.items")
+        if "method_checks" in node.data:
+            from ibl_v2_methods import check_rows
+            check_rows(node, items)
         mode, collect = options.get("mode", "map"), options.get("on_error", "stop") == "collect"
         coverage = args.select("items").shape_evidence | args.control
         calls_at_entry = self._progress_calls
@@ -835,15 +852,24 @@ class Runtime(ExpressionEvaluator):
     def _invoke(self, node, args, piped):
         key = f"{node.data['node']}:{node.data['action']}"
         spec = self.plan.registry[key]
-        from ibl_callable_contract import normalize_binding, selected, problems
+        from ibl_callable_contract import normalize_binding
         args = normalize_binding(spec.contract, args)
         from ibl_callable_contract import pipe_receiver
         args = self.inject(node, args, pipe_receiver(spec.contract, args.value), piped)
         from ibl_run_control import boundary
-        args = boundary(self, node, args, spec)
-        if spec.contract.get("adapter", {}).get("protocol") == "core-table/2" and "items" in args.value:
-            from ibl_v2_types import rows_value
-            args = Binding({**args.value, "items": rows_value(args.value["items"])}, args.evidence)
+        from ibl_noun_yields import lower_args
+        args = boundary(self, node, lower_args(node, spec.contract, args), spec)
+        if node.data["node"] == "table":
+            from ibl_v2_nouns import table_call
+            return table_call(self, node, args, spec)
+        return self._invoke_spec(node, args, spec)
+
+    def _invoke_spec(self, node, args, spec):
+        if getattr(self.local, 'known_at', None) and spec.contract['effects'] != ['pure']:
+            from ibl_v2_nouns import past
+            return past(self, node, args, spec, self.local.known_at)
+        from ibl_callable_contract import selected
+        key = f"{node.data['node']}:{node.data['action']}"
         if spec.dependency and 'dependency_snapshot' not in node.data:
             raise Fault('DEPENDENCY_CONTRACT', '동적 부품의 실행 자산은 먼저 명시 계약으로 검사해야 합니다.',
                         node, kind='protocol')
@@ -956,6 +982,7 @@ class Runtime(ExpressionEvaluator):
         freshness = resource_state(footprint) if reusable_read and not model_only else None
         stale = None
         if state_change:
+            undecided.before_write(self, node, parents | self.local.control, key)
             with self.lock:
                 self.reuse_writes.append(footprint)
 
@@ -1207,6 +1234,9 @@ class Runtime(ExpressionEvaluator):
                 with self.lock:
                     self.recordings.append(receipt)
                 raise exc
+        if contract.get('analysis', {}).get('yields'):
+            from ibl_noun_yields import attach
+            value, tool_evidence = attach(self, node, contract, args.value, value, tool_evidence, key=key, call_id=call_id)
         if tool_evidence:
             eid = self.event(node, "tool_evidence", [eid], **tool_evidence)
         if self.attention and not target_node and (getattr(sources, 'ranges', None) or stable_files):
@@ -1254,7 +1284,7 @@ class Runtime(ExpressionEvaluator):
         """Nested failures use the same lossless partial protocol as the root."""
         if value is UNIT:
             return {}
-        protocol = wire_protocol(value)
+        value, protocol = transportable(value, self.value_protocols)
         if protocol in self.value_protocols:
             return {"partial_wire": {"protocol": protocol, "data": pack(value)}}
         return {"partial_wire_error": {
@@ -1314,17 +1344,17 @@ class Runtime(ExpressionEvaluator):
             except Fault as exc:
                 exc.partial, exc.evidence = result.value, list(result.evidence)
                 raise  # Keep returned values and durable effects, but do not report success.
-            if wire_protocol(result.value) not in self.value_protocols:
+            sent, protocol = transportable(result.value, self.value_protocols)
+            if protocol not in self.value_protocols:
                 raise Fault('VALUE_PROTOCOL_UNSUPPORTED', '소비자가 외부 참조 wire를 지원하지 않습니다. 실행 안에서 값/파일로 변환하세요.', kind='protocol', details={'value_preview': projection(result.value)})
-            wire = pack(result.value)
+            wire = pack(sent)
             if self.journal:
                 self.journal.result_roots = sorted(result.evidence)
-            out = {"success": True, "value": projection(result.value),
-                   "value_wire": {"protocol": wire_protocol(result.value), "data": wire}}
+            out = {"success": True, "value": projection(sent),
+                   "value_wire": {"protocol": protocol, "data": wire}}
         except Fault as exc:
             out = {"success": False, "error": str(exc), "diagnostic": projection(exc.view(self.plan.source))}
-            if exc.kind == "suspended":
-                out.update(status="suspended", suspended=True, waiting=projection(exc.details))
+            out.update(projection(exc.state()))
             from ibl_v2_analysis import runtime_hint
             if (hint := runtime_hint(exc)) and isinstance(out["diagnostic"], dict):
                 out["diagnostic"].setdefault("hint", hint)
@@ -1334,6 +1364,7 @@ class Runtime(ExpressionEvaluator):
                     "evidence": self.trace, "source_map": self.source_map, "recordings": self.recordings,
                     "usage": {"steps": self.budget.used_steps, "rows": self.budget.used_rows,
                               "elapsed_ms": round((time.monotonic() - self.budget.started) * 1000)}})
+        out.update(undecided.report(self, result))
         self.last_out = out
         if self.completion:
             from ibl_v2_completion import evaluate
@@ -1360,7 +1391,7 @@ class Runtime(ExpressionEvaluator):
             ref = event.get('function_ref') or source.get('function_ref')
             if not ref and not source:
                 continue
-            used.append({'id': 'fn:' + event['name'], 'success': event['success'],
+            used.append({'id': called_as(event['name']), 'success': event['success'],
                          'function_ref': ref, 'call_id': event['id'],
                          'run_id': self.journal.run_id if self.journal else None,
                          'source_complete': out.get('source_complete'),

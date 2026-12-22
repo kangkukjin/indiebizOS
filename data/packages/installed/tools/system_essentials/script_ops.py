@@ -464,7 +464,8 @@ def _entry_item(sid, e, state):
             "execution": {"protocol": (e.get('callable_contract') or {}).get('adapter', {}).get('protocol', 'registered-json/1'),
                           "foreground": True,
                           "background": (e.get('callable_contract') or {}).get('adapter', {}).get('protocol') != 'ibl-script-session/1'},
-            **({'callable_contract': e['callable_contract']} if e.get('callable_contract') else {})}
+            **({'callable_contract': e['callable_contract']} if e.get('callable_contract') else {}),
+            **({'yields': e['yields']} if e.get('yields') else {})}
 
 
 def op_list(tool_input):
@@ -580,6 +581,12 @@ def op_register(tool_input):
                 raise ValueError(".wl 파일은 세션 워커가 아닌 독립 프로그램입니다.")
         except Exception as exc:
             return {"success": False, "error": f"script 계약 거절: {exc}"}
+    yields = tool_input.get("yields", prev.get("yields"))
+    if yields:
+        from ibl_noun_yields import script_problems
+        found = script_problems(yields)
+        if found:
+            return {"success": False, "error": "명사 선언(yields) 거절: " + "; ".join(found[:4])}
     registry[sid] = {
         "file": rel,
         "interpreter": interpreter,
@@ -591,6 +598,8 @@ def op_register(tool_input):
     }
     if contract is not None:
         registry[sid]["callable_contract"] = contract
+    if yields:
+        registry[sid]["yields"] = yields
     # origin: user 는 등록부에 손으로 적는 설치 제외 선언이다(build_core_manifest). 승계하지 않으면 재등록이
     # 개인 업무 스크립트를 조용히 코어로 되돌려 설치 파일에 싣는다(2026-11-30 실측).
     for key in ("origin", "phone_app"):

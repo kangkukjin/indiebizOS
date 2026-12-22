@@ -1,0 +1,16 @@
+#!ibl edition=2
+[noun:조사열람]($대화:"대화"=null, $자료:"웹문서|파일"=null, $부터="", $까지="9999"):{뜻:"AI가 조사 대화에서 연 자료의 날짜별 기록. 모든 프로젝트의 조사 원장을 합친 것. 방법=연 도구(본문 읽기와 폴더 검색이 섞여 있다). 까지는 그날을 뺀다."} {
+  $원장 = [self:file_find]{path:"~workspace/projects", pattern:"*/conversations.db"}
+  assert not $원장.truncated, "프로젝트 목록을 다 읽지 못했습니다."
+  $행 = $원장.items >> [table:each]{mode:"flat_map"}{
+    $파일 = $it.path
+    $있음 = [sense:sqlite]{op:"query", path:$파일, query:"select name from sqlite_master where type='table' and name='research_captures'"}
+    [if:len($있음.items)==0]{return []}
+    $읽음 = [sense:sqlite]{op:"query", path:$파일, limit:100000, params:[$부터,$까지],
+      query:"select c.thread_id as 대화, max(substr(t.title,1,60)) as 대화제목, s.origin as 자료, max(s.title) as 제목, date(c.created_at,'localtime') as 날짜, group_concat(distinct s.kind) as 방법, s.origin like 'http%' as 웹 from research_captures c join research_versions v on v.id=c.version_id join research_sources s on s.id=v.source_id left join research_threads t on t.id=c.thread_id where s.excluded=0 and c.thread_id is not null and (s.origin like 'http%' or s.origin like '/%' or s.origin like '~%') and date(c.created_at,'localtime') >= ? and date(c.created_at,'localtime') < ? group by 1, 3, 5"}
+    $조각 = split($파일,"/")
+    $프로젝트 = $조각[len($조각)-2]
+    return map($읽음.items, ($r)=>{대화:thing("대화",$r.대화,$r.대화제목), 자료:thing($r.웹 == 1 ? "웹문서" : "파일", $r.자료, $r.제목), 날짜:$r.날짜, 프로젝트:$프로젝트, 방법:$r.방법})
+  }
+  return $행
+}

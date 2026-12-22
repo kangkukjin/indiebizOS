@@ -1,0 +1,5 @@
+#!ibl edition=2
+[noun:저작]($논문:"논문"=null, $저자:"사람"=null, $부터해=null):{뜻:"어느 논문을 누가 썼는가. OpenAlex에서 그때 조회한다.",needs:"논문|저자"} {
+  [if:$부터해 == null]{ return [sense:paper]{paper_id:$논문, author_id:$저자, max_results:5000}.저작 }
+  return [sense:paper]{paper_id:$논문, author_id:$저자, year_from:$부터해, max_results:5000}.저작
+}

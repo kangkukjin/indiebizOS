@@ -446,6 +446,7 @@ def _execute_ibl_unified(tool_input: dict, project_path: str, agent_id: str = No
                 "actions": actions[:100],
                 "action_count": len(actions),
                 "fn_count": sum(a.startswith("fn:") for a in actions),
+                "noun_count": sum(a.startswith("noun:") for a in actions),
                 "pipes": _pipes,
                 "nested": _nested,
                 "agent": agent_id or "",

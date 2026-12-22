@@ -5,6 +5,7 @@ distinct from an unconstrained Unknown; concrete calls still analyze the body.
 """
 from ibl_v2_types import Type, UNKNOWN, describe_type
 from ibl_v2_ir import Node
+from common.foreign_ref import WIRE_PROTOCOLS
 
 
 def parameter(sid, name):
@@ -66,7 +67,7 @@ def application(compiler, node, typ, types, pure=False):
             types._key.hex() if named else [t._key.hex() for t in types]])))
 
 
-def wire_obligations(typ, protocols=('ibl-value/1', 'ibl-value/2'), *, typed_paths=False):
+def wire_obligations(typ, protocols=WIRE_PROTOCOLS, *, typed_paths=False):
     """Bounded recursive wire check. Unknown/mixed alternatives remain duties."""
     failures, pending = [], []
     budget = [2048]
@@ -129,7 +130,7 @@ def require_wire(plan, protocols=None):
     from dataclasses import replace
     plan = replace(plan, issues=[i for i in plan.issues if i.get('boundary') != 'top-level-wire'],
                    guards=[g for g in plan.guards if g.get('boundary') != 'top-level-wire'])
-    protocols = sorted(protocols or ('ibl-value/1', 'ibl-value/2'))
+    protocols = sorted(protocols or WIRE_PROTOCOLS)
     failures, pending = wire_obligations(plan.result_type, protocols, typed_paths=True)
     for path in failures:
         item = {'boundary': 'top-level-wire', 'code': 'VALUE_PROTOCOL', 'message': '최상위 반환을 전송할 수 없습니다: ' + wire_path(path),
@@ -220,7 +221,16 @@ def runtime_annotations(runtime, definition, values):
     compiler = Compiler(runtime.plan.source, runtime.plan.registry, {}, runtime.plan.definitions)
     compiler.functions = runtime.plan.functions
     compiler.function_scopes = runtime.plan.function_scopes
+    from common.expression_parser import annotated_kinds
+    from ibl_v2_nouns import noun_roles
+    roles = noun_roles(definition)      # 역할의 종류는 부르는 자리에서 이미 맞췄다.
     for name, node in definition.data.get('annotations', {}).items():
+        if name in roles:
+            continue
+        if kinds := annotated_kinds(node):
+            from ibl_v2_methods import check_things
+            check_things(definition, name, kinds, values[name].value)
+            continue
         expected = declared(constant_value(node))
         actual = runtime_type(values[name].value, compiler)
         annotation(compiler, node, actual, expected)

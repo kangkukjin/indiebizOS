@@ -5,7 +5,7 @@ belong to the evaluator; copying this record cannot certify a business value.
 Child definitions remain references rather than recursively expanded contracts.
 """
 import copy
-from ibl_v2_ir import Fault, digest
+from ibl_v2_ir import Fault, Node, digest
 
 PROTOCOL = 'ibl-component/1'
 
@@ -37,13 +37,28 @@ def declaration(node):
     from ibl_v2_analysis import constant_value
     if 'contract' not in node.data:
         return {'completion': []}
+    contract, noun = node.data['contract'], node.data.get('noun')
+    if noun and 'examples' in contract.data.get('fields', {}):
+        # 예는 정의가 아니라 정의를 시험하는 프로그램 조각이다. 저장·개정 때 실제로 돌린다.
+        fields = {k: v for k, v in contract.data['fields'].items() if k != 'examples'}
+        contract = Node(contract.kind, contract.start, contract.end, {'fields': fields})
     try:
-        value = constant_value(node.data['contract'])
+        value = constant_value(contract)
     except (ValueError, Fault) as exc:
         raise Fault('COMPONENT_CONTRACT', '부품 계약은 실행하지 않는 상수 Record입니다.', kind='compile') from exc
-    if not isinstance(value, dict) or set(value) - {'completion'}:
-        raise Fault('COMPONENT_CONTRACT', '정의 계약의 선언 필드는 completion입니다.', kind='compile')
-    return {'completion': completion_templates(value.get('completion', []), node.data['params'])}
+    allowed = {'completion', 'needs', '뜻', '미정'} if noun else {'completion'}
+    if not isinstance(value, dict) or set(value) - allowed:
+        raise Fault('COMPONENT_CONTRACT', '명사 계약의 선언 필드는 뜻·미정·needs·examples·completion입니다.' if noun else
+                    '정의 계약의 선언 필드는 completion입니다.', kind='compile')
+    out = {'completion': completion_templates(value.get('completion', []), node.data['params'])}
+    if noun:
+        needs = value.get('needs', '')
+        if not isinstance(needs, str):
+            raise Fault('COMPONENT_CONTRACT', 'needs는 "논문|저자"처럼 역할 이름을 적은 글자입니다.', kind='compile')
+        out['needs'] = [part.strip() for part in needs.split('|') if part.strip()]
+        from ibl_noun_open import declared
+        out.update(declared(node, value))
+    return out
 
 
 def normalize(identity, contract, *, producer, completion=None):

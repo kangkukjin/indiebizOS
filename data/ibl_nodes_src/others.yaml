@@ -357,6 +357,7 @@
         - 에이전트정보
         - 상세
       channel_send:
+        thing_args: {to: {kind: 이웃, value: "id:{id}"}}   # 이름이 같은 이웃이 있다 — 번호로 넘긴다(설계서 §7.1)
         open_params: false
         params:
           channel_type: string

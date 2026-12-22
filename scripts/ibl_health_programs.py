@@ -62,7 +62,7 @@ def operator_result(result, expected):
     if result.get("success") is not True:
         return False, str(result.get("error") or result)[:200]
     wire = result.get("value_wire") or {}
-    if wire.get("protocol") not in ("ibl-value/1", "ibl-value/2"):
+    if wire.get("protocol") not in ("ibl-value/1", "ibl-value/2", "ibl-value/3"):
         return False, "value_wire 프로토콜 누락"
     try:
         value = unpack(wire["data"])

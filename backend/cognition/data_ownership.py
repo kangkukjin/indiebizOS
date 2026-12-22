@@ -124,6 +124,7 @@ DECLARATIONS: List[tuple] = [
     ("data/projects/**",            "프로젝트 데이터(project_manager)",          "state"),
     ("data/capability_history.db*", "관용구·구성요소 실행 증거(capability_history)", "state"),
     ("data/workflows/**",           "관용구 정의·판본 원장(function_store)",          "state"),
+    ("data/noun_observations.db*",  "명사 관측·같음 원장(noun_observations — 회원 것은 member_home 안)", "state"),
     ("data/scripts/**",             "등록 스크립트([self:script] — 절차의 거처)", "state"),
     ("data/scripts.json",           "등록 스크립트 원장([self:script])",          "state"),
     ("data/ibl_runs/**",            "IBL 실행 영수증·재개(ibl_run_journal)",      "state"),

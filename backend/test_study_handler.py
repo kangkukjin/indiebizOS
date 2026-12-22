@@ -97,3 +97,64 @@ def test_arxiv_rejects_overflow_and_expired_queue_without_sending():
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+
+def _openalex_reply(monkeypatch, mod, works, total):
+    calls = []
+    def get(url, **kw):
+        calls.append(kw['params'])
+        return SimpleNamespace(status_code=200, raise_for_status=lambda: None,
+                               json=lambda: {'results': works, 'meta': {'count': total}})
+    monkeypatch.setattr(mod, '_polite_get', get)
+    return calls
+
+
+def test_openalex_rows_carry_identities_of_every_author(monkeypatch):
+    mod = load('study')
+    names = [{'author': {'id': f'https://openalex.org/A{n}', 'display_name': '김민수', 'orcid': None}} for n in range(12)]
+    _openalex_reply(monkeypatch, mod, [{'id': 'https://openalex.org/W1', 'title': 't', 'authorships': names,
+                                        'doi': 'https://doi.org/10.1000/ABC', 'publication_date': '2026-12-01'}], 1)
+    row = mod._search_openalex({'query': 'x'})['items'][0]
+    # 이름이 같은 열두 사람이 번호로 갈린다. 표시용 authors 처럼 앞의 셋만 남기지 않는다.
+    assert [a['id'] for a in row['author_refs']] == [f'A{n}' for n in range(12)]
+    assert (row['paper_id'], row['published']) == ('10.1000/abc', '2026-12-01')
+
+
+def test_one_paper_has_one_id_across_sources():
+    mod = load('study')
+    assert (mod._paper_key('https://doi.org/10.48550/arXiv.1706.03762') == mod._paper_key(arxiv_id='1706.03762v5')
+            == '10.48550/arxiv.1706.03762')
+    assert mod._paper_key() is None
+
+
+def test_lookup_by_identity_admits_when_it_did_not_get_everything(monkeypatch):
+    mod = load('study')
+    calls = _openalex_reply(monkeypatch, mod, [{'id': 'https://openalex.org/W1', 'title': 't'}], 412)
+    out = mod._search_openalex({'author_id': ['A1', 'https://openalex.org/A2']})
+    assert calls[0]['filter'] == 'author.id:A1|A2' and 'search' not in calls[0]
+    assert out['total'] == 412 and out['truncations'][0]['scope'] == 'source'
+    mod._search_openalex({'paper_id': ['10.1/x', '1706.03762v2']})
+    assert calls[1]['filter'] == 'doi:10.1/x|10.48550/arxiv.1706.03762'
+
+
+@pytest.mark.parametrize('params', [{'author_id': '김철수'}, {'paper_id': '제목'}, {'paper_id': 'W1|W2'}, {}])
+def test_lookup_refuses_what_is_not_an_identity(monkeypatch, params):
+    mod = load('study')
+    monkeypatch.setattr(mod, '_polite_get', lambda *a, **k: pytest.fail('원천을 부르지 않아야 한다'))
+    assert mod._search_openalex(params)['success'] is False
+
+
+def test_identity_lookup_reads_every_page_and_every_kind_of_id(monkeypatch):
+    mod = load('study')
+    calls = []
+    def get(url, **kw):
+        q = kw['params']; calls.append((q['filter'], q.get('page', 1)))
+        start = (q.get('page', 1) - 1) * 200
+        rows = [{'id': f'https://openalex.org/W{n}', 'title': 't'} for n in range(start, min(start + 200, 412))]
+        return SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: {'results': rows, 'meta': {'count': 412}})
+    monkeypatch.setattr(mod, '_polite_get', get)
+    out = mod._search_openalex({'author_id': 'A1', 'limit': 1000})
+    assert out['count'] == 412 and 'truncations' not in out and sorted(p for _, p in calls) == [1, 2, 3]
+    assert mod._openalex_id_filter({'paper_id': ['W12', '10.1/x'], 'author_id': 'A1'}) == [
+        'openalex:W12,author.id:A1', 'doi:10.1/x,author.id:A1']
+    assert len(mod._openalex_id_filter({'paper_id': [f'W{n}' for n in range(120)]})) == 3

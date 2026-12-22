@@ -40,8 +40,8 @@ def residues(removed_words, removed_apps):
     apps = _derive_instruments()["instruments"]
     record("앱 목록", ({app["id"] for app in apps} & blocked_apps) | (words(apps, definitions) & removed_words))
     idioms = idioms_map(None)
-    names = {name for node, name in CALL.findall(idioms) if node == "fn"
-             and words(definitions.get(name, ""), definitions) & removed_words}
+    names = {name for node, name in CALL.findall(idioms) if node in ("fn", "noun")
+             and words(f"[{node}:{name}]", definitions) & removed_words}
     record("관용구 지도", names | (words(idioms, definitions) & removed_words))
     hidden = set()
     for files in topic_guides(root / "data/guide_db.json").values():

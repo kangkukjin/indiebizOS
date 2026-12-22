@@ -468,7 +468,7 @@ def check_code_params(code: str) -> List[dict]:
     issues = []
     for call in calls:
         node, action = call.data['node'], call.data['action']
-        if node == 'fn':
+        if node in ('fn', 'noun'):
             continue
         issue = check_params(node, action, call_parameters(call))
         if issue:

@@ -130,11 +130,12 @@ def collect(samples, scripts, compile_fn, run_fn):
             op = args.get("op") if isinstance(args, dict) else None
             run_case(f"script:{sid}" + (f"#{op}" if op else ""),
                      f"return [self:script]{{id:{_literal(sid)},args:{_literal(args)}}}")
+    from common.expression_parser import called_as
     for name, cases in sorted((samples.get("idioms") or {}).items()):
         for index, args in enumerate(cases or []):
             fields = ",".join(f"{_literal(k)}:{_literal(v)}" for k, v in args.items())
-            run_case(f"fn:{name}" + (f"#{index + 1}" if len(cases) > 1 else ""),
-                     f"return [fn:{name}]{{{fields}}}")
+            run_case(called_as(name) + (f"#{index + 1}" if len(cases) > 1 else ""),
+                     f"return [{called_as(name)}]{{{fields}}}")
     return rows
 
 

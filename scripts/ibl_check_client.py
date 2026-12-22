@@ -103,7 +103,7 @@ def value_of(result):
     if result.get("success") is not True:
         raise CheckFailure("_execution_error", result.get("error") or result.get("issues") or "실행 실패", result)
     wire = result.get("value_wire")
-    if not isinstance(wire, dict) or wire.get("protocol") not in ("ibl-value/1", "ibl-value/2"):
+    if not isinstance(wire, dict) or wire.get("protocol") not in ("ibl-value/1", "ibl-value/2", "ibl-value/3"):
         raise CheckFailure("_protocol_error", "성공 응답의 value_wire가 없거나 지원하지 않는 프로토콜입니다.", result)
     try:
         return unpack(wire["data"])

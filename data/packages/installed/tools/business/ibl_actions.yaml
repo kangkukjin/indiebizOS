@@ -311,6 +311,8 @@ nodes:
   others:
     actions:
       messages:
+        thing_args:
+          neighbor_id: {kind: 이웃, as: integer, menu: {label: 대화 보기, view: [{type: thread, from: items, text: '{content}', mine: is_from_user, time: '{time}'}]}}
         planning_hint: 'Gmail·Nostr 대화. unreplied는 미답신 수'
         aliases:
           neighbor_id: [contact, name, id]
@@ -523,6 +525,7 @@ nodes:
         - 메신저
         - 받은메시지
       neighbor:
+        thing_args: {neighbor_id: {kind: 이웃, as: integer}, id: {kind: 이웃, as: integer}}
         aliases:
           from: [from_id, from_name]   # _nb_merge 의 `from or from_id or from_name`
           npub: [pubkey]               # _nb_delete 의 옛 이름(비이웃 쪽지 상대 숨김)

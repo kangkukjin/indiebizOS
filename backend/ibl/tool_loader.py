@@ -168,7 +168,7 @@ def build_execute_ibl_tool(allowed_nodes: Optional[List[str]] = None) -> Optiona
                 "completion": {"type": "array", "items": {"type": "object"}, "description": "명시 완료 의무 [{id,predicate,sources:[{action,targets}],required?,scope?}]. scope는 출력 필드/인덱스 경로이며 지정 시 predicate의 $value는 그 부분 값입니다. 순수 판정과 부분별 값/제어 근거를 사용하고 source_complete 감사 이력과 구분합니다."},
                 "repair": {"type": "object", "description": "동일 실행의 순수 후미 수리. 먼저 check:true와 {run_id}, 실행은 {run_id,plan_hash:검사결과}. 앞 효과·입력·권한·구현 변경과 불명 효과는 거절합니다."},
                 "function_refs": {"type": "array", "items": {"type": "object"}, "description": "판본 고정 실행: function_id/revision/name/edition 참조의 전이 의존 전체 목록. 생략하면 현재 정의, resume은 원 실행 판본."},
-                "value_protocols": {"type": "array", "items": {"type": "string", "enum": ["ibl-value/1", "ibl-value/2"]}, "description": "소비 가능한 값 프로토콜. 생략하면 둘 다 지원. 외부 객체 참조는 /2이며 실행 종료 때 만료."},
+                "value_protocols": {"type": "array", "items": {"type": "string", "enum": ["ibl-value/1", "ibl-value/2", "ibl-value/3"]}, "description": "소비 가능한 값 프로토콜. 생략하면 모두 지원. 외부 객체 참조는 /2이며 실행 종료 때 만료."},
                 "inputs": {"type": "object", "description": "명시 이름→값. result_ref.input_args를 그대로 사용 가능. 예: {입력:{\"$ref\":\"결과 id\"}}와 code의 $입력. $ref는 inputs 자체가 아닌 이름의 값 자리. path 생략=최종 값, path 지정=원 봉투의 키·인덱스. 이전 턴 변수 자동 주입 없음."},
                 "check": {"type": "boolean", "description": "실행 없이 같은 컴파일러로 검사. 통과하면 execute_args 그대로 호출하여 원문·inputs·budget을 재사용. 바꿀 인자만 명시하면 그 인자 전체를 교체."},
                 "code_edits": {"type": "array", "items": {"type": "object"}, "description": "code가 $checked:… 또는 거절 응답의 revise_args.code($rejected:…)일 때 그 원문에 적용할 조각 치환 [{old, new, all?}]. old는 원문에 정확히 한 번 나오는 글(여러 곳이면 all:true). 고칠 때 원문 전체를 다시 적지 않는다."},

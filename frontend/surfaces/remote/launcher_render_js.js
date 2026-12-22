@@ -462,9 +462,17 @@ function toast(msg){
   t.textContent=msg; t.style.display='block';
   clearTimeout(t._h); t._h=setTimeout(()=>{t.style.display='none';},2600);
 }
-async function rowBtn(vi,ri,btn,key){
+/* 행의 '할 수 있는 일' — view 가 있으면 드릴로 보여 주고, 없으면 행 버튼과 같은 실행(확인·토스트). */
+async function rowMenu(vi,ri,mi,inDetail,btn){
+  const list=SPLIT&&!inDetail;
+  const p=(list?((LIST&&LIST.view)||[]):activeView())[vi], m=p&&p.menu&&p.menu[mi]; if(!m) return;
+  if(m.view){ if(m.confirm&&!confirm(m.confirm)) return; return rowDrill(vi,ri,inDetail,m); }
+  const src=list?LIST:VIEW_CTX, item=src&&viewList(list||inDetail?src.data:applyCatFilter(CUR.mode,src.data),p.from)[ri];
+  if(item!=null) return rowBtn(vi,ri,btn,'menuItem',{prim:{menuItem:m},item});
+}
+async function rowBtn(vi,ri,btn,key,given){
   key=key||'button';
-  const r=rowItem(vi,ri); if(!r||!r.prim[key]) return;
+  const r=given||rowItem(vi,ri); if(!r||!r.prim[key]) return;
   // stream:true 버튼 = 클라이언트 스트림 재생(CCTV '보기'). IBL 실행 없이 행 url 을 playStream(hls.js) 오버레이로.
   if(r.prim[key].stream){ if(r.item&&r.item.url){ const i=_streamUrls.push(r.item.url)-1; playStream(i); } return; }
   if(r.prim[key].confirm && !confirm(r.prim[key].confirm)) return;  // 파괴적 행 버튼(사진 빼기 등) 확인
@@ -603,17 +611,17 @@ window.addEventListener('popstate', function(){
   const _inst=document.getElementById('appInst');
   if(_inst && _inst.style.display!=='none'){ appBackHome(); return; }  // 3) 계기 → 앱 그리드
 });
-async function rowDrill(vi,ri,inDetail=false){
+async function rowDrill(vi,ri,inDetail=false,menu=null){
   // split이면 리스트(LIST)에서 행을 찾아 상세 패널(#mdDetail)로, 아니면 현재 view(VIEW_CTX)에서 instOut으로.
   const src = SPLIT && !inDetail ? LIST : VIEW_CTX; if(!src) return;
   /* ★탭 드릴이면 활성 탭 view(_activeView)에서 찾는다 — 드릴이 tabs 로만 구성되면
      src.view 가 없어 행 클릭이 조용히 죽던 버그(음악 폴더 2단계에서 멈춤). vi 는
      renderDrill 이 renderView(av)에 넘긴 활성 view 배열 기준이라 activeView()와 정합. */
-  const p=(SPLIT&&!inDetail?(src.view||[]):activeView())[vi]; if(!p||!p.item_click) return;
+  const p=(SPLIT&&!inDetail?(src.view||[]):activeView())[vi]; if(!p||!(menu||p.item_click)) return;
   // 동적 카테고리 필터가 활성이면 카드가 필터된 배열로 렌더되므로 ri 도 그 기준 → 같은 필터 적용 후 인덱싱(비분할만; split=master_detail 은 동적필터 없음).
   const drillData = SPLIT || inDetail ? src.data : applyCatFilter(CUR.mode, src.data);
   const item=viewList(drillData,p.from)[ri]; if(item==null) return;
-  const dc=p.item_click;
+  const dc=menu||p.item_click;
   const detail = SPLIT ? document.getElementById('mdDetail') : document.getElementById('instOut');
   detail.innerHTML='<div class="center"><div class="spin"></div></div>';
   try{

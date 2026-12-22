@@ -1,3 +1,5 @@
+import itertools
+from concurrent.futures import ThreadPoolExecutor
 import os
 from common.currency import bounded_selection
 from common.pkg_utils import load_singleton
@@ -153,7 +155,10 @@ def _search_arxiv(tool_input: dict) -> str:
             # 표시 칸에 접은 값의 구조 칸(R7, 77회차 F77-1) — 연도순·저자 필터가 meta 쪼개기가 되지 않게
             "authors": authors, "published": published or None,
             "year": int(published[:4]) if published[:4].isdigit() else None,
-            "arxiv_id": aid or None,
+            "arxiv_id": aid or None, "paper_id": _paper_key(arxiv_id=aid),
+            # arXiv 는 저자 식별자를 주지 않는다 — 이름을 식별자로 대신 쓰지 않는다.
+            "author_refs": [{"id": None, "name": a.get("name", ""), "order": n}
+                            for n, a in enumerate(e.get("authors", []), 1)],
         })
     if not items:
         return {"items": [], "message": "No papers found for the given query."}
@@ -217,6 +222,54 @@ def _param_support() -> dict:
     from pathlib import Path
     data = yaml.safe_load((Path(__file__).with_name("ibl_actions.yaml")).read_text(encoding="utf-8"))
     return data["actions"]["paper"]["param_support"]
+
+
+def _paper_key(doi=None, arxiv_id=None, openalex_id=None, pmid=None):
+    """논문 하나의 식별자 — 원천이 달라도 같은 논문이면 같은 글자(DOI 우선). 없으면 None: 제목으로 대신하지 않는다."""
+    doi = re.sub(r"^(https?://(dx\.)?doi\.org/|doi:)", "", str(doi or "").strip(), flags=re.IGNORECASE).lower()
+    if doi:
+        return doi
+    if arxiv_id:    # arXiv 는 모든 논문에 이 DOI 를 등록한다. 판(v2)은 같은 논문이다.
+        return "10.48550/arxiv." + re.sub(r"v\d+$", "", str(arxiv_id).strip().lower())
+    if openalex_id:
+        return str(openalex_id).rstrip("/").rsplit("/", 1)[-1]
+    return f"pmid:{pmid}" if pmid else None
+
+
+def _id_list(value, key, limit=5000):
+    """paper_id·author_id 인자 — 하나 또는 목록. OpenAlex 는 한 필터에 50개까지를 | 로 받는다(넘으면 나눠 묻는다)."""
+    values = value if isinstance(value, (list, tuple)) else [value]
+    out = list(dict.fromkeys(str(v).strip() for v in values if v not in (None, "") and str(v).strip()))
+    if any("|" in v or "," in v for v in out):
+        raise ValueError(f"{key} 에 여러 개를 넘길 때는 목록으로 쓰세요: {key}:[\"…\",\"…\"]")
+    if len(out) > limit:
+        raise ValueError(f"{key} 는 한 번에 {limit}개까지입니다(받은 {len(out)}개). 나누어 부르세요.")
+    return out
+
+
+def _openalex_id_filter(tool_input):
+    """식별자 조회의 필터들 — 하나가 요청 하나다."""
+    groups = []
+    papers = _id_list(tool_input.get("paper_id"), "paper_id")
+    pmids = [p[5:] for p in papers if p.startswith("pmid:")]
+    papers = [p for p in papers if not p.startswith("pmid:")]
+    works = [p.rsplit("/", 1)[-1] for p in papers if re.fullmatch(r"(https?://openalex\.org/)?W\d+", p)]
+    dois = [_paper_key(doi=p) if "10." in p else _paper_key(arxiv_id=p) if re.fullmatch(r"(\d{4}\.\d{4,5}|[a-z\-.]+/\d{7})(v\d+)?", p, re.IGNORECASE)
+            else None for p in papers if p.rsplit("/", 1)[-1] not in works]
+    if None in dois:
+        raise ValueError("paper_id 는 DOI(10.…), arXiv 번호(2301.07041), OpenAlex 논문 번호(W…) 입니다.")
+    parts = lambda name, ids: [name + "|".join(ids[i:i + 50]) for i in range(0, len(ids), 50)]
+    if papers or pmids:
+        groups.append(parts("openalex:", works) + parts("doi:", dois) + parts("pmid:", pmids))
+    authors = _id_list(tool_input.get("author_id"), "author_id")
+    # 같은 사람으로 확인된 다른 원천의 번호는 이 원천이 모르는 말이다 — 아는 번호가 하나라도 있으면 그것으로 묻는다.
+    authors = [a for a in authors if not a.startswith("s2:")] or authors
+    if authors:
+        short = [a.rsplit("/", 1)[-1] for a in authors]
+        if any(not re.fullmatch(r"A\d+", a) for a in short):
+            raise ValueError("author_id 는 author_refs[].id 의 OpenAlex 저자 번호(A…)입니다. 이름은 query 로 찾으세요.")
+        groups.append(parts("author.id:", short))
+    return [",".join(one) for one in itertools.product(*groups)] if groups else []
 
 
 def _year_range(tool_input: dict):
@@ -635,6 +688,10 @@ def _search_semantic_scholar(tool_input: dict) -> str:
                     "citations": citations if isinstance(citations, int) else None,
                     "venue": paper.get("venue") or None,
                     "doi": ext.get("DOI"), "arxiv_id": ext.get("ArXiv"),
+                    "paper_id": _paper_key(ext.get("DOI"), ext.get("ArXiv")),
+                    "author_refs": [{"id": f"s2:{a['authorId']}" if a.get("authorId") else None,
+                                     "name": a.get("name", ""), "order": n}
+                                    for n, a in enumerate(paper.get("authors", []), 1)],
                 })
 
             return {"success": True, "message": "\n".join(results), "items": records, "count": len(records)}
@@ -743,6 +800,10 @@ def _search_pubmed(tool_input: dict) -> str:
                 "year": int(pub_date[:4]) if str(pub_date)[:4].isdigit() else None,
                 "pmid": pmid, "pmcid": pmcid or None,
                 "doi": next((a.get("value") for a in paper.get("articleids", []) if a.get("idtype") == "doi"), None),
+                "paper_id": _paper_key(next((a.get("value") for a in paper.get("articleids", [])
+                                             if a.get("idtype") == "doi"), None), pmid=pmid),
+                "author_refs": [{"id": None, "name": a.get("name", ""), "order": n}
+                                for n, a in enumerate(authors_list, 1)],
             })
 
         if not results:
@@ -899,6 +960,41 @@ def _download_pubmed_pdf(tool_input: dict, context) -> str:
         return {"success": False, "error": f"Error extracting archive: {str(e)}"}
 
 
+def _openalex_page(url, params):
+    """요청 하나 → (응답, None) 또는 (None, 실패 봉투)."""
+    # OpenAlex 는 아침(00:00 UTC 한도 리셋 직후) 에 수십 초짜리 429 폭주를 상습적으로 낸다
+    # (2026-09-22~28 골든 파이프 paper>>take>>document 거짓 FAIL, 09:34 KST 전후) — 단발
+    # 호출이면 그 창 안의 호가 통째로 죽는다. arXiv 와 같은 백오프로 창을 넘긴다(대기 합 ≤19s).
+    key = os.environ.get(_OPTIONAL_OPENALEX_KEY_ENV, "").strip()
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    response = _polite_get(url, params=params, timeout=30, tries=4, headers=headers)
+    if getattr(response, "status_code", 200) == 429:
+        from common.api_client import rate_limited_failure
+        body = (getattr(response, "text", "") or "").strip().replace("\n", " ")[:200]
+        return None, rate_limited_failure("OpenAlex", response, items=[],
+                                    hint=f"4회 백오프 후에도 거절. 본문: {body} — 급하면 source: arxiv 를 쓰세요.")
+    if getattr(response, "status_code", 200) == 400:
+        # Preserve the provider's reason instead of guessing that punctuation
+        # is invalid. Do not rewrite a user's search or retry a bad request.
+        from logging_utils import mask_secrets
+        try:
+            detail = response.json()
+            detail = detail.get("message") or detail.get("error") or ""
+        except (ValueError, AttributeError, TypeError):
+            detail = ""
+        detail = str(detail or getattr(response, "text", "") or "원천 사유 미제공")
+        detail = mask_secrets(detail.replace("\n", " "))[:600]
+        return None, {"success": False, "items": [], "status_code": 400,
+                "error": f"OpenAlex 검색 요청 거절(HTTP 400): {detail}",
+                "hint": "원천 사유로 질의·필터를 확인하세요. 원인이 불명확하면 다른 논문 원천으로 조회하세요."}
+    response.raise_for_status()
+    data = response.json()
+
+    if not isinstance(data, dict) or not isinstance(data.get("results"), list):
+        return None, {"success": False, "items": [], "error": "OpenAlex 검색 응답 형식 오류"}
+    return data, None
+
+
 def _search_openalex(tool_input: dict) -> str:
     """
     OpenAlex API를 사용한 학술 논문 검색
@@ -909,7 +1005,14 @@ def _search_openalex(tool_input: dict) -> str:
     API 문서: https://docs.openalex.org/
     """
     query = tool_input.get("query")
-    max_results = min(tool_input.get("limit", tool_input.get("max_results", 10)), 200)  # 최대 200개  # clamp-ok: arXiv API 안전 난간 200
+    try:
+        chosen = _openalex_id_filter(tool_input)
+    except ValueError as e:
+        return {"success": False, "items": [], "error_type": "invalid_parameter", "error": str(e)}
+    if not query and not chosen:
+        return {"success": False, "items": [], "error": "query 또는 paper_id·author_id 가 필요합니다."}
+    asked = tool_input.get("limit", tool_input.get("max_results", 200 if chosen else 10))
+    max_results = min(asked, 5000 if chosen else 200)  # 식별자 조회는 끝까지 넘겨 읽는다  # clamp-ok: 검색 안전 난간 200
     year_from, year_to = _year_range(tool_input)
     open_access = tool_input.get("open_access", False)
     sort_by = tool_input.get("sort_by", "relevance")
@@ -938,55 +1041,44 @@ def _search_openalex(tool_input: dict) -> str:
         "cited": "cited_by_count:desc",
         "recent": "publication_date:desc"
     }
+    if not query and "sort_by" not in tool_input:
+        sort_by = "recent"      # 검색어가 없으면 관련도 순서가 없다
     sort_param = sort_mapping.get(sort_by, "relevance_score:desc")
 
     # 요청 파라미터
     params = {
-        "search": query,
-        "per-page": max_results,
+        **({"search": query} if query else {}),
         "sort": sort_param,
-        "select": "id,title,authorships,publication_year,cited_by_count,doi,open_access,abstract_inverted_index,primary_location"
+        "select": "id,title,authorships,publication_year,publication_date,cited_by_count,doi,open_access,abstract_inverted_index,primary_location"
     }
 
-    if filters:
-        params["filter"] = ",".join(filters)
+    filters_by_request = [",".join(x for x in (one, *filters) if x) for one in (chosen or [""])]
 
     if _CONTACT:
         params["mailto"] = _CONTACT  # OpenAlex 공손 풀 규약
 
     try:
-        # OpenAlex 는 아침(00:00 UTC 한도 리셋 직후) 에 수십 초짜리 429 폭주를 상습적으로 낸다
-        # (2026-09-22~28 골든 파이프 paper>>take>>document 거짓 FAIL, 09:34 KST 전후) — 단발
-        # 호출이면 그 창 안의 호가 통째로 죽는다. arXiv 와 같은 백오프로 창을 넘긴다(대기 합 ≤19s).
-        key = os.environ.get(_OPTIONAL_OPENALEX_KEY_ENV, "").strip()
-        headers = {"Authorization": f"Bearer {key}"} if key else {}
-        response = _polite_get(url, params=params, timeout=30, tries=4, headers=headers)
-        if getattr(response, "status_code", 200) == 429:
-            from common.api_client import rate_limited_failure
-            body = (getattr(response, "text", "") or "").strip().replace("\n", " ")[:200]
-            return rate_limited_failure("OpenAlex", response, items=[],
-                                        hint=f"4회 백오프 후에도 거절. 본문: {body} — 급하면 source: arxiv 를 쓰세요.")
-        if getattr(response, "status_code", 200) == 400:
-            # Preserve the provider's reason instead of guessing that punctuation
-            # is invalid. Do not rewrite a user's search or retry a bad request.
-            from logging_utils import mask_secrets
-            try:
-                detail = response.json()
-                detail = detail.get("message") or detail.get("error") or ""
-            except (ValueError, AttributeError, TypeError):
-                detail = ""
-            detail = str(detail or getattr(response, "text", "") or "원천 사유 미제공")
-            detail = mask_secrets(detail.replace("\n", " "))[:600]
-            return {"success": False, "items": [], "status_code": 400,
-                    "error": f"OpenAlex 검색 요청 거절(HTTP 400): {detail}",
-                    "hint": "원천 사유로 질의·필터를 확인하세요. 원인이 불명확하면 다른 논문 원천으로 조회하세요."}
-        response.raise_for_status()
-        data = response.json()
+        def fetch(part, page, size=200):
+            return _openalex_page(url, {**params, "per-page": size, **({"filter": part} if part else {}),
+                                        **({"page": page} if page > 1 else {})})
 
-        if not isinstance(data, dict) or not isinstance(data.get("results"), list):
-            return {"success": False, "items": [], "error": "OpenAlex 검색 응답 형식 오류"}
-        works = data["results"]
-        total_count = data.get("meta", {}).get("count", 0)
+        # 묶음의 첫 쪽을 모두 본 뒤 남은 쪽을 읽는다 — 전체 건수를 먼저 알아야 덜 읽은 것을 덜 읽었다고 말한다.
+        with ThreadPoolExecutor(max_workers=4) as pool:     # OpenAlex 공손 한도(초당 10회) 안
+            first = list(pool.map(lambda part: fetch(part, 1, min(200, max_results)), filters_by_request))  # clamp-ok: 한 쪽의 크기일 뿐, 남은 쪽은 아래에서 읽는다
+            counts = [((data or {}).get("meta") or {}).get("count", 0) or 0 for data, _ in first]
+            left = max_results - sum(len(data["results"]) for data, failure in first if not failure)
+            rest = [(part, page) for part, count in zip(filters_by_request, counts)
+                    for page in range(2, -(-count // 200) + 1)] if chosen and max_results > 200 else []
+            pages = first + list(pool.map(lambda one: fetch(*one), rest[:max(0, -(-left // 200))]))
+        failure = next((failure for _, failure in pages if failure), None)
+        if failure:
+            return failure
+        total_count = sum(counts)
+        works = [work for data, _ in pages for work in data["results"]]
+        unread = len(works) < total_count
+        # 저자 묶음을 나눠 물으면 함께 쓴 논문이 두 번 온다.
+        works = list({w.get("id") or n: w for n, w in enumerate(works)}.values())
+        unread, works = unread or len(works) > max_results, works[:max_results]
 
         if not works:
             return {"items": [], "message": f"'{query}' 검색 결과가 없습니다."}
@@ -997,7 +1089,7 @@ def _search_openalex(tool_input: dict) -> str:
 
         for i, work in enumerate(works, 1):
             # 제목
-            title = work.get("title", "제목 없음")
+            title = work.get("title") or "제목 없음"
 
             # 저자 추출
             authorships = work.get("authorships", [])
@@ -1068,10 +1160,20 @@ def _search_openalex(tool_input: dict) -> str:
                 "journal": journal or None,
                 "citations": citations if isinstance(citations, int) else None,
                 "doi": doi or None, "openalex_id": work_id or None,
+                "published": work.get("publication_date") or None,
+                "paper_id": _paper_key(doi, openalex_id=work_id),
+                "author_refs": [{"id": ((a.get("author") or {}).get("id") or "").rsplit("/", 1)[-1] or None,
+                                 "name": (a.get("author") or {}).get("display_name", ""),
+                                 "orcid": ((a.get("author") or {}).get("orcid") or "").rsplit("/", 1)[-1] or None,
+                                 "order": n} for n, a in enumerate(authorships, 1)],
                 "open_access": bool(oa_info.get("is_oa")), "oa_url": oa_url or None,
             })
 
-        return {"success": True, "message": "\n".join(results), "items": records, "count": len(records)}
+        from common.currency import bounded_selection
+        # 식별자로 물은 것은 "그 저자의 논문 전부"를 뜻한다 — 덜 왔으면 말한다. 검색은 원래 앞부분을 고르는 일이다.
+        short = bounded_selection(asked, max_results, len(records), unread) if chosen else {}
+        return {"success": True, "message": "\n".join(results), "items": records, "count": len(records),
+                "total": total_count, **short}
 
     except requests.RequestException as e:
         return {"success": False, "error": f"OpenAlex 검색 오류: {str(e)}", "items": []}

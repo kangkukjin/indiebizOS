@@ -351,6 +351,9 @@ def decode_envelope(raw, adapter, input_values=None):
     from ibl_v2_ir import pack, unpack
     value = unpack(pack(value))
     evidence = {"markers": markers, "attachments": {k: raw[k] for k in adapter.get("attachments", []) if k in raw}}
+    # 부르는 쪽이 정한 만큼만 읽은 것 — 실패는 아니지만 "이것이 전부"라는 근거도 아니다(명사의 `none` 이 읽는다).
+    if chosen := [t for t in truncation.get("truncations", []) if t.get("scope") == "selection"]:
+        evidence['bounded'] = chosen
     if isinstance(raw.get('source_observation_ref'), str):
         evidence['source_observation_ref'] = raw['source_observation_ref']
     # Execution metadata declared by the adapter/runner, never business value fields.
@@ -484,6 +487,11 @@ def load_registry(project_path=".", agent_id=None):
                 contract["analysis"]["closed_scalar_ops"] = closed_ops
             if action_config.get('task_schema'):
                 contract['analysis']['task_schema'] = action_config['task_schema']
+            if action_config.get('thing_args'):
+                contract['analysis']['thing_args'] = action_config['thing_args']
+            if action_config.get('yields'):
+                contract['analysis']['yields'] = action_config['yields']
+                contract['analysis']['default_op'] = (action_config.get('ops') or {}).get('default')
             if action_config.get('result_guidance'):
                 contract["analysis"]["result_guidance"] = action_config["result_guidance"]
             if action_config.get('requires'):

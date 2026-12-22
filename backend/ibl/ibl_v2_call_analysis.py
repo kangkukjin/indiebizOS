@@ -125,6 +125,9 @@ class CallAnalysis:
 
     def reference_type(self, node, names):
         d = node.data
+        if d['node'] == 'noun':
+            self.issue(node, 'NOUN_REFERENCE', '명사는 부품 참조(&)로 넘기지 않습니다. 부른 답을 넘기거나 [noun:…]을 부르는 함수를 만드세요.')
+            return UNKNOWN
         if d['node'] == 'fn':
             sid = self.resolve_function(d['action'], names)
             if sid:

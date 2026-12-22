@@ -1,0 +1,7 @@
+#!ibl edition=2
+[noun:논문글]($자료:"웹문서"=null, $논문:"논문"=null):{뜻:"웹문서가 어느 논문의 글인가. 주소의 arXiv 번호나 DOI로 안다. 자료를 비우면 열람한 것 전부."} {
+  [if:$자료 == null]{ $문서 = [noun:열람]{}.자료.items } [else]{ $문서 = $자료.items }
+  $줄 = map($문서, ($d)=>{자료:$d, 아카이브:find_all($d.id, "arxiv\\.org/(?:abs|pdf|html)/([0-9]{4}\\.[0-9]{4,5})", 1), 디오아이:find_all($d.id, "(10\\.[0-9]{4,9}/[^?#\\s]+)", 1)})
+  $논문글 = filter($줄, ($r)=>len($r.아카이브) + len($r.디오아이) > 0)
+  return map($논문글, ($r)=>{자료:$r.자료, 논문:thing("논문", len($r.아카이브) > 0 ? "10.48550/arxiv." + $r.아카이브[0].groups[0] : lower($r.디오아이[0].groups[0]))})
+}

@@ -27,7 +27,7 @@ def discovery_payload(rows, max_chars=5000):
     sources = []
     for row in rows:
         kind, _, name = row['id'].partition(':')
-        inspect = ({'describe': [row['id']]} if kind == 'fn' else
+        inspect = ({'describe': [row['id']]} if kind in ('fn', 'noun') else
                    {'code': '[self:script]' + json.dumps({'op': 'list', 'id': name}, ensure_ascii=False)})
         card = {'id': row['id'], 'inspect': inspect,
                 'contract_known': row.get('contract_known', False),
@@ -135,11 +135,12 @@ def candidates(query, limit=3):
                      'contract': contract, 'contract_known': bool(contract)})
     import function_store
     from ibl_v2_store import describe
+    from common.expression_parser import called_as
     for entry in function_store.snapshot()['records'].values():
         if entry.get('state') != 'active' or entry.get('problem'):
             continue
-        rows.append({'id': 'fn:' + entry['name'], 'description': entry.get('description', ''),
-                     'call': '[fn:' + entry['name'] + ']{}', 'contract': None,
+        rows.append({'id': called_as(entry['name']), 'description': entry.get('description', ''),
+                     'call': '[' + called_as(entry['name']) + ']{}', 'contract': None,
                      'contract_known': False, 'function_ref': function_store.reference(entry)})
     from ibl_access import exposed_idiom_names
     exposed = exposed_idiom_names(allowed)
@@ -150,8 +151,8 @@ def candidates(query, limit=3):
     # 저장 원문의 지문만 같아도 하위 부품은 바뀔 수 있다. 선택된 함수는 출처와
     # 무관하게 실행기가 해소하는 현재 정의·권한·의존성으로 계약을 다시 얻는다.
     for row in found:
-        if row['id'].startswith('fn:'):
-            definition = describe(row['id'][3:], allowed)
+        if row['id'].startswith(('fn:', 'noun:')):
+            definition = describe(row['id'].removeprefix('fn:'), allowed)
             row['contract'] = definition.get('application_view') or definition.get('callable_contract')
             row['contract_known'] = bool(row['contract'])
             if definition.get('error'):

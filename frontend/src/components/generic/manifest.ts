@@ -75,6 +75,9 @@ export interface AppInput {
 // phone_only 버튼은 Android 앱 표면에서만 표시한다.
 export interface AppButton { label: string; action?: string; refresh?: boolean; stream?: boolean; phone_only?: boolean; confirm?: string; render_result?: boolean }
 
+// 행의 '할 수 있는 일' — 서버가 어휘의 thing_args 와 종류별 방법에서 만든다(app_item_menu.py). 앱에 손으로 적지 않는다.
+export interface AppMenuItem { label: string; action: string; view?: AppViewPrim[]; confirm?: string }
+
 export interface AppCompose {
   placeholder?: string;
   action: string;   // $text=작성 내용, {field}=드릴 행 필드 (예: 대화 상대의 channel/name)

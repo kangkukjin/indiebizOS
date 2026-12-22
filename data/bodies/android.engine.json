@@ -272,6 +272,7 @@
     "datastore/notebook_store",
     "datastore/notification_manager",
     "datastore/notify_dispatch",
+    "datastore/noun_observations",
     "datastore/office_store",
     "datastore/onboarding_state",
     "datastore/outbound_calls",
@@ -355,6 +356,8 @@
     "ibl/ibl_function_control",
     "ibl/ibl_honesty",
     "ibl/ibl_member_library",
+    "ibl/ibl_noun_open",
+    "ibl/ibl_noun_yields",
     "ibl/ibl_ops",
     "ibl/ibl_param_vocab",
     "ibl/ibl_preflight_feedback",
@@ -398,7 +401,9 @@
     "ibl/ibl_v2_fanout",
     "ibl/ibl_v2_ir",
     "ibl/ibl_v2_learning",
+    "ibl/ibl_v2_methods",
     "ibl/ibl_v2_narrow",
+    "ibl/ibl_v2_nouns",
     "ibl/ibl_v2_pareto",
     "ibl/ibl_v2_parser",
     "ibl/ibl_v2_part_boundary",
@@ -424,6 +429,10 @@
     "ibl/member_player",
     "ibl/member_profile",
     "ibl/member_script",
+    "ibl/noun_bundle",
+    "ibl/noun_catalog",
+    "ibl/noun_library",
+    "ibl/noun_scope",
     "ibl/package_manager",
     "ibl/part_libraries",
     "ibl/part_lifecycle",
@@ -619,6 +628,7 @@
     "surface/api_warehouse_feed",
     "surface/api_websocket",
     "surface/api_xray",
+    "surface/app_item_menu",
     "surface/conversation_entry",
     "surface/face_gate",
     "surface/face_media",
@@ -692,8 +702,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 681,
-    "engine": 655,
+    "total": 691,
+    "engine": 665,
     "blocklist": 26
   }
 }

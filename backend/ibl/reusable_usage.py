@@ -109,7 +109,7 @@ def executed(plan, result):
     for e in events:
         data = e.get('registered_call')
         if e['kind'] == 'function_result' and e.get('function_ref'):
-            data = {'id': 'fn:' + e['name'], 'revision': e['function_ref'].get('revision'),
+            data = {'id': e['name'] if e['name'].startswith('noun:') else 'fn:' + e['name'], 'revision': e['function_ref'].get('revision'),
                     'call_id': e['id'], 'success': e['success']}
         if not data:
             continue

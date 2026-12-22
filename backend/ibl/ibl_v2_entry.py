@@ -41,9 +41,10 @@ def _handle_request(request, project_path=".", agent_id=None, cancel_check=None,
         if request.get('resume') is not None:
             from ibl_run_journal import Journal
             Journal('.', '', request['resume'])  # Validate the handle before loading tools.
+        from common.foreign_ref import WIRE_PROTOCOLS
         protocols = request.get('value_protocols')
         if protocols is not None and (not isinstance(protocols, list) or not protocols
-                or any(p not in ('ibl-value/1', 'ibl-value/2') for p in protocols)):
+                or any(p not in WIRE_PROTOCOLS for p in protocols)):
             raise Fault('VALUE_PROTOCOL', 'value_protocols는 지원하는 값 프로토콜 목록입니다.', kind='protocol')
         if request.get('composition') not in (None, 'ibl-composition/1'):
             raise Fault('COMPOSITION_PROTOCOL', '지원하는 조합 계약은 ibl-composition/1입니다.', kind='protocol')
@@ -78,7 +79,11 @@ def _handle_request(request, project_path=".", agent_id=None, cancel_check=None,
         from ibl_v2_compile import compile_program
         from ibl_v2_runtime import Runtime, Budget
         budget = Budget.from_request(request.get("budget"))
-        from ibl_v2_store import definitions
+        from ibl_v2_store import definitions as known
+        from noun_scope import scoped
+
+        def definitions():
+            return scoped(known(), project_path)
         from tool_batch import prepared_plan
         plan = prepared_plan(source, inputs, project_path, agent_id)
         from member_runtime import is_member
@@ -100,7 +105,7 @@ def _handle_request(request, project_path=".", agent_id=None, cancel_check=None,
             else:
                 import function_store
                 from function_library import reference_library
-                pinned = reference_library(refs) if refs is not None else None
+                pinned = scoped(reference_library(refs), project_path) if refs is not None else None
                 view = pinned.pinned_view if pinned is not None else function_store.snapshot()
                 with function_store.using(view):
                     plan = compile_program(source, load_registry(project_path, agent_id), inputs,
@@ -222,7 +227,7 @@ def _handle_request(request, project_path=".", agent_id=None, cancel_check=None,
 
 def capabilities():
     from ibl_v2_runtime import Budget
-    return {"editions": [2], "default_edition": 2, "explicit_edition_required": True, "model_authoring_edition": 2, "value_protocols": ["ibl-value/1", "ibl-value/2"],
+    return {"editions": [2], "default_edition": 2, "explicit_edition_required": True, "model_authoring_edition": 2, "value_protocols": ["ibl-value/1", "ibl-value/2", "ibl-value/3"], "nouns": True,
             "requirements_protocols": ["ibl-requirements/1"], "access_protocols": ["ibl-access/1"],
             "composition_protocols": ["ibl-composition/1"], "completion_protocols": ["ibl-completion/1"],
             "repair_protocols": ["ibl-repair/1"], "v2_resume": True, "resume_protocols": ["ibl-resume/1"], "v2_remote_script": True, "call_protocols": ["ibl-script-call/1"],

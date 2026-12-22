@@ -107,8 +107,9 @@ def validate_lands_on(data: dict, root: Path) -> list[str]:
             # hub 또는 body의 감사된 임시 변환
             shared = action.get('resource_scope') == 'app_shared'
             private = (action.get('resource_scope') == 'member_private' and lo == 'hub'
-                       and node_name == 'self' and action.get('router') == 'system'
-                       and action.get('func') in ('ask_user', 'task_op') and not action.get('tool'))
+                       and node_name == 'self' and (
+                           action.get('router') == 'system' and action.get('func') in ('ask_user', 'task_op')
+                           or action.get('router') == 'workflow_engine') and not action.get('tool'))
             if not private and (action.get('resource_scope') not in (None, 'app_shared') or shared and lo != 'hub'):
                 issues.append(f'{q} — resource_scope는 감사된 hub의 app_shared만 허용')
             if lo == "hub" and member_side_effect(action) and not shared and not private:
@@ -134,7 +135,7 @@ def validate_lands_on(data: dict, root: Path) -> list[str]:
             pkg_dir = tool_index[tool][0] if tool and tool in tool_index else None
             if private:
                 required = {'backend/ibl/ibl_routing.py', 'backend/ibl/ibl_questions.py'}
-                if not isinstance(dependencies, dict) or not required.issubset(dependencies) or pa['impl'] != action['func']:
+                if not isinstance(dependencies, dict) or not required.issubset(dependencies) or pa['impl'] != (action.get('func') or action['router']):
                     issues.append(f'{q} — 회원 전용 질문 처리기와 의존 지문이 필요하다')
                 continue
             if pkg_dir is None:

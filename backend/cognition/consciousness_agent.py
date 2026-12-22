@@ -160,14 +160,20 @@ class ConsciousnessAgent:
         except OSError:
             return None
 
+    @staticmethod
+    def _words_stamp():
+        """활성 어휘와 저장 정의의 판 — 방금 만든 명사·관용구도 다음 계획에 보여야 한다."""
+        from vocabulary_state import revision
+        import function_store
+        return revision(), function_store.catalog()["generation"]
+
     def _reload_prompt_if_changed(self):
         """역할 파일 또는 활성 어휘가 바뀌면 구조·IBL 환경을 함께 재조립한다."""
-        from vocabulary_state import revision
         if not self._prompt_path:
             return
         mtime = self._file_mtime(self._prompt_path)
         if (mtime == self._prompt_mtime
-                and revision() == getattr(self, "_vocabulary_revision", None)):
+                and self._words_stamp() == getattr(self, "_vocabulary_revision", None)):
             return
         try:
             self._load_prompt()
@@ -179,8 +185,7 @@ class ConsciousnessAgent:
         """의식 프롬프트 로드. 감독 경로는 도구로 계약을 읽고, 도구 없는 호환 경로는 사전을 주입한다."""
         from runtime_utils import get_base_path
 
-        from vocabulary_state import revision
-        self._vocabulary_revision = revision()
+        self._vocabulary_revision = self._words_stamp()
         base_path = get_base_path()
         role_path = base_path / "data" / "common_prompts" / "consciousness_prompt.md"
         self._prompt_path = role_path

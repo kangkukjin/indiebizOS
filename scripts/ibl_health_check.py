@@ -363,6 +363,13 @@ def _run_checks(static_future):
                     verdict, reason = "YELLOW", f"봉투 규모 불변식: {_sv}"
             except Exception:
                 pass
+            # 이 동사가 내놓는다고 선언한 명사의 칸이 결과에서 사라졌는가(원천의 모양이 바뀐 것).
+            _entry = _nodes["nodes"][fa[0]]["actions"][fa[1]]
+            if verdict == "GREEN" and _entry.get("yields"):
+                from ibl_noun_yields import missing_fields
+                _lost = missing_fields(_entry, _op, value_of(_d))
+                if _lost:
+                    verdict, reason = "RED", "명사 선언의 칸이 결과에 없음: " + ", ".join(_lost)
         buckets[verdict].append((name, reason))
         print(f"  [{verdict:6}] {name:24} returns:{declared:9} {reason}")
     # 커버리지 — fixture 완전성(--check 강제)을 그대로 반영. 면제는 사유와 함께 명시.

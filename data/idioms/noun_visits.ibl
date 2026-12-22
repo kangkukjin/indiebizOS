@@ -1,0 +1,6 @@
+#!ibl edition=2
+[noun:열람]($독자:"사람"=null, $자료:"웹문서"=null, $부터="", $까지="9999"):{뜻:"포식 브라우저 창에서 연 웹문서의 날짜별 기록 전부(크롬·사파리는 없음). 글뿐 아니라 검색·로그인 화면도 들어 있다. 까지는 그날을 뺀다."} {
+  $행 = [sense:sqlite]{op:"query", path:"~workspace/data/forage_history.db", limit:100000, params:[$부터,$까지],
+    query:"select case instr(url,'#') when 0 then url else substr(url,1,instr(url,'#')-1) end as url, max(title) as title, substr(ts,1,10) as 날짜, count(*) as 횟수 from history where ts >= ? and ts < ? group by 1, 3"}
+  return map($행.items, ($r)=>{독자:thing("사람","나"), 자료:thing("웹문서",$r.url,$r.title), 날짜:$r.날짜, 횟수:$r.횟수})
+}

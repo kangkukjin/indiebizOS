@@ -28,6 +28,7 @@ TOOL_FILES = (
     'scripts/remote_install.py', 'scripts/remote_update_runtime.py',
     'scripts/remote_boot.py', 'scripts/remote_steps.py', 'scripts/remote_observe.py',
     'backend/boot_paths.py', 'backend/datastore/function_store.py',
+    'backend/datastore/noun_observations.py',
     'backend/base/restart_process.py', 'backend/base/restart_protocol.py',
     'backend/base/update_maintenance.py', 'backend/common/completion_contract.py',
 )

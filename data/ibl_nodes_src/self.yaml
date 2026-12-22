@@ -318,13 +318,31 @@
         - 통지
         - 메시지
       workflow:
-        planning_hint: '재사용 관용구·스크립트 탐색과 실행'
+        planning_hint: '재사용 관용구·명사의 저장과 스크립트 탐색·실행'
+        lands_on: hub
+        resource_scope: member_private
+        path_audited:
+          at: '2026-12-22'   # 회원 주체의 정의 원장은 boot_paths 가 그 회원의 폴더로 정한다. 주인 원장에서는 members:true 로 연 정의만 읽는다.
+          impl: workflow_engine
+          dependencies:
+            backend/ibl/ibl_routing.py: b08be7bd9c144e240d69586ba15df8a279e3a5ba1bb7ce4554afcfc605ccb4de
+            backend/ibl/ibl_questions.py: 210e8429da82fda8273d69a8061e4b5592400065ad274cdff653732cd8b49e0c
+            backend/boot_paths.py: 9e71687f5634852d94bb9983e6ef555e3e7268f6ce964a8b7f924d250322e190
+            backend/ibl/workflow_engine.py: 171fb26d27ef97a502a02a73ed6c3f39d3eb81d4db9108fff6e170fa48d401d5
+            backend/ibl/workflow_store.py: 964a3414d425be42f11b070bdd7bade5791121076a8ba27981e4b7cea915d049
         open_params: true
         open_params_reason: '관리 op마다 인자가 다르고 run의 params는 호출할 함수의 명시 인자 Record다. 함수 계약은 code의 [def:이름](명시 인자)와 [fn:이름]{인자} 호출이 소유한다.'
         params:
           edition: integer  # 원문 의미 명시용. code 저장과 저장본 run은 자동 해소.
-          code: string      # 저장은 하나의 [def:이름](명시 인자){몸통}.
+          code: string      # 저장은 하나의 [def:이름](명시 인자){몸통} 또는 [noun:이름]($역할:"종류"=null){행 반환}. 재는 법이 미정이면 {…} 대신 :{뜻:"…",미정:["…"]}
+          scope: string     # save — 명사를 둘 곳. personal(어디서나) | project(이 프로젝트에서만). 생략하면 지금 보이는 것을 고친다
+          members: boolean  # save — 회원에게 연다·닫는다(본문은 회원 권한으로 돈다)
+          bundle: array     # save — 다른 몸에서 온 정의 묶음(detail의 bundle 그대로)
           query: string     # search에서 이름 일부 또는 필요한 결과
+          dry_run: boolean  # save — 저장하지 않고 답의 차이·쓰는 곳·깨지는 예만
+          things: array     # same — 같은 것으로 확인할 사물들
+          basis: string     # same — 무엇을 보고 확인했는지
+          undo: boolean     # same — 확인을 되돌리기
           limit: integer    # search 1~10, 기본 3
           history: boolean  # list/detail에서만 과거 기록을 명시적으로 조회.
         callable_contract:
@@ -349,7 +367,7 @@
         side_effect: true     # 파괴적 op 보유 — 통화(returns)와 안전은 다른 축
         fixture: '[self:workflow]{op: "list"}'
         description: 관용구 관리·실행. 주인 직접 대화에서 모르는 절차만 search(query)로 관용구·스크립트 검색. 단순 연산·아는 조합은 바로.
-        target_description: '단순 연산이나 아는 조합은 바로 쓴다. search는 본체 주인의 시스템 AI 직접 대화에서 필요한 절차의 목적·이름 일부를 query로 조회한다(limit 기본 3, 1~10). items의 inspect로 계약을 확인한다. fn은 describe, script는 [self:script]의 list와 id로 확인하며 호출할 때 name을 쓴다. 관용구 등록은 code:"[def:이름]($인자){return ...}". 명시 인자·기본값·값 반환을 사용하며 code로 저장하면 현재 문법으로 검사한다. run은 workflow_id/name + params Record로 호출하고 현재 저장 정의를 호출한다. 관용구의 본문은 통합 원장의 불변 revision 하나가 소유한다. 개정·은퇴 시 detail의 revision을 expected_revision에 넣으면 동시 수정 충돌을 검출한다. 정의 개정은 실행 중 관리 연산이며 코드 사본·apply·재기동 없이 같은 원장에 반영된다. 저장 영수증 function_ref를 확인하고 새 IBL 호출로 검증한다. 이미 컴파일한 프로그램은 기존 판본을 유지한다. function_refs는 실행과 의존 관용구의 고정 판본 목록이다. 저장 호출자를 깨뜨리는 개정·삭제는 거절된다(새 이름 저장→호출자 전환→옛 정의 삭제). 새 조합은 [fn:이름]{인자:값}으로 부른다. 반복 변경 절차는 capability_change.md의 능력변경완료 관용구. pipeline run에는 기존 실행 영수증 resume을 전달할 수 있다. 현재 작성법은 workflow.md. 과거 기록은 list/detail에 history:true를 지정해 열람한다. 실행 목록에는 현재 함수만 포함된다.'
+        target_description: '단순 연산이나 아는 조합은 바로 쓴다. search는 본체 주인의 시스템 AI 직접 대화에서 필요한 절차의 목적·이름 일부를 query로 조회한다(limit 기본 3, 1~10). items의 inspect로 계약을 확인한다. fn은 describe, script는 [self:script]의 list와 id로 확인하며 호출할 때 name을 쓴다. 관용구 등록은 code:"[def:이름]($인자){return ...}". 명사 등록은 code:"[noun:이름]($역할:"종류"=null):{examples:[…]}{return 행들}"이며 저장할 때 예를 돌리고(재는 법이 정해지지 않은 개념은 본문 대신 :{뜻:"…",미정:["…"]}만으로 저장한다), 개정은 dry_run:true로 달라지는 답과 쓰는 곳을 먼저 본다(뜻을 바꿔 지난 예가 깨지면 reason). 명사를 다른 몸에 보내려면 detail의 bundle을 보내고, 받은 쪽은 save에 bundle로 넣는다. 명시 인자·기본값·값 반환을 사용하며 code로 저장하면 현재 문법으로 검사한다. run은 workflow_id/name + params Record로 호출하고 현재 저장 정의를 호출한다. 관용구의 본문은 통합 원장의 불변 revision 하나가 소유한다. 개정·은퇴 시 detail의 revision을 expected_revision에 넣으면 동시 수정 충돌을 검출한다. 정의 개정은 실행 중 관리 연산이며 코드 사본·apply·재기동 없이 같은 원장에 반영된다. 저장 영수증 function_ref를 확인하고 새 IBL 호출로 검증한다. 이미 컴파일한 프로그램은 기존 판본을 유지한다. function_refs는 실행과 의존 관용구의 고정 판본 목록이다. 저장 호출자를 깨뜨리는 개정·삭제는 거절된다(새 이름 저장→호출자 전환→옛 정의 삭제). 새 조합은 [fn:이름]{인자:값}으로 부른다. 반복 변경 절차는 capability_change.md의 능력변경완료 관용구. pipeline run에는 기존 실행 영수증 resume을 전달할 수 있다. 현재 작성법은 workflow.md. 과거 기록은 list/detail에 history:true를 지정해 열람한다. 실행 목록에는 현재 함수만 포함된다.'
         group: workflow
         target_key: op
         router: workflow_engine
@@ -369,17 +387,20 @@
             search: false
           required:
             search: [query]
+          lands_on: {search: false, run: false}   # 회원은 [fn:]·[noun:] 으로 바로 부른다
           exempt:
             search: '본체 주인의 시스템 AI 직접 대화에서만 검색'
+            same: 'things 없이 부르면 조회지만 기록하면 원장 변경'
             detail: 'workflow_id 필요(list 결과의 id) — 고정 fixture 부적합'
             run: '판본 2 workflow_id/name 필요 + 부작용 몸통 실행 — 고정 fixture 부적합'
           values:
             list: 저장된 워크플로우 목록
             search: 관용구와 등록 스크립트 검색 (query, limit)
             detail: 워크플로우 조회 (workflow_id)
-            save: 함수 저장 (code에 판본 2 명시 인자 정의)
+            save: '함수·명사 저장 (code에 [def:…] 또는 [noun:…] 정의 하나). dry_run:true=저장하지 않고 달라지는 답과 쓰는 곳만'
             delete: 워크플로우 삭제 (workflow_id)
             run: 판본 2 관용구 실행 — workflow_id/name + params
+            same: 두 사물이 같다는 확인 기록·되돌리기 (things, basis, undo)
         implementation: workflow_engine.execute_workflow_action 입구에서 op→action 재매핑 후 기존 분기 활용.
         keywords:
         - 워크플로우
@@ -486,6 +507,7 @@
         - 복사
         - UI
       download:
+        thing_args: {url: {kind: 웹문서, menu: {label: 내려받기}}}   # 사물을 받는다 — 종류가 다르면 실행 전 거절(설계서 §7.1)
         # 닫힌 인자 계약(2026-09-29 78회차 F78-2 census) — 구현이 실제로 읽는 키. 밖의 인자는 check·실행이 UNKNOWN_ARGUMENT.
         open_params: false
         params: {url: string, path: string, filename: string, save_dir: string}

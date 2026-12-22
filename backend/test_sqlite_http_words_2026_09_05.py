@@ -46,6 +46,17 @@ def db(tmp_path):
     return str(p)
 
 
+def test_a_bounded_read_says_so_even_when_the_author_chose_the_bound(db):
+    # 부르는 쪽이 정한 만큼 읽은 것은 실패가 아니지만 "이것이 전부"도 아니다 — 명사의 none 이 이 표지를 본다.
+    S = _load(os.path.join(_ESS, "sqlite_ops.py"), "sqlite_ops_t3")
+    assert S.op_query({"path": db, "query": "SELECT title FROM tracks", "limit": 1})["truncations"][0]["scope"] == "selection"
+    inner = lambda q: S.op_query({"path": db, "query": q, "limit": 1000}).get("truncations")
+    assert inner("SELECT title FROM tracks LIMIT 1")[0]["reason"] == "query_limit"
+    assert inner("SELECT title FROM (SELECT title FROM tracks LIMIT 1)")
+    assert inner("SELECT title FROM tracks LIMIT 99999") is None
+    assert inner("SELECT 'limit 1' AS t") is None
+
+
 def test_s1_query_tables_schema_and_limit(db):
     S = _load(os.path.join(_ESS, "sqlite_ops.py"), "sqlite_ops_t")
     r = S.op_tables({"path": db})

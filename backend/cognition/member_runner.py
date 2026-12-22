@@ -45,9 +45,16 @@ class MemberRunner(AgentRunner):
         from executor_self_tools import EXECUTOR_SELF_TOOLS
         return [t["name"] for t in definitions(member_runtime.current() or {})] + ["execute_ibl", "ask_user_question"] + (["run_command"] if (member_runtime.current() or {}).get("shell_available", False) else []) + (["run_javascript"] if (member_runtime.current() or {}).get("javascript_available", False) else []) + list(EXECUTOR_SELF_TOOLS)
 
+    def _libraries(self):
+        """이 회원이 저장한 정의들 — 프롬프트와 실행이 같은 것을 본다."""
+        config = getattr(self, "config", {})
+        return [item for item in config.get("_member_libraries", [config.get("_member_sentences", "")]) if item]
+
     def _build_agent_prompt_split(self, role, consciousness_output=None, execution_memory=""):
         from ibl_access import build_environment
-        environment = build_environment(allowed_nodes=self.config.get("allowed_nodes"), expose_idioms=False, compact=True)
+        from ibl_member_library import library
+        with library(self._libraries()):      # 회원의 명사도 같은 자리에 보인다
+            environment = build_environment(allowed_nodes=self.config.get("allowed_nodes"), expose_idioms=False, compact=True)
         # 주인용 교재의 미공개 낱말·허브 경로 예제를 회원에게 실행 예제로 소개하지 않는다.
         catalogue = '<ibl_actions>' + environment.split('<ibl_actions>', 1)[1] if '<ibl_actions>' in environment else ''
         from runtime_utils import get_base_path
@@ -213,10 +220,7 @@ class MemberRunner(AgentRunner):
                                      if k in {"code", "edition", "inputs", "declared_inputs", "check", "resume", "reuse", "files", "describe"}})
         if len(json.dumps(request, ensure_ascii=False).encode()) > 4 * 1024 * 1024:
             return json.dumps({"success": False, "error": "입력은 합계 4MB 이하여야 합니다"}, ensure_ascii=False)
-        source = getattr(self, "config", {}).get("_member_sentences", "")
-        sources = getattr(self, "config", {}).get("_member_libraries", [source])
-        sources = [item for item in sources if item]
-        with library(sources):
+        with library(self._libraries()):
             project = member_runtime.current().get("program_project") or self.project_path
             return _execute_ibl_unified(request, str(project),
                 agent_id=principal.current().key(), cancel_check=member_runtime.current()["cancel"].is_set)
@@ -251,6 +255,9 @@ class MemberRunner(AgentRunner):
         from ibl_access import build_planning_environment
         agent = ConsciousnessAgent.__new__(ConsciousnessAgent)
         agent._prompt_mtime = None
+        from ibl_member_library import library
+        with library(self._libraries()):
+            planning = build_planning_environment(self.config.get("allowed_nodes"), expose_idioms=False)
         # 주인용 싱글턴의 프롬프트/사전을 회원과 공유하지 않는다.
         agent._provider = self._role_provider("consciousness")
         agent._prompt_path = None
@@ -260,7 +267,7 @@ class MemberRunner(AgentRunner):
                          "방법·세부 계획·검산은 실행자가 맡는다. "
                          "independent_review는 기본 false이며 별도 목표–결과 비교가 필요할 때만 true다. "
                          "허브 하네스 변경은 허용되지 않는다.\n" + self._load_role() + "\n"
-                         + build_planning_environment(self.config.get("allowed_nodes"), expose_idioms=False))
+                         + planning)
         definitions = self.config.get("_member_sentences", "")
         if definitions:
             agent._prompt += "\n<member_definitions>\n" + definitions[:16000] + "\n</member_definitions>"

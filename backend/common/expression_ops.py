@@ -8,6 +8,7 @@ from common.value_semantics import (values_equal, compare_order,
                                     normalized_text, arithmetic_numbers)
 from common.expression_functions import CONTRACTS, call as value_call
 from common.expression_ir import Fault, Node, ResultValue, Unit, projection
+from common.expression_things import NounValue, Quantifier, Thing
 
 
 # (minimum, maximum) argument counts; shared by compiler and evaluator.
@@ -114,6 +115,10 @@ def number(value):
 
 def diagnostic_type(value):
     """진단용 IBL 값 타입 이름 — 파이썬 표현(Decimal·float)을 드러내지 않는다."""
+    if isinstance(value, Thing):
+        return f"사물<{value['kind']}>"
+    if isinstance(value, NounValue):
+        return "명사값"
     if isinstance(value, bool):
         return "Bool"
     if isinstance(value, (int, float, Decimal)):
@@ -130,6 +135,9 @@ def scalar_text(value):
         return str(integer)
     if isinstance(value, (str, int, float, Decimal)):
         return str(value)
+    if isinstance(value, Thing):
+        raise Fault("TEXT_REQUIRED", "사물은 글자가 아닙니다. 이름은 .label, 식별자는 .id로 읽으세요.",
+                    details={"actual": "Thing", "ibl_type": "Thing", "expected": "Bool | Number | Text"})
     if value is None:
         raise Fault("TEXT_REQUIRED", "Text·Number·Bool만 문자열로 바꿀 수 있습니다. 이 값은 null입니다 — "
                     "보간·text() 앞에서 `$x == null ? '없음' : text($x)`처럼 가르세요.",
@@ -149,6 +157,8 @@ def binary(op, left, right, *, legacy=False):
             raise Fault("UNORDERED", "서로 비교할 수 없는 값입니다.")
         return order_matches(result, {"<": "lt", ">": "gt", "<=": "le", ">=": "ge"}[op])
     if op == "in":
+        if isinstance(right, NounValue) and (right.bare or not right.rows):
+            right = right.rows
         if not isinstance(right, list):
             raise Fault("LIST_REQUIRED", "in의 오른쪽은 List입니다. 문자열 부분 검색에는 contains(text, part)를 쓰세요.")
         return list_membership(left, right)
@@ -197,6 +207,8 @@ def pure_call(name, args, *, tick=lambda: None, callback=None):
     check_arity(name, len(args))
     first = args[0]
     if name == "len":
+        if isinstance(first, NounValue):
+            return len(first.rows)
         if not isinstance(first, (str, list, dict)):
             raise Fault("SIZED_REQUIRED", "len에는 Text, List, Record가 필요합니다.")
         return len(normalized_text(first) if isinstance(first, str) else first)
@@ -291,6 +303,11 @@ def callable_identity(value, *, node_map=None):
             memo[identity] = result
             active.remove(identity)
             return result
+        if isinstance(item, Quantifier):
+            return ["quantifier", item.mode, item.count, visit(item.value)]
+        if isinstance(item, NounValue):
+            # 읽은 때는 요청의 신원이 아니다 — 재개한 실행이 같은 행으로 같은 호출을 알아본다.
+            return ["noun", item.roles, item.bare, item.complete, [visit(row) for row in item.rows]]
         if isinstance(item, ResultValue):
             return ["result", item.ok, visit(item.value), visit(item.error)]
         if isinstance(item, dict) and all(isinstance(k, str) for k in item):

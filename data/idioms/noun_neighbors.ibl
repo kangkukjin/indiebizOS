@@ -1,0 +1,7 @@
+#!ibl edition=2
+[noun:이웃]($이웃:"이웃"=null, $이름=null):{뜻:"등록한 이웃 전부(지운 이웃 제외)."} {
+  $행 = [sense:sqlite]{op:"query", path:"~workspace/data/business.db", limit:100000,
+    query:"select id, name, info_level, favorite from neighbors where coalesce(deleted,0)=0"}
+  $줄 = map($행.items, ($r)=>{이웃:thing("이웃",$r.id,$r.name), 이름:$r.name, 등급:$r.info_level, 즐겨찾기:$r.favorite == 1})
+  return $이름 == null ? $줄 : filter($줄, ($r)=>$r.이름 == $이름)
+}

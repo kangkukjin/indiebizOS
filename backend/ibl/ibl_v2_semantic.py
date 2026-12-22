@@ -421,6 +421,8 @@ class Derivation:
             return result
         if kind == 'call' and d.get('target'):
             raise Unsupported('remote target')
+        if kind == 'call' and d['node'] == 'noun':
+            raise Unsupported('noun call needs its definition')
         if kind == 'call' and (d['node'], d['action']) == ('table', 'each'):
             fields = record_fields(d['params'])
             options = {}
@@ -461,7 +463,7 @@ def derive(source):
     if len(statements) != 1 or statements[0].kind != 'def':
         raise Unsupported('single definition required')
     node = statements[0]
-    if node.data.get('annotations'):
+    if node.data.get('annotations') or node.data.get('noun'):
         raise Unsupported('explicit annotation refinement')
     defaults = {}
     for name, value in node.data['params'].items():
@@ -744,6 +746,9 @@ def apply_primitive(compiler, node, key, spec, contract, args, fields, values, e
     result_type = observed_result(key, spec.contract, values, result_type)
     from ibl_v2_adapters import declared_rows_result
     result_type = declared_rows_result(spec.contract, values, result_type)
+    if contract.get('analysis', {}).get('yields'):
+        from ibl_noun_yields import result_type as yielded
+        result_type = yielded(compiler, node, spec.contract, values, result_type)
     from ibl_v2_analysis import row_flow_type
     result_type = row_flow_type(compiler, node, contract, args, fields, values,
                                 result_type, env, names, readonly)

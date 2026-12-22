@@ -19,6 +19,12 @@ def validate_v2_contracts(data):
                 continue
             if "result_guidance" in entry:
                 issues.extend(f"{name}:{action} result_guidance: {p}" for p in _guidance_problems(entry))
+            if "thing_args" in entry:
+                from ibl_noun_yields import argument_problems
+                issues.extend(f"{name}:{action} thing_args: {p}" for p in argument_problems(entry))
+            if "yields" in entry:
+                from ibl_noun_yields import problems as yield_problems
+                issues.extend(f"{name}:{action} yields: {p}" for p in yield_problems(entry))
             if entry.get("pipe_in"):
                 from ibl_v2_contracts import handler_contract
                 contract = entry.get("callable_contract") or handler_contract(name, action, entry, set((entry.get("params") or {})))

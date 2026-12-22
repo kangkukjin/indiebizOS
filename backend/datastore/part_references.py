@@ -9,7 +9,7 @@ import runtime_utils
 from vocabulary_state import inventory, inventory_scope, read_state
 from yaml_content import load_yaml
 
-CALL = re.compile(r"\[(sense|self|limbs|others|engines|table|fn):([\w-]+)\]")
+CALL = re.compile(r"\[(sense|self|limbs|others|engines|table|fn|noun):([\w-]+)\]")
 # 소개 글은 낱말을 대괄호 호출이 아니라 이름만으로도 가리킨다("웹은 limbs:browser").
 # 낱말 이름은 ASCII다 — 뒤에 붙은 조사("self:read로")는 이름이 아니다.
 NAME = re.compile(r"(?<![A-Za-z0-9_:-])(sense|self|limbs|others|engines|table):([a-z][a-z0-9_]*)")
@@ -58,16 +58,24 @@ def functions(root, *, shipped_only=False):
     return _function_map(directory, index.stat().st_mtime_ns)
 
 
+def called(node, name, definitions):
+    """`[fn:이름]`·`[noun:이름]` 이 가리키는 정의의 열쇠들 — 종류별 방법과 프로젝트의 명사는 어느 것이 불릴지 모르므로 모두."""
+    name = "noun:" + name if node == "noun" else name
+    return [name, *(key for key in definitions if key.startswith(name + "@"))]
+
+
 def words(value, definitions):
     result, seen = set(), set()
     pending = [_source(value)]
     while pending:
         for node, name in CALL.findall(pending.pop()):
-            if node != "fn":
+            if node not in ("fn", "noun"):
                 result.add(f"{node}:{name}")
-            elif name not in seen:
-                seen.add(name)
-                pending.append(definitions.get(name, ""))
+                continue
+            for key in called(node, name, definitions):
+                if key not in seen:
+                    seen.add(key)
+                    pending.append(definitions.get(key, ""))
     return result
 
 

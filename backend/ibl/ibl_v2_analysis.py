@@ -50,6 +50,26 @@ def runtime_hint(fault):
         "진단의 경로와 값 타입을 확인하고 JSON으로 표현할 값을 명시적으로 선택하세요.")
 
 HINTS = {
+    # 명사 — 고치는 법은 언제나 "어느 역할에 무엇을" 이다.
+    "UNKNOWN_NOUN": "메시지의 있는 명사 가운데 고르거나, 같은 프로그램에 [noun:이름](역할){…}으로 정의하세요. 동작은 [node:action], 함수는 [fn:이름]입니다.",
+    "UNKNOWN_ROLE": "메시지의 있는 역할 이름을 쓰세요. 행의 보통 값(날짜·수)은 역할이 아니므로 값.items의 행에서 읽습니다.",
+    "KIND": "그 역할의 종류인 사물을 넣으세요. 식별자를 알면 thing(\"종류\", 식별자), 다른 종류에서 출발하면 두 종류를 잇는 명사를 먼저 부르고 .역할로 고릅니다.",
+    "ROLE_AMBIGUOUS": "같은 종류의 역할이 둘 이상입니다. 파이프 대신 [noun:이름]{역할:값}처럼 역할 이름을 쓰세요.",
+    "NEEDS_ROLE": "이 명사는 전체를 셀 수 없는 원천에서 읽습니다. 메시지의 역할 가운데 하나를 아는 사물로 채우세요.",
+    "QUANTIFIER_NEEDS_ROLE": "every·atleast·none·through는 답할 역할이 있어야 셉니다. 호출 바로 뒤에 .역할을 붙이세요.",
+    "QUANTIFIER_MIX": "한 호출에는 한정을 하나만 씁니다. 두 조건이면 호출을 둘로 나누고 intersection으로 겹치세요.",
+    "EMPTY_EVERY": "빈 묶음의 \"모두\"는 아무것이나 참이 됩니다. 묶음을 만든 앞 단계가 왜 0건인지 확인하거나 [if:len(묶음)>0]으로 나누세요.",
+    "INCOMPLETE_NONE": "원천을 다 읽지 못하면 \"없다\"고 말할 수 없습니다. 범위를 좁혀 끝까지 읽거나, 읽은 범위 안의 결과라고 밝히고 difference로 계산하세요.",
+    "NULL_ROLE": "식별자가 없는 사물입니다. 식별된 것만 filter로 거르세요. 조건을 빼려는 뜻이면 그 역할을 쓰지 않습니다.",
+    "NOUN_ROW": "명사의 본문은 역할 칸마다 thing(…)이 든 행의 목록을 돌려줍니다. 식별자가 없는 행은 본문에서 빼세요.",
+    "NOUN_EFFECT": "명사는 물으면 답하는 이름이라 본문은 읽기·계산만 합니다. 쓰기·보내기는 명사의 답을 받아 부르는 쪽에서 하세요.",
+    "NOUN_REFERENCE": "명사를 콜백으로 넘기려면 [def:이름]($x){ return [noun:이름]{역할:$x} }을 만들어 그 함수를 넘기세요.",
+    "SUPPOSE": "[suppose:{명사:{add:[행], remove:[행]}}]{…} 또는 {rows:[행]} 모양입니다. 행은 그 명사의 역할 칸을 가진 레코드입니다.",
+    "METHOD": "종류마다 하는 법이 다른 동사입니다. 메시지에 있는 종류의 사물을 넣거나, 그 종류의 방법을 [def:동사]($대상:\"종류\"){…}으로 저장하세요. 첫 인자의 이름은 방법마다 같아야 합니다.",
+    "UNDECIDED_NOUN": "재는 법이 정해지지 않은 개념입니다. 값을 지어내지 마세요. 시험 삼아 계산하려면 [suppose:{명사:{rows:[행]}}]{…}, 뜻을 정하려면 미정인 점을 사용자에게 보여 주고 답을 받아 같은 이름으로 본문을 저장합니다.",
+    "UNDECIDED_SHADOW": "미정인 점을 정하는 선택이면 사용자에게 보여 주세요. 시험 삼아 계산하는 것이면 본문 대신 [suppose:{명사:{rows:[행]}}]{…}을 쓰면 답에 가정이라고 표시됩니다.",
+    "SUPPOSE_EFFECT": "가정은 셈입니다. 블록에서 답만 받아 나온 뒤, 실제 세계를 다시 확인하고 쓰세요.",
+    "NO_LINEAGE": "why는 명사가 낸 묶음과 그 안의 사물에 답합니다. 보통 목록으로 바꾸기 전의 값을 넘기세요.",
     "NON_JSON_RESULT": JSON_RUNTIME_HINTS['unsupported_type'] + ' ' + RESULT_JSON_HINT,
     "RECORD_RELATION_LIMIT": "확장할 레코드 후보를 조건으로 먼저 좁히거나 필요한 공통 필드를 선택하세요. 후보별 나머지 필드는 실행 때 확인합니다.",
     "REQUIREMENT_CONFLICT": "같은 입력의 무조건 요구를 함께 만족시킬 수 없습니다. 별개 입력으로 나누거나 조건/복구 경계를 명시하세요.",
@@ -404,6 +424,16 @@ def access_type(compiler, node, base, key, key_type=None):
             result = join(result, value)
         return result
     from ibl_v2_types import select_type
+    if base.kind == 'Thing':
+        base = Type('Record', tuple((k, TEXT) for k in ('kind', 'id', 'label')), open=False)
+    if base.roles is not None:
+        if isinstance(key, str):
+            from ibl_v2_nouns import access
+            projected = access(compiler, node, base, key)
+            if projected is not None:
+                return projected
+        elif key_type is not None and key_type.kind == 'Number':
+            base = dict(base.fields)['items']       # `$묶음[0]` 은 그 묶음의 첫 사물이다.
     if base.kind == 'Record' and isinstance(key, str):
         fields = dict(base.fields)
         if key in fields:
@@ -615,6 +645,17 @@ def builtin_type(compiler, node, name, types, env=None, names=None, readonly=Non
     """Structural obligations only; never invoke a callback or external tool."""
     from common.expression_functions import CONTRACTS
     from ibl_v2_types import declared
+    if name in ('thing', 'every', 'atleast', 'none', 'through', 'why'):
+        from ibl_v2_nouns import builtin_type as noun_builtin
+        return noun_builtin(compiler, node, name, types)
+    if name in ('union', 'intersection', 'difference'):
+        from ibl_v2_nouns import set_type
+        sets = set_type(compiler, node, name, types)
+        if sets is not None:
+            return sets
+    # 목록을 읽는 함수에 들어온 명사값은 그 행이다.
+    types = [dict(t.fields)['items'] if t.roles is not None and name not in ('has', 'get', 'json', 'evidence', 'keys', 'values', 'entries')
+             else t for t in types]
     if name in CONTRACTS:
         spec = CONTRACTS[name]
         # join 은 두 인자의 순서를 묻지 않는다 — 첫 인자가 목록이거나, 둘째만 Text 로 확정이면 (목록, 구분자)로 읽는다.
@@ -639,7 +680,12 @@ def builtin_type(compiler, node, name, types, env=None, names=None, readonly=Non
         if name in ('map', 'filter') and types and types[0].kind == 'List':
             item = types[0].item or UNKNOWN
             callback = node.data['args'][1]
-            mapped = compiler.apply_callable(callback, types[1], [item], [callback], env, names, readonly, require_pure=True)
+            # 행마다 모양이 다르면 모양마다 적용한다 — `$o.f($o)` 는 자기 모양의 f 에 자기를 넣는다.
+            from ibl_v2_types import NEVER
+            mapped = NEVER
+            for shape in alternatives(item):
+                mapped = join(mapped, compiler.apply_callable(callback, types[1], [shape], [callback], env, names,
+                                                              readonly, require_pure=True))
             if name == 'filter':
                 compiler.need(callback, mapped, BOOL)
             return Type('List', item=item if name == 'filter' else mapped)
@@ -754,7 +800,7 @@ def assigned_names(node):
     result = set()
     def visit(value):
         if isinstance(value, Node):
-            if value.kind in ('def', 'lambda', 'parallel', 'fallback'):
+            if value.kind in ('def', 'lambda', 'parallel', 'fallback', 'suppose'):
                 return
             if value.kind == 'call':
                 return

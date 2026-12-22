@@ -9,6 +9,7 @@ from pathlib import Path
 import copy
 from ibl_v2_ir import Fault, Node, UNIT, digest, span, parallel_branches, record_fields
 from ibl_v2_parser import parse
+from common.expression_parser import annotated_kinds, definition_key
 from ibl_v2_narrow import known_condition
 from ibl_v2_expr import BUILTINS
 from ibl_dependencies import compilation_dependencies, _check_value
@@ -17,7 +18,7 @@ import re
 _BARE_DOLLAR_NAME = re.compile(r"\$[A-Za-z_\uac00-\ud7a3][\w\uac00-\ud7a3]*")
 from ibl_v2_analysis import (finish_diagnostics,
                              assigned_names, location, access_type, HINTS)
-from ibl_v2_types import (Type, UNKNOWN, UNIT_T, BOOL, NUMBER, TEXT, NULL, rows_type,
+from ibl_v2_types import (Type, UNKNOWN, UNIT_T, BOOL, NUMBER, TEXT, NULL, rows_type, noun_type,
                           infer, join, declared, compatible, alternatives,
                           ordered_list, NEVER, describe_type)
 
@@ -207,7 +208,7 @@ class Compiler(CallAnalysis):
         자리(조건·조건 값·and/or·기본값·순수 콜백 적용)는 각자의 방문에서 pure()가 재귀로 지키므로,
         값 자리로 감싸도 그 안에 효과를 숨길 수 없다.
         """
-        if node.kind in ("call", "lambda"):
+        if node.kind in ("call", "lambda", "suppose"):
             return
         if node.kind not in PURE_KINDS | {"pipe", "parallel", "fallback"}:
             hint = ("값을 고르는 분기는 조건 값 `조건 ? 값1 : 값2`로 씁니다(가지가 여럿이면 사슬로). "
@@ -231,18 +232,23 @@ class Compiler(CallAnalysis):
                 self.check_children(v, check)
 
     def predeclare(self, body, names):
+        from ibl_noun_open import warn_shadow
         names = dict(names)
         local = set()
         for node in body.data["statements"]:
             if node.kind == "def":
-                name = node.data["name"]
+                name = definition_key(node)
                 if name in local:
-                    self.issue(node, "DUPLICATE_FUNCTION", f"중복 함수: {name}")
+                    self.issue(node, "DUPLICATE_FUNCTION", f"중복 {'명사' if node.data.get('noun') else '함수'}: {node.data['name']}")
+                from ibl_v2_methods import overlap, overlap_message
+                if other := overlap(name, local):
+                    self.issue(node, "DUPLICATE_FUNCTION", overlap_message(name, other))
                 local.add(name)
                 sid = node.id
                 names[name] = sid
                 self.functions[sid] = node
                 node.data["symbol"] = sid
+                warn_shadow(self, node)
         for node in body.data["statements"]:
             if node.kind == "def":
                 self.function_scopes[node.id] = names.copy()
@@ -322,6 +328,7 @@ class Compiler(CallAnalysis):
     def resolve_function(self, name, names):
         if name in names:
             return names[name]
+        name = getattr(self.definitions, 'aliases', {}).get(name, name)
         if name in self.external:
             return self.external[name]
         if name not in self.definitions:
@@ -336,7 +343,8 @@ class Compiler(CallAnalysis):
         if code is None:
             reason = getattr(self.definitions, 'interface_limits', {}).get(name, 'interface unavailable')
             raise Fault('SEMANTIC_INTERFACE_REQUIRED', f'{name}: {reason}', kind='compile')
-        if definition_name(code) != name:
+        from noun_scope import base
+        if definition_name(code) != base(name):
             raise Fault("LIBRARY_NAME", f"등록 이름과 정의 이름이 다릅니다: {name}", kind="compile")
         offset = len(self.source) + 1
         self.source += "\n" + code
@@ -344,8 +352,8 @@ class Compiler(CallAnalysis):
                                 "function_ref": getattr(self.definitions, "references", {}).get(name)})
         body = Parser(code, offset).program()
         symbols = self.predeclare(body, {})
-        self.external[name] = symbols[name]
-        return symbols[name]
+        self.external[name] = symbols[base(name)]
+        return self.external[name]
 
     def _function(self, sid, args, call=None):
         node = self.functions[sid]
@@ -381,9 +389,17 @@ class Compiler(CallAnalysis):
             from ibl_v2_requirements import parameter
             env[name] = args.get(name, parameter(sid, name) if default is None else dtype)
         explicit = {}
+        from ibl_v2_nouns import noun_roles, definition_result
+        roles = noun_roles(node)
         from ibl_v2_analysis import constant_value
         from ibl_v2_requirements import annotation
         for name, declaration in node.data.get('annotations', {}).items():
+            if name in roles:
+                continue
+            if kinds := annotated_kinds(declaration):
+                from ibl_v2_methods import argument_type
+                env[name], explicit[name] = argument_type(self, declaration, name, kinds, env[name]), '|'.join(kinds)
+                continue
             try:
                 expected = declared(constant_value(declaration))
             except ValueError as exc:
@@ -395,7 +411,8 @@ class Compiler(CallAnalysis):
                 env[name] = expected
         parameter_types = {k: str(v) for k, v in env.items()}
         parameter_contracts = {k: describe_type(v) for k, v in env.items()}
-        result = self.sequence(node.data["body"], env, self.function_scopes[sid])
+        from ibl_noun_open import is_open, terms
+        result = noun_type(roles) if is_open(node) else self.sequence(node.data["body"], env, self.function_scopes[sid])
         for t in self.returns:
             result = join(result, t)
         kinds = {t.kind for t in alternatives(result)}
@@ -406,6 +423,8 @@ class Compiler(CallAnalysis):
                       f"함수 {node.data['name']}의 일부 경로가 값을 반환하지 않아 결과에 Unit이 섞입니다: {result}",
                       function=node.data['name'], result=str(result))
         effects, actions = self.effects, self.used_actions
+        if node.data.get("noun"):
+            result = definition_result(self, node, result, effects)
         if call is not None:
             self.call_effects.setdefault(call.id, set()).update(effects)
         self.effects, self.used_actions = outer_effects | effects, outer_actions | actions
@@ -431,6 +450,11 @@ class Compiler(CallAnalysis):
             'effects': [], 'actions': [],
             'source_hash': digest(self.source[node.start:node.end]),
             'result': str(result), 'specializations': [], 'specializations_omitted': 0})
+        if node.data.get("noun"):
+            summary['noun'] = {'roles': {k: list(v) for k, v in roles.items()},
+                               'needs': list(self.component_declarations[sid].get('needs', ())),
+                               'gives': describe_type(result).get('roles', {}),
+                               **({'undecided': terms(node)} if is_open(node) else {})}
         summary['effects'] = sorted((set(summary['effects']) | effects) - {'pure'}) or ['pure']
         summary['actions'] = sorted(set(summary['actions']) | actions)
         for key, value in parameter_types.items():
@@ -687,6 +711,9 @@ class Compiler(CallAnalysis):
         if kind == "case":
             from ibl_v2_case import source_case
             return source_case(self, node, env, names, readonly, final)
+        if kind == "suppose":
+            from ibl_v2_nouns import source_suppose
+            return source_suppose(self, node, env, names, readonly)
         if kind == "repeat":
             from ibl_v2_repeat import source_repeat
             return source_repeat(self, node, env, names, readonly, final)
@@ -733,7 +760,7 @@ class Compiler(CallAnalysis):
                 result = join(result, self.named_target(node, arguments, env, names, readonly, piped))
             return result
         d = node.data
-        if d['node'] == 'fn' or (d['node'], d['action']) == ('table', 'each'):
+        if d['node'] in ('fn', 'noun') or (d['node'], d['action']) == ('table', 'each'):
             return self._named_target(node, arg_type, env, names, readonly, piped)
         frame = {'function': d['node'] + ':' + d['action'],
                  'call': span(self.source, node), 'definition': None}
@@ -752,6 +779,9 @@ class Compiler(CallAnalysis):
         if arg_type.open:
             self.need(d['params'], UNKNOWN, Type('Record'))
         key = f"{d['node']}:{d['action']}"
+        if d["node"] == "noun":
+            from ibl_v2_nouns import source_call
+            return source_call(self, node, args, names, piped)
         if d.get("target") and (d["node"] == "fn" or key == "table:each"):
             self.issue(node, "TARGET_NODE", f"노드 지정 @{d['target']} 은 도구 호출에만 붙습니다 — 함수·each 블록에는 쓸 수 없습니다.")
         if key == "table:each":
@@ -764,6 +794,10 @@ class Compiler(CallAnalysis):
                 receiver = next(iter(params), None)
                 self.arguments(node, args, params, receiver, piped)
                 return self.function(sid, args, node)
+            from ibl_v2_methods import source_call
+            result = source_call(self, node, args, names, piped)
+            if result is not None:
+                return result
             conflict = getattr(self.definitions, "conflicts", {}).get(d["action"])
             if conflict:
                 # 겹친 저장 이름은 부르는 자리만 거절한다 — 무관한 프로그램은 돈다 (71회차 B71-1).
@@ -786,6 +820,10 @@ class Compiler(CallAnalysis):
             self.issue(node, exc.code, str(exc))
             return UNKNOWN
         from ibl_v2_analysis import constant_value
+        if 'thing_args' in spec.contract.get('analysis', {}):
+            from ibl_noun_yields import lower_types
+            before, args = args, lower_types(self, node, spec.contract, args)
+            fields = {k: v for k, v in fields.items() if k in args or k not in before}
         values = {k: constant_value(v, bindings=self.constant_bindings) for k, v in fields.items()}
         for arg in args:
             if values.get(arg, UNRESOLVED) is UNRESOLVED:
@@ -797,6 +835,8 @@ class Compiler(CallAnalysis):
         # The value is not known here, but its presence is statically known.
         from ibl_callable_contract import pipe_receiver
         receiver = pipe_receiver(spec.contract, values)
+        if piped is not None and receiver in spec.contract.get('analysis', {}).get('thing_args', ()):
+            piped = lower_types(self, node, spec.contract, {receiver: piped}).get(receiver)
         if piped is not None and receiver and receiver not in values:
             values[receiver] = UNRESOLVED
         self.used_actions.add(key)
@@ -841,9 +881,12 @@ class Compiler(CallAnalysis):
                        values=values, enums=contract.get("enums"))
         if contract.get("adapter", {}).get("protocol") == "core-table/2" and "items" in args:
             # 행 목록 자리의 봉투는 그 행 목록이다 — join·groupby·dedup 의 결과를 그대로 이어 받는다.
-            args["items"] = rows_type(args["items"])
+            given, args["items"] = {"items": args["items"]}, rows_type(args["items"])
+        else:
+            given = dict(args) if d["node"] == "table" else {}
         from ibl_v2_semantic import apply_primitive
-        return apply_primitive(self, node, key, spec, contract, args, fields, values, env, names, readonly)
+        from ibl_v2_nouns import table_type
+        return table_type(given, apply_primitive(self, node, key, spec, contract, args, fields, values, env, names, readonly))
 
     def arguments(self, node, args, params, receiver, piped, hint=None, values=None, enums=None):
         if piped is not None:
@@ -894,9 +937,17 @@ class Compiler(CallAnalysis):
             options[key] = value.data.get("value") if value else default
         from ibl_v2_semantic import iteration_type
         def analyze(element):
-            local = {**env, "it": element, "i": NUMBER}
-            return self.visit(node.data["body"], local, names, frozenset(env) | RESERVED)
-        return iteration_type(self, node, args.get("items", UNKNOWN), options, analyze)
+            # 갈래가 있는 행은 갈래마다 본다 — 한 갈래의 함수에 다른 갈래의 칸을 요구하지 않는다.
+            result = NEVER
+            for variant in alternatives(element) if element != NEVER else (element,):
+                local = {**env, "it": variant, "i": NUMBER}
+                result = join(result, self.visit(node.data["body"], local, names, frozenset(env) | RESERVED))
+            return result
+        result = iteration_type(self, node, args.get("items", UNKNOWN), options, analyze)
+        from ibl_v2_methods import row_checks
+        if checks := row_checks(node.data["body"]):
+            node.data["method_checks"] = checks
+        return result
 
     @staticmethod
     def merge_env(target, a, b):
@@ -943,7 +994,7 @@ def compile_program(source, registry=None, inputs=None, definitions=None, *, dec
     inputs = copy.deepcopy(inputs or {})
     compiler = Compiler(source, registry, inputs, copy.deepcopy(definitions) if definitions is not None else {},
                         declared_inputs=declared_inputs, input_types=input_types)
-    root = parse(source)
+    root = compiler.root = parse(source)
     result = compiler.sequence(root, compiler.inputs.copy(), {})
     for t in compiler.returns:
         result = join(result, t)
@@ -955,7 +1006,11 @@ def compile_program(source, registry=None, inputs=None, definitions=None, *, dec
         if remaining:
             sid = sorted(remaining)[0]
             reachable_effects, accesses_before = set(compiler.effects), set(compiler.access_log)
-            compiler.function(sid, {})
+            if compiler.functions[sid].data.get("noun"):
+                from ibl_v2_nouns import definition_type
+                definition_type(compiler, sid, {})
+            else:
+                compiler.function(sid, {})
             compiler.effects, compiler.access_log = reachable_effects, accesses_before
         else:
             lid = next(iter(set(compiler.lambda_nodes) - compiler.lambda_checked))

@@ -35,7 +35,7 @@ import { ui, useLocale } from '../i18n/ui';
 import { StreamPlayer, loadHls } from './StreamPlayer';
 import type { StreamData } from './chat/chatUtils';
 import {
-  type AppInput, type AppButton, type AppCompose, type AppViewPrim, type AppMode,
+  type AppInput, type AppButton, type AppCompose, type AppMenuItem, type AppViewPrim, type AppMode,
   type AppInstrument, type Json, type Dispatch, type ViewEvent, type ActionReq,
   runIBL, jget, tpl, actionRequest, requiredInputMessage, templateNames, trendClass, asList,
   composeChannelOptions, mediaSrc, audioUrl, statusGlyph, IMAGE_BASE,
@@ -191,6 +191,25 @@ function ViewPrim({ p, data, onDrill, onRowAction, onStream, busyRow, dispatch, 
                   {link.label || '상세 →'}
                 </a>
               )}
+              {(p.menu as AppMenuItem[] | undefined)?.length ? (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {(p.menu as AppMenuItem[]).map((m, mi) => {
+                    const rowKey = `${p.type}-${i}-m${mi}`;
+                    return (
+                      <button key={mi} disabled={busyRow === rowKey}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (m.confirm && !window.confirm(m.confirm)) return;
+                          if (m.view) onDrill({ ...p, item_click: { action: m.action, view: m.view } }, it);
+                          else onRowAction(m.action, it, rowKey);
+                        }}
+                        className="px-2.5 py-1 rounded-lg border border-stone-200 text-xs text-stone-700 hover:border-stone-400 disabled:opacity-40">
+                        {busyRow === rowKey ? '…' : m.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
             </div>
           );
           return (

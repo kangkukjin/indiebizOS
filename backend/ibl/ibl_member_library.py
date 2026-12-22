@@ -2,6 +2,7 @@
 import contextvars
 from contextlib import contextmanager
 from ibl_v2_ir import Fault, digest
+from common.expression_parser import definition_key
 
 _source = contextvars.ContextVar("ibl_member_library", default=())
 
@@ -30,7 +31,7 @@ def definitions():
         raise Fault("MEMBER_LIBRARY", "저장 문장에는 함수 정의만 허용됩니다.", kind="compile")
     out = {}
     for s in statements:
-        name = s.data["name"]
+        name = definition_key(s)
         if name in out:
             raise Fault("DUPLICATE_FUNCTION", f"중복 함수: {name}", kind="compile")
         out[name] = source[s.start:s.end]

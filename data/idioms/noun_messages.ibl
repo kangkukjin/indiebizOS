@@ -1,0 +1,6 @@
+#!ibl edition=2
+[noun:연락]($이웃:"이웃"=null, $쪽지:"쪽지"=null, $부터="", $까지="9999"):{뜻:"등록한 이웃과 주고받은 쪽지 전부(이메일·인디넷 등 이 몸이 기록한 통로, 전화·카카오톡은 없음). 까지는 그날을 뺀다."} {
+  $행 = [sense:sqlite]{op:"query", path:"~workspace/data/business.db", limit:100000, params:[$부터,$까지],
+    query:"select * from (select m.id, m.neighbor_id, n.name, m.subject, m.contact_type as 통로, m.is_from_user, case when m.message_time glob '[0-9][0-9][0-9][0-9]-*' then substr(m.message_time,1,10) when instr('JanFebMarAprMayJunJulAugSepOctNovDec',substr(m.message_time,9,3))>0 then substr(m.message_time,13,4)||'-'||substr('0'||((instr('JanFebMarAprMayJunJulAugSepOctNovDec',substr(m.message_time,9,3))+2)/3),-2)||'-'||substr(m.message_time,6,2) else substr(m.created_at,1,10) end as 날짜 from messages m join neighbors n on n.id=m.neighbor_id) where 날짜 >= ? and 날짜 < ?"}
+  return map($행.items, ($r)=>{이웃:thing("이웃",$r.neighbor_id,$r.name), 쪽지:thing("쪽지",$r.id,$r.subject), 날짜:$r.날짜, 통로:$r.통로, 보낸쪽:$r.is_from_user == 1 ? "나" : "이웃"})
+}

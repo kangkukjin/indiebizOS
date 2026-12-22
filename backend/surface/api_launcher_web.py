@@ -444,6 +444,10 @@ def _derive_instruments(include_standalone=True, include_sleeping_apps=False, *,
     instruments.sort(key=lambda i: i["_order"])
     for inst in instruments:
         inst.pop("_order", None)
+    if source_nodes is None:
+        from app_item_menu import expand, has_things
+        made = {}
+        instruments = [expand(inst, made) if has_things(inst) else inst for inst in instruments]
     # 컴퓨트 몸(데스크톱·원격런처=맥의 얼굴): 이 몸의 사전에 없는 호출만 하는 버튼은 내놓지 않는다.
     # 폰 앱 스크립트 버튼은 Android 앱 프로세스에서만 실행한다.
     if runnable is None and source_nodes is None:
@@ -970,7 +974,7 @@ async def put_app_layout(data: AppLayoutModel):
 
 
 @router.post("/app-layout/reset/{app_id}")
-async def reset_app_layout(app_id: str):
+def reset_app_layout(app_id: str):
     """휴지통 의미 — 앱이 사용 중 쌓은 데이터를 지우고 초기화(앱이 선언한 reset IBL 실행)."""
     from launcher_layout import reset_app_data
     return reset_app_data(app_id)

@@ -140,7 +140,8 @@ def scope_nodes(value):
         yield value
         for key, child in value.data.items():
             if (key == 'body' and value.kind == 'call'
-                    and (value.data.get('node'), value.data.get('action')) == ('table', 'each')):
+                    and (value.data.get('node'), value.data.get('action')) == ('table', 'each')
+                    or key == 'body' and value.kind == 'suppose'):
                 continue
             yield from scope_nodes(child)
     elif isinstance(value, dict):

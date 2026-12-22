@@ -97,6 +97,11 @@ function renderPrim(p,vi,data){
         // 제목은 this.href 에서 파생(속성 이스케이프 회피 — esc() 는 따옴표를 안 막는다).
         if(href) body+='<a href="'+href+'" target="_blank" style="font-size:0.75rem" onclick="event.stopPropagation();return openWebOverlay(this.href)">'+esc(c.link.label||'상세 →')+'</a>';
       }
+      if((p.menu||[]).length){
+        const inList=SPLIT&&VIEW_CTX&&data===VIEW_CTX.data?'true':'false';
+        body+='<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">'+p.menu.map((m,mi)=>
+          '<button class="btn2" onclick="event.stopPropagation();rowMenu('+vi+','+ri+','+mi+','+inList+',this)">'+esc(m.label)+'</button>').join('')+'</div>';
+      }
       if(c.image){
         const src=tpl(c.image,it);
         const img=src.startsWith('blob/') && !/^blob\/[0-9a-f]{32}$/.test(src) ? '' : src.replace(/"/g,'&quot;');

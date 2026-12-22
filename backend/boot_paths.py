@@ -54,12 +54,27 @@ def wire_signature() -> None:
 wire_signature()
 
 
+def member_folder():
+    """지금 주체가 회원이면 허브에 있는 그 회원의 폴더, 아니면 None."""
+    import principal
+    who = principal.current()
+    if who.kind != principal.KIND_MEMBER or not who.id:
+        return None
+    from member_home import root
+    return root(who.id)
+
+
 def wire_function_store():
     """All definition writers share the compiler gate without upward imports."""
     import function_store
 
     def root(for_write=False):
         from workflow_store import _get_workflows_path
+        member = member_folder()
+        if member is not None:      # 회원의 정의는 회원의 폴더에 — 장치는 주인과 같다.
+            path = member / 'data' / 'workflows'
+            path.mkdir(parents=True, exist_ok=True)
+            return path
         # 정의는 프로세스 소유 원장이다. 시험은 INDIEBIZ_BASE_PATH 로 별도 원장을 쓴다.
         return _get_workflows_path()
 
@@ -72,6 +87,16 @@ def wire_function_store():
         return register(*args, **kwargs)
 
     function_store.wire(root, validate, register)
+
+    try:
+        import noun_observations
+    except ModuleNotFoundError:     # 제어 기반은 이 모듈이 없던 앞 세대를 받침으로도 뜬다(control_base.verify).
+        return
+
+    def folder(member_id):
+        from member_home import root as home
+        return home(member_id)
+    noun_observations.wire(folder)
 
 
 wire_function_store()

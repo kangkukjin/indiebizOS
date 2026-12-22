@@ -1,5 +1,6 @@
 """Structural types shared by edition 2 preflight and boundary guards."""
 from common.foreign_ref import ForeignRef
+from common.expression_things import NounValue, Quantifier, Thing
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
 import hashlib
@@ -30,6 +31,8 @@ class Type:
     literal: object = None
     # Finite selector values survive control-flow joins without becoming code.
     choices: tuple | None = None
+    # 명사값의 역할 → 종류들((이름, (종류, …)|None), …). 봉투 Record 의 정련이며 새 값 형이 아니다.
+    roles: tuple | None = None
 
     @cached_property
     def _key(self):
@@ -42,7 +45,7 @@ class Type:
                 return tuple(ref(v) for v in value)
             return value
         value = (self.kind, ref(self.fields), ref(self.item), self.open,
-                 ref(self.positions), self.observed, self.literal, self.choices)
+                 ref(self.positions), self.observed, self.literal, self.choices, ref(self.roles))
         return hashlib.sha256(repr(value).encode()).digest()
 
     def __hash__(self):
@@ -65,8 +68,8 @@ class Type:
                 if left._key != right._key:
                     return False
                 pending.extend(zip(
-                    (left.kind, left.fields, left.item, left.open, left.positions, left.observed, left.literal, left.choices),
-                    (right.kind, right.fields, right.item, right.open, right.positions, right.observed, right.literal, right.choices)))
+                    (left.kind, left.fields, left.item, left.open, left.positions, left.observed, left.literal, left.choices, left.roles),
+                    (right.kind, right.fields, right.item, right.open, right.positions, right.observed, right.literal, right.choices, right.roles)))
             elif isinstance(left, tuple) and isinstance(right, tuple):
                 if len(left) != len(right):
                     return False
@@ -99,6 +102,10 @@ class Type:
                 return "".join(out)
             if typ.kind == "Union":
                 return parts((lambda t=t: show(t, depth + 1) for t in typ.item), " | ")
+            if typ.kind == "Thing":
+                return text("사물" + (f"<{'|'.join(typ.item)}>" if typ.item else ""))
+            if typ.roles is not None:
+                return text("명사값(" + ", ".join(f"{r}:{'|'.join(k) if k else '?'}" for r, k in typ.roles) + ")")
             if typ.kind == "Record" and typ.observed:
                 return text("Record⟨관측: " + "·".join(k for k, _ in typ.fields) + "⟩")
             if typ.kind == "Record" and typ.fields:
@@ -119,6 +126,29 @@ NUMBER, TEXT, NULL = Type("Number"), Type("Text"), Type("Null")
 # Internal bottom: a refinement proved that no value can reach this path.
 # This is neither Unknown nor a runtime/declarable value type.
 NEVER = Type("Never")
+
+
+def thing_type(kinds=None):
+    return Type("Thing", item=tuple(kinds) if kinds else None)
+
+
+def noun_type(roles, *, bare=False, row=None):
+    """명사값의 형 — 닫힌 봉투에 역할 정련을 얹는다. row 는 역할 밖의 값 칸을 아는 만큼만 싣는다."""
+    if bare:
+        (kinds,) = roles.values() if len(roles) == 1 else (None,)
+        item = thing_type(kinds)
+    else:
+        known = dict(row.fields) if row is not None and row.kind == "Record" else {}
+        known.update({role: thing_type(kinds) for role, kinds in roles.items()})
+        item = Type("Record", tuple(known.items()), open=row is None or row.kind != "Record" or row.open)
+    return Type("Record", (("items", Type("List", item=item)), ("roles", Type("Record")),
+                           ("as_of", TEXT), ("source_complete", BOOL)), open=False,
+                roles=tuple((role, tuple(kinds) if kinds else None) for role, kinds in roles.items()))
+
+
+def is_bare(typ):
+    items = dict(typ.fields).get("items")
+    return bool(typ.roles is not None and items and items.item and items.item.kind == "Thing")
 
 
 def rows_type(typ):
@@ -188,7 +218,7 @@ def plain(typ):
         return typ
     item = tuple(plain(t) for t in typ.item) if isinstance(typ.item, tuple) else plain(typ.item)
     positions = None if typ.positions is None else tuple(plain(t) for t in typ.positions)
-    return Type(typ.kind, tuple((k, plain(v)) for k, v in typ.fields), item, typ.open, positions, typ.observed)
+    return Type(typ.kind, tuple((k, plain(v)) for k, v in typ.fields), item, typ.open, positions, typ.observed, roles=typ.roles)
 
 
 @lru_cache(maxsize=8192)
@@ -199,6 +229,8 @@ def join(left, right):
         return left
     if left == right:
         return left
+    if left.kind == right.kind == "Record" and left.roles != right.roles:
+        return Type("Union", item=tuple(sorted(set(alternatives(left)) | set(alternatives(right)), key=_order_key)))
     if left.kind == right.kind == "Record" and not left.open and not right.open:
         a, b = dict(left.fields), dict(right.fields)
         discriminated = any(a[k].kind == b[k].kind == "Bool"
@@ -231,7 +263,8 @@ def join(left, right):
     if left.kind == right.kind == "Record":
         a, b = dict(left.fields), dict(right.fields)
         keys = a if tuple(a) == tuple(b) else sorted(a.keys() & b.keys())
-        return Type("Record", tuple((k, join(a[k], b[k])) for k in keys), open=left.open or right.open)
+        return Type("Record", tuple((k, join(a[k], b[k])) for k in keys), open=left.open or right.open,
+                    roles=left.roles)
     if "Unknown" in (left.kind, right.kind):
         return UNKNOWN
     members = set(alternatives(left)) | set(alternatives(right))
@@ -273,6 +306,12 @@ def infer(value):
         return TEXT
     if isinstance(value, list):
         return ordered_list(infer(v) for v in value)
+    if isinstance(value, Thing):
+        return Type("Thing", item=(value["kind"],))
+    if isinstance(value, NounValue):
+        return noun_type({r: tuple(k) or None for r, k in value.roles.items()}, bare=value.bare)
+    if isinstance(value, Quantifier):
+        return Type("Quantifier", (("of", infer(value.value)),), item=(value.mode,))
     if isinstance(value, dict):
         return Type("Record", tuple((k, infer(v)) for k, v in value.items()), open=False)
     if isinstance(value, Builtin):
@@ -337,8 +376,12 @@ def compatible(actual, expected):
         return all(compatible(t, expected) for t in actual.item)
     if expected.kind == "Union":
         return any(compatible(actual, t) for t in expected.item)
+    if actual.kind == "Thing" and expected.kind == "Record":
+        return all(k in ("kind", "id", "label") and compatible(TEXT, v) for k, v in expected.fields)
     if actual.kind != expected.kind:
         return False
+    if expected.kind == "Thing":
+        return not actual.item or not expected.item or set(actual.item) <= set(expected.item)
     if expected.kind in ("List", "Result"):
         return compatible(actual.item or UNKNOWN, expected.item or UNKNOWN)
     if expected.kind == "Record":
@@ -378,6 +421,10 @@ def describe_type(typ, budget=None):
         return {'type': typ.kind, 'details_omitted': True}
     budget[0] -= 1
     result = {'type': typ.kind}
+    if typ.kind == 'Thing' and typ.item:
+        result['kinds'] = list(typ.item)
+    if typ.roles is not None:
+        result['roles'] = {r: list(k) if k else [] for r, k in typ.roles}
     if typ.kind == 'Unknown' and isinstance(typ.item, tuple) and typ.item[0] in ('parameter', 'application'):
         result.update(variable=typ.item[2], relation=typ.item[0])
         if len(typ.item) > 3 and typ.item[3]:
@@ -442,6 +489,8 @@ def select_type(base, key, default=None):
         return NEVER, False
     result, missing = NEVER, False
     for member in alternatives(base):
+        if member.kind == 'Thing':
+            member = Type('Record', tuple((k, TEXT) for k in ('kind', 'id', 'label')), open=False)
         if member.kind == 'Record':
             fields = dict(member.fields)
             if isinstance(key, str) and key in fields:

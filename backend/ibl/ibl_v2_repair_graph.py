@@ -9,6 +9,7 @@ Unknown control/targets retain their whole implementation conservatively.
 """
 from dataclasses import dataclass, field
 
+from common.expression_parser import definition_key
 from ibl_v2_ir import Node, Fault, digest, record_fields, parallel_branches
 from ibl_v2_parser import parse
 
@@ -67,7 +68,7 @@ class Projection:
         # caller's executable index. Nested nodes retain their structural paths.
         executable = 0
         for n in self.root.data['statements']:
-            key = ('definition', n.data['name']) if n.kind == 'def' else ('program', executable)
+            key = ('definition', definition_key(n)) if n.kind == 'def' else ('program', executable)
             if n.kind != 'def':
                 executable += 1
             for path, nid in node_paths(n, key):
@@ -149,6 +150,10 @@ class Projection:
         if self.remaining < 0:
             raise ValueError('repair dependency budget exceeded')
         d, kind, own = node.data, node.kind, self.atom(node)
+        if kind == 'suppose' or kind == 'call' and d['node'] == 'noun':
+            # 명사의 답은 인자만이 아니라 둘러싼 가정과 먼저 읽은 세계에도 달렸다 — 통째로 유지한다.
+            result = self.opaque(node, env, control)
+            return result.with_deps(self.complete(piped)) if piped is not None else result
         if kind in ('sequence', 'if', 'case', 'try', 'repeat', 'fallback', 'bind', 'return'):
             outcome = self.flow(node, env, control)
             return self.merge([*outcome.returns, *([outcome.value] if outcome.continues else [])])

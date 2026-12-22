@@ -31,13 +31,25 @@ def execute_workflow_action(action, params, project_path):
     if action == 'search':
         from reusable_search import search
         return search(params)
+    if action == 'same':
+        from noun_library import same
+        return same(params)
     identifier = params.get('workflow_id') or params.get('name') or params.get('id') or ''
     workflow_id = identifier if params.get('history') is True else _resolve_workflow_id(identifier)
     if action == 'list':
         rows = list_workflows(history=params.get('history') is True)
         return {'items': rows, 'workflows': rows, 'count': len(rows)}
     if action == 'detail':
-        return get_workflow(workflow_id, history=params.get('history') is True) or {'success': False, 'error': '워크플로우를 찾을 수 없습니다.'}
+        row = get_workflow(workflow_id, history=params.get('history') is True)
+        if not row:
+            return {'success': False, 'error': '워크플로우를 찾을 수 없습니다.'}
+        if str(row.get('name', '')).startswith('noun:') and row.get('state') == 'active':
+            from ibl_v2_store import library
+            from noun_bundle import pack
+            known = library()
+            if known.get(row['name']):      # 다른 몸에 보낼 때 — 기대는 정의까지 저장 순서대로
+                row = {**row, 'bundle': pack(row['name'], known, {row['name']: row.get('description', '')})}
+        return row
     if action == 'delete':
         from workflow_store import delete_workflow
         try:
@@ -58,4 +70,4 @@ def execute_workflow_action(action, params, project_path):
                                'inputs': params.get('inputs'),
                                **({'resume': params['resume']} if params.get('resume') else {}),
                                'function_refs': params.get('function_refs')}, project_path)
-    return {'success': False, 'error': 'op는 list|detail|save|delete|run 중 하나입니다.'}
+    return {'success': False, 'error': 'op는 list|detail|save|delete|run|same 중 하나입니다.'}

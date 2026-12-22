@@ -123,8 +123,9 @@ def _package_open(e: dict, node: str, action: str, cfg: dict, root: Path = None)
         import member_runtime
         return bool((member_runtime.current() or {}).get('program_project')
                     and node == 'self' and not e.get('package') and not cfg.get('tool')
-                    and cfg.get('router') == 'system' and cfg.get('func') in ('ask_user', 'task_op')
-                    and cfg.get('func') == (e.get('path_audited') or {}).get('impl'))
+                    and (cfg.get('router') == 'system' and cfg.get('func') in ('ask_user', 'task_op')
+                         or cfg.get('router') == 'workflow_engine')     # 정의 원장 — 회원 폴더의 것(boot_paths)
+                    and (cfg.get('func') or cfg.get('router')) == (e.get('path_audited') or {}).get('impl'))
     pkg = e.get("package") or action_owner(node, action, cfg, root)
     if not pkg:
         return False   # 코어(패키지 없음) 액션은 1단계에서 회원에게 열지 않는다 — 지문 대상이 없다

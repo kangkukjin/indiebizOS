@@ -397,6 +397,10 @@ def _app_check_view(qualified: str, view, depth: int = 0, in_group: bool = False
             issues.append(f"{where}: {ptype} 는 from(데이터 경로) 필수")
         if ptype == "card_list" and not isinstance(p.get("card"), dict):
             issues.append(f"{where}: card_list 는 card 매핑 필수")
+        thing = p.get("thing")
+        if thing is not None and (ptype != "card_list" or not isinstance(thing, dict) or set(thing) - {"kind", "id", "label"}
+                                  or not all(isinstance(thing.get(k), str) and thing[k] for k in ("kind", "id"))):
+            issues.append(f"{where}: thing 은 card_list 의 {{kind: 종류, id: 식별자 필드, label: 표시 필드}} — 행의 '할 수 있는 일' 메뉴")
         if ptype == "thread" and not p.get("text"):
             issues.append(f"{where}: thread 는 text(버블 본문 템플릿) 필수")
         if ptype == "form":

@@ -80,7 +80,8 @@ def test_installed_functions_have_single_source_and_compile(monkeypatch, tmp_pat
     from ibl_v2_store import installed_definitions, definitions, definition_name
     from ibl_v2_learning import check_source
     library = installed_definitions()
-    assert set(library) == {
+    from noun_library import is_noun
+    assert {name for name, source in library.items() if not is_noun(source)} == {
         'PC제어', 'PC제어확인', 'PC제어실행', 'PC조회묶음', 'Android제어', 'Android제어확인', 'Android연속제어',
         '프로젝트재조사', '프로젝트재조사확인', '능력변경완료', '물어받기', '공유기접속요약',
         '폰주소록동기화', '디스크용량분석', '폴더주석관리', '가족신문초안만들기', '가족신문발행',

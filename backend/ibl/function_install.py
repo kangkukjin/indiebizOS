@@ -66,9 +66,11 @@ def installed_sources(base):
         if data is not None:
             entry['legacy_ids'] = [path.stem]
         result.append(entry)
+    import noun_library
     descriptions = installed_descriptions({e['name']: e['source'] for e in result}, root)
     for entry in result:
-        entry['description'] = descriptions.get(entry['name'], entry['description'])
+        entry['description'] = (descriptions.get(entry['name']) or entry['description']
+                                or noun_library.description_of(entry['source'], '', ''))
     return result
 
 
@@ -98,6 +100,8 @@ def _install_locked(entries, root):
                 conflicts.append(record['name'])
                 continue
             record['function_id'] = old['function_id']
+            if (old.get('provenance') or {}).get('members') is not None:       # 회원에게 연 것은 주인의 결정이다.
+                record['provenance']['members'] = old['provenance']['members']
             change['expected_revision'] = old['revision']
             change['state'] = old['state']
         changes.append(change)

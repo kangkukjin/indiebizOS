@@ -95,6 +95,11 @@ def _scalar(value):
     return value if value is None or type(value) in (bool, int, str) else UNRESOLVED
 
 
+def _nodes(value):
+    from ibl_v2_repair_graph import walk
+    return walk(value)
+
+
 def _unknown_spread(node):
     return any(key is None and (value.kind != 'record' or _unknown_spread(value))
                for key, value in node.data.get('entries', ()))
@@ -258,6 +263,10 @@ def analyze(compiler, root, inputs):
         if kind == 'return':
             return sub(d['value'])
         if kind == 'def':
+            return Facts()
+        if kind == 'suppose':
+            sub(d['value'])
+            walk(d['body'], env.copy(), loops, multiplier, depth, conditional)
             return Facts()
         if kind == 'sequence':
             result = Facts()
@@ -498,7 +507,13 @@ def analyze(compiler, root, inputs):
                 unknown(node, '저장 의미 인터페이스: 실행 비용 상한은 미확정')
                 return Facts()
             params = fn.data['params']
-            if piped is not None and params:
+            if fn.data.get('noun'):
+                # 역할은 본문이 받기 전에 묶음으로 바뀐다. through는 닿는 만큼 되풀이하므로 상한이 없다.
+                args = {name: Facts() for name in params}
+                if any(n.kind == 'builtin' and n.data['name'] == 'through' for n in _nodes(d['params'])):
+                    unknown(node, 'through 단계 수 미상')
+                    multiplier = None
+            elif piped is not None and params:
                 args[next(iter(params))] = piped
             for name, default in params.items():
                 if name not in args:

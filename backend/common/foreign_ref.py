@@ -33,5 +33,21 @@ def contains_foreign(value):
     return False
 
 
+WIRE_PROTOCOLS = ('ibl-value/1', 'ibl-value/2', 'ibl-value/3')
+
+
+def transportable(value, protocols):
+    """소비자가 아는 규약으로 (값, 규약). 명사 규약을 모르면 보통 Record 로 낮춘다 — 되살리지는 않는다."""
+    protocol = wire_protocol(value)
+    if protocol == 'ibl-value/3' and protocol not in protocols:
+        from common.expression_things import lower
+        value = lower(value)
+        protocol = wire_protocol(value)
+    return value, protocol
+
+
 def wire_protocol(value):
+    from common.expression_things import contains_noun
+    if contains_noun(value):
+        return 'ibl-value/3'
     return 'ibl-value/2' if contains_foreign(value) else 'ibl-value/1'

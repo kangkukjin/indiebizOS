@@ -2454,7 +2454,7 @@ nodes:
         lands_on: hub
         path_audited:
           at: '2026-12-10'
-          impl: dc515509da97b270
+          impl: 29f046d748033f81
         limb_op:
           op: write
           path: $filename
@@ -2479,6 +2479,12 @@ nodes:
           year_from: integer
           year_to: integer
           open_access: boolean
+          paper_id:
+          - string
+          - array
+          author_id:
+          - string
+          - array
           sort_by: string
         param_support:
           axis: source
@@ -2491,6 +2497,8 @@ nodes:
           - open_access
           - type
           - page
+          - paper_id
+          - author_id
           aliases:
             pmc: pubmed
             semantic_scholar: semantic
@@ -2508,6 +2516,8 @@ nodes:
               - relevance
               - cited
               - recent
+              paper_id: any
+              author_id: any
             arxiv:
               year: any
               year_from: any
@@ -2537,6 +2547,47 @@ nodes:
               year_to: any
               type: any
               page: any
+        yields:
+          search:
+          - noun: 논문
+            roles:
+              논문:
+                id: paper_id
+                label: title
+            values:
+              발표일: published
+              연도: year
+              주소: url
+              인용수: citations
+            asks:
+              paper_id: 논문
+            neutral:
+            - source
+            - limit
+            - sort_by
+          - noun: 저작
+            each: author_refs
+            roles:
+              논문: ^논문
+              저자:
+                kind: 사람
+                id: id
+                label: name
+                also: orcid
+            values:
+              순서: order
+            asks:
+              paper_id: 논문
+              author_id: 저자
+            neutral:
+            - source
+            - limit
+            - sort_by
+        thing_args:
+          paper_id:
+            kind: 논문
+          author_id:
+            kind: 사람
         returns: items
         side_effect: true
         fixture: '[sense:paper]{query: "attention"}'
@@ -2546,7 +2597,7 @@ nodes:
           source=semantic: '[sense:paper]{op: "search", query: "attention", source: "semantic", limit: 3}'
           source=nanet: '[sense:paper]{op: "search", query: "인공지능", source: "nanet", limit: 3}'
         description: 학술 논문·학위논문 검색·다운로드 (op 분기). source로 DB 선택. 웹 검색은 search, 라이브러리 문서는 devdocs.
-        target_description: "선택 필터(원천별 지원 밖이면 check·실행이 거절) — 연도 year·year_from·year_to=전 원천, open_access=nanet 외, sort_by=openalex(relevance|cited|recent)·arxiv/pubmed(relevance|recent)·semantic(relevance), type·page=nanet. 반환 열: title·authors(전원)·year·journal/venue·citations·doi·arxiv_id/pmid 등 구조 칸 + 표시용 meta·summary·url. op로 분기 (기본 search).\n- search: query(필수) + source(기본 openalex) + max_results.\n  · openalex=범용 학술(분야무관, 기본), arxiv=AI/CS/물리/수학 프리프린트, pubmed=생의학/의학, semantic=AI/ML 심층(인용그래프·관련논문).\n  · nanet=국내 학술논문·학위논문(국회도서관 국가학술정보). 한국 인물·국내 학위 추적의 핵심 — 서울대 박사논문 등 신원의 결정적 닻. type(예 학위논문)·year로 좁힘.\n- download: source(arxiv|pubmed) + id(arxiv_id 예 2301.07041 / PMC ID 예 PMC1234567) + filename(선택).\n"
+        target_description: "선택 필터(원천별 지원 밖이면 check·실행이 거절) — 연도 year·year_from·year_to=전 원천, open_access=nanet 외, sort_by=openalex(relevance|cited|recent)·arxiv/pubmed(relevance|recent)·semantic(relevance), type·page=nanet. 반환 열: title·authors(전원)·year·journal/venue·citations·doi·arxiv_id/pmid 등 구조 칸 + 표시용 meta·summary·url. op로 분기 (기본 search).\n- search: query 또는 (openalex) paper_id·author_id + source(기본 openalex) + max_results. paper_id=그 논문들, author_id=그 저자들의 논문(author_refs[].id). 행의 paper_id는 원천이 달라도 같은 논문이면 같고, author_refs는 [{id,name,order}] 전원(식별자를 안 주는 원천은 id null).\n  · openalex=범용 학술(분야무관, 기본), arxiv=AI/CS/물리/수학 프리프린트, pubmed=생의학/의학, semantic=AI/ML 심층(인용그래프·관련논문).\n  · nanet=국내 학술논문·학위논문(국회도서관 국가학술정보). 한국 인물·국내 학위 추적의 핵심 — 서울대 박사논문 등 신원의 결정적 닻. type(예 학위논문)·year로 좁힘.\n- download: source(arxiv|pubmed) + id(arxiv_id 예 2301.07041 / PMC ID 예 PMC1234567) + filename(선택).\n"
         target_key: op
         group: research
         router: handler
@@ -2574,7 +2625,7 @@ nodes:
         lands_on: hub
         path_audited:
           at: '2026-12-10'
-          impl: dc515509da97b270
+          impl: 29f046d748033f81
         read_resources:
           researcher: []
         aliases:
@@ -2627,7 +2678,7 @@ nodes:
         fixture: '[sense:sqlite]{op: "tables", path: "~workspace/data/world_pulse.db"}'
         description: SQLite 파일 읽기 전용 조회 (op 분기) — query(SELECT → 행 items)·tables(표 목록·행 수)·schema(열 목록). 몸의 원장(.db)을 셸 sqlite3 대신 문장으로 본다. 쓰기는 거절.
         group: system
-        target_description: 'op=query(기본): path(SQLite 파일 — ~workspace/·절대·저장소 상대)·query(SELECT/WITH/PRAGMA/EXPLAIN 만 — INSERT·UPDATE·DELETE·DDL 은 거절)·params(? 자리 값 목록)·limit(기본 200, 상한 2000; 명시한 유효 limit은 selection, 기본값·안전 상한은 source) → items(행 dict)+columns / tables: path → items(name·rows) / schema: path·table → items(cid·name·type·notnull·pk). BLOB은 {$blob:{bytes,hex}} 무손실 표현과 markers.blob_columns로 신고한다. 중복 열 이름은 AS로 구별해야 하며 설정 변경 PRAGMA는 거절한다. 표·열 이름을 모르면 tables→schema→query 순. 결과는 >> [table:filter]/[table:groupby] 로 흐른다.'
+        target_description: 'op=query(기본): path(SQLite 파일 — ~workspace/·절대·저장소 상대)·query(SELECT/WITH/PRAGMA/EXPLAIN 만 — INSERT·UPDATE·DELETE·DDL 은 거절)·params(? 자리 값 목록)·limit(기본 200, 상한 100000; 명시한 유효 limit은 selection, 기본값·안전 상한은 source) → items(행 dict)+columns / tables: path → items(name·rows) / schema: path·table → items(cid·name·type·notnull·pk). BLOB은 {$blob:{bytes,hex}} 무손실 표현과 markers.blob_columns로 신고한다. 중복 열 이름은 AS로 구별해야 하며 설정 변경 PRAGMA는 거절한다. 표·열 이름을 모르면 tables→schema→query 순. 결과는 >> [table:filter]/[table:groupby] 로 흐른다.'
         router: handler
         tool: sqlite_op
         implementation: system_essentials/sqlite_ops.py — sqlite3 mode=ro URI 연결, 문장 머리 관문 + SQLite authorizer(실제 쓰기 연산·설정 PRAGMA 거절), fetchmany(limit+1) 로 절단 신고. 열 이름은 데이터(세계의 명사).
@@ -2816,6 +2867,15 @@ nodes:
         implementation: source 분기 단일 도구 — ddg=DDGS 메타검색(키 불요, backend:auto), google=내장 브라우저(미연결이면 격리 Playwright)의 Google 검색→광고 제외 DOM 추출(중간 모델 호출 없음), naver=네이버 검색 API(NAVER_HUB_CLIENT_ID/SECRET 설정 시 API HUB, 미설정 시 기존 NAVER_CLIENT_ID/SECRET), gnews=Google News RSS(feedparser, 배치 팬아웃+curate 편집장+가디언 합류), hn=HN Algolia API(키 불요), guardian=Guardian Open Platform(GUARDIAN_API_KEY — 구 study search_guardian 흡수). gnews 언어 자동 감지.
         target_key: query
       crawl:
+        thing_args:
+          url:
+            kind: 웹문서
+            menu:
+              label: 본문 보기
+              view:
+              - type: thread
+                from: items
+                text: '{text}'
         research_coverage: full
         callable_contract:
           version: 1
@@ -2904,6 +2964,9 @@ nodes:
             links: '[sense:crawl]{op:"links",url:"https://example.com"}'
             metadata: '[sense:crawl]{op:"metadata",url:"https://example.com"}'
       http:
+        thing_args:
+          url:
+            kind: 웹문서
         read_resources:
           url: url
         returns: items
@@ -3452,13 +3515,31 @@ nodes:
         - 통지
         - 메시지
       workflow:
-        planning_hint: 재사용 관용구·스크립트 탐색과 실행
+        planning_hint: 재사용 관용구·명사의 저장과 스크립트 탐색·실행
+        lands_on: hub
+        resource_scope: member_private
+        path_audited:
+          at: '2026-12-22'
+          impl: workflow_engine
+          dependencies:
+            backend/ibl/ibl_routing.py: b08be7bd9c144e240d69586ba15df8a279e3a5ba1bb7ce4554afcfc605ccb4de
+            backend/ibl/ibl_questions.py: 210e8429da82fda8273d69a8061e4b5592400065ad274cdff653732cd8b49e0c
+            backend/boot_paths.py: 9e71687f5634852d94bb9983e6ef555e3e7268f6ce964a8b7f924d250322e190
+            backend/ibl/workflow_engine.py: 171fb26d27ef97a502a02a73ed6c3f39d3eb81d4db9108fff6e170fa48d401d5
+            backend/ibl/workflow_store.py: 964a3414d425be42f11b070bdd7bade5791121076a8ba27981e4b7cea915d049
         open_params: true
         open_params_reason: 관리 op마다 인자가 다르고 run의 params는 호출할 함수의 명시 인자 Record다. 함수 계약은 code의 [def:이름](명시 인자)와 [fn:이름]{인자} 호출이 소유한다.
         params:
           edition: integer
           code: string
+          scope: string
+          members: boolean
+          bundle: array
           query: string
+          dry_run: boolean
+          things: array
+          basis: string
+          undo: boolean
           limit: integer
           history: boolean
         callable_contract:
@@ -3512,7 +3593,7 @@ nodes:
         side_effect: true
         fixture: '[self:workflow]{op: "list"}'
         description: 관용구 관리·실행. 주인 직접 대화에서 모르는 절차만 search(query)로 관용구·스크립트 검색. 단순 연산·아는 조합은 바로.
-        target_description: 단순 연산이나 아는 조합은 바로 쓴다. search는 본체 주인의 시스템 AI 직접 대화에서 필요한 절차의 목적·이름 일부를 query로 조회한다(limit 기본 3, 1~10). items의 inspect로 계약을 확인한다. fn은 describe, script는 [self:script]의 list와 id로 확인하며 호출할 때 name을 쓴다. 관용구 등록은 code:"[def:이름]($인자){return ...}". 명시 인자·기본값·값 반환을 사용하며 code로 저장하면 현재 문법으로 검사한다. run은 workflow_id/name + params Record로 호출하고 현재 저장 정의를 호출한다. 관용구의 본문은 통합 원장의 불변 revision 하나가 소유한다. 개정·은퇴 시 detail의 revision을 expected_revision에 넣으면 동시 수정 충돌을 검출한다. 정의 개정은 실행 중 관리 연산이며 코드 사본·apply·재기동 없이 같은 원장에 반영된다. 저장 영수증 function_ref를 확인하고 새 IBL 호출로 검증한다. 이미 컴파일한 프로그램은 기존 판본을 유지한다. function_refs는 실행과 의존 관용구의 고정 판본 목록이다. 저장 호출자를 깨뜨리는 개정·삭제는 거절된다(새 이름 저장→호출자 전환→옛 정의 삭제). 새 조합은 [fn:이름]{인자:값}으로 부른다. 반복 변경 절차는 capability_change.md의 능력변경완료 관용구. pipeline run에는 기존 실행 영수증 resume을 전달할 수 있다. 현재 작성법은 workflow.md. 과거 기록은 list/detail에 history:true를 지정해 열람한다. 실행 목록에는 현재 함수만 포함된다.
+        target_description: 단순 연산이나 아는 조합은 바로 쓴다. search는 본체 주인의 시스템 AI 직접 대화에서 필요한 절차의 목적·이름 일부를 query로 조회한다(limit 기본 3, 1~10). items의 inspect로 계약을 확인한다. fn은 describe, script는 [self:script]의 list와 id로 확인하며 호출할 때 name을 쓴다. 관용구 등록은 code:"[def:이름]($인자){return ...}". 명사 등록은 code:"[noun:이름]($역할:"종류"=null):{examples:[…]}{return 행들}"이며 저장할 때 예를 돌리고(재는 법이 정해지지 않은 개념은 본문 대신 :{뜻:"…",미정:["…"]}만으로 저장한다), 개정은 dry_run:true로 달라지는 답과 쓰는 곳을 먼저 본다(뜻을 바꿔 지난 예가 깨지면 reason). 명사를 다른 몸에 보내려면 detail의 bundle을 보내고, 받은 쪽은 save에 bundle로 넣는다. 명시 인자·기본값·값 반환을 사용하며 code로 저장하면 현재 문법으로 검사한다. run은 workflow_id/name + params Record로 호출하고 현재 저장 정의를 호출한다. 관용구의 본문은 통합 원장의 불변 revision 하나가 소유한다. 개정·은퇴 시 detail의 revision을 expected_revision에 넣으면 동시 수정 충돌을 검출한다. 정의 개정은 실행 중 관리 연산이며 코드 사본·apply·재기동 없이 같은 원장에 반영된다. 저장 영수증 function_ref를 확인하고 새 IBL 호출로 검증한다. 이미 컴파일한 프로그램은 기존 판본을 유지한다. function_refs는 실행과 의존 관용구의 고정 판본 목록이다. 저장 호출자를 깨뜨리는 개정·삭제는 거절된다(새 이름 저장→호출자 전환→옛 정의 삭제). 새 조합은 [fn:이름]{인자:값}으로 부른다. 반복 변경 절차는 capability_change.md의 능력변경완료 관용구. pipeline run에는 기존 실행 영수증 resume을 전달할 수 있다. 현재 작성법은 workflow.md. 과거 기록은 list/detail에 history:true를 지정해 열람한다. 실행 목록에는 현재 함수만 포함된다.
         group: workflow
         target_key: op
         router: workflow_engine
@@ -3530,17 +3611,22 @@ nodes:
           required:
             search:
             - query
+          lands_on:
+            search: false
+            run: false
           exempt:
             search: 본체 주인의 시스템 AI 직접 대화에서만 검색
+            same: things 없이 부르면 조회지만 기록하면 원장 변경
             detail: workflow_id 필요(list 결과의 id) — 고정 fixture 부적합
             run: 판본 2 workflow_id/name 필요 + 부작용 몸통 실행 — 고정 fixture 부적합
           values:
             list: 저장된 워크플로우 목록
             search: 관용구와 등록 스크립트 검색 (query, limit)
             detail: 워크플로우 조회 (workflow_id)
-            save: 함수 저장 (code에 판본 2 명시 인자 정의)
+            save: 함수·명사 저장 (code에 [def:…] 또는 [noun:…] 정의 하나). dry_run:true=저장하지 않고 달라지는 답과 쓰는 곳만
             delete: 워크플로우 삭제 (workflow_id)
             run: 판본 2 관용구 실행 — workflow_id/name + params
+            same: 두 사물이 같다는 확인 기록·되돌리기 (things, basis, undo)
         implementation: workflow_engine.execute_workflow_action 입구에서 op→action 재매핑 후 기존 분기 활용.
         keywords:
         - 워크플로우
@@ -3655,6 +3741,11 @@ nodes:
         - 복사
         - UI
       download:
+        thing_args:
+          url:
+            kind: 웹문서
+            menu:
+              label: 내려받기
         open_params: false
         params:
           url: string
@@ -5810,12 +5901,14 @@ nodes:
           at: '2026-10-05'
           impl: 3c31b0566918933b
           dependencies:
-            backend/common/expression_eval.py: 74b1ed51ed295103c27e8429a65758008387e2b1c30a0916ec6045d23e2380e4
-            backend/common/expression_functions.py: d228e2285c565b6dd4aa205b532dc06de201eb13ce600eb678ccecfc603f18ec
-            backend/common/expression_ir.py: 710e17b44f5836e1dd6504f519449e75e645fe6835cfaa63cba9b5f31b465fc6
+            backend/common/expression_eval.py: 5fa2061671ca599e60d51af839198556d0aec46c0b02686424bce928ce65aca3
+            backend/common/expression_functions.py: bb90e6f722742cc33286c96837c342fe7b443aaa1655ee93eeceb0a7d2abda0b
+            backend/common/expression_ir.py: e356f55e7221f04a8d48f465017f79b238963615bffa0ac15e98aa9dc83f072f
             backend/common/expression_legacy.py: 4391fb9ad5b4ec2d606478fe3648644a12edbd4e4c0b6124aeec61625874eab9
-            backend/common/expression_ops.py: 2e68c9dcd64e5d5108ee08e1d5cfc7671d47f73e31ed379e204bd2df43f2227a
-            backend/common/expression_parser.py: 41d1f9e33fc7f2411f772fa450637b4827838bfc3af545d6110ff95a33ca8e11
+            backend/common/expression_ops.py: 88e9edab150b0ada8554adcdb3c2f94311e2510872574e2e933366987f59359a
+            backend/common/expression_parser.py: 88a9439716e27759b87eb37c1414990acb03015ad6b090fb6cc687b2644b641f
+            backend/common/expression_things.py: e100841bc43b74e04443b743b2260ec5a83594733483d04ef55cf72e3a6c4117
+            backend/common/expression_nouns.py: 39a927b7a8b4253db09d0966c35d2848d1ff7d1388e8616f91eec2ba427135b3
             backend/base/principal.py: d7f943517c8ca857a01f8330c5b4a2695b2a999a8aa18962e380778bce3cc58a
             backend/base/runtime_utils.py: 73ae43267a0f942275d13548d0913fec3c7aecfbdcf9b3c5f28c6f0be93da580
             backend/common/field_path.py: b9126e62791f69d4a24bdb928dbbe582d795745a21951378a91cd43ed21449df
@@ -5823,7 +5916,7 @@ nodes:
             backend/common/record_contract.py: ae4ef8cd12cc2d659a1604a896fdf3884a9643042df96ad323f7ae8392fc3fe5
             backend/common/row_conditions.py: 154e8ad5edd447ac46996d174a7cb94e6bb1cfa7f4472cf1b6389d227ae9b9ce
             backend/common/safe_expr.py: 393baf8c10b1d7d25fe5ecbf40f5b44b8a1e9e12149e1be6bcda36db8c2cc360
-            backend/common/value_semantics.py: e14e1e35c5cbe5eceddd5cc5b3017031a7d4543a7081d1ed4d39349edf0ae036
+            backend/common/value_semantics.py: 448db5852f0a917d7faad1880cdf7abc04f75ef2cca8fcb52d205935decce6c3
             backend/datastore/record_admin.py: 26d13e5e73c42d56a8d6ed2119a81e0a7738c897c535ca3281311f05fcaa9dab
             backend/datastore/record_assets.py: b2271b04ac857ba746e8d883b756b7219d4ac0e4367f6a8ee718bc7d6caf5da9
             backend/datastore/record_commands.py: 294276901dfa8bc052ae82cbfdeb460e5c2a555c60c75477a6d37093cc832c53
@@ -5920,7 +6013,7 @@ nodes:
         lands_on: hub
         path_audited:
           at: '2026-12-20'
-          impl: 06c547201fca6218
+          impl: fe5e73a5529f5aa6
         callable_contract:
           version: 1
           params:
@@ -5948,7 +6041,7 @@ nodes:
         lands_on: hub
         path_audited:
           at: '2026-12-20'
-          impl: 06c547201fca6218
+          impl: fe5e73a5529f5aa6
         read_resources:
           model: []
         returns: scalar
@@ -6077,7 +6170,7 @@ nodes:
         member_transform: member_documents:read_document
         path_audited:
           at: '2026-12-20'
-          impl: 06c547201fca6218
+          impl: fe5e73a5529f5aa6
         target_key: path
         aliases:
           offset:
@@ -6095,7 +6188,7 @@ nodes:
         member_transform: member_documents:fill_document
         path_audited:
           at: '2026-12-20'
-          impl: 06c547201fca6218
+          impl: fe5e73a5529f5aa6
         returns: items
         side_effect: true
         exempt: 템플릿 문서 경로 인자 필요(고정 fixture 부적합)
@@ -6174,7 +6267,7 @@ nodes:
         member_transform: member_documents:write
         path_audited:
           at: '2026-12-20'
-          impl: 06c547201fca6218
+          impl: fe5e73a5529f5aa6
         target_key: path
       list:
         execution_hint: path, pattern?, hash:true → List 행(name,path,is_dir,sha256). 직속만.
@@ -7031,6 +7124,10 @@ nodes:
           query: string
           expected_revision: string
           expected_source_hash: string
+          yields: array
+        yields:
+          run:
+            registered: id
         callable_contract:
           version: 1
           params:
@@ -7049,6 +7146,7 @@ nodes:
             callable_contract: Record
             expected_revision: Text
             expected_source_hash: Text
+            yields: List
           required: []
           pipe_input: args
           result: Unknown
@@ -7120,7 +7218,7 @@ nodes:
         member_transform: script_ops:member_script
         path_audited:
           at: '2026-12-20'
-          impl: 06c547201fca6218
+          impl: fe5e73a5529f5aa6
           dependencies:
             backend/base/member_sandbox.py: 1e0cee42814162dd8ecc448d6c599bf3563834ce4f827e97722aac7ec6187b69
             backend/ibl/member_script.py: 1012f45df052d2c57612c4b629c2c80e75dfcb645acb4dff03811387ec2630c2
@@ -7143,7 +7241,7 @@ nodes:
         fixture: '[self:script]{}'
         description: 파일 Script 실행 — 등록 id 또는 Python(.py)·Wolfram Language(.wl) path. 코드는 inputs Text로 write/edit하고 파일 참조로 실행한다. 주인은 현재 턴, 회원 대화창은 회원 폴더의 .py를 격리 실행한다.
         group: system
-        target_description: 'op=list(기본): 등록 목록+마지막 실행 상태+callable_contract·execution, id는 등록 이름 그대로, query는 이름·띄어쓰기 변형·세 글자 이상 접두어·설명으로 최대 10개 조회. 등록 callable_contract의 registered-json/1은 기존 stdin/stdout JSON을 보존하고 ibl-script/2는 명시 값 봉투를 사용한다. 두 계약 모두 동기·background를 지원하며 입력/반환 타입을 검사한다. 목록은 후보 계약이며 check/run이 코드·환경 의존을 다시 검증한다. 반환 .items가 행 목록(.items >> table) / register: path(실존 파일 — 완성본만)·id(생략 시 파일명)·interpreter(**생략 권장** — 확장자로 역할이 정해지고 실경로는 실행 시점에 그 몸이 해소한다; 경로를 박으면 그 기기에서만 도는 원장이 되어 경고)·description·timeout(초, 기본 300 — 재등록 시 생략하면 기존 값 승계) — 같은 id 재등록=갱신 / run: id 또는 path 중 하나. path는 제한 없는 주인의 ~turn/ 안 .py 또는 .wl 파일이며 원장에 등록하지 않는다. inputs Text로 write/edit, args는 Python stdin, Wolfram은 마지막 인자의 JSON 파일(wolfram.md). INDIEBIZ_SCRIPT_RESULT 환경변수의 경로에 JSON 값을 쓴다(원자 교체 권장). stdout/stderr는 진단. 결과 누락=RESULT_MISSING, 잘못된 JSON=RESULT_INVALID, 자동 재시도 없음. timeout ≤3600, 로컬 동기만, id·args_file·interpreter·target·background 병용 불가. 코드/입력/진단 원문은 비공개 7일 보존, 실행 증거의 record로 조회하며 backend/file_script_cli.py로 명시 재현. id 실행은 기존 계약을 유지: args(JSON 객체 또는 그 JSON 문자열 → .wl은 마지막 인자의 파일, 그 외 stdin) 또는 args_file(그 JSON 객체가 담긴 파일 경로 — 원장 배치처럼 큰 payload 는 문장에 박지 말고 파일을 가리킨다; 둘 다 주면 거절), 셸 미경유 argv 실행, 현재 IBL에서 stdout JSON 전체가 값이다(.wl은 JSON 필수, 나머지는 평문도 Text로 허용); 기존 저장 실행에서는 items/table 통화 승격 유지, 실패=exit_code·stderr 꼬리·로그 경로 정직 반환(수리는 self:edit 또는 run_command, 같은 파일이면 재등록 불필요); background:true 면 호출마다 고유한 job_id 반환(긴 작업 — 타임아웃·폴링 대신) · 현재 조합은 args:{data:$값}으로 명시 전달. 기존 저장 실행의 input_as(run 전용)는 파이프 봉투 전체를 args의 지정 키에 주입. 진단·출처 포함 원본 보존. args 키 충돌·args_file 병용·파이프 없음은 거절 / status: job_id(하나) 또는 id(그 스크립트 최근 작업) 또는 전체, wait(초, ≤240 — 끝날 때까지 유한 대기; 셸 sleep 폴링 금지), 반환 .items가 작업 행 목록. 모든 상태의 행에 progress(관측한 stderr 꼬리, 없으면 [])가 있으며 done/failed 이면 result(stdout 통화)가 실림. 종료 코드 0이어도 JSON 결과의 success:false 또는 error는 실패이며, job_id를 지정한 status도 실패를 반환 / register·remove: expected_revision=list의 revision(빈 값은 새 등록 조건), register의 expected_source_hash=본문 SHA256. 호출자를 깨뜨리는 계약 변경·해제는 거절. remove는 id, 파일·실행 이력 보존. 반복 변경은 capability_change.md의 능력변경완료 관용구.'
+        target_description: 'op=list(기본): 등록 목록+마지막 실행 상태+callable_contract·execution, id는 등록 이름 그대로, query는 이름·띄어쓰기 변형·세 글자 이상 접두어·설명으로 최대 10개 조회. 등록 callable_contract의 registered-json/1은 기존 stdin/stdout JSON을 보존하고 ibl-script/2는 명시 값 봉투를 사용한다. 두 계약 모두 동기·background를 지원하며 입력/반환 타입을 검사한다. 목록은 후보 계약이며 check/run이 코드·환경 의존을 다시 검증한다. 반환 .items가 행 목록(.items >> table) / register: path(실존 파일 — 완성본만)·id(생략 시 파일명)·interpreter(**생략 권장** — 확장자로 역할이 정해지고 실경로는 실행 시점에 그 몸이 해소한다; 경로를 박으면 그 기기에서만 도는 원장이 되어 경고)·description·timeout(초, 기본 300 — 재등록 시 생략하면 기존 값 승계) — 같은 id 재등록=갱신 / run: id 또는 path 중 하나. path는 제한 없는 주인의 ~turn/ 안 .py 또는 .wl 파일이며 원장에 등록하지 않는다. inputs Text로 write/edit, args는 Python stdin, Wolfram은 마지막 인자의 JSON 파일(wolfram.md). INDIEBIZ_SCRIPT_RESULT 환경변수의 경로에 JSON 값을 쓴다(원자 교체 권장). stdout/stderr는 진단. 결과 누락=RESULT_MISSING, 잘못된 JSON=RESULT_INVALID, 자동 재시도 없음. timeout ≤3600, 로컬 동기만, id·args_file·interpreter·target·background 병용 불가. 코드/입력/진단 원문은 비공개 7일 보존, 실행 증거의 record로 조회하며 backend/file_script_cli.py로 명시 재현. id 실행은 기존 계약을 유지: args(JSON 객체 또는 그 JSON 문자열 → .wl은 마지막 인자의 파일, 그 외 stdin) 또는 args_file(그 JSON 객체가 담긴 파일 경로 — 원장 배치처럼 큰 payload 는 문장에 박지 말고 파일을 가리킨다; 둘 다 주면 거절), 셸 미경유 argv 실행, 현재 IBL에서 stdout JSON 전체가 값이다(.wl은 JSON 필수, 나머지는 평문도 Text로 허용); 기존 저장 실행에서는 items/table 통화 승격 유지, 실패=exit_code·stderr 꼬리·로그 경로 정직 반환(수리는 self:edit 또는 run_command, 같은 파일이면 재등록 불필요); background:true 면 호출마다 고유한 job_id 반환(긴 작업 — 타임아웃·폴링 대신) · 현재 조합은 args:{data:$값}으로 명시 전달. 기존 저장 실행의 input_as(run 전용)는 파이프 봉투 전체를 args의 지정 키에 주입. 진단·출처 포함 원본 보존. args 키 충돌·args_file 병용·파이프 없음은 거절 / status: job_id(하나) 또는 id(그 스크립트 최근 작업) 또는 전체, wait(초, ≤240 — 끝날 때까지 유한 대기; 셸 sleep 폴링 금지), 반환 .items가 작업 행 목록. 모든 상태의 행에 progress(관측한 stderr 꼬리, 없으면 [])가 있으며 done/failed 이면 result(stdout 통화)가 실림. 종료 코드 0이어도 JSON 결과의 success:false 또는 error는 실패이며, job_id를 지정한 status도 실패를 반환 / register·remove: expected_revision=list의 revision(빈 값은 새 등록 조건), register의 expected_source_hash=본문 SHA256, yields=이 스크립트의 items가 내놓는 명사 선언([{noun,roles:{역할:{kind,id,label}},values}] — 선언해야 $r.명사 로 이어 쓴다). 호출자를 깨뜨리는 계약 변경·해제는 거절. remove는 id, 파일·실행 이력 보존. 반복 변경은 capability_change.md의 능력변경완료 관용구.'
         router: handler
         tool: script_op
         implementation: path는 backend/base/file_script.py와 ibl_file_script 어댑터, id는 system_essentials/script_ops.py — data/scripts/registry.yaml 정의(추적) + data/scripts.json 실행상태(무시) + data/script_runs/ 로그. argv 리스트 실행(인젝션·이스케이프 원리적 차단). 인터프리터는 원장에 역할 이름(python/bash/node)만 적고 실경로는 런타임 해소 — 원장이 3 OS 로 클론되기 때문(_resolve_interpreter, 옛 경로 원장은 자가치유).
@@ -7611,6 +7709,13 @@ nodes:
         - 화면분석
         - 버튼찾기
       guestpc:
+        thing_args:
+          limb:
+            kind:
+            - 컴퓨터
+            - 폰
+            - 티비
+            - 기기
         read_resources:
           limb: limb
         write_resources:
@@ -7946,6 +8051,10 @@ nodes:
           view:
           - type: card_list
             from: items
+            thing:
+              kind: 웹문서
+              id: url
+              label: name
             empty_from: message
             card:
               title: '{name}'
@@ -8710,6 +8819,10 @@ nodes:
         - 에이전트정보
         - 상세
       channel_send:
+        thing_args:
+          to:
+            kind: 이웃
+            value: id:{id}
         open_params: false
         params:
           channel_type: string
@@ -9022,6 +9135,18 @@ nodes:
         - 구독
         - 저자
       messages:
+        thing_args:
+          neighbor_id:
+            kind: 이웃
+            as: integer
+            menu:
+              label: 대화 보기
+              view:
+              - type: thread
+                from: items
+                text: '{content}'
+                mine: is_from_user
+                time: '{time}'
         planning_hint: Gmail·Nostr 대화. unreplied는 미답신 수
         aliases:
           neighbor_id:
@@ -9233,6 +9358,13 @@ nodes:
         - 메신저
         - 받은메시지
       neighbor:
+        thing_args:
+          neighbor_id:
+            kind: 이웃
+            as: integer
+          id:
+            kind: 이웃
+            as: integer
         aliases:
           from:
           - from_id

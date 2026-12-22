@@ -6,7 +6,7 @@ IBL 밖으로 나갔다. Bash 로 나간 조회는 해마·타입 검사·관용
 
 계약(읽기 전용, 파괴 불가):
   · 연결은 `mode=ro` URI — 쓰기 SQL 은 엔진이 거절하고, 그 전에 문장 머리 관문과 SQLite authorizer가 조회 연산·읽기 PRAGMA만 허용한다.
-  · op=query(기본): path·query(·params 목록·limit 기본 200, 상한 2000) → items(행 dict) + columns + truncated(limit 에 걸렸을 때).
+  · op=query(기본): path·query(·params 목록·limit 기본 200, 상한 100000) → items(행 dict) + columns + truncated(limit 에 걸렸을 때).
     명시 유효 limit은 selection, 기본·안전 상한은 source. BLOB은 {$blob:{bytes,hex}} 무손실 JSON 표기.
   · op=tables: path → items(name·rows) — 표 목록과 행 수(빠른 지도).
   · op=schema: path·table → items(cid·name·type·notnull·pk) — 열 목록(PRAGMA table_info).
@@ -23,7 +23,19 @@ from runtime_utils import expand_body_path  # 경로 펼침 단일 해소점 (~w
 _ROOT = Path(__file__).resolve().parents[5]  # indiebizOS/
 _READ_HEAD = re.compile(r"^\s*(select|with|pragma|explain)\b", re.IGNORECASE)
 LIMIT_DEFAULT = 200
-LIMIT_MAX = 2000
+LIMIT_MAX = 100_000   # 명사의 본문은 원천 전체를 읽는다(2026-12-22 — 옛 2,000 이면 만 행짜리 기록이 늘 덜 읽은 것이 됐다)
+_QUOTED = re.compile(r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"|--[^\n]*|/\*.*?\*/", re.DOTALL)
+
+
+def _inner_limit(query, returned):
+    """SQL 속 LIMIT 에 걸렸을 수 있으면 그 표지 — 잘렸는지는 SQLite 도 말해 주지 않는다."""
+    limits = re.findall(r"\blimit\s+(\S+)([^\0]*)", _QUOTED.sub(" ", query), re.IGNORECASE)
+    if not limits:
+        return []
+    value, rest = limits[0]
+    if value.isdigit() and not rest.strip() and returned < int(value):
+        return []
+    return [{"scope": "selection", "reason": "query_limit", "retained": returned}]
 
 
 def _db_path(tool_input):
@@ -128,6 +140,8 @@ def op_query(tool_input):
         out["truncated"] = True  # truncation-scope: bounded — bounded_selection에서 원 요청·실효 상한·반환 건수를 대조; 기본값·미충족은 source
         out.update(bounded_selection(tool_input.get("limit"), limit, len(items), True))
         out["note"] = f"limit {limit} 에 걸렸습니다 — 더 보려면 limit 을 올리거나 WHERE 로 좁히세요(상한 {LIMIT_MAX})."
+    if inner := _inner_limit(q, len(items)):
+        out["truncations"] = [*out.get("truncations", []), *inner]
     return out
 
 

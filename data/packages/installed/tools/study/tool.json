@@ -83,6 +83,20 @@
             "type": "boolean",
             "description": "sense:paper 파라미터"
           },
+          "paper_id": {
+            "type": [
+              "string",
+              "array"
+            ],
+            "description": "sense:paper 파라미터"
+          },
+          "author_id": {
+            "type": [
+              "string",
+              "array"
+            ],
+            "description": "sense:paper 파라미터"
+          },
           "sort_by": {
             "type": "string",
             "description": "sense:paper 파라미터"

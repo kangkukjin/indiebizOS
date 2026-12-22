@@ -7,7 +7,7 @@ from pathlib import Path
 from filelock import FileLock
 
 _LOCK = threading.RLock()
-FIELDS = ('file', 'interpreter', 'description', 'timeout', 'callable_contract')
+FIELDS = ('file', 'interpreter', 'description', 'timeout', 'callable_contract', 'yields')
 
 
 def registry_entries(path):
@@ -56,7 +56,7 @@ def revision(entry, directory):
     if entry is None:
         return ''
     path = Path(directory) / entry.get('file', '')
-    data = {k: entry.get(k) for k in FIELDS}
+    data = {k: entry.get(k) for k in FIELDS if k != 'yields' or entry.get(k)}     # 선언이 없는 옛 등록의 판은 그대로다.
     data['source'] = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
     return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 

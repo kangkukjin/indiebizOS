@@ -1,0 +1,7 @@
+#!ibl edition=2
+[noun:기기]($기기:"컴퓨터|폰|티비|기기"=null, $연결=null):{뜻:"이 몸에 등록되고 승인된 기기와 지금의 연결 여부."} {
+  $행 = filter([self:limb]{op:"list"}.items, ($r)=>not get($r,"revoked",false) and get($r,"approved",true))
+  $종류 = {phone:"폰", pc:"컴퓨터", tv:"티비"}
+  $줄 = map($행, ($r)=>{기기:thing(get($종류, get($r,"registration",null) == null ? "" : text(get($r.registration,"kind","")), "기기"), $r.device_id, $r.alias), 연결:get($r,"connected",null)})
+  return $연결 == null ? $줄 : filter($줄, ($r)=>$r.연결 == $연결)
+}

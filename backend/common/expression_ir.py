@@ -9,6 +9,7 @@ import hashlib
 import json
 import math
 from common.foreign_ref import ForeignRef
+from common.expression_things import Thing, NounValue, Quantifier
 
 
 @dataclass(frozen=True)
@@ -103,7 +104,13 @@ class Fault(Exception):
 
     @property
     def catchable(self):
-        return self.kind not in {"cancelled", "permission", "budget", "compile", "protocol", "suspended"}
+        return self.kind not in {"cancelled", "permission", "budget", "compile", "protocol", "suspended", "undecided"}
+
+    def state(self):
+        """실패가 아닌 멈춤의 상태 — 기다리는 중이거나, 부른 명사의 뜻이 아직 정해지지 않았다."""
+        if self.kind == "suspended":
+            return {"status": "suspended", "suspended": True, "waiting": self.details}
+        return {"status": "undecided", "undecided": self.details} if self.kind == "undecided" else {}
 
     def view(self, source=""):
         out = {"code": self.code, "kind": self.kind, "message": str(self),
@@ -148,8 +155,17 @@ def pack(value, _path=()):
         return ["scalar", value]
     if isinstance(value, (list, tuple)):
         return ["list", [pack(v, (*_path, i)) for i, v in enumerate(value)]]
+    if isinstance(value, Thing):
+        return ["thing", value["kind"], value["id"], value["label"]]
+    if isinstance(value, NounValue):
+        return ["noun", {"noun": value.noun, "bare": value.bare, "roles": value.roles,
+                         "as_of": value["as_of"], "source_complete": value.complete},
+                pack(value.rows, (*_path, "items")), pack(value.extra, _path)]
     if isinstance(value, dict) and all(isinstance(k, str) for k in value):
         return ["record", [[k, pack(v, (*_path, k))] for k, v in value.items()]]
+    if isinstance(value, Quantifier):
+        raise Fault("QUANTIFIER_NEEDS_ROLE", f"{value.mode}은(는) 답이 아니라 명사의 역할 자리에 쓰는 조건입니다. "
+                    f"[noun:이름]{{역할:{value.mode}(…)}}.다른역할 로 쓰세요.")
     raise Fault("VALUE_PROTOCOL", f"전송할 수 없는 실행 내부 값: {type(value).__name__}", kind="protocol",
                 details={"path": list(_path), "value_type": type(value).__name__})
 
@@ -184,6 +200,17 @@ def unpack(value):
                     raise ValueError("duplicate/non-text key")
                 out[key] = unpack(v)
             return out
+        if tag == "thing" and len(value) == 4 and all(isinstance(v, str) for v in value) and value[1] and value[2]:
+            return Thing(value[1], value[2], value[3])
+        if tag == "noun" and len(value) == 4 and set(value[1]) == {"noun", "bare", "roles", "as_of", "source_complete"}:
+            head, items, extra = value[1], unpack(value[2]), unpack(value[3])
+            roles = head["roles"]
+            if (type(head["bare"]) is bool and type(head["source_complete"]) is bool and isinstance(items, list)
+                    and isinstance(extra, dict) and isinstance(head["as_of"], str) and isinstance(head["noun"], str)
+                    and all(isinstance(r, str) and isinstance(ks, list) and all(isinstance(k, str) for k in ks)
+                            for r, ks in roles.items())):
+                return NounValue(items, roles, noun=head["noun"], bare=head["bare"], as_of=head["as_of"],
+                                 complete=head["source_complete"], extra=extra)
         if tag == "result" and len(value) == 4 and type(value[1]) is bool:
             return ResultValue(value[1], unpack(value[2]), unpack(value[3]))
     except (ValueError, TypeError, IndexError, KeyError):
@@ -217,6 +244,8 @@ def projection(value):
         return {"$ibl": "integer", "text": str(value)}
     if isinstance(value, (list, tuple)):
         return [projection(v) for v in value]
+    if isinstance(value, Thing):
+        return {"$ibl": "thing", **value}
     if isinstance(value, dict):
         return {k: projection(v) for k, v in value.items()}
     return value

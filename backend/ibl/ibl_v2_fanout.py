@@ -16,6 +16,7 @@ def fanout(self, node, count, fn, workers, collect=False, *, admissions=None, pa
     outer_admissions = getattr(self.local, 'resource_admissions', ())
     lineage = getattr(self.local, 'part_chain', ())
     in_final = getattr(self.local, 'in_final', False)
+    supposed, known_at = getattr(self.local, 'supposed', ()), getattr(self.local, 'known_at', None)
     waiting = {}
 
     def run(i):
@@ -38,12 +39,15 @@ def fanout(self, node, count, fn, workers, collect=False, *, admissions=None, pa
         self.local.control = control
         previous_final = getattr(self.local, 'in_final', False)
         self.local.in_final = in_final
+        previous_supposed = getattr(self.local, 'supposed', ()), getattr(self.local, 'known_at', None)
+        self.local.supposed, self.local.known_at = supposed, known_at
         try:
             self.check()
             with active(self, join, i, lineage):
                 return fn(i)
         finally:
             self.local.in_final = previous_final
+            self.local.supposed, self.local.known_at = previous_supposed
             self.local.parallel, self.local.depth = previous, previous_depth
             self.local.route, self.local.counts = previous_route, previous_counts
             self.local.control = previous_control

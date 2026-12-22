@@ -16,6 +16,8 @@ import re
 import unicodedata
 from typing import Any
 
+from common.expression_things import NounValue, Thing
+
 
 _SEQUENCES = (list, tuple)
 _INTEGER_TEXT = re.compile(r"^[+-]?[0-9]+$")
@@ -66,6 +68,8 @@ class ClassifiedValue:
 
 def freeze_structure(value: Any, scalar_identity: Callable[[Any], Any]):
     """JSON 구조를 해시 가능한 재귀 튜플로 만든다(dict 무순서·list 순서 보존)."""
+    if isinstance(value, Thing):
+        return "thing", value["kind"], value["id"]
     if isinstance(value, _SEQUENCES):
         return "list", tuple(freeze_structure(item, scalar_identity) for item in value)
     if isinstance(value, dict):
@@ -80,6 +84,14 @@ def freeze_structure(value: Any, scalar_identity: Callable[[Any], Any]):
 def structural_equal(left: Any, right: Any,
                      scalar_equal: Callable[[Any, Any], bool]) -> bool:
     """스칼라 정책을 구조 안쪽까지 재귀 적용한다(dict 무순서·list 순서 보존)."""
+    if isinstance(left, Thing) or isinstance(right, Thing):
+        return left == right
+    if isinstance(left, NounValue) and isinstance(right, NounValue):
+        # `.역할` 묶음은 집합이다 — 순서와 읽은 때는 같음에 들지 않는다.
+        if left.bare and right.bare:
+            return set(left.rows) == set(right.rows)
+        return (left.roles == right.roles
+                and structural_equal(left.rows, right.rows, scalar_equal))
     if isinstance(left, dict) or isinstance(right, dict):
         if not isinstance(left, dict) or not isinstance(right, dict):
             return False
@@ -715,7 +727,7 @@ def _normalize_public_value(value: Any, *, path: str = "$", active=None) -> Any:
         raise _PublicResultViolation(
             _NONFINITE_RESULT, f"계산 결과 {path}가 비유한 수 {label}입니다",
             reason="nonfinite_number", path=path, value_type="float")
-    if value is None or isinstance(value, (bool, int, float, str)):
+    if value is None or isinstance(value, (bool, int, float, str, Thing)):
         return value
     if not isinstance(value, (*_SEQUENCES, dict)):
         raise _PublicResultViolation(

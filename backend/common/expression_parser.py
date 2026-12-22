@@ -2,8 +2,11 @@
 import ast
 from dataclasses import dataclass
 from decimal import Decimal
+from difflib import get_close_matches
 import re
+import unicodedata
 from common.expression_ir import Fault, Node
+from common.expression_things import NOUN_FIELDS
 
 
 @dataclass(frozen=True)
@@ -110,7 +113,47 @@ TERNARY = 4
 # `?` 도 문장을 시작할 수 없다(조건 값의 여러 줄 표기, 2026-09-29).
 CONTINUATION = {"&", ">>", "??", "?"}
 # 끝이 `}`로 닫히는 제어 블록 문장 — 뒤에 구분자 없이 다음 문장이 올 수 있다.
-BLOCK_STATEMENTS = {"if", "case", "repeat", "def", "try"}
+BLOCK_STATEMENTS = {"if", "case", "repeat", "def", "try", "suppose"}
+
+
+_TYPES = ("Unknown", "Unit", "Bool", "Number", "Text", "Null", "List", "Record", "Callable", "Result", "ForeignRef")
+
+
+def annotated_kinds(node):
+    """인자 주석이 사물의 종류면 그 목록, 값의 형이면 None."""
+    text = node.data.get("value") if node is not None and node.kind == "literal" else None
+    if not isinstance(text, str):
+        return None
+    parts = [unicodedata.normalize("NFC", p.strip()) for p in text.split("|")]
+    for part in parts:
+        plain = part.rstrip("?")
+        if not plain or plain in _TYPES or "<" in plain or (
+                plain.isascii() and get_close_matches(plain, _TYPES, 1, 0.75)):
+            return None     # 형이거나 형의 오타 — 기존 형 해석기가 판정한다.
+    return tuple(dict.fromkeys(parts))
+
+
+def definition_key(node):
+    """정의의 이름공간 열쇠. 명사와 함수는 이름이 같아도 다른 것이고, 첫 인자가 종류인 함수는
+    한 동사의 방법 하나다(`켜기@티비`) — 종류가 다르면 이름이 같아도 겹치지 않는다."""
+    name = node.data["name"]
+    if node.data.get("noun"):
+        return "noun:" + name
+    first = next(iter(node.data["params"]), None)
+    kinds = annotated_kinds(node.data.get("annotations", {}).get(first))
+    return name + "@" + "|".join(sorted(kinds)) if kinds else name
+
+
+def called_as(key):
+    """이름공간 열쇠 → 프로그램과 상세 조회에서 부르는 이름."""
+    return ("" if key.startswith("noun:") else "fn:") + key.partition("@")[0]
+
+
+def _noun_call(node):
+    """바로 뒤의 `.역할` 이 고르는 명사 호출."""
+    if node.kind == "pipe":
+        node = node.data["right"]
+    return node if node.kind == "call" and node.data["node"] == "noun" else None
 
 
 class Parser:
@@ -234,7 +277,10 @@ class Parser:
                         # `$x.9월` — 숫자로 시작하거나 기호가 든 필드 이름은 점 접근의 이름이 아니다(76회차 T04·F72-2).
                         self.fail(f"필드 이름이 필요합니다: '{self.t.text}'. 목록 위치는 $값[0], 숫자로 시작하거나 "
                                   f"기호가 든 필드는 get($값, \"필드\", null) 또는 $값[\"필드\"]로 읽으세요.")
-                    left = self.node("field", left.start, base=left, key=self.name())
+                    key, noun = self.name(), _noun_call(left)
+                    if noun is not None and key not in NOUN_FIELDS:
+                        noun.data["project"] = key      # 한정이 무엇을 세는지 — 호출이 알아야 한다.
+                    left = self.node("field", left.start, base=left, key=key)
                 else:
                     self.pop()
                     key = None if self.t.text == ":" else self.expr()
@@ -284,8 +330,53 @@ class Parser:
             self.nl()
             right = self.expr(priority if op == "**" else priority + 1)
             kind = {">>": "pipe", "&": "parallel", "??": "fallback"}.get(op, "binary")
-            left = self.node(kind, left.start, op=op, left=left, right=right)
+            left = self.combine(kind, op, left, right)
         return left
+
+    def combine(self, kind, op, left, right):
+        """`값 >> [noun:이름]{…}.역할` 의 역할은 파이프를 받은 명사에서 고른다."""
+        chain, base = [], right
+        while kind == "pipe" and base.kind in ("field", "index", "slice"):
+            chain.append(base)
+            base = base.data["base"]
+        if not chain or _noun_call(base) is None or base.kind == "pipe":
+            return self.node(kind, left.start, op=op, left=left, right=right)
+        out = Node(kind, left.start, base.end, {"op": op, "left": left, "right": base})
+        for part in reversed(chain):
+            out = Node(part.kind, left.start, part.end, {**part.data, "base": out})
+        return out
+
+    def definition(self, start, fn, **extra):
+        self.pop("(")
+        params, annotations = {}, {}
+        self.nl()
+        while self.t.text != ")":
+            self.pop("$")
+            p = self.name()
+            if p in params:
+                self.fail("중복 함수 인자입니다.")
+            if self.accept(":"):
+                annotations[p] = self.expr()
+            params[p] = self.expr() if self.accept("=") else None
+            if not self.accept(","):
+                break
+            self.nl()
+        self.pop(")")
+        self.nl()
+        contract = self.record() if self.accept(":") else None
+        end = self.i
+        self.nl()
+        if extra.get("noun") and self.t.text != "{":
+            if contract is None:
+                self.fail("명사 정의에는 행을 돌려주는 본문 {…}이 필요합니다. 재는 법이 아직 정해지지 않았으면 "
+                          '본문 대신 :{뜻:"…",미정:["…"]}를 적으세요.')
+            self.i = end        # 본문 없는 명사 — 뒤의 줄바꿈은 다음 문장의 것이다.
+            body, extra = Node("sequence", contract.end, contract.end, {"statements": []}), {**extra, "open": True}
+        else:
+            body = self.block()
+        return self.node("def", start, name=fn, params=params, body=body, **extra,
+                         **({"annotations": annotations} if annotations else {}),
+                         **({"contract": contract} if contract is not None else {}))
 
     def arguments(self, close):
         self.nl()
@@ -469,27 +560,13 @@ class Parser:
             self.pop(":")
             fn = self.name()
             self.pop("]")
-            self.pop("(")
-            params, annotations = {}, {}
+            return self.definition(start, fn)
+        if name == "suppose":
+            self.pop(":")
+            value = self.expr()
+            self.pop("]")
             self.nl()
-            while self.t.text != ")":
-                self.pop("$")
-                p = self.name()
-                if p in params:
-                    self.fail("중복 함수 인자입니다.")
-                if self.accept(":"):
-                    annotations[p] = self.expr()
-                params[p] = self.expr() if self.accept("=") else None
-                if not self.accept(","):
-                    break
-                self.nl()
-            self.pop(")")
-            self.nl()
-            contract = self.record() if self.accept(":") else None
-            self.nl()
-            return self.node("def", start, name=fn, params=params, body=self.block(),
-                             **({"annotations": annotations} if annotations else {}),
-                             **({"contract": contract} if contract is not None else {}))
+            return self.node("suppose", start, value=value, body=self.block())
         if name in ("if", "case", "repeat"):
             self.pop(":")
             mode = self.pop().text if name == "repeat" and self.t.text in ("while", "until") else "count"
@@ -533,6 +610,8 @@ class Parser:
         self.pop(":")
         action = self.name()
         self.pop("]")
+        if name == "noun" and self.t.text == "(":
+            return self.definition(start, action, noun=True)
         has_record = self.t.text == "{"
         if has_record and name == "table" and action == "each":
             j = self.i + 1

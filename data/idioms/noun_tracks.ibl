@@ -1,0 +1,6 @@
+#!ibl edition=2
+[noun:수록]($곡:"곡"=null, $음반:"음반"=null, $음악가:"음악가"=null):{뜻:"내 음악 보관함의 곡이 어느 음반·음악가의 것인가."} {
+  $행 = [sense:sqlite]{op:"query", path:"~workspace/data/music/library.db", limit:100000,
+    query:"select id, title, coalesce(nullif(albumartist,''),artist) as 음악가, album as 음반, year as 연도, genre as 갈래 from tracks where coalesce(nullif(albumartist,''),artist,'')<>'' and coalesce(album,'')<>''"}
+  return map($행.items, ($r)=>{곡:thing("곡",$r.id,$r.title), 음반:thing("음반",$r.음악가+" / "+$r.음반,$r.음반), 음악가:thing("음악가",$r.음악가), 연도:$r.연도, 갈래:$r.갈래})
+}

@@ -35,5 +35,16 @@
   "능력변경완료": "capability_change.ibl",
   "원장행지우기": "ledger_row_delete.ibl",
   "원장행고치기": "ledger_row_edit.ibl",
-  "원장행더하기": "ledger_row_add.ibl"
+  "원장행더하기": "ledger_row_add.ibl",
+  "noun:열람": "noun_visits.ibl",
+  "noun:게재": "noun_site.ibl",
+  "noun:조사열람": "noun_research_visits.ibl",
+  "noun:수록": "noun_tracks.ibl",
+  "noun:이웃": "noun_neighbors.ibl",
+  "noun:연락": "noun_messages.ibl",
+  "noun:기기": "noun_devices.ibl",
+  "noun:논문": "noun_papers.ibl",
+  "noun:저작": "noun_authorship.ibl",
+  "noun:논문글": "noun_paper_pages.ibl",
+  "noun:저자신작": "noun_author_new.ibl"
 }

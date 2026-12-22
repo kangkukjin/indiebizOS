@@ -1,0 +1,6 @@
+#!ibl edition=2
+[noun:게재]($자료:"웹문서"=null, $사이트:"사이트"=null):{뜻:"웹문서가 실린 사이트(주소의 호스트). 자료를 비우면 열람한 것 전부."} {
+  [if:$자료 == null]{ $문서 = [noun:열람]{}.자료.items } [else]{ $문서 = $자료.items }
+  $주소 = filter($문서, ($d)=>contains($d.id, "://"))
+  return map($주소, ($d)=>{자료:$d, 사이트:thing("사이트", split(split($d.id,"://")[1],"/")[0])})
+}

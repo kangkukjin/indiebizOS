@@ -50,6 +50,13 @@ CONTRACTS = {
                  {'$list': {'$closed': True, 'text': 'Text', 'start': 'Number', 'end': 'Number',
                             'groups': 'List', 'named': 'Record'}}),   # 맞지 않은 선택 묶음은 null
     'from_json': (1, 1, ('Text',), 'Unknown'),
+    # 명사(2026-12-22 언어 개정, 사용자 승인): 사물 만들기·역할 자리의 양·근거. 정본 = expression_nouns.
+    'thing': (2, 3, ('Text', 'Unknown', 'Unknown'), 'Unknown'),
+    'every': (1, 1, ('Unknown',), 'Unknown'),
+    'atleast': (2, 2, ('Number', 'Unknown'), 'Unknown'),
+    'none': (1, 1, ('Unknown',), 'Unknown'),
+    'through': (1, 1, ('Unknown',), 'Unknown'),
+    'why': (2, 2, ('Unknown', 'Unknown'), 'List<List>'),
 }
 
 
@@ -172,6 +179,13 @@ def _text_call(name, args, tick):
 
 
 def call(name, args, tick, callback=None):
+    from common import expression_nouns
+    if name in expression_nouns.NOUN_CALLS:
+        return expression_nouns.call(name, args, tick)
+    if name in expression_nouns.SET_CALLS and any(isinstance(a, expression_nouns.NounValue) for a in args):
+        return expression_nouns.set_call(name, args)
+    if name not in ('keys', 'values', 'entries'):
+        args = [expression_nouns.list_view(a) for a in args]
     first = args[0]
     if name in ('find', 'find_all', 'from_json'):
         return _text_call(name, args, tick)

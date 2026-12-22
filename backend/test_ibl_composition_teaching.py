@@ -272,7 +272,7 @@ def test_compact_example_is_executable_and_bounded(current):
     assert current(empty)['value'] == []
     assert len((FRAGMENTS / '12_ibl_only.md').read_bytes()) <= 36000
     assert all(len(guide.read_bytes()) <= 36000 for guide in GUIDES)
-    assert len(compact) <= 4200
+    assert len(compact) <= 4600
 
 
 def test_full_prompt_local_functions_execute_without_saved_definitions():

@@ -125,6 +125,8 @@ nodes:
         implementation: source 분기 단일 도구 — ddg=DDGS 메타검색(키 불요, backend:auto), google=내장 브라우저(미연결이면 격리 Playwright)의 Google 검색→광고 제외 DOM 추출(중간 모델 호출 없음), naver=네이버 검색 API(NAVER_HUB_CLIENT_ID/SECRET 설정 시 API HUB, 미설정 시 기존 NAVER_CLIENT_ID/SECRET), gnews=Google News RSS(feedparser, 배치 팬아웃+curate 편집장+가디언 합류), hn=HN Algolia API(키 불요), guardian=Guardian Open Platform(GUARDIAN_API_KEY — 구 study search_guardian 흡수). gnews 언어 자동 감지.
         target_key: query
       crawl:
+        thing_args:   # 사물을 받는다 — 종류가 다르면 실행 전 거절(설계서 §7.1). menu=앱 항목의 '할 수 있는 일'
+          url: {kind: 웹문서, menu: {label: 본문 보기, view: [{type: thread, from: items, text: '{text}'}]}}
         research_coverage: full
         callable_contract:
           version: 1
@@ -209,6 +211,7 @@ nodes:
         # search_guardian)은 2026-08-05 어휘 압축 (2)에서 source 축으로 흡수 — 검색 5액션 → search 하나.
         # 신문 계기(NewspaperInstrument.tsx)는 [sense:search]{source: gnews|hn} 배치 경로를 쓴다.
       http:
+        thing_args: {url: {kind: 웹문서}}   # 사물을 받는다 — 종류가 다르면 실행 전 거절(설계서 §7.1)
         # 자원 선언(2026-12-05, 핸들러 확인): urllib HEAD/GET 뿐 — 로컬 파일·캐시 없음(web/tool_http.py). 영역은 sense:crawl 과 같은 url.
         read_resources: {url: url}
         returns: items
@@ -331,6 +334,7 @@ nodes:
           view:
           - type: card_list
             from: items
+            thing: {kind: 웹문서, id: url, label: name}
             empty_from: message
             card:
               title: '{name}'

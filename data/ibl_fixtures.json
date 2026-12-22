@@ -254,6 +254,7 @@
     "self:trigger#history": "트리거 id 필요 — 고정 fixture 부적합",
     "self:workflow#detail": "workflow_id 필요(list 결과의 id) — 고정 fixture 부적합",
     "self:workflow#run": "판본 2 workflow_id/name 필요 + 부작용 몸통 실행 — 고정 fixture 부적합",
+    "self:workflow#same": "things 없이 부르면 조회지만 기록하면 원장 변경",
     "self:workflow#search": "본체 주인의 시스템 AI 직접 대화에서만 검색",
     "self:workspace": "실제 파일·저장소 경로 필요 — 임시 작업 공간 회귀(test_workspace_sessions)로 검증",
     "sense:here": "위치 측정(폰=GPS 센서) — 자동 점검 실행 금지",

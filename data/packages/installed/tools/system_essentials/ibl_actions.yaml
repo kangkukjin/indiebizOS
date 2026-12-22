@@ -11,7 +11,7 @@ nodes:
     actions:
       time:
         lands_on: hub
-        path_audited: {at: "2026-12-20", impl: "06c547201fca6218"}  # 2026-12-10 회원 개방 감사: 시계 읽기와 도구 없는 원샷 모델 호출만, 경로 인자·디스크 쓰기 없음.
+        path_audited: {at: "2026-12-20", impl: "fe5e73a5529f5aa6"}  # 2026-12-10 회원 개방 감사: 시계 읽기와 도구 없는 원샷 모델 호출만, 경로 인자·디스크 쓰기 없음. 재감사 2026-12-22: sqlite 조회의 행 상한·LIMIT 표지와 스크립트 등록의 명사 선언(yields) 칸만 바뀌었다. 여는 파일·경로·주체 처리는 그대로.
         callable_contract:
           version: 1
           params: {format: Text}
@@ -34,7 +34,7 @@ nodes:
         implementation: Python datetime으로 현재 시간 조회 (로컬 시스템 시계)
       ask:
         lands_on: hub
-        path_audited: {at: "2026-12-20", impl: "06c547201fca6218"}  # 2026-12-10 회원 개방 감사: 시계 읽기와 도구 없는 원샷 모델 호출만, 경로 인자·디스크 쓰기 없음.
+        path_audited: {at: "2026-12-20", impl: "fe5e73a5529f5aa6"}  # 2026-12-10 회원 개방 감사: 시계 읽기와 도구 없는 원샷 모델 호출만, 경로 인자·디스크 쓰기 없음.
         # 자원 선언(2026-12-05): 모델 한 번 호출뿐 — 로컬 파일·DB 를 건드리지 않는다. 가지마다 판정을 맡기는 병렬이 "자원 미상"으로 거절됐다(11-18).
         read_resources: {model: []}
         returns: scalar
@@ -148,7 +148,7 @@ nodes:
         lands_on: body
         limb_op: {op: read, path: $path}
         member_transform: member_documents:read_document
-        path_audited: {at: "2026-12-20", impl: "06c547201fca6218"}  # 회원 문서·스크립트 위임 경로 확인. 개인 등록부는 주인 쪽에서만 읽고 쓴다. 12-08 재감사: 프로젝트 경로는 로컬 등록 스크립트의 자식 환경에만 전달한다. 회원 문서 변환과 회원 기기 스크립트 위임 경로 확인.
+        path_audited: {at: "2026-12-20", impl: "fe5e73a5529f5aa6"}  # 회원 문서·스크립트 위임 경로 확인. 개인 등록부는 주인 쪽에서만 읽고 쓴다. 12-08 재감사: 프로젝트 경로는 로컬 등록 스크립트의 자식 환경에만 전달한다. 회원 문서 변환과 회원 기기 스크립트 위임 경로 확인.
         target_key: path
         # start/end 흡수(2026-07-18): 모델이 ~30% 확률로 start/end 를 써 조용히 무시되고
         # 통파일이 오던 것(file_size_modularization 측정). start=offset 은 1:1 별칭,
@@ -161,7 +161,7 @@ nodes:
         lands_on: body
         limb_op: {op: document_fill, path: $path}
         member_transform: member_documents:fill_document
-        path_audited: {at: "2026-12-20", impl: "06c547201fca6218"}  # 회원 문서·스크립트 위임 경로 확인. 개인 등록부는 주인 쪽에서만 읽고 쓴다. 12-08 재감사: 프로젝트 경로는 로컬 등록 스크립트의 자식 환경에만 전달한다. 회원 문서 변환과 회원 기기 스크립트 위임 경로 확인.
+        path_audited: {at: "2026-12-20", impl: "fe5e73a5529f5aa6"}  # 회원 문서·스크립트 위임 경로 확인. 개인 등록부는 주인 쪽에서만 읽고 쓴다. 12-08 재감사: 프로젝트 경로는 로컬 등록 스크립트의 자식 환경에만 전달한다. 회원 문서 변환과 회원 기기 스크립트 위임 경로 확인.
         # data 없이 부르는 introspection 모드가 필드 목록을 items 로 이미 내고 있었다
         # (office_ops._fill_pdf/_fill_docx) — 라벨만 effect 로 뒤처져 설명과 어긋났다.
         returns: items
@@ -241,7 +241,7 @@ nodes:
         lands_on: body   # 회원 개방 — 회원 기기의 파일에 쓴다(§3-4). 번역표는 데이터.
         limb_op: {op: write, path: $path, content: $content}
         member_transform: member_documents:write
-        path_audited: {at: "2026-12-20", impl: "06c547201fca6218"}  # 회원 문서·스크립트 위임 경로 확인. 개인 등록부는 주인 쪽에서만 읽고 쓴다. 12-08 재감사: 프로젝트 경로는 로컬 등록 스크립트의 자식 환경에만 전달한다. 회원 문서 변환과 회원 기기 스크립트 위임 경로 확인.
+        path_audited: {at: "2026-12-20", impl: "fe5e73a5529f5aa6"}  # 회원 문서·스크립트 위임 경로 확인. 개인 등록부는 주인 쪽에서만 읽고 쓴다. 12-08 재감사: 프로젝트 경로는 로컬 등록 스크립트의 자식 환경에만 전달한다. 회원 문서 변환과 회원 기기 스크립트 위임 경로 확인.
         target_key: path
       list:
         execution_hint: 'path, pattern?, hash:true → List 행(name,path,is_dir,sha256). 직속만.'
@@ -971,6 +971,8 @@ nodes:
           query: string
           expected_revision: string  # list의 revision. 빈 문자열은 신규 등록 조건.
           expected_source_hash: string  # 검사한 본문의 SHA256, 신규 등록도 보호.
+          yields: array  # register — 이 스크립트의 {items:[…]} 가 내놓는 명사 [{noun, roles:{역할:{kind,id,label}}, values}]
+        yields: {run: {registered: id}}   # 명사는 그 스크립트의 등록이 선언한다
         callable_contract:
           version: 1
           params:
@@ -989,6 +991,7 @@ nodes:
             callable_contract: Record
             expected_revision: Text
             expected_source_hash: Text
+            yields: List
           required: []
           pipe_input: args
           result: Unknown
@@ -1044,7 +1047,7 @@ nodes:
         member_transform: script_ops:member_script
         path_audited:
           at: "2026-12-20"
-          impl: "06c547201fca6218"  # 회원 위임 유지. 허브 조회는 감사한 Kaggle만, 폰 로컬은 주인·APK 동봉 모듈만 허용.
+          impl: "fe5e73a5529f5aa6"  # 회원 위임 유지. 허브 조회는 감사한 Kaggle만, 폰 로컬은 주인·APK 동봉 모듈만 허용.
           dependencies:
             backend/base/member_sandbox.py: "1e0cee42814162dd8ecc448d6c599bf3563834ce4f827e97722aac7ec6187b69"
             backend/ibl/member_script.py: "1012f45df052d2c57612c4b629c2c80e75dfcb645acb4dff03811387ec2630c2"
@@ -1060,7 +1063,7 @@ nodes:
         fixture: '[self:script]{}'
         description: 파일 Script 실행 — 등록 id 또는 Python(.py)·Wolfram Language(.wl) path. 코드는 inputs Text로 write/edit하고 파일 참조로 실행한다. 주인은 현재 턴, 회원 대화창은 회원 폴더의 .py를 격리 실행한다.
         group: system
-        target_description: 'op=list(기본): 등록 목록+마지막 실행 상태+callable_contract·execution, id는 등록 이름 그대로, query는 이름·띄어쓰기 변형·세 글자 이상 접두어·설명으로 최대 10개 조회. 등록 callable_contract의 registered-json/1은 기존 stdin/stdout JSON을 보존하고 ibl-script/2는 명시 값 봉투를 사용한다. 두 계약 모두 동기·background를 지원하며 입력/반환 타입을 검사한다. 목록은 후보 계약이며 check/run이 코드·환경 의존을 다시 검증한다. 반환 .items가 행 목록(.items >> table) / register: path(실존 파일 — 완성본만)·id(생략 시 파일명)·interpreter(**생략 권장** — 확장자로 역할이 정해지고 실경로는 실행 시점에 그 몸이 해소한다; 경로를 박으면 그 기기에서만 도는 원장이 되어 경고)·description·timeout(초, 기본 300 — 재등록 시 생략하면 기존 값 승계) — 같은 id 재등록=갱신 / run: id 또는 path 중 하나. path는 제한 없는 주인의 ~turn/ 안 .py 또는 .wl 파일이며 원장에 등록하지 않는다. inputs Text로 write/edit, args는 Python stdin, Wolfram은 마지막 인자의 JSON 파일(wolfram.md). INDIEBIZ_SCRIPT_RESULT 환경변수의 경로에 JSON 값을 쓴다(원자 교체 권장). stdout/stderr는 진단. 결과 누락=RESULT_MISSING, 잘못된 JSON=RESULT_INVALID, 자동 재시도 없음. timeout ≤3600, 로컬 동기만, id·args_file·interpreter·target·background 병용 불가. 코드/입력/진단 원문은 비공개 7일 보존, 실행 증거의 record로 조회하며 backend/file_script_cli.py로 명시 재현. id 실행은 기존 계약을 유지: args(JSON 객체 또는 그 JSON 문자열 → .wl은 마지막 인자의 파일, 그 외 stdin) 또는 args_file(그 JSON 객체가 담긴 파일 경로 — 원장 배치처럼 큰 payload 는 문장에 박지 말고 파일을 가리킨다; 둘 다 주면 거절), 셸 미경유 argv 실행, 현재 IBL에서 stdout JSON 전체가 값이다(.wl은 JSON 필수, 나머지는 평문도 Text로 허용); 기존 저장 실행에서는 items/table 통화 승격 유지, 실패=exit_code·stderr 꼬리·로그 경로 정직 반환(수리는 self:edit 또는 run_command, 같은 파일이면 재등록 불필요); background:true 면 호출마다 고유한 job_id 반환(긴 작업 — 타임아웃·폴링 대신) · 현재 조합은 args:{data:$값}으로 명시 전달. 기존 저장 실행의 input_as(run 전용)는 파이프 봉투 전체를 args의 지정 키에 주입. 진단·출처 포함 원본 보존. args 키 충돌·args_file 병용·파이프 없음은 거절 / status: job_id(하나) 또는 id(그 스크립트 최근 작업) 또는 전체, wait(초, ≤240 — 끝날 때까지 유한 대기; 셸 sleep 폴링 금지), 반환 .items가 작업 행 목록. 모든 상태의 행에 progress(관측한 stderr 꼬리, 없으면 [])가 있으며 done/failed 이면 result(stdout 통화)가 실림. 종료 코드 0이어도 JSON 결과의 success:false 또는 error는 실패이며, job_id를 지정한 status도 실패를 반환 / register·remove: expected_revision=list의 revision(빈 값은 새 등록 조건), register의 expected_source_hash=본문 SHA256. 호출자를 깨뜨리는 계약 변경·해제는 거절. remove는 id, 파일·실행 이력 보존. 반복 변경은 capability_change.md의 능력변경완료 관용구.'
+        target_description: 'op=list(기본): 등록 목록+마지막 실행 상태+callable_contract·execution, id는 등록 이름 그대로, query는 이름·띄어쓰기 변형·세 글자 이상 접두어·설명으로 최대 10개 조회. 등록 callable_contract의 registered-json/1은 기존 stdin/stdout JSON을 보존하고 ibl-script/2는 명시 값 봉투를 사용한다. 두 계약 모두 동기·background를 지원하며 입력/반환 타입을 검사한다. 목록은 후보 계약이며 check/run이 코드·환경 의존을 다시 검증한다. 반환 .items가 행 목록(.items >> table) / register: path(실존 파일 — 완성본만)·id(생략 시 파일명)·interpreter(**생략 권장** — 확장자로 역할이 정해지고 실경로는 실행 시점에 그 몸이 해소한다; 경로를 박으면 그 기기에서만 도는 원장이 되어 경고)·description·timeout(초, 기본 300 — 재등록 시 생략하면 기존 값 승계) — 같은 id 재등록=갱신 / run: id 또는 path 중 하나. path는 제한 없는 주인의 ~turn/ 안 .py 또는 .wl 파일이며 원장에 등록하지 않는다. inputs Text로 write/edit, args는 Python stdin, Wolfram은 마지막 인자의 JSON 파일(wolfram.md). INDIEBIZ_SCRIPT_RESULT 환경변수의 경로에 JSON 값을 쓴다(원자 교체 권장). stdout/stderr는 진단. 결과 누락=RESULT_MISSING, 잘못된 JSON=RESULT_INVALID, 자동 재시도 없음. timeout ≤3600, 로컬 동기만, id·args_file·interpreter·target·background 병용 불가. 코드/입력/진단 원문은 비공개 7일 보존, 실행 증거의 record로 조회하며 backend/file_script_cli.py로 명시 재현. id 실행은 기존 계약을 유지: args(JSON 객체 또는 그 JSON 문자열 → .wl은 마지막 인자의 파일, 그 외 stdin) 또는 args_file(그 JSON 객체가 담긴 파일 경로 — 원장 배치처럼 큰 payload 는 문장에 박지 말고 파일을 가리킨다; 둘 다 주면 거절), 셸 미경유 argv 실행, 현재 IBL에서 stdout JSON 전체가 값이다(.wl은 JSON 필수, 나머지는 평문도 Text로 허용); 기존 저장 실행에서는 items/table 통화 승격 유지, 실패=exit_code·stderr 꼬리·로그 경로 정직 반환(수리는 self:edit 또는 run_command, 같은 파일이면 재등록 불필요); background:true 면 호출마다 고유한 job_id 반환(긴 작업 — 타임아웃·폴링 대신) · 현재 조합은 args:{data:$값}으로 명시 전달. 기존 저장 실행의 input_as(run 전용)는 파이프 봉투 전체를 args의 지정 키에 주입. 진단·출처 포함 원본 보존. args 키 충돌·args_file 병용·파이프 없음은 거절 / status: job_id(하나) 또는 id(그 스크립트 최근 작업) 또는 전체, wait(초, ≤240 — 끝날 때까지 유한 대기; 셸 sleep 폴링 금지), 반환 .items가 작업 행 목록. 모든 상태의 행에 progress(관측한 stderr 꼬리, 없으면 [])가 있으며 done/failed 이면 result(stdout 통화)가 실림. 종료 코드 0이어도 JSON 결과의 success:false 또는 error는 실패이며, job_id를 지정한 status도 실패를 반환 / register·remove: expected_revision=list의 revision(빈 값은 새 등록 조건), register의 expected_source_hash=본문 SHA256, yields=이 스크립트의 items가 내놓는 명사 선언([{noun,roles:{역할:{kind,id,label}},values}] — 선언해야 $r.명사 로 이어 쓴다). 호출자를 깨뜨리는 계약 변경·해제는 거절. remove는 id, 파일·실행 이력 보존. 반복 변경은 capability_change.md의 능력변경완료 관용구.'
         router: handler
         tool: script_op
         implementation: path는 backend/base/file_script.py와 ibl_file_script 어댑터, id는 system_essentials/script_ops.py — data/scripts/registry.yaml 정의(추적) + data/scripts.json 실행상태(무시) + data/script_runs/ 로그. argv 리스트 실행(인젝션·이스케이프 원리적 차단). 인터프리터는 원장에 역할 이름(python/bash/node)만 적고 실경로는 런타임 해소 — 원장이 3 OS 로 클론되기 때문(_resolve_interpreter, 옛 경로 원장은 자가치유).
@@ -1172,7 +1175,7 @@ nodes:
         fixture: '[sense:sqlite]{op: "tables", path: "~workspace/data/world_pulse.db"}'
         description: SQLite 파일 읽기 전용 조회 (op 분기) — query(SELECT → 행 items)·tables(표 목록·행 수)·schema(열 목록). 몸의 원장(.db)을 셸 sqlite3 대신 문장으로 본다. 쓰기는 거절.
         group: system
-        target_description: 'op=query(기본): path(SQLite 파일 — ~workspace/·절대·저장소 상대)·query(SELECT/WITH/PRAGMA/EXPLAIN 만 — INSERT·UPDATE·DELETE·DDL 은 거절)·params(? 자리 값 목록)·limit(기본 200, 상한 2000; 명시한 유효 limit은 selection, 기본값·안전 상한은 source) → items(행 dict)+columns / tables: path → items(name·rows) / schema: path·table → items(cid·name·type·notnull·pk). BLOB은 {$blob:{bytes,hex}} 무손실 표현과 markers.blob_columns로 신고한다. 중복 열 이름은 AS로 구별해야 하며 설정 변경 PRAGMA는 거절한다. 표·열 이름을 모르면 tables→schema→query 순. 결과는 >> [table:filter]/[table:groupby] 로 흐른다.'
+        target_description: 'op=query(기본): path(SQLite 파일 — ~workspace/·절대·저장소 상대)·query(SELECT/WITH/PRAGMA/EXPLAIN 만 — INSERT·UPDATE·DELETE·DDL 은 거절)·params(? 자리 값 목록)·limit(기본 200, 상한 100000; 명시한 유효 limit은 selection, 기본값·안전 상한은 source) → items(행 dict)+columns / tables: path → items(name·rows) / schema: path·table → items(cid·name·type·notnull·pk). BLOB은 {$blob:{bytes,hex}} 무손실 표현과 markers.blob_columns로 신고한다. 중복 열 이름은 AS로 구별해야 하며 설정 변경 PRAGMA는 거절한다. 표·열 이름을 모르면 tables→schema→query 순. 결과는 >> [table:filter]/[table:groupby] 로 흐른다.'
         router: handler
         tool: sqlite_op
         implementation: system_essentials/sqlite_ops.py — sqlite3 mode=ro URI 연결, 문장 머리 관문 + SQLite authorizer(실제 쓰기 연산·설정 PRAGMA 거절), fetchmany(limit+1) 로 절단 신고. 열 이름은 데이터(세계의 명사).

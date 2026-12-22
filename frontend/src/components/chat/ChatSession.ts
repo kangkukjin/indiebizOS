@@ -5,7 +5,6 @@ export interface ChatSession {
   title?: string;
   /** 실행자 CLI 세션의 크기 — 마지막 라운드의 문맥 토큰. CLI 세션이 없으면(API 공급자·새 세션) 비어 있다. */
   contextTokens?: number;
-  origin?: string;
   statusNote?: string;
   waiting?: {request_id:string;position:number;state:string}[];
   dropPending?: (requestId:string)=>Promise<void>;

@@ -182,3 +182,16 @@ def test_desktop_only_stops_single_current_player(monkeypatch):
     second.exited = 0
     assert '멈췄' in local_playback.control('음악 멈춰줘', lambda: False)
     assert stopped == [first]
+
+
+def test_desktop_voice_controls_playback_from_any_conversation_window(monkeypatch):
+    import chat_streams
+    monkeypatch.setattr(local_playback, 'control', lambda message, cancelled: '멈췄어요.' if '멈춰' in message else None)
+
+    def reply(author='owner', message='음악 멈춰줘', **data):
+        return chat_streams._voice_playback_reply('fixture', data, message, author)
+    assert reply(desktop_voice=True) == '멈췄어요.'
+    assert reply(desktop_voice=True, message='날씨 알려줘') is None
+    assert reply() is None   # 글로 친 말은 에이전트가 받는다
+    assert reply(author='schedule', desktop_voice=True) is None
+    assert reply(desktop_voice=True, images=['x']) is None

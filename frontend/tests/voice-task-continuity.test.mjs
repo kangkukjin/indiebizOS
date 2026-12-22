@@ -30,29 +30,36 @@ test('running tasks still receive typed steering and queue independent requests'
     {session_id:'A',revision:2,after_turn_id:'T'});
 });
 
-test('new voice session keeps the original lookup, confirmation opens no new turn',async()=>{
+test('voice stays in the conversation on screen with its last typed task',async()=>{
   chatTasks.snapshot('A',{turn:{id:'taskA'},continuity:1,revision:4});
-  chatTasks.inherit('A','B');
-  chatTasks.snapshot('B',{turn:null,continuity:1,revision:0});
+  chatTasks.snapshot('B',{turn:{id:'taskB'},continuity:1,revision:0});
   const calls=[];
   let completed=false;
-  const request=chatTasks.bind('B',async(sid,path,method,body)=>{
+  const request=chatTasks.bind('A',async(sid,path,method,body)=>{
     calls.push([sid,path,body]);
     if(path==='/voice-intent'){completed=true;return {kind:'status'};}
     if(path==='/voice-state')return {session_id:sid,turn_id:'taskA',continuity:1,state:completed?'completed':'running',detail:completed?'저장한 답':'조회 중'};
     if(path==='/voice')return {sdp:'fixture'};
+    if(path==='/messages')return {turn_id:'spoken'};
     assert.fail(path);
   });
   await request('/voice','POST',{sdp:'fixture'});
+  assert.equal(calls[0][2].source_turn,'taskA');
   let notice;
   assert.ok((await routeTaskText(request,'하고 있어?',false,'key',true,text=>{notice=text;})).handled);
   assert.match(notice,/저장한 답/);
-  assert.ok(calls.every(([sid])=>sid==='A'));
-  assert.equal(calls[0][2].source_turn,'taskA');
   assert.equal(calls.at(-1)[2].revision,'4');
   assert.equal(calls.at(-1)[2].turn_id,'taskA');
-  chatTasks.snapshot('B',{turn:{id:'own'},continuity:1,revision:0});
-  assert.equal(chatTasks.get('B').sid,'B');
+  await request('/messages','POST',{message:'이어서 해 줘',session_id:'A',after_turn_id:'taskA'});
+  assert.equal(chatTasks.get('A').turn_id,'spoken');
+  assert.equal(chatTasks.get('B').turn_id,'taskB');
+  assert.ok(calls.every(([sid,,body])=>sid==='A'&&!('session_id' in body)));
+});
+test('a conversation without a task opens voice with no task reference',async()=>{
+  chatTasks.snapshot('D',{turn:null,continuity:1,revision:0});
+  let sent;
+  await chatTasks.bind('D',async(sid,path,method,body)=>{sent=[sid,path,body];return {};})('/voice-token','POST',{});
+  assert.deepEqual(sent,['D','/voice-token',{fresh:true}]);
 });
 test('passive transcripts can only query, never perform an action',async()=>{
   for (const kind of ['steer','new','cancel','followup']) {

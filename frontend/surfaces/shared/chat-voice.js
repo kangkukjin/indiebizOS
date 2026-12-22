@@ -534,93 +534,45 @@ function createChatVoice(request, changed, observer = {}) {
   }
   return {start, stop, audioActive: () => transport ? transport.audioActive() : Promise.resolve(false)};
 }
-// 화면이 가진 작업 참조. 음성 연결을 닫아도 원래 대화와 턴은 바뀌지 않는다.
-// 새 '대화' 세션으로 이동할 때에만 같은 프로젝트 안의 참조를 인계한다.
+// 화면이 보고 있는 대화의 마지막 작업 참조. 글과 음성은 같은 대화의 같은 작업을 조회·제어한다.
 const chatTasks = (() => {
   const selected = new Map(), observed = new Map();
-  const storageKey = sid => 'voice-origin:' + sid;
-  function origin(sid) {
-    try { return JSON.parse(sessionStorage.getItem(storageKey(sid)) || 'null'); }
-    catch { return null; }
-  }
-  function remember(sid, ref) {
-    if (ref) selected.set(sid, ref); else selected.delete(sid);
-    try {
-      if (ref && ref.sid !== sid) sessionStorage.setItem(storageKey(sid), JSON.stringify(ref));
-      else sessionStorage.removeItem(storageKey(sid));
-    } catch { /* 현재 창에서는 이어 갈 수 있다. */ }
-  }
-  const get = sid => selected.get(sid) || origin(sid);
-  function inherit(from, to) {
-    if (from === to) return;
-    const ref = get(from);
-    remember(to, ref ? {sid:ref.sid, turn_id:ref.turn_id, revision:ref.revision} : null);
-  }
+  const get = sid => selected.get(sid);
   function snapshot(sid, data) {
     if (!data.continuity) return;
     if (data.turn) {
-      remember(sid, {sid,turn_id:data.turn.id,revision:data.revision || 0});
+      selected.set(sid, {turn_id:data.turn.id,revision:data.revision || 0});
       observed.set(sid,{turn_id:data.turn.id,state:data.turn.state,at:Date.now()});
-    }
-    else if (get(sid)?.sid === sid || data.revision) remember(sid, null);
-  }
-  async function observe(sid, request) {
-    const ref = get(sid);
-    if (!ref || ref.sid === sid) return '';
-    const last = observed.get(sid);
-    if (last?.turn_id === ref.turn_id && last.terminal) return last.label;
-    try {
-      const status = await request('/voice-state','GET',{session_id:ref.sid,turn_id:ref.turn_id});
-      if (get(sid)?.turn_id !== ref.turn_id) return '';
-      const label = taskNotice({...status,detail:''});
-      observed.set(sid,{turn_id:ref.turn_id,state:status.state,label,at:Date.now(),
-        terminal:['completed','failed','interrupted','cancelled'].includes(status.state)});
-      return label;
-    } catch { return '이전 작업 상태를 확인하지 못했습니다.'; }
+    } else selected.delete(sid);
   }
   function bind(sid, call) {
     return async (path, method, body = {}) => {
       const ref = get(sid);
-      const source = ref?.sid || sid;
-      let dest = sid;
+      body = {...body};
       if (path === '/voice' || path === '/voice-token') {
-        dest = source;
         body = {...body, fresh:true, ...(ref ? {source_turn:ref.turn_id, revision:ref.revision} : {})};
       } else if (path === '/voice-state') {
-        dest = body.session_id || source;
         const last = observed.get(sid);
         if (body.watch && last?.turn_id === body.turn_id && last.state === 'running' &&
             Date.now()-last.at < 3500) return {state:'running',turn_id:body.turn_id};
-        body = {continuity:'true', ...(dest === source && ref ?
+        body = {continuity:'true', ...(ref ?
           {turn_id:ref.turn_id,revision:String(ref.revision)} : {}), ...body};
-        delete body.session_id;
         delete body.watch;
-      } else if (path === '/cancel' || path === '/steer' || path === '/voice-intent') {
-        dest = body.session_id || source;
-      } else if (path === '/messages') {
-        // 정정은 상태 조회가 찾은 그 작업의 세션에서 앞 턴을 대신한다.
-        if (body.after_turn_id || body.followup || body.replace_turn_id) dest = body.session_id || source;
-        body = {...body};
-        delete body.followup;
-      }
-      if (body.session_id) {
-        body = {...body};
-        delete body.session_id;
-      }
-      const result = await call(dest, path, method, body);
+      } else if (path === '/messages') delete body.followup;
+      delete body.session_id;   // 상태 조회가 돌려준 값. 대상은 언제나 이 대화다.
+      const result = await call(sid, path, method, body);
       if (path === '/voice-state' && !result.turn_id && result.state !== 'idle' && body.turn_id)
         result.turn_id = body.turn_id;
       if (path === '/voice-state' && ref && result.state === 'idle') {
-        if (get(sid)?.turn_id === ref.turn_id) remember(sid,null);
-        throw Error('이전 작업 상태를 확인하지 못했습니다. 원래 대화를 열어 주세요.');
+        if (get(sid)?.turn_id === ref.turn_id) selected.delete(sid);
+        throw Error('작업 상태를 확인하지 못했습니다.');
       }
-      if (path === '/messages' && result.turn_id) {
-        remember(sid,{sid:dest,turn_id:result.turn_id,revision:body.revision ?? (dest === source ? ref?.revision : 0) ?? 0});
-      }
+      if (path === '/messages' && result.turn_id)
+        selected.set(sid,{turn_id:result.turn_id,revision:body.revision ?? ref?.revision ?? 0});
       return result;
     };
   }
-  return {get,inherit,snapshot,observe,bind};
+  return {get,snapshot,bind};
 })();
 
 function taskNotice(status) {

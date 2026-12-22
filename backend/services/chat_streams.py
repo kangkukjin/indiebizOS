@@ -172,6 +172,15 @@ def is_cancelled(client_id: str) -> bool:
     return runs.registry.is_cancelled(client_id)
 
 
+def _voice_playback_reply(client_id, data, message, utterance_author):
+    """데스크톱 음성대화의 '음악 멈춰' 같은 말은 어느 대화창에서든 이 기기의 재생기에 바로 쓴다. 해당 없으면 None."""
+    if (not data.get("desktop_voice") or utterance_author != "owner" or data.get("memory") or data.get("images")
+            or data.get("documents") or data.get("action_hint") or data.get("panel_action")):
+        return None
+    import local_playback
+    return local_playback.control(message, lambda: is_cancelled(client_id))
+
+
 def set_cancel(client_id: str, value: bool):
     """현재 실행의 일방향 중단 요청. 새 실행은 새 Event로 시작한다."""
     run = runs.registry.current(client_id)
@@ -615,14 +624,9 @@ async def handle_chat_message_stream(client_id: str, data: dict):
                 # ★runner.cancel_event 재사용 금지: 그건 상주 폴링 루프 전체를 끝내는
                 # 신호(에이전트 정지)라 턴 취소로 쓰면 다음 턴 즉사+폴링 사망.
                 short_result = None
-                if (data.get("desktop_voice") and utterance_author == "owner" and not data.get("memory")
-                        and not (images or data.get("documents") or action_hint or data.get("panel_action"))):
-                    import local_playback
-                    import voice_project
-                    if project_id == voice_project.PROJECT:
-                        reply = local_playback.control(message, lambda: is_cancelled(client_id))
-                        if reply:
-                            short_result = {"final": reply}
+                reply = _voice_playback_reply(client_id, data, message, utterance_author)
+                if reply:
+                    short_result = {"final": reply}
                 if (data.get("memory") in ("read", "write") and utterance_author == "owner"
                         and not (images or data.get("documents") or action_hint or data.get("panel_action"))):
                     import voice_memory
@@ -990,16 +994,20 @@ async def handle_system_ai_chat_stream(client_id: str, data: dict):
             register_progress_sink(task_id, _progress_sink)   # 프로젝트 경로와 같은 통로
             gen = None
             try:
-                runner = get_system_ai_runner()
-                gen = runner.cognitive_stream(
-                    message, history,
-                    images=images if images else None,
-                    action_hint=action_hint,
-                    extra_role=extra_role,
-                    cancel_check=lambda: is_cancelled(client_id),
-                    utterance_author=utterance_author,
-                )
-                for event in gen:
+                reply = _voice_playback_reply(client_id, data, message, utterance_author)
+                if reply:
+                    stream = ({"type": "text", "content": reply}, {"type": "final", "content": reply})
+                else:
+                    runner = get_system_ai_runner()
+                    stream = gen = runner.cognitive_stream(
+                        message, history,
+                        images=images if images else None,
+                        action_hint=action_hint,
+                        extra_role=extra_role,
+                        cancel_check=lambda: is_cancelled(client_id),
+                        utterance_author=utterance_author,
+                    )
+                for event in stream:
                     # 중단 요청 시 루프 탈출 (gen.close()가 제너레이터 뒷정리 실행)
                     if is_cancelled(client_id):
                         stream_cancelled = True

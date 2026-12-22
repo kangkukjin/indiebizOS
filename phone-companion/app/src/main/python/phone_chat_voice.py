@@ -151,7 +151,7 @@ def register(router, store_for, hub_post, project_manager=None):
 
     @router.post("/voice-start")
     def voice_start():
-        """폰의 음성대화는 폰 자신의 '대화' 프로젝트 새 세션에서 한다(PC 와 같은 계약)."""
+        """폰 대화 모드의 '새 대화' — 폰 자신의 '대화' 프로젝트에 새 세션을 연다."""
         import voice_project
         if project_manager is None:
             raise HTTPException(503, "폰 프로젝트 관리자가 없습니다.")

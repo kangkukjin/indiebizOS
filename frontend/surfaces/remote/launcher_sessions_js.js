@@ -56,17 +56,7 @@ function apTaskPanel(s,id,d){
  if(!box)return;
  let panel=document.getElementById('apTaskPanel');
  if(!panel){panel=document.createElement('div');panel.id='apTaskPanel';box.after(panel)}
- const ref=chatTasks.get(id);
  panel.replaceChildren();
- if(ref&&ref.sid!==id){
-  const open=document.createElement('button');
-  open.textContent='이전 작업과 답변 열기';
-  open.onclick=()=>apSelectSession(ref.sid);
-  panel.append(open);
-  void chatTasks.observe(id,apTaskRequest(s,id)).then(label=>{
-   if(open.isConnected&&label)open.textContent=label+' · 이전 작업과 답변 열기';
-  });
- }
  for(const item of d.pending||[]){
   const button=document.createElement('button');button.type='button';
   button.textContent=(item.state==='held'?'보류 ':'대기 ')+item.position+' · 취소';
@@ -111,8 +101,8 @@ async function apSessionSnapshot(s,id,before){
   apTaskPanel(s,id,d);
  }
  // Prepare the hub's model list once when the voice button first becomes available.
- // The click still checks the current config in its own new voice session.
- if(!s.loaded&&!apVoiceOpening&&(!IS_PHONE||window.phoneConversation?.enabled)){
+ // The click still checks the current config of this same conversation.
+ if(!s.loaded&&(!IS_PHONE||window.phoneConversation?.enabled)){
   void prepareChatVoice((path,method,body)=>apSessionRequest(s,'/'+encodeURIComponent(id)+path,method,body));
  }
  s.loaded=true;apSessionControls(s);apRenderSessionMessages(s,Boolean(before));
@@ -227,28 +217,24 @@ async function apStartSessions(){
 }
 
 
-let apVoiceCall = null, apVoiceOpening = false;
+let apVoiceCall = null;
 function apStopVoice() {
   window.phoneConversation?.stop();  // 폰 대화 모드의 음성도 — 다른 대화를 고르면 끊는다
   apVoiceCall?.stop();
   apVoiceCall = null;
   document.getElementById('apVoiceNotice').textContent = '';
 }
-/* 음성대화는 이 몸의 '대화' 프로젝트에서 한다. 음성 연결마다 새 세션을 열고 화면도 그 세션으로 옮긴다
-   (끊겼다 이어도 실행 문맥이 쌓이지 않게 — 이어지는 것은 기억과 직전 말 4개). 열린 세션 문맥을 돌려준다. */
+/* 폰 대화 모드의 '새 대화' — 폰 '대화' 프로젝트의 새 세션을 열고 화면도 그 세션으로 옮긴다.
+   원격런처의 음성대화는 이 길을 쓰지 않는다. 보고 있는 세션에서 그대로 시작한다(apToggleVoice). */
 async function apOpenVoiceSession(resumeQuestion=false) {
-  const prior = apSessionContext;
   const r = await jfetch('/chat-sessions/voice-start', {method:'POST', body:'{}'});
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw Error(d.detail || ('HTTP ' + r.status));
   const target = {target:'agent', project_id:d.project_id, agent_id:String(d.agent_id)};
-  if(!IS_PHONE && prior?.target?.project_id===target.project_id && prior.target.agent_id===target.agent_id)
-    chatTasks.inherit(prior.id,d.session.id);
-  else if (IS_PHONE) chatTasks.inherit('',d.session.id);
   const key='remote-conversation:' + JSON.stringify(target);
   let selected=d.session.id;
   // 폰 대화 모드를 다시 열었을 때만 마지막으로 보던 대화의 미답 질문을 복원한다.
-  if(resumeQuestion && IS_PHONE){
+  if(resumeQuestion){
     try{
       const saved=localStorage.getItem(key);
       if(saved && saved!==selected){
@@ -267,15 +253,11 @@ async function apOpenVoiceSession(resumeQuestion=false) {
   }
   throw Error('대화 세션을 열지 못했습니다.');
 }
-async function apToggleVoice() {
+// 음성대화는 보고 있는 대화에서 그대로 이어진다 — 글로 나눈 말을 음성모델이 받고, 맡긴 일도 이 세션에 남는다.
+function apToggleVoice() {
   if (apVoiceCall) {apStopVoice(); return;}
-  if (apVoiceOpening) return;
-  apVoiceOpening = true;
-  let s;
-  try { s = await apOpenVoiceSession(); }
-  catch (e) { document.getElementById('apVoiceNotice').textContent = e.message; return; }
-  finally { apVoiceOpening = false; }
-  if (apVoiceCall) return;
+  const s = apSessionContext;
+  if (!s || !s.id || !s.loaded) return;
   const id = s.id;
   const request=apTaskRequest(s,id);
   const call = createChatVoice(request, (phase, message) => {

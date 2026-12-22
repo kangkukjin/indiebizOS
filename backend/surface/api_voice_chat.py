@@ -91,9 +91,9 @@ async def create_voice_token(sid: str, req: Source):
 
 
 async def _voice_history(store, sid, req):
+    """보고 있던 이 대화의 마지막 말과 작업 상태. 다른 세션의 말은 빌리지 않는다."""
     from chat_session_service import task_note
-    recent = await launcher_chat_voice.recent_messages(store, sid, carry=False) if req.fresh or req.source_turn else (
-        await launcher_chat_voice.recent_messages(store, sid))
+    recent = await launcher_chat_voice.recent_messages(store, sid, carry=False)
     if req.source_turn:
         status = await asyncio.to_thread(voice_state, sid, req.target, req.project_id, req.agent_id,
                                          req.source_turn, True, req.revision)
@@ -143,19 +143,6 @@ async def connect_phone(req: PhoneOffer, request: Request):
     return await launcher_chat_voice.open_session([message.model_dump() for message in req.recent],
                        launcher_chat_voice.PHONE_INSTRUCTIONS, req.sdp or None,
                        "Gemini 음성모델을 쓰려면 폰의 인디비즈 앱을 업데이트해 주세요.", chosen)
-
-
-@router.post("/voice-start")
-def voice_start():
-    """음성대화는 이 몸의 '대화' 프로젝트 새 세션에서 한다 — 음성 연결마다 새 세션(문맥이 쌓이지 않게)."""
-    import chat_session_service as service
-    import voice_project
-    if not service.project_manager:
-        raise HTTPException(503, "프로젝트 관리자가 아직 준비되지 않았습니다.")
-    try:
-        return voice_project.open_session(service.project_manager)
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
 
 
 def _trace(sid, req, text):

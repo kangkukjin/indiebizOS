@@ -38,7 +38,6 @@ export function useConversationSession(id: string, target: SessionTarget, active
  const pending = useRef(false), mounted = useRef(true), loaded = useRef(false);
  const [sendError, setSendError] = useState('');
  const [statusNote, setStatusNote] = useState('');
- const [originNote, setOriginNote] = useState('');
  const draft = useRef<{text:string;files:File[];key:string;route?:Record<string,unknown>} | null>(null);
  const retrySteer = useRef<SteeringRequest | null>(null);
  const revision = useRef(0);
@@ -62,11 +61,6 @@ export function useConversationSession(id: string, target: SessionTarget, active
   loaded.current = true;
   if (!before) {
    chatTasks.snapshot(id,result);setSnapshot(result);
-   const read = chatTasks.bind(id,(dest:string,path:string,method:string,body:Record<string,string>)=>
-    sessionCall('/'+encodeURIComponent(dest)+path,{...targetRef.current,...body},method));
-   const note = await chatTasks.observe(id,read);
-   if (!mounted.current || request !== snapshotRequest.current) return;
-   setOriginNote(note);
   }
   setError('');
  }, [id, query]);
@@ -111,7 +105,7 @@ export function useConversationSession(id: string, target: SessionTarget, active
  const shown = history.map((m,i) => i === lastAssistant && snapshot?.turn?.state === 'completed' && tools.length ? {...m,toolActivities:tools} : m);
  const ref = chatTasks.get(id);
  return { messages:getConversation().withInterim(shown,snapshot), contextTokens:snapshot?.context?.tokens,
-  origin:ref && ref.sid!==id ? ref.sid : undefined, statusNote:statusNote || originNote, waiting:snapshot?.pending,
+  statusNote, waiting:snapshot?.pending,
   dropPending:async requestId=>{
    try {await sessionCall(`/${id}/cancel`,targetRef.current,'POST',{pending_id:requestId});await load();}
    catch(e){ setError((e as Error).message); }

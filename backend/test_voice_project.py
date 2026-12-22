@@ -1,4 +1,4 @@
-"""음성대화 전용 '대화' 프로젝트 — 음성 연결마다 새 세션, 직전 말 4개만 이어받는다(2026-12-09)."""
+"""폰 대화 모드의 '대화' 프로젝트 — '새 대화'가 새 세션을 연다. PC 의 음성대화는 test_voice_same_conversation."""
 import asyncio
 import shutil
 from pathlib import Path
@@ -56,7 +56,7 @@ def test_voice_project_is_made_once_with_its_own_agent(pm):
     assert [p['id'] for p in pm.list_projects()].count('대화') == 1
 
 
-def test_each_voice_connection_gets_a_new_session_and_carries_only_the_last_four_lines(pm):
+def test_each_new_phone_conversation_gets_a_new_session_and_carries_only_the_last_four_lines(pm):
     first = voice_project.open_session(pm)
     assert first['target'] == 'agent' and first['project_id'] == '대화'
     # 아무 말 없이 끝난 빈 세션은 다시 쓴다(열기만 해서는 쌓이지 않는다)
@@ -90,16 +90,6 @@ def test_other_conversations_never_borrow_a_previous_session(pm, tmp_path):
     fresh = store.create()['id']
     assert asyncio.run(launcher_chat_voice.recent_messages(store, fresh)) == []
     assert project['id'] == '연구'
-
-
-def test_hub_route_opens_the_voice_project(pm):
-    import api_voice_chat
-    app = FastAPI()
-    app.include_router(api_voice_chat.router)
-    with TestClient(app) as client:
-        room = client.post('/chat-sessions/voice-start', json={'target': 'system_ai'}).json()
-    assert room['project_id'] == '대화' and room['agent_id'] == 'agent_001'
-    assert room['session']['id'] and room['session']['title'] == '새 세션'
 
 
 def test_unregistered_folder_named_like_the_project_is_not_taken_over(pm):

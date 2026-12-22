@@ -1,4 +1,4 @@
-"""원격런처의 음성대화는 '대화' 프로젝트의 새 세션으로 옮겨 가서 시작한다(2026-12-09)."""
+"""원격런처의 음성대화는 보고 있던 대화에서 그대로 시작한다(2026-12-23). 폰 대화 모드는 자기 '대화' 프로젝트를 쓴다."""
 import boot_paths  # noqa: F401
 import json
 import pytest
@@ -7,16 +7,17 @@ from urllib.parse import urlsplit, parse_qs
 from surface_assets import source_build
 
 
-@pytest.mark.parametrize("phone", [False, True], ids=["remote", "phone"])
-def test_ready_voice_screen_prepares_before_click_and_opens_its_own_session(phone):
+@pytest.mark.parametrize("surface", ["system", "agent", "phone"])
+def test_ready_voice_screen_prepares_before_click_and_stays_in_its_session(surface):
     from playwright.sync_api import sync_playwright, expect
     from launcher_web_shell import load_shell_html
     from launcher_web_app import load_app_js
     from launcher_web_render import load_render_js
     from launcher_surface_phone import phone_html
+    phone = surface == 'phone'
     with source_build():
         html = phone_html() if phone else load_shell_html() + load_app_js() + load_render_js()
-    calls, rooms = [], iter(['room1', 'room2'])
+    calls, posted, rooms = [], [], iter(['room1', 'room2'])
     state = {'room': None}
 
     def respond(route):
@@ -39,10 +40,12 @@ def test_ready_voice_screen_prepares_before_click_and_opens_its_own_session(phon
             else:
                 body = {'sessions': [{'id': 'sample', 'title': '시스템 대화', 'updated_at': '2026-12-09T00:00:00Z'}]}
         elif path.startswith('/chat-sessions/') and path.count('/') == 2:
-            body = {'revision': 1, 'messages': [], 'has_older': False, 'turn': None}
+            body = {'revision': 1, 'continuity': 1, 'has_older': False, 'turn': None,
+                    'messages': [{'id': 1, 'role': 'user', 'content': '글로 친 말'}] if path.endswith('/sample') else []}
         elif path.endswith('/voice-config'):
             body = {'provider': 'openai'}
         elif path.endswith('/voice'):
+            posted.append((path, route.request.post_data_json))
             route.fulfill(status=503, content_type='application/json',
                           body=json.dumps({'detail': '시험에서는 음성 연결을 열지 않습니다.'}))
             return
@@ -71,7 +74,12 @@ def test_ready_voice_screen_prepares_before_click_and_opens_its_own_session(phon
                 assert [path for _, path, _ in calls if path.endswith('/voice-start')] == ['/chat-sessions/voice-start']
                 assert not errors
                 return
-            page.evaluate('apPickSystem()')
+            if surface == 'system':
+                page.evaluate('apPickSystem()')
+                target = {'target': 'system_ai'}
+            else:
+                page.evaluate("apAgents=[{id:'agent_001',name:'연구'}];apAgProject={id:'study',name:'연구'};apPickAgent(0)")
+                target = {'target': 'agent', 'project_id': 'study', 'agent_id': 'agent_001'}
             voice = page.locator('#apVoice')
             expect(voice).to_be_visible(timeout=15000)
             page.wait_for_function("performance.getEntriesByType('resource').some(r => new URL(r.name).pathname === '/chat-sessions/sample/voice-config')")
@@ -79,17 +87,18 @@ def test_ready_voice_screen_prepares_before_click_and_opens_its_own_session(phon
             # A repeated snapshot of the same chat shouldn't start another lookup.
             page.evaluate("apSessionSnapshot(apSessionContext, apSessionContext.id)")
             assert sum(path == '/chat-sessions/sample/voice-config' for _, path, _ in calls) == 1
-            voice.click()
-            expect(page.locator('#apTitle')).to_have_text('대화 · 음성대화')
-            page.wait_for_function("() => apSessionContext && apSessionContext.id === 'room1' && apSessionContext.loaded")
-            expect(page.locator('#apVoiceNotice')).to_have_text('시험에서는 음성 연결을 열지 않습니다.', timeout=15000)
-            config = next(q for m, path, q in calls if path == '/chat-sessions/room1/voice-config')
-            assert config['target'] == ['agent'] and config['project_id'] == ['대화'] and config['agent_id'] == ['agent_001']
-            assert [path for _, path, _ in calls if path.startswith('/chat-sessions/sample/voice')] == ['/chat-sessions/sample/voice-config']
-            # 끊긴 뒤 다시 시작하면 또 새 세션
-            voice.click()
-            page.wait_for_function("() => apSessionContext && apSessionContext.id === 'room2'")
-            assert [path for m, path, _ in calls if path == '/chat-sessions/voice-start'] == ['/chat-sessions/voice-start'] * 2
+            title = page.locator('#apTitle').inner_text()
+            for attempt in (1, 2):   # 끊긴 뒤 다시 시작해도 같은 대화
+                voice.click()
+                page.wait_for_function("n => performance.getEntriesByType('resource').filter(r => new URL(r.name).pathname === '/chat-sessions/sample/voice').length === n", arg=attempt)
+                expect(page.locator('#apVoiceNotice')).to_have_text('시험에서는 음성 연결을 열지 않습니다.', timeout=15000)
+                expect(voice).to_have_text('음성대화 시작')
+            assert [path for path, _ in posted] == ['/chat-sessions/sample/voice'] * 2
+            assert all(target.items() <= body.items() for _, body in posted)
+            assert page.evaluate('apSessionContext.id') == 'sample'
+            assert page.locator('#apTitle').inner_text() == title
+            expect(page.locator('#apMsgs')).to_contain_text('글로 친 말')
+            assert not any(path.endswith('/voice-start') or (m == 'POST' and path == '/chat-sessions') for m, path, _ in calls)
             assert not errors
         finally:
             browser.close()

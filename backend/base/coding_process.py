@@ -125,7 +125,8 @@ def bounded(command, rule):
 
 def write_note(text):
     """실패한 출력에 커널의 쓰기 거절이 보이면 붙일 한 줄, 아니면 ''."""
-    return WRITE_NOTE if 'Operation not permitted' in (text or '') and turn_active() else ''
+    # zsh 는 같은 거절을 소문자로 적는다.
+    return WRITE_NOTE if 'operation not permitted' in (text or '').lower() and turn_active() else ''
 
 
 def turn_active():

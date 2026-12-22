@@ -176,6 +176,12 @@ def test_the_cli_door_carries_the_active_turn(body, supervisor, monkeypatch, tmp
     assert execution_turn.current() is None
 
 
+def test_the_note_reads_every_shell_spelling(body):
+    assert coding_process.write_note('zsh:1: operation not permitted: a') == coding_process.WRITE_NOTE
+    assert coding_process.write_note('sh: a: Operation not permitted') == coding_process.WRITE_NOTE
+    assert coding_process.write_note('permission denied') == ''
+
+
 def test_file_script_cannot_write_sources(body, tmp_path):
     import file_script
     work = tmp_path / 'work'

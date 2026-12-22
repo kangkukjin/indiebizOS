@@ -43,6 +43,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from .shell_door import BODY_SHELL_USAGE, BodyShell
 from .cli_provider import CliSessionStore, CliSubprocessProvider, _data_dir
 
 __all__ = [
@@ -289,7 +290,7 @@ def clear_session_for_agent(session_key: str):
     _STORE.clear_agent(session_key)
 
 
-class CodexProvider(CliSubprocessProvider):
+class CodexProvider(BodyShell, CliSubprocessProvider):
     """Codex CLI(`codex exec`)를 subprocess로 호출하는 provider."""
 
     # Provider rejection observed in episode 5766; chars, not tokens/UTF-8 bytes.
@@ -507,8 +508,9 @@ class CodexProvider(CliSubprocessProvider):
             args += ["-c", f'{ns}.enabled_tools=["supervision"]']
             args += ["-c", f'{ns}.tools.supervision.approval_mode="approve"']
         else:
-            # Codex 실행자의 셸은 네이티브다 — 몸의 셸(run_command)은 Claude Code 실행자의 문이다.
-            args += ["-c", f'{ns}.disabled_tools=["run_command"]']
+            # 몸의 셸(run_command)은 자기 셸을 끈 턴에만 준다 — 셸이 둘이면 원천에 쓰는 길이 다시 열린다.
+            if not self._body_shell():
+                args += ["-c", f'{ns}.disabled_tools=["run_command"]']
         return args
 
     def _image_prompt_prefix(self, image_paths: List[str]) -> str:
@@ -520,6 +522,14 @@ class CodexProvider(CliSubprocessProvider):
     #: plugins = 플러그인 스킬 목록 주입, 나머지 = IBL 과 겹치는 네이티브 도구 스키마.
     CODEX_DISABLED_FEATURES = ("plugins", "apps", "goals", "image_generation",
                                "browser_use", "computer_use", "in_app_browser")
+
+    # ── 셸의 문(2026-12-23, docs/SHELL_WRITE_BOUNDARY_DESIGN_2026_12_23.md 3.4) ──
+    # Codex 가 직접 띄우는 셸은 몸을 지나지 않아 프로그램 원천에 쓰는 것을 막지 못한다. 'body'(기본)는 그 셸을 끄고
+    # 몸의 셸을 준다. 파일 편집(apply_patch)은 남는다. 고르는 곳: world_pulse_config 의 {"executor": {"codex_shell": "native"}}.
+    NATIVE_SHELL_FEATURES = ("shell_tool", "unified_exec")
+    SHELL_DOOR_KEY = "codex_shell"
+    BODY_SHELL_POLICY = (
+        f"\n셸 명령 도구의 정확한 이름은 `{MCP_TOOL_PREFIX}run_command` 다(exec_command 는 없다). " + BODY_SHELL_USAGE)
 
     # 로컬 shell/apply_patch 와 IBL 조합을 함께 제공한다.
     # 웹 획득은 기존 검색·원문 보존 연결을 사용한다.
@@ -546,7 +556,7 @@ class CodexProvider(CliSubprocessProvider):
     ) + IBL_USAGE
 
     def _prompt_tool_policy(self) -> str:
-        return self.TOOL_POLICY
+        return self.tool_policy()
 
     # ================= 모델·추론강도 =================
 
@@ -675,6 +685,11 @@ class CodexProvider(CliSubprocessProvider):
         for feature in self.CODEX_DISABLED_FEATURES:
             cmd += ["-c", f"features.{feature}=false"]
 
+        # 브리지가 없으면 몸의 셸도 없다 — 그때는 자기 셸을 남긴다(원샷은 읽기만 한다).
+        if not tools_mode and mcp_config_path and self._body_shell():
+            for feature in self.NATIVE_SHELL_FEATURES:
+                cmd += ["-c", f"features.{feature}=false"]
+
         # 원샷은 도구 브리지를 안 세운다(프로세스 기동 비용) — 그 외 다이어트 수단은 없다.
         if not tools_mode:
             cmd += self._bridge_config_args(mcp_config_path)
@@ -759,6 +774,9 @@ class CodexProvider(CliSubprocessProvider):
         말없이 풀렸고, 4 에피소드가 지나서야 로그 판독으로 발견됐다. 차단은 조용히 풀리므로
         관측은 도구 항목이 도착하는 이 자리에 둔다(카운터가 아니라 실패 지점의 경보).
         """
+        if itype == "command_execution" and self._body_shell():
+            self._log("⚠ 네이티브 셸 관측 — features.shell_tool=false 가 무시됐다. 이 셸은 프로그램 원천에 쓸 수 있다"
+                      "(codex 버전의 기능 이름 이동 의심)")
         if itype in self._BLOCKED_NATIVE:
             self._log(f"⚠ 네이티브 {itype} 관측 — 설정 차단이 무시됐다. codex 버전의 설정 키 이동 의심"
                       f"(_build_command 의 web_search 주석 참조)")

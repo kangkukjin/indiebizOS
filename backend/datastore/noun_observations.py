@@ -3,6 +3,7 @@
 검색 결과는 실행이 끝나면 사라진다. 정의된 명사의 행만 여기 남고, 본문과 원문은 복사하지 않는다.
 이미 우리 디스크에 있는 원천(열람 기록·음악 장서 등)은 옮기지 않는다 — 사본이 둘이면 어긋난다.
 같음(same)과 다름(apart)은 행을 고치지 않는 별도 기록이라 언제든 되돌린다. 원장은 주체마다 따로다.
+부르는 꼴(spelled)은 원천이 "그 번호는 내 이 사물"이라고 답한 것이다 — 두 사물을 잇는 같음이 아니라 한 사물의 다른 표기다.
 """
 import hashlib
 import json
@@ -24,6 +25,9 @@ CREATE TABLE IF NOT EXISTS apart (
     seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, id TEXT NOT NULL, other TEXT NOT NULL,
     in_kind TEXT NOT NULL, in_id TEXT NOT NULL,
     said_by TEXT NOT NULL, basis TEXT NOT NULL, created_at TEXT NOT NULL, revoked_at TEXT);
+CREATE TABLE IF NOT EXISTS spelled (
+    kind TEXT NOT NULL, asked TEXT NOT NULL, id TEXT NOT NULL, action TEXT NOT NULL, at TEXT NOT NULL,
+    PRIMARY KEY (kind, asked));
 CREATE INDEX IF NOT EXISTS same_open ON same(kind, a, b) WHERE revoked_at IS NULL;
 """
 
@@ -111,9 +115,49 @@ def since(noun):
         return conn.execute('SELECT min(first_seen) FROM observed WHERE noun=?', (noun,)).fetchone()[0]
 
 
+def spell(kind, asked, *, action):
+    """원천이 알아들은 다른 표기 {물은 글자: 원천의 식별자}. 남길 자리가 없는 주체면 False."""
+    if path() is None:
+        return False
+    with closing(_open(write=True)) as conn, conn:
+        conn.executemany('INSERT OR REPLACE INTO spelled VALUES (?,?,?,?,?)',
+                         [(kind, one, ident, action, _now()) for one, ident in asked.items()])
+    return True
+
+
+def _table(conn, name):
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone()
+
+
+def spellings():
+    """[(종류, 물은 글자, 식별자)]. 이 표가 없던 때의 원장이면 빈 목록."""
+    conn = _open()
+    if conn is None:
+        return []
+    with closing(conn):
+        return conn.execute('SELECT kind, asked, id FROM spelled').fetchall() if _table(conn, 'spelled') else []
+
+
+def seen(kind, ids, nouns):
+    """ids 중 이 명사들의 관측에 나온 적이 있는 것 — 원천이 아는 번호라는 증거다."""
+    conn, out, wanted = _open(), set(), set(ids)
+    if conn is None or not wanted:
+        return out
+    with closing(conn):
+        for (row,) in conn.execute(f"SELECT row FROM observed WHERE noun IN ({','.join('?' * len(nouns))})", tuple(nouns)):
+            out |= {v['id'] for v in json.loads(row).values() if isinstance(v, dict) and v.get('kind') == kind and v.get('id') in wanted}
+    return out
+
+
+def _plain(kind, ids):
+    """다른 표기로 말한 것을 원천의 식별자로."""
+    known = {asked: ident for k, asked, ident in spellings() if k == kind}
+    return list(dict.fromkeys(known.get(str(i), str(i)) for i in ids))
+
+
 def join(kind, ids, *, said_by, basis):
     """같은 것이라고 기록한다. 이미 열려 있는 기록은 다시 쓰지 않는다. 새로 적은 수."""
-    ids = list(dict.fromkeys(str(i) for i in ids))
+    ids = _plain(kind, ids)
     if len(ids) < 2 or not basis:
         raise ValueError('같음에는 서로 다른 식별자 둘 이상과 근거가 필요합니다.')
     first, added = ids[0], 0
@@ -131,7 +175,7 @@ def join(kind, ids, *, said_by, basis):
 
 def split(kind, ids):
     """이 식별자들 사이의 같음을 되돌린다. 하나만 주면 그것에 걸린 같음 전부. 되돌린 수."""
-    ids = [str(i) for i in ids]
+    ids = _plain(kind, ids)
     marks = ','.join('?' * len(ids))
     word = 'OR' if len(ids) == 1 else 'AND'
     with closing(_open(write=True)) as conn, conn:
@@ -153,7 +197,7 @@ def _alike(kind, one, known):
 
 def part(kind, one, where, *, said_by, basis):
     """번호 one 이 where 의 사물들과 함께 나온 행에서는 다른 것이라고 적는다. (갈라낸 쪽의 식별자, 새로 적은 수)."""
-    known = groups()
+    known, (one,) = groups(), _plain(kind, [one])
     ids = _alike(kind, one, known)
     marks = ','.join('?' * len(ids))
     with closing(_open(write=True)) as conn, conn:
@@ -185,7 +229,7 @@ def parts():
     if conn is None:
         return []
     with closing(conn):
-        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='apart'").fetchone():
+        if not _table(conn, 'apart'):
             return []
         found = conn.execute('SELECT seq,kind,id,other,in_kind,in_id,said_by,basis,created_at FROM apart WHERE revoked_at IS NULL ORDER BY seq').fetchall()
     return [dict(zip(('seq', 'kind', 'id', 'other', 'in_kind', 'in_id', 'said_by', 'basis', 'created_at'), r)) for r in found]
@@ -229,9 +273,13 @@ def links(kind=None):
     return [dict(zip(('seq', 'kind', 'a', 'b', 'said_by', 'basis', 'created_at'), row)) for row in found]
 
 
-def groups():
-    """{(종류, 식별자): (대표, [무리 전원])} — 되돌리지 않은 기록만. `외부:값` 은 잇는 매개일 뿐 대상이 아니다."""
-    parent = {}
+def groups(spelled=()):
+    """{(종류, 식별자): (대표, [무리 전원])} — 되돌리지 않은 기록만. `외부:값` 은 잇는 매개일 뿐 대상이 아니다.
+
+    다른 표기도 열쇠가 되지만 무리의 일원은 아니다 — 대표가 되거나 원천에 다시 묻는 데 쓰이지 않는다.
+    spelled: 원장에 남길 수 없는 주체가 이 실행에서 배운 표기.
+    """
+    parent, others = {}, {(kind, asked): (kind, ident) for kind, asked, ident in (*spellings(), *spelled)}
 
     def find(x):
         while parent.setdefault(x, x) != x:
@@ -241,11 +289,20 @@ def groups():
         a, b = find((link['kind'], link['a'])), find((link['kind'], link['b']))
         if a != b:
             parent[max(a, b)] = min(a, b)
+    for asked, thing in others.items():
+        a, b = find(asked), find(thing)
+        if a != b:
+            parent[max(a, b)] = min(a, b)
     members = {}
     for x in list(parent):
         if not x[1].startswith(EXTERNAL):
             members.setdefault(find(x), []).append(x[1])
-    return {(root[0], one): (min(all_), sorted(all_)) for root, all_ in members.items() if len(all_) > 1 for one in all_}
+    out = {}
+    for root, names in members.items():
+        real = sorted(n for n in names if (root[0], n) not in others)
+        if len(names) > 1 and real:
+            out.update({(root[0], one): (real[0], real) for one in names})
+    return out
 
 
 EXTERNAL, SOURCE = '외부:', '원천'

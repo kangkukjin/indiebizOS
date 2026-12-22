@@ -129,8 +129,10 @@ def test_one_paper_has_one_id_across_sources():
 
 def test_lookup_by_identity_admits_when_it_did_not_get_everything(monkeypatch):
     mod = load('study')
-    calls = _openalex_reply(monkeypatch, mod, [{'id': 'https://openalex.org/W1', 'title': 't'}], 412)
+    by = lambda *ids: [{'author': {'id': f'https://openalex.org/{i}', 'display_name': i}} for i in ids]
+    calls = _openalex_reply(monkeypatch, mod, [{'id': 'https://openalex.org/W1', 'title': 't', 'authorships': by('A1', 'A2')}], 412)
     out = mod._search_openalex({'author_id': ['A1', 'https://openalex.org/A2']})
+    assert len(calls) == 1                  # 결과에 나온 저자는 있는지 되묻지 않는다
     assert calls[0]['filter'] == 'author.id:A1|A2' and 'search' not in calls[0]
     assert out['total'] == 412 and out['truncations'][0]['scope'] == 'source'
     mod._search_openalex({'paper_id': ['10.1/x', '1706.03762v2']})
@@ -150,7 +152,7 @@ def test_identity_lookup_reads_every_page_and_every_kind_of_id(monkeypatch):
     def get(url, **kw):
         q = kw['params']; calls.append((q['filter'], q.get('page', 1)))
         start = (q.get('page', 1) - 1) * 200
-        rows = [{'id': f'https://openalex.org/W{n}', 'title': 't'} for n in range(start, min(start + 200, 412))]
+        rows = [{'id': f'https://openalex.org/W{n}', 'title': 't', 'authorships': [{'author': {'id': 'https://openalex.org/A1'}}]} for n in range(start, min(start + 200, 412))]
         return SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: {'results': rows, 'meta': {'count': 412}})
     monkeypatch.setattr(mod, '_polite_get', get)
     out = mod._search_openalex({'author_id': 'A1', 'limit': 1000})

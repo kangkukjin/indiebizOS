@@ -432,6 +432,7 @@
     "ibl/noun_bundle",
     "ibl/noun_catalog",
     "ibl/noun_library",
+    "ibl/noun_recurrence",
     "ibl/noun_scope",
     "ibl/package_manager",
     "ibl/part_libraries",
@@ -702,8 +703,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 691,
-    "engine": 665,
+    "total": 692,
+    "engine": 666,
     "blocklist": 26
   }
 }

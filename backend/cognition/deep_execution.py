@@ -646,6 +646,22 @@ def _source_failures(controller):
         return ""
 
 
+def _unnamed(controller, budget):
+    """(이름 없이 되풀이된 명사 결합, 그것을 적은 구획) — 명사 설계서 §18. 세지 못해도 되돌아보기는 그대로 간다.
+
+    조언을 SEND 한 줄로만 받는 판본에는 싣지 않는다 — 이름 제안은 실행자의 다음 행동을 바꾸는 조언이 아니다.
+    """
+    if budget and budget.selective:
+        return [], ""
+    try:
+        from noun_recurrence import recurring, telling
+        rows = recurring(controller.task)
+        return rows, telling(rows)
+    except Exception:
+        __import__("logging").getLogger(__name__).exception("되풀이된 명사 결합을 세지 못했다")
+        return [], ""
+
+
 def _round(controller, state, *, note, by, stated="", records=None):
     """되돌아보기 한 번. 잠금은 부르는 쪽이 쥔다. note 가 None 이면 하네스가 실행 기록에서 대신 적는다."""
     state["done"] += 1  # 호출이 실패해도 같은 지점을 되풀이하지 않는다
@@ -672,6 +688,8 @@ def _round(controller, state, *, note, by, stated="", records=None):
             template = R2.replace("이번이 되돌아보기 {round}번째이고 모두 {depth}번이다.{last_note}",
                                   "심층실행 {depth}단계 · 판단 번호 {round}")
 
+        unnamed, unnamed_text = _unnamed(controller, budget)
+
         def comparison(independent, *, capture=False):
             extra = changes = ""
             if budget and budget.selective:
@@ -683,7 +701,7 @@ def _round(controller, state, *, note, by, stated="", records=None):
                            "\n열람할 도구 결과가 없다. 선택지나 가설은 원문 ID가 아니다. "
                            "기각·종료는 보류하고 CLOSE에는 빈 배열을 쓴다.")
             else:
-                reading = _reading(controller, note, by, since)
+                reading = _reading(controller, note, by, since) + unnamed_text
             text = template.format(message=controller.message, r1=independent, k=k, errors=errors, changes=changes,
                                    reading=reading,
                                    source_failures=_source_failures(controller),
@@ -761,6 +779,10 @@ def _round(controller, state, *, note, by, stated="", records=None):
             row.update(send=send, delivery=delivery)
             controller.log("deep.transmission", issue=state["issue"], decision=delivery,
                            evidence=controller.store.evidence(send) if send else None)
+    if unnamed:
+        from noun_recurrence import offered
+        offered(unnamed, controller.task)
+        controller.log("deep.naming", role="harness", shapes=[r["shape"] for r in unnamed])
     state["memo"].append(row)
     chart.add_map(row, state["depth"])   # 의식의 지도 — 다시 꼽은 길과 판정을 원문 그대로 차트에 쌓는다
     state["next"] = row["next"]

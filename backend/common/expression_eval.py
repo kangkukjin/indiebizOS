@@ -2,11 +2,13 @@
 from dataclasses import dataclass, field, replace
 import copy
 from common.expression_ir import Fault, UNIT
-from common.expression_things import NounValue
+from common.expression_things import NounValue, Thing
 from common.value_semantics import integer_value, TextView
 from common.expression_ops import (Builtin, Closure, binary, boolean, number,
                                    scalar_text, pure_call, check_arity, free_names,
                                    diagnostic_type as _value_type)
+
+COMPARING = frozenset({'==', '!=', 'in', 'why', 'union', 'intersection', 'difference'})
 
 
 @dataclass(frozen=True)
@@ -107,7 +109,7 @@ class ExpressionEvaluator:
             bindings = [sub(d["values"][0])]
             for op, value in zip(d["operators"], d["values"][1:]):
                 right = sub(value)
-                result = binary(op, bindings[-1].value, right.value)
+                result = binary(op, *self.alike(op, [bindings[-1].value, right.value]))
                 bindings.append(right)
                 if not result:
                     return Binding(False, self.parents(bindings))
@@ -228,7 +230,7 @@ class ExpressionEvaluator:
                 if isinstance(sequence, (str, list, tuple)) and isinstance(count, int):
                     for _ in range(len(sequence) * max(0, count)):
                         self.expression_tick()
-            return Binding(binary(op, a.value, b.value, legacy=d.get("legacy", False)), self.parents([a, b]))
+            return Binding(binary(op, *self.alike(op, [a.value, b.value]), legacy=d.get("legacy", False)), self.parents([a, b]))
         if kind == "lambda":
             captures = {name: env[name] for name in free_names(node) if name in env}
             return Binding(Closure(tuple(d["params"]), d["body"], captures))
@@ -249,6 +251,15 @@ class ExpressionEvaluator:
             parts = [sub(p) if not isinstance(p, str) else Binding(p) for p in d["parts"]]
             return Binding("".join(scalar_text(p.value) for p in parts), self.parents(parts))
         return NotImplemented
+
+    def alike(self, name, values):
+        """사물을 견주는 자리 — 손으로 적은 번호와 원천이 준 번호가 한 사물이면 같다고 본다."""
+        nouns = getattr(self, 'nouns', None)
+        if nouns is None or name not in COMPARING or not any(isinstance(v, (Thing, NounValue)) for v in values):
+            return values
+        from common.expression_nouns import canonical
+        same = nouns.same(self)
+        return [canonical(v, same) for v in values]
 
     def callback(self, fn, args):
         if isinstance(fn, Builtin):
@@ -296,7 +307,7 @@ class ExpressionEvaluator:
                     return Binding.sequence(applied).controlled(args[0].shape_evidence | args[1].evidence)
                 selected = [args[0].select(i) for i, test in enumerate(applied) if test.value]
                 return Binding.sequence(selected).controlled(self.parents(applied) | args[0].shape_evidence | args[1].evidence)
-            return Binding(pure_call(fn.name, [a.value for a in args], tick=self.expression_tick,
+            return Binding(pure_call(fn.name, self.alike(fn.name, [a.value for a in args]), tick=self.expression_tick,
                                      callback=lambda f, row: self.callback(f, [Binding(row, self.parents(args))]).value), self.parents(args))
         if not isinstance(fn, Closure) or len(args) != len(fn.params):
             raise Fault("CALLABLE", "콜백 또는 인자 수가 잘못되었습니다.")

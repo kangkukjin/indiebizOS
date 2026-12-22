@@ -46,6 +46,14 @@ class Members:
     def __init__(self, things, complete, source):
         self.things, self.complete, self.source = things, complete, source
 
+    def settle(self, same):
+        """원천을 읽고서야 알게 된 표기를 입힌다. things 는 제자리에서 고친다 — 이어 가는 계산이 같은 묶음을 쥐고 있다."""
+        fresh = {canonical(t, same): None for t in self.things}
+        if fresh.keys() != self.things.keys():
+            self.things.clear()
+            self.things.update(fresh)
+            self.source = canonical(self.source, same)
+
     def value(self, role, kinds):
         """명사 본문이 받는 모양 — 역할 하나짜리 묶음."""
         source = self.source
@@ -170,7 +178,7 @@ def select(fetch, roles, given, quants, out, *, noun="", needs=(), tick=lambda: 
     for role, (mode, _, group) in quants.items():
         complete = complete and group.complete
         if mode == "none" and not (base.complete and group.complete):
-            raise Fault("INCOMPLETE_NONE", f"{noun}.{role}: 원천을 끝까지 읽지 않아 \"없음\"을 판정할 수 없습니다.",
+            raise Fault("INCOMPLETE_NONE", f"{noun}.{role}: 원천을 끝까지 읽지 않았거나 물은 대상을 원천이 알아보지 못해 \"없음\"을 판정할 수 없습니다.",
                         details={"role": role, "source_complete": base.complete, "group_complete": group.complete})
 
     def holds(thing):
@@ -271,7 +279,7 @@ def set_call(name, args):
                                 "종류가 달라 함께 셀 수 없습니다.")
     first, rest = groups[0], groups[1:]
     if name == "difference" and not rest[0].complete:
-        raise Fault("INCOMPLETE_NONE", "difference: 빼는 묶음을 끝까지 읽지 않아 \"없음\"을 판정할 수 없습니다.",
+        raise Fault("INCOMPLETE_NONE", "difference: 빼는 묶음을 끝까지 읽지 않았거나 원천이 알아보지 못한 대상이 있어 \"없음\"을 판정할 수 없습니다.",
                     details={"source_complete": False})
     if name == "union":
         chosen = {}

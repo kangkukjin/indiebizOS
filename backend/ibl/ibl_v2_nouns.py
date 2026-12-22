@@ -582,6 +582,8 @@ class NounSpace:
     def __init__(self):
         self.lock, self.memo, self.versions, self.reach, self.seen, self.alike = threading.RLock(), {}, {}, {}, {}, None
         self.told = {}          # 이 실행의 원천 읽기가 닿은, 사람이 확인한 같음·다름
+        self.spelled = {}       # (종류, 물은 글자) → 원천의 식별자. 이 실행에서 배운 것
+        self.known, self.missing = set(), {}    # 원천이 내놓은 사물 · 물었지만 원천이 모르거나 확인하지 못한 것
         self.assumed = {}       # 가정으로 채운 답의 사건 → 그 명사들(ibl_noun_open)
 
     def shared(self, runtime, key, compute):
@@ -619,9 +621,20 @@ class NounSpace:
             if self.alike is None or self.alike[0] != stamp:
                 import noun_observations
                 from noun_library import said
-                same = noun_observations.groups()
+                same = noun_observations.groups([(*asked, ident) for asked, ident in self.spelled.items()])
                 self.alike = stamp, same, algebra.Apart(noun_observations.parts(), same), said()
             return self.alike[1]
+
+    def learn(self, kind, asked, action):
+        """원천이 알아들은 표기를 적는다 — 이 뒤의 거르기와 견주기가 한 사물로 본다."""
+        import noun_observations
+        with self.lock:
+            fresh = {one: ident for one, ident in asked.items() if self.spelled.get((kind, one)) != ident}
+            if not fresh:
+                return
+            self.spelled.update({(kind, one): ident for one, ident in fresh.items()})
+            self.alike = None
+            noun_observations.spell(kind, fresh, action=action)
 
     def apart(self, runtime):
         """확인된 다름. 같음과 한 번에 읽는다."""
@@ -894,6 +907,10 @@ def call(runtime, node, args, piped):
         value, roots = _answer(runtime, node, definition, roles, values, layers, changes, whole,
                                None if KNOWN_AT in params else at)
         evidence.update(roots)
+        now = runtime.nouns.same(runtime)
+        if now is not same:     # 읽는 동안 원천이 "그 번호는 이 사물"이라고 알려 주었다.
+            for group in (*pushed.values(), *fixed.values(), *(q[2] for q in quants.values())):
+                group.settle(now)
         return value
 
     result = algebra.select(fetch, roles, fixed, quants, out, noun=noun, needs=() if whole else needs,
@@ -968,7 +985,7 @@ def _answer(runtime, node, definition, roles, values, layers, changes, whole, at
                 if 'model' in runtime.plan.function_contracts.get(symbol, {}).get('effects', ()):
                     value['judgment'] = True
             if changes:
-                value = _supposed(noun, roles, value, changes, runtime.expression_tick)
+                value = _supposed(noun, roles, value, algebra.canonical(changes, space.same(runtime)), runtime.expression_tick)
                 if not value['as_of']:
                     value['as_of'] = started
             if undecided.is_open(definition):

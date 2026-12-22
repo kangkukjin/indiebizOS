@@ -122,7 +122,7 @@ def fit_tool_result(raw: str, budget: int) -> str:
         if issues:
             parsed = {**parsed, "completion_issues": issues}
         keys = ("success", "source_complete", "error", "already_executed", "not_executed",
-                "supervisor_instruction", "warning", "reason", "edition", "executed", "diagnostic", "status", "undecided", "assumed", "confirmed",
+                "supervisor_instruction", "warning", "reason", "edition", "executed", "diagnostic", "status", "undecided", "assumed", "confirmed", "not_found",
                 "completion_issues", "completion",
                 "resume", "continuation", "suspended", "waiting", "task_ref", "verification", "capability_usage", "result_ref", "source_ref", *HONESTY_KEYS)
         for key in dict.fromkeys(keys):

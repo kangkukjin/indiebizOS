@@ -291,6 +291,50 @@ def kept(runtime, noun):
                for row in function_store.catalog()['functions'].values())
 
 
+def recognize(runtime, declarations, shape, args, value, made, *, action, partial=False):
+    """물은 사물을 원천이 알아보았는가. 알아보지 못한 사물들 [{kind, id, found}].
+
+    원천은 결과의 `identified: {인자: {물은 글자: 제 식별자|null}}` 로 답한다. null = 그런 것이 없다.
+    답이 없으면 돌아온 행과 지난 관측에서 찾고, 거기에도 없으면 "확인하지 못함"(found:null)이다 — 0건이라고
+    말하지 않는다. 관계가 없는 것과 대상을 못 알아본 것은 다른 답이다.
+    """
+    space, told, out = runtime.nouns, value.get('identified'), []
+    told = told if isinstance(told, dict) else {}
+    rows = [t for found, *_ in made.values() for row in found for t in row.values() if isinstance(t, Thing)]
+    space.known.update((t['kind'], t['id']) for t in rows)
+    asked = {}
+    for spec in declarations:
+        for param, role in (spec.get('asks') or {}).items():
+            given = args.get(param)
+            if given is not None:
+                asked[param] = shape[spec['noun']][role], [str(x) for x in (given if isinstance(given, list) else [given])]
+    for param, (kind, ids) in asked.items():
+        answers = told.get(param) or {}
+        space.learn(kind, {one: ident for one in ids if (ident := answers.get(one)) and ident != one}, action)
+        space.known.update((kind, ident) for ident in answers.values() if ident)
+        apart = space.apart(runtime)
+        rep = lambda one: apart.rep(kind, one)
+        known = {rep(ident) for k, ident in list(space.known) if k == kind}
+        lost = {}
+        for one in ids:                 # 같은 것으로 확인된 번호가 여럿이면 하나만 알아보아도 된다.
+            if rep(one) not in known:
+                lost.setdefault(rep(one), []).append(one)
+        silent = [one for group in lost.values() for one in group if one not in answers]
+        if silent:
+            import noun_observations as ledger
+            before = ledger.seen(kind, silent, [d['noun'] for d in declarations])
+            space.known.update((kind, one) for one in before)
+            for one in before:
+                lost.pop(rep(one), None)
+        for group in lost.values():
+            found = False if all(one in answers for one in group) else None
+            if found is None and partial:       # 덜 읽었다는 말이 이미 붙었다.
+                continue
+            space.missing[kind, group[0]] = one = {'kind': kind, 'id': group[0], 'action': action, 'found': found}
+            out.append(one)
+    return out
+
+
 def attach(runtime, node, contract, args, value, evidence, *, key, call_id):
     """호출이 끝난 뒤: 읽는 명사의 행을 붙이고, 정의된 명사의 행을 관측으로 남긴다. (값, 증거)."""
     table = (contract.get('analysis') or {}).get('yields')
@@ -313,6 +357,9 @@ def attach(runtime, node, contract, args, value, evidence, *, key, call_id):
     import noun_observations as ledger
     try:
         shape = kinds(declarations)
+        if unknown := recognize(runtime, declarations, shape, args, value, made, action=key, partial=bool(evidence.get('bounded'))):
+            evidence = {**evidence, 'bounded': [*evidence.get('bounded', []), {
+                'scope': 'selection', 'reason': 'not_found', 'things': unknown[:20], 'count': len(unknown)}]}
         if not any(runtime.plan.functions[c].data.get('noun') for c in getattr(runtime.local, 'components', None) or () if c in runtime.plan.functions):
             runtime.nouns.touch(runtime, [row for rows, *_ in made.values() for row in rows])     # 명사의 본문이 읽은 것은 명사가 입힌다
         for noun in keep:

@@ -247,20 +247,80 @@ def _id_list(value, key, limit=5000):
     return out
 
 
+def _asked_paper(p):
+    """물은 글자 → (OpenAlex 필터 이름, 그 값). 같은 논문을 부르는 여러 꼴을 원천이 아는 꼴로."""
+    if p.startswith("pmid:"):
+        return "pmid", p[5:]
+    if re.fullmatch(r"(https?://openalex\.org/)?W\d+", p):
+        return "openalex", p.rsplit("/", 1)[-1]
+    if "10." in p:
+        return "doi", _paper_key(doi=p)
+    if re.fullmatch(r"(\d{4}\.\d{4,5}|[a-z\-.]+/\d{7})(v\d+)?", p, re.IGNORECASE):
+        return "doi", _paper_key(arxiv_id=p)
+    raise ValueError("paper_id 는 DOI(10.…), arXiv 번호(2301.07041), OpenAlex 논문 번호(W…) 입니다.")
+
+
+def _paper_filters(asked):
+    """[(필터 이름, 값)] → 한 필터에 50개까지 담은 요청들."""
+    out = []
+    for name in ("openalex", "doi", "pmid"):
+        ids = list(dict.fromkeys(v for n, v in asked if n == name))
+        out += [f"{name}:" + "|".join(ids[i:i + 50]) for i in range(0, len(ids), 50)]
+    return out
+
+
+def _work_names(work):
+    """OpenAlex 논문 하나 → (원천이 아는 이름들, 이 도구의 paper_id)."""
+    ident = str(work.get("id") or "").rsplit("/", 1)[-1]
+    doi, pmid = _paper_key(doi=work.get("doi")), str((work.get("ids") or {}).get("pmid") or "").rstrip("/").rsplit("/", 1)[-1]
+    return {("openalex", ident), ("doi", doi), ("pmid", pmid)}, _paper_key(doi, openalex_id=ident)
+
+
+def _openalex_identified(tool_input, works, whole, fetch):
+    """물은 번호를 원천이 알아보았는가 — {인자: {물은 글자: 결과에 쓰는 식별자 | null}}. null = 그런 것이 없다.
+
+    물은 그대로 결과에 나온 것은 적지 않는다. 다른 조건(연도·저자 등) 때문에 안 나온 것과 원천에 없는 것은
+    다르므로 그때는 번호만으로 다시 묻는다. 그래도 모르면 적지 않는다 — 0건을 "없다"로 말하지 않기 위해서다.
+    """
+    out = {}
+    papers, authors = _id_list(tool_input.get("paper_id"), "paper_id"), _id_list(tool_input.get("author_id"), "author_id")
+    others = any(tool_input.get(k) not in (None, "", False) for k in ("query", "year", "year_from", "year_to", "open_access"))
+    if papers:
+        asked, table = {p: _asked_paper(p) for p in papers}, {}
+        learn = lambda found: table.update({n: key for w in found for names, key in [_work_names(w)] for n in names})
+        learn(works)
+        if len(papers) == len(works) == 1:      # 합쳐진 옛 번호로 물으면 원천은 새 번호로 답한다.
+            table.setdefault(asked[papers[0]], _work_names(works[0])[1])
+        sure = whole and not others and not authors
+        left = [a for a in dict.fromkeys(asked.values()) if a not in table]
+        if left and not sure:
+            pages = [fetch("https://api.openalex.org/works", {"filter": part, "select": "id,doi,ids", "per-page": 200})
+                     for part in _paper_filters(left[:200])]
+            learn(w for data, _ in pages if data for w in data["results"])
+            sure = len(left) <= 200 and not any(failure for _, failure in pages)
+        shown = {_work_names(w)[1] for w in works}
+        out["paper_id"] = {p: table.get(a) for p, a in asked.items() if (a in table or sure) and not (table.get(a) == p and p in shown)}
+    if authors:
+        refs = {str((a.get("author") or {}).get("id") or "").rsplit("/", 1)[-1] for w in works for a in w.get("authorships") or []}
+        short = {a: a.rsplit("/", 1)[-1] for a in authors if not a.startswith("s2:")}
+        left = [s for s in dict.fromkeys(short.values()) if s not in refs]
+        known, sure = set(refs), whole and not others and not papers and not works
+        if left and not sure and len(left) <= 50:       # 많으면 묻지 않는다 — 몸이 지난 관측에서 찾는다.
+            data, failure = fetch("https://api.openalex.org/authors", {"filter": "openalex:" + "|".join(left), "select": "id", "per-page": 200})
+            known |= {str(a.get("id") or "").rsplit("/", 1)[-1] for a in (data or {}).get("results", [])}
+            sure = not failure
+        out["author_id"] = {a: s if s in known else None for a, s in short.items()
+                            if (s in known or sure) and not (a == s and s in refs)}
+    return {k: v for k, v in out.items() if v}
+
+
 def _openalex_id_filter(tool_input):
     """식별자 조회의 필터들 — 하나가 요청 하나다."""
     groups = []
     papers = _id_list(tool_input.get("paper_id"), "paper_id")
-    pmids = [p[5:] for p in papers if p.startswith("pmid:")]
-    papers = [p for p in papers if not p.startswith("pmid:")]
-    works = [p.rsplit("/", 1)[-1] for p in papers if re.fullmatch(r"(https?://openalex\.org/)?W\d+", p)]
-    dois = [_paper_key(doi=p) if "10." in p else _paper_key(arxiv_id=p) if re.fullmatch(r"(\d{4}\.\d{4,5}|[a-z\-.]+/\d{7})(v\d+)?", p, re.IGNORECASE)
-            else None for p in papers if p.rsplit("/", 1)[-1] not in works]
-    if None in dois:
-        raise ValueError("paper_id 는 DOI(10.…), arXiv 번호(2301.07041), OpenAlex 논문 번호(W…) 입니다.")
     parts = lambda name, ids: [name + "|".join(ids[i:i + 50]) for i in range(0, len(ids), 50)]
-    if papers or pmids:
-        groups.append(parts("openalex:", works) + parts("doi:", dois) + parts("pmid:", pmids))
+    if papers:
+        groups.append(_paper_filters([_asked_paper(p) for p in papers]))
     authors = _id_list(tool_input.get("author_id"), "author_id")
     # 같은 사람으로 확인된 다른 원천의 번호는 이 원천이 모르는 말이다 — 아는 번호가 하나라도 있으면 그것으로 묻는다.
     authors = [a for a in authors if not a.startswith("s2:")] or authors
@@ -1049,7 +1109,7 @@ def _search_openalex(tool_input: dict) -> str:
     params = {
         **({"search": query} if query else {}),
         "sort": sort_param,
-        "select": "id,title,authorships,publication_year,publication_date,cited_by_count,doi,open_access,abstract_inverted_index,primary_location"
+        "select": "id,ids,title,authorships,publication_year,publication_date,cited_by_count,doi,open_access,abstract_inverted_index,primary_location"
     }
 
     filters_by_request = [",".join(x for x in (one, *filters) if x) for one in (chosen or [""])]
@@ -1078,10 +1138,15 @@ def _search_openalex(tool_input: dict) -> str:
         unread = len(works) < total_count
         # 저자 묶음을 나눠 물으면 함께 쓴 논문이 두 번 온다.
         works = list({w.get("id") or n: w for n, w in enumerate(works)}.values())
+        if not unread:      # 묶음끼리 겹친 것을 두 번 센 수다.
+            total_count = len(works)
         unread, works = unread or len(works) > max_results, works[:max_results]
 
+        identified = _openalex_identified(tool_input, works, not unread, lambda where, asked: _openalex_page(
+            where, {**asked, **({"mailto": _CONTACT} if _CONTACT else {})})) if chosen else {}
+        extra = {"identified": identified} if identified else {}
         if not works:
-            return {"items": [], "message": f"'{query}' 검색 결과가 없습니다."}
+            return {"items": [], "message": f"'{query}' 검색 결과가 없습니다." if query else "그 식별자의 결과가 없습니다.", **extra}
 
         results = []
         results.append(f"OpenAlex 검색 결과: '{query}' (총 {total_count:,}건 중 {len(works)}건 표시)\n")
@@ -1173,7 +1238,7 @@ def _search_openalex(tool_input: dict) -> str:
         # 식별자로 물은 것은 "그 저자의 논문 전부"를 뜻한다 — 덜 왔으면 말한다. 검색은 원래 앞부분을 고르는 일이다.
         short = bounded_selection(asked, max_results, len(records), unread) if chosen else {}
         return {"success": True, "message": "\n".join(results), "items": records, "count": len(records),
-                "total": total_count, **short}
+                "total": total_count, **short, **extra}
 
     except requests.RequestException as e:
         return {"success": False, "error": f"OpenAlex 검색 오류: {str(e)}", "items": []}

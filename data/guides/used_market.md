@@ -15,6 +15,7 @@
 - **query**(필수) 검색어 · **limit** 개수(기본 15) · **region** 지역 필터(source별 의미 다름 — §3) · **sold** true=판매완료 매물만(bunjang 전용 — §2-2)
 - 통화 = `items[{title, meta, summary, url, image, price, …}]` → `>>` 조합 가능. 수치·지역·상태는 구조 칸(price·location/region·sold·updated_at)으로 읽는다
 - 글마다 `listing_id`(`장터:글번호`)·`status`·`currency`가 온다. 네이버 카페 글에는 번호를 주지 않고, 중고나라는 상태를 읽지 못한다. 같은 결과의 `.매물`은 번호가 있는 글만 명사의 행으로 준다
+- 시세나 되팔 값을 견줄 때는 명사로 읽는다. `[noun:매물]{검색어, 장터, 지역}`=올라온 글, `[noun:판매]{검색어}`=팔린 것으로 표시된 글과 값(표시가), `[noun:동급]{기준}`=팔린 값을 되팔 값으로 써도 될 만큼 같은 물건. 칸과 쓰는 법은 `describe:["noun:동급"]`
 - 개수에서 끊겼으면 `truncated:true`다. 중고나라는 검색 첫 화면(50건)까지만 읽는다
 - `scope: workspace` — 순수 검색이라 project_id 불요
 

@@ -588,7 +588,7 @@ def planning_catalog(allowed=None, *, planning=True, expose_idioms=True):
         result["action_hints"] = hints
         result["action_hint"] = ("*는 기본 op. 대상과 용도에 맞는 행동, 다음 단계에 넘길 값과 "
                                  "확인할 결과를 짚는다. 상세 조회는 불명확할 때만 권한다.")
-    # 명사는 어느 경우에나 보인다 — 어휘를 알아야 조합한다(설계서 §5).
+    # 어느 일에서나 쓰는 것으로 고른 명사와 이 프로젝트의 명사(설계서 §20). 업무용 명사는 업무 가이드가 이름을 댄다.
     from noun_catalog import nouns_map
     if nouns := nouns_map(set(nodes)):
         result["available_nouns"] = nouns

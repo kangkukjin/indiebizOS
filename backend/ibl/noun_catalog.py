@@ -1,7 +1,8 @@
-"""항상 보이는 명사 사전(docs/IBL_NOUN_LANGUAGE_DESIGN_2026_12_22.md §5·§7.3).
+"""항상 보이는 명사 사전(docs/IBL_NOUN_LANGUAGE_DESIGN_2026_12_22.md §5·§7.3·§20).
 
-조합은 어휘를 알아야 할 수 있다. 그래서 활성 명사의 이름은 하나도 빼지 않는다 — 넘치면 설명을, 그다음 보통
-인자를 줄이고, 줄였다고 말한다. 여기 나오는 것은 모두 정의와 어휘 선언에서 계산하며 손으로 적지 않는다.
+늘 보이는 이름은 매 턴 세금을 문다. 그래서 어느 일에서나 쓰는 것으로 고른 명사(function_exposure)와 지금 프로젝트의
+명사만 싣고, 특정 업무의 명사는 그 업무의 가이드가 이름을 댄다. 실린 명사의 이름은 자리가 모자라도 빼지 않는다 —
+설명, 보통 인자 순으로 줄이고 줄였다고 말한다. 이름의 선정 말고는 모두 정의와 어휘 선언에서 계산한다.
 """
 import logging
 import time
@@ -12,7 +13,10 @@ BUDGET = 8000
 _cache = {'t': 0.0, 'key': None, 'text': ''}
 HEAD = ('<ibl_nouns note="[noun:이름]{역할:값}=그 관계의 행, 뒤의 .다른역할=그 쪽의 사물들. 역할에는 사물·다른 명사의 .역할·한정'
         '(every/atleast/none/through)을 넣는다. 괄호=(역할:종류; 보통 인자). 열=행의 다른 칸. '
-        '정의·예·쓰는 곳은 describe:[&quot;noun:이름&quot;].">')
+        '정의·예·쓰는 곳은 describe:[&quot;noun:이름&quot;]. 여기에는 어느 일에서나 쓰는 명사만 있다. 특정 업무의 명사는 '
+        '그 업무의 가이드에 이름이 있고 같은 꼴로 부른다.">')
+UNLISTED = ('상시 사전에는 실리지 않습니다. 다음에도 쓰려면 이 명사를 쓰는 업무의 가이드나 기억 지도에 '
+            '이름과 언제 쓰는지를 한 줄 적으세요.')
 
 
 TELLING = ('같다·다르다는 말을 들으면 적는다(답에만 말하면 다음에 잊는다). 둘이 하나: [self:workflow]{op:"same",things:[둘],basis:"근거"}. '
@@ -176,7 +180,7 @@ def given_by(allowed=None):
 
 
 def render(rows, able, given, budget=BUDGET, telling=False):
-    if not rows and not able:
+    if not rows and not able and not telling:
         return ''
     tail = []
     if given:
@@ -202,27 +206,46 @@ def render(rows, able, given, budget=BUDGET, telling=False):
         plain = False
     body = lines()
     if cut or not plain:
-        body.append(f"(자리가 모자라 설명 {cut}개{'' if plain else '와 보통 인자'}를 줄였다. 이름은 모두 있다. 전체는 describe.)")
+        body.append(f"(자리가 모자라 설명 {cut}개{'' if plain else '와 보통 인자'}를 줄였다. 실린 이름은 그대로다. 전체는 describe.)")
     if any('undecided' in r for r in rows):
         body.append(f'({MARK}=이름과 뜻만 있는 명사. 다른 명사에서 쓸 수 있고, 부르면 미정인 점을 돌려준다.)')
     return '\n'.join([HEAD, *body, *tail, '</ibl_nouns>'])
 
 
+def listed(key):
+    """이 원장 열쇠의 명사가 상시 사전에 서는가 — 고른 이름이거나, 보이는 범위가 이미 그 프로젝트로 좁은 것."""
+    from function_exposure import noun_names
+    from noun_scope import project_of
+    return bool(project_of(key)) or key[5:] in noun_names()
+
+
+def yielded_by(name, allowed=None):
+    """describe 에 더하는 것 — 이 동사의 결과에 붙는 명사 {op 또는 '': [이름]}. 스크립트의 것은 스크립트마다 달라 뺀다."""
+    return {verb[len(name) + 1:]: nouns for verb, nouns in given_by(allowed).items()
+            if verb == name or verb.startswith(name + '.')}
+
+
 def nouns_map(allowed=None, project_path=None):
-    """`<ibl_nouns>` 구획. 정의·어휘가 바뀌면 바로 새로 만든다."""
+    """`<ibl_nouns>` 구획. 정의·어휘·선정이 바뀌면 바로 새로 만든다."""
+    import function_exposure
     import function_store
     from ibl_v2_ir import digest
     from ibl_v2_store import library
     from vocabulary_state import revision
     from noun_scope import scoped
     known = scoped(library(), project_path)
-    key = (tuple(sorted(allowed)) if allowed is not None else None, known.project, revision(),
+    key = (tuple(sorted(allowed)) if allowed is not None else None, known.project, revision(), function_exposure.noun_names(),
            digest({k: known[k] for k in sorted(known)}),
            (lambda c: (c['scope_id'], c['generation']))(function_store.catalog()) if _own_ledger() else None)
     if _cache['key'] == key and time.time() - _cache['t'] < 300:
         return _cache['text']
     try:
-        text = render(entries(allowed, known), abilities(allowed), given_by(allowed), telling=_may_tell(allowed))
+        rows = [r for r in entries(allowed, known) if listed(r['key'])]
+        shown, kinds = {r['name'] for r in rows}, {k for r in rows for given in r['roles'].values() for k in given}
+        # 실리지 않은 명사와 그 종류의 이야기는 describe 와 업무 가이드에 있다.
+        able = {kind: verbs for kind, verbs in abilities(allowed).items() if kind in kinds}
+        given = {verb: nouns for verb, nouns in given_by(allowed).items() if set(nouns) & shown}
+        text = render(rows, able, given, telling=_may_tell(allowed))
     except Exception:
         # 사전 하나가 막혀 대화가 멈추면 안 된다. 다만 조용히 비우지 않는다.
         logging.getLogger(__name__).warning('명사 사전을 만들지 못했습니다', exc_info=True)

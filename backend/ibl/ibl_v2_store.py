@@ -152,8 +152,10 @@ def _action(action_name, params, project_path):
                            workflow_id=wf_id, request_id=params.get('request_id'), request_payload=params,
                            reason=params.get('reason', ''), state=params.get('state'))
             plan = compile_program(source, registry, definitions=noun_library._at(library(), name))
+            from noun_catalog import UNLISTED, listed
+            hidden = name.startswith('noun:') and not listed(name)
             return {'success': True, 'edition': 2, 'workflow_id': wf_id, 'name': name, **report,
-                    'function_ref': ref, 'check': plan.report()}
+                    'function_ref': ref, 'check': plan.report(), **({'exposure': UNLISTED} if hidden else {})}
         if action_name == "run":
             wf_id = params.get("workflow_id") or _resolve_workflow_id(params.get("name") or params.get("id") or "")
             wf = get_workflow(wf_id)

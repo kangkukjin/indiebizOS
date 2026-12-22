@@ -22,6 +22,7 @@
   python3 scripts/register_idiom.py --update 이름 --body 수리.ibl --reason "재발 원인과 검증 결과"
   python3 scripts/register_idiom.py --refresh 이름  # 본문 그대로, 현재 관문을 다시 통과하는지 확인
   python3 scripts/register_idiom.py --promote 이름 [--when "…"] [--topic 가지] | --demote 이름
+  python3 scripts/register_idiom.py --promote noun:이름 | --demote noun:이름   # 명사: 어느 일에서나 쓰는 것만 올린다
   python3 scripts/register_idiom.py --candidates [--days 3]     # 부정기 수동 수집 보조
 """
 import argparse
@@ -73,7 +74,7 @@ def cmd_list(_a):
     import function_exposure
     import function_store
     from capability_history import function_statistics
-    exposed = function_exposure.names()
+    exposed = function_exposure.names() | {'noun:' + n for n in function_exposure.noun_names()}
     for row in sorted(function_store.snapshot()['records'].values(), key=lambda r: (r['name'], r['edition'])):
         stats = function_statistics(function_store.reference(row))
         label = '상시 소개 선정' if row['name'] in exposed else '등록'

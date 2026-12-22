@@ -1369,6 +1369,9 @@ def describe_actions(names, allowed_nodes, edition=None, program=None):
             if observed:
                 spec = {**spec, "observed_returns": observed,
                         "observed_note": "fixture·실사용에서 관측된 반환 필드(선언 아님). 관측 밖 이름 접근은 check 경고."}
+            from noun_catalog import yielded_by
+            if nouns := yielded_by(name, allowed):
+                spec = {**spec, "result_nouns": nouns}     # 결과 뒤에 `.이름`으로 바로 읽는 명사(op별)
             answer.append({"action": name, "definition": spec})
     result = {"actions": answer, "executed": False}
     from guide_registry import callable_control_briefs

@@ -10,6 +10,9 @@
 
 이 몸이 아직 한 번도 고르지 않았으면(그 파일이 없으면) 배포 기본 선정 `data/idioms/introduced.json`을 읽는다.
 처음 고르는 순간 기본 선정에서 출발한 자기 파일이 생기고, 그 뒤로는 자기 파일만 읽는다(전부 내려도 빈 파일이 남는다).
+
+명사도 같은 규칙이다(2026-12-22 사용자 판정): 어느 일에서나 쓰는 명사만 `nouns` 목록에 올라 `<ibl_nouns>`에 서고,
+특정 업무의 명사는 그 업무의 가이드가 이름을 댄다. 자기 파일에 `nouns`가 아직 없으면 배포 기본 선정의 것을 읽는다.
 """
 import json
 from pathlib import Path
@@ -73,6 +76,26 @@ def names(root=None):
     return frozenset(load(root))
 
 
+def _read_nouns(file):
+    """파일에 적힌 명사 선정. 적힌 적이 없으면 None(빈 목록은 '하나도 고르지 않음')."""
+    try:
+        listed = json.loads(Path(file).read_text(encoding='utf-8')).get('nouns')
+    except (OSError, ValueError, AttributeError):
+        return None
+    return frozenset(str(n) for n in listed) if isinstance(listed, list) else None
+
+
+def noun_names(root=None):
+    """상시 사전에 서는 명사의 이름(`noun:` 없이)."""
+    try:
+        own = _read_nouns(path(root))
+        if own is None and root is None:
+            own = _read_nouns(default_path())
+    except (OSError, ValueError):
+        own = None
+    return own or frozenset()
+
+
 def introduce(name, *, topic=None, when=None, root=None):
     """이름을 상시 소개에 올린다. topic·when을 주지 않으면 이미 적힌 값을 지킨다."""
     return _change(name, True, {'topic': topic, 'when': when}, root)
@@ -89,6 +112,15 @@ def _change(name, on, fields, root):
         raise ValueError('소개 선정에는 함수 이름이 필요합니다.')
     target = (Path(root) if root is not None else store.storage_root(for_write=True)) / FILE_NAME
     with store.transaction(target.parent):
+        nouns = _read_nouns(target)
+        kept = {} if nouns is None else {'nouns': sorted(nouns)}
+        if name.startswith('noun:'):
+            chosen = set(noun_names(root) if nouns is None else nouns)
+            (chosen.add if on else chosen.discard)(name[5:])
+            current = _read(target) if target.exists() or root is not None else load()
+            store._atomic(target, json.dumps({'schema': 1, 'names': current, 'nouns': sorted(chosen)},
+                                             ensure_ascii=False, sort_keys=True, indent=2) + '\n')
+            return current
         # 처음 고르는 몸은 배포 기본 선정에서 출발한다.
         current = _read(target) if target.exists() or root is not None else load()
         before = dict(current)
@@ -102,6 +134,6 @@ def _change(name, on, fields, root):
         else:
             current.pop(name, None)
         if current != before or not target.exists():
-            store._atomic(target, json.dumps({'schema': 1, 'names': current},
+            store._atomic(target, json.dumps({'schema': 1, 'names': current, **kept},
                                              ensure_ascii=False, sort_keys=True, indent=2) + '\n')
     return current

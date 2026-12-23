@@ -151,18 +151,18 @@ def test_s5_broken_installed_dictionary_raises():
     """
     import ibl_registry
 
-    _orig_path, _orig_nodes = ibl_registry._nodes_path, ibl_registry._nodes
+    _orig_path, _orig_nodes = ibl_registry._nodes_path, ibl_registry._installed
     try:
         _run_s5(ibl_registry)
     finally:
-        ibl_registry._nodes_path, ibl_registry._nodes = _orig_path, _orig_nodes
+        ibl_registry._nodes_path, ibl_registry._installed = _orig_path, _orig_nodes
 
 
 def _run_s5(ibl_registry):
     with tempfile.TemporaryDirectory() as td:
         p = Path(td) / "ibl_nodes.yaml"
         p.write_text(BROKEN_YAML, encoding="utf-8")
-        ibl_registry._nodes, ibl_registry._nodes_path = None, p
+        ibl_registry._installed, ibl_registry._nodes_path = None, p
         try:
             ibl_registry.load_nodes_installed()
         except RuntimeError as e:
@@ -172,10 +172,10 @@ def _run_s5(ibl_registry):
             raise AssertionError("깨진 설치본 사전이 조용히 {'nodes': {}} 로 통과했다")
 
         # 부재는 여전히 조용한 빈 사전
-        ibl_registry._nodes = None
+        ibl_registry._installed = None
         ibl_registry._nodes_path = Path(td) / "없는파일.yaml"
         assert ibl_registry.load_nodes_installed() == {"nodes": {}}, "진짜 부재까지 시끄러워졌다"
-        ibl_registry._nodes = None
+        ibl_registry._installed = None
 
 
 if __name__ == "__main__":                      # 러너는 하나 — pytest (2026-08-23)

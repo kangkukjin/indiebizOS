@@ -18,7 +18,7 @@ def test_signed_answer(hub, tmp_path, monkeypatch):
     root = Path(__file__).resolve().parents[1]
     monkeypatch.setattr(member_profile, '_root', lambda: root)
     monkeypatch.setattr(ibl_registry, '_nodes_path', root / 'data/ibl_nodes.yaml')
-    monkeypatch.setattr(ibl_registry, '_nodes', None)
+    monkeypatch.setattr(ibl_registry, '_installed', None)
     browser = Browser()
     rid = _enroll(hub, browser)['request_id']
     enrollment.approve(rid)

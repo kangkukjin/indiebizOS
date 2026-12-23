@@ -32,6 +32,48 @@ def handler(package):
     return module
 
 
+def test_a_restored_test_patch_cannot_revive_a_stale_catalog(tmp_path):
+    """앞 시험이 남긴 빈 사전이, 뒤 시험이 캐시를 떠 두었다 되돌릴 때 실제 열쇠 아래로 되살아나지 않는다.
+
+    2026-12-23 병렬 전체 시험: 캐시의 내용과 유효 표식이 두 전역이던 때, 내용만 되돌리는 픽스처
+    (conftest.installed_functions) 뒤의 시험들이 "알 수 없는 노드: table"·등록부 KeyError 로 실패했다
+    (test_ibl_access → test_conftest → test_ibl_criteria_contract 를 차례로 돌리면 재현).
+    """
+    real = Path(__file__).resolve().parents[1] / 'data/ibl_nodes.yaml'
+    with pytest.MonkeyPatch.context() as outer:
+        outer.setattr(registry, '_nodes_path', None)
+        outer.setattr(registry, '_installed', None)
+        with pytest.MonkeyPatch.context() as earlier:      # 앞 시험: 사전이 없는 임시 몸에서 읽고 캐시를 남긴다
+            earlier.setattr(registry, '_nodes_path', tmp_path / 'ibl_nodes.yaml')
+            assert registry.load_nodes_installed() == {'nodes': {}}
+        with pytest.MonkeyPatch.context() as fixture:      # 뒤 시험의 픽스처: 캐시를 비워 실제 사전을 읽고 되돌린다
+            fixture.setattr(registry, '_nodes_path', real)
+            fixture.setattr(registry, '_installed', None)
+            assert registry.load_nodes_installed()['nodes']
+        assert registry.load_nodes_installed()['nodes'], '되돌려진 낡은 빈 사전이 실제 열쇠 아래로 읽혔다'
+
+
+def test_same_revision_number_in_another_body_is_another_catalog(tmp_path, monkeypatch):
+    """활성 번호는 몸마다 따로 센다. 사전 파일과 번호가 같아도 활성 원장이 다르면 캐시를 나눠 쓰지 않는다."""
+    import runtime_utils
+    import vocabulary_state
+    path = tmp_path / 'ibl_nodes.yaml'
+    path.write_text(yaml.safe_dump({'nodes': {'sense': {'actions': {'one': {}, 'two': {}}}}}))
+    monkeypatch.setattr(registry, '_nodes_path', path)
+    monkeypatch.setattr(registry, '_installed', None)
+    monkeypatch.setattr(registry, '_pruned_foreign', {})
+    monkeypatch.setattr(runtime_utils, 'detect_body', lambda: {'profile': 'pc'})
+    monkeypatch.setattr(vocabulary_state, 'revision', lambda: 7)
+    asleep = {'a': None, 'b': 'two'}
+    body = ['a']
+    monkeypatch.setattr(vocabulary_state, 'state_path', lambda root=None: tmp_path / body[0] / 'activation.json')
+    monkeypatch.setattr(vocabulary_state, 'action_reason',
+                        lambda node, action, cfg: '잠듦' if action == asleep[body[0]] else None)
+    assert set(registry.load_nodes_installed()['nodes']['sense']['actions']) == {'one', 'two'}
+    body[0] = 'b'
+    assert set(registry.load_nodes_installed()['nodes']['sense']['actions']) == {'one'}
+
+
 def test_installed_and_catalog_cannot_resurrect_api_actions(tmp_path, monkeypatch):
     """새 연결 정의가 낡은 node를 가져도 실행·UI·회상 소유에 침투하지 않는다."""
     import asyncio
@@ -44,8 +86,7 @@ def test_installed_and_catalog_cannot_resurrect_api_actions(tmp_path, monkeypatc
     path = tmp_path / 'ibl_nodes.yaml'
     path.write_text(yaml.safe_dump(source))
     monkeypatch.setattr(registry, '_nodes_path', path)
-    monkeypatch.setattr(registry, '_nodes', None)
-    monkeypatch.setattr(registry, '_nodes_revision', None)
+    monkeypatch.setattr(registry, '_installed', None)
     monkeypatch.setattr(registry, '_registry', {'tools': {'hidden': {
         'node': 'sense', 'action_name': 'ghost', 'description': 'must remain private',
     }}})

@@ -54,11 +54,10 @@ def runtime(tmp_path, monkeypatch):
     for mod in (runtime_utils, state, vocabulary_import, tool_loader):
         monkeypatch.setattr(mod, 'get_base_path', lambda: tmp_path)
     for name, value in {'_nodes_path': data / 'ibl_nodes.yaml', '_registry_path': data / 'api_registry.yaml',
-                        '_nodes': None, '_registry': None, '_nodes_revision': None}.items():
+                        '_installed': None, '_registry': None}.items():
         monkeypatch.setattr(ibl_registry, name, value)
     def reset():
-        ibl_registry._nodes = None
-        ibl_registry._nodes_revision = None
+        ibl_registry._installed = None
         tool_loader._tool_map_cache = None
         return []
     monkeypatch.setattr(ibl_routing, 'invalidate_runtime_caches', reset)

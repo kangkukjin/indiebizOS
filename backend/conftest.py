@@ -299,7 +299,7 @@ def _installed_function_seed(tmp_path_factory):
         patch.setattr(workflow_store, '_get_workflows_path', lambda: seed)
         patch.setenv('INDIEBIZ_RUNTIME_STATE_DIR', str(seed / 'runtime'))
         patch.setattr(ibl_registry, '_nodes_path', root / 'data/ibl_nodes.yaml')
-        patch.setattr(ibl_registry, '_nodes', None)
+        patch.setattr(ibl_registry, '_installed', None)
         plan = prepare(installed_sources(root), root=seed)
         function_store.publish(plan['changes'], root=seed)
     return tuple((path.relative_to(seed), path.read_bytes())
@@ -314,7 +314,7 @@ def installed_functions(_installed_function_seed, isolated_runtime_stores, monke
     import ibl_registry
     root = Path(__file__).resolve().parents[1]
     monkeypatch.setattr(ibl_registry, '_nodes_path', root / 'data/ibl_nodes.yaml')
-    monkeypatch.setattr(ibl_registry, '_nodes', None)
+    monkeypatch.setattr(ibl_registry, '_installed', None)
     target = function_store.storage_root(for_write=True)
     for relative, contents in _installed_function_seed:
         path = target / relative

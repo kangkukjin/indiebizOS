@@ -3,7 +3,7 @@
 왜 분리: ibl_nodes.yaml 로드·캐시·몸-사전 설치 필터는 엔진(실행)보다 아래의
 '사전' 층이다. capability_card(명함)·ibl_safety·ibl_param_vocab 등 사전만 필요한
 소비자가 엔진 전체를 import 하면서 매듭의 가장 굵은 간선이 됐다(간선 하나에
-매듭 -10 실측). 로드가 곧 설치 — 캐시(_nodes)는 여기가 단일 소유자다.
+매듭 -10 실측). 로드가 곧 설치 — 캐시(_installed)는 여기가 단일 소유자다.
 """
 import json
 import os
@@ -14,9 +14,11 @@ from typing import Dict, List, Optional
 from yaml_content import load_yaml
 from common.ibl_language_tokens import CONTROL_NODES
 
-_nodes: Optional[Dict] = None
+# 설치본 캐시는 (열쇠, 사전) 한 묶음이다. 내용과 유효 표식을 두 전역으로 두면 따로 되돌려진다 — 내용만
+# 떠 두었다 되돌리는 시험 픽스처가, 앞 시험이 남긴 빈 사전을 실제 열쇠 아래로 되살렸다(2026-12-23, 병렬 전체
+# 시험의 "알 수 없는 노드: table"·등록부 KeyError. docs/REGRESSION_TESTING.md).
+_installed: Optional[tuple] = None
 _nodes_path: Optional[Path] = None
-_nodes_revision = None
 
 
 # === api_registry.yaml 로더 — api_engine 에서 이동 (같은 절단의 일부) ===
@@ -146,17 +148,18 @@ def _load_nodes_installed() -> Dict:
     ibl 층이 소비하는 공개 표면: load_nodes_installed · invalidate_nodes · pruned_reason ·
     self_can_run · foreign_actions · code_is_own · _load_registry/reload_registry.
     """
-    global _nodes, _nodes_revision
-    from vocabulary_state import revision
-    current_revision = (revision(), str(_get_nodes_path()))
-    if _nodes is not None and _nodes_revision == current_revision:
-        return _nodes
-
+    global _installed
+    from vocabulary_state import revision, state_path
+    # 경로는 한 번만 읽는다 — 열쇠에 적은 경로와 실제로 읽는 파일이 같아야 한다.
+    # 활성 원장의 자리도 열쇠다: 번호(revision)는 몸마다 따로 세므로 다른 몸의 같은 번호가 같은 사전이 아니다.
     path = _get_nodes_path()
+    key = (revision(), str(state_path()), str(path))
+    if _installed is not None and _installed[0] == key:
+        return _installed[1]
+
     if not path.exists():
-        _nodes = {"nodes": {}}
-        _nodes_revision = current_revision
-        return _nodes
+        _installed = (key, {"nodes": {}})
+        return _installed[1]
 
     try:
         from edition_parts import load_catalog
@@ -178,10 +181,9 @@ def _load_nodes_installed() -> Dict:
     from vocabulary_state import inventory_scope
     with inventory_scope(pinned=True):
         _prune_foreign_vocabulary(nodes)
-    _nodes = nodes  # 필터가 끝난 사전만 다른 소비자에게 공개한다.
-    _nodes_revision = current_revision
+    _installed = (key, nodes)  # 필터가 끝난 사전만 다른 소비자에게 공개한다.
 
-    return _nodes
+    return nodes
 
 
 _pruned_foreign: Dict[str, str] = {}  # "node:action" → 사유 — 오류문 정직화용 (★F15)
@@ -227,10 +229,10 @@ def pruned_reason(node: str, action: str) -> Optional[str]:
 def invalidate_nodes() -> None:
     """사전 캐시 무효화 — 다음 load_nodes_installed() 가 디스크에서 다시 읽는다.
     (ibl_engine.reload_nodes 의 캐시 리셋 부분이 여기로 위임)"""
-    global _nodes
+    global _installed
     from vocabulary_state import LOCK
     with LOCK:
-        _nodes = None
+        _installed = None
 
 
 # === 사전 소유 판정 — capability_card 에서 이동 (2026-08-05 ⑦) ===

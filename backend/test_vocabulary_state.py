@@ -86,8 +86,7 @@ def test_concurrent_registry_load_publishes_only_filtered_dictionary(box, monkey
     path.write_text(yaml.safe_dump({"nodes": {"sense": {"actions": {
         name: {"tool": name, "router": "handler"} for name in ("awake", "asleep")}}}}))
     monkeypatch.setattr(registry, "_nodes_path", path)
-    monkeypatch.setattr(registry, "_nodes", None)
-    monkeypatch.setattr(registry, "_nodes_revision", None)
+    monkeypatch.setattr(registry, "_installed", None)
     monkeypatch.setattr(registry, "_pruned_foreign", {})
     state.read_state(box)
     entered, release, second_started = (threading.Event() for _ in range(3))
@@ -111,7 +110,7 @@ def test_concurrent_registry_load_publishes_only_filtered_dictionary(box, monkey
             assert entered.wait(3)
             second = pool.submit(second_load)
             assert second_started.wait(3)
-            assert registry._nodes is None, "필터 중인 사전을 공용 캐시에 노출하면 안 된다"
+            assert registry._installed is None, "필터 중인 사전을 공용 캐시에 노출하면 안 된다"
         finally:
             release.set()
         a, b = first.result(timeout=3), second.result(timeout=3)

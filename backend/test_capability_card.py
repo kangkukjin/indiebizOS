@@ -70,8 +70,7 @@ def test_sealed_card_rechecks_activation_without_rescanning_packages(monkeypatch
     monkeypatch.setattr(card, "in_generation", lambda: True)
     monkeypatch.setattr(runtime_utils, "detect_body", lambda: {"profile": "pc"})
     monkeypatch.setattr(registry, "_nodes_path", path)
-    monkeypatch.setattr(registry, "_nodes", None)
-    monkeypatch.setattr(registry, "_nodes_revision", None)
+    monkeypatch.setattr(registry, "_installed", None)
     monkeypatch.setattr(registry, "_pruned_foreign", {})
     monkeypatch.setattr(vs, "_SCOPE_WINDOW_S", 0.0)
     scans = []

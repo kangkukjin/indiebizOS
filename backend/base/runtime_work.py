@@ -313,6 +313,55 @@ def submit_coroutine_threadsafe(coro, loop):
     return future
 
 
+_receipts_swept = False
+
+
+def _receipt_done(path):
+    """끝난 도구의 출생 영수증을 지운다. 입양된 상주 프로세스가 살아 있으면 그 기록은 남긴다.
+
+    영수증은 워커가 죽은 뒤 제어자가 고아 도구를 찾으려고 읽는다(restart_controller.begin_stop).
+    구성원이 모두 끝났으면 읽을 것이 없다. 지우는 곳이 없어 2026-09~12 에 36만 개가 쌓였다.
+    """
+    from restart_process import alive
+    from restart_protocol import read_json
+    try:
+        record = read_json(path) or {}
+        if any(alive(ident) for ident in record.get("members", []) + record.get("adopted", [])):
+            return False
+        path.unlink(missing_ok=True)
+        return True
+    except Exception:   # 관측 실패(권한 등)는 죽음이 아니다 — 남겨 둔다
+        return False
+
+
+def sweep_receipts(base):
+    """살아 있는 구성원이 없는 영수증을 걷는다. 워커가 죽어 지우지 못한 것과 옛 세대의 것이다. 반환: 지운 수."""
+    from restart_protocol import control_dir
+    folder = control_dir(base) / "processes"
+    removed = 0
+    try:
+        import os
+        with os.scandir(folder) as entries:
+            names = [entry.name for entry in entries if entry.name.endswith(".json")]
+    except OSError:
+        return 0
+    for name in names:
+        removed += _receipt_done(folder / name)
+    return removed
+
+
+def _sweep_receipts_once(base):
+    """워커마다 한 번. 첫 도구를 지켜본 스레드가 그 일을 마친 뒤에 한다(실행 수명에 세지 않는다)."""
+    global _receipts_swept
+    if _receipts_swept:
+        return
+    _receipts_swept = True
+    try:
+        sweep_receipts(base)
+    except Exception:
+        pass
+
+
 def _reap_until_observed(wait, owner, lease, error=None):
     """Transient OS observation failures retain ownership and retry in place."""
     try:
@@ -422,10 +471,13 @@ def install_worker_tracking():
             if receipt:
                 from restart_process import wait_tool_process
                 wait_tool_process(proc, *receipt)
+                _receipt_done(receipt[0])
             else:
                 proc.wait()
         def reap():
             _reap_until_observed(observe, owner, lease, receipt_error)
+            if mark:
+                _sweep_receipts_once(os.environ["INDIEBIZ_BASE_PATH"])
         watcher = threading.Thread(target=reap, daemon=True, name="runtime-process-reap")
         original_start(watcher)
 

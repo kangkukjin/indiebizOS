@@ -324,6 +324,42 @@ def test_교체_결과는_그_대화에_한_번_알리고_실패한_확정은_�
     assert '되돌리지 않았습니다' in notes[-1][1]
 
 
+def test_확정_뒤에_다시_바뀌어_운영에_오른_경로는_끝없이_기다리지_않는다(body, tmp_path):
+    """확정한 바이트가 오르기 전에 같은 파일이 다시 바뀌어 그 내용이 올랐으면, 확정한 내용은 어느 세대에도 실리지 않는다.
+
+    2026-12-09: 그런 턴이 8일을 기다리며 5초마다 재고를 셌고(도구 프로세스 영수증 25만 개), 끝내 남의 부팅 실패를
+    제 실패로 통지받았다.
+    """
+    repo, handler = body
+    import generation_store as gens
+    import swap_notice
+
+    def generation(name):
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / 'manifest.json').write_text(json.dumps({'generation': name, 'files': gens.execution_inventory(repo)['files']}))
+        return {'generation': name, 'generation_dir': str(folder), 'failed_sources': {}}
+
+    notes = []
+    notify = lambda record, text: notes.append((record['turn'], text))
+    commit = lambda root, record, paths: ('c0ffee', '')
+    before = generation('g1')
+    with turn(repo, 't51'):
+        call(handler, 'edit_file', repo, path='backend/m.py', old_string='X = 1', new_string='X = 51')
+        assert call(handler, 'patch_op', repo, op='apply', reason='51')['awaiting_swap']
+    tc.close_turn(repo, 't51', sealed=sealed)
+    (repo / 'backend/m.py').write_text('X = 52\n')        # 교체 전에 바깥에서 같은 파일이 다시 바뀌었다
+    assert swap_notice.settle(repo, before, notify=notify, commit=commit) == []          # 그 내용도 아직 오르지 않았다
+    after = generation('g2')                                 # 다시 바뀐 내용이 올랐다
+    assert swap_notice.settle(repo, after, notify=notify, commit=commit) == [('t51', 'superseded')]
+    assert '이후 변경에 덮임' in notes[-1][1] and 'backend/m.py' in notes[-1][1]
+    assert swap_notice.settle(repo, after, notify=notify, commit=commit) == [] and not tc.awaiting_swap(repo)
+    # 뒤에 남의 후보가 실패해도 이 턴의 실패로 적히지 않는다
+    failed = {**after, 'failed_sources': {gens.execution_inventory(repo)['digest']: {'outcome': 'boot_failed', 'note': 'x'}}}
+    assert swap_notice.settle(repo, failed, notify=notify, commit=commit) == [] and len(notes) == 1
+    assert (repo / 'backend/m.py').read_text() == 'X = 52\n'
+
+
 def test_되돌림은_각인이_깨져도_결말을_적고_끊긴_되돌림은_다음_판정이_마친다(body, tmp_path):
     repo, handler = body
     import generation_store as gens

@@ -12,6 +12,7 @@
                 되돌림을 각인한다(시도본은 보관). 바깥 변경이 섞였으면 정본을 건드리지 않고 사실만 알린다.
   아직이다      둘 다 아니다(다른 턴이 쥐고 있거나 배출 대기) → 다음에 다시 본다.
   교체가 없다    기다리는 경로가 어느 세대에도 실리지 않는다(시험 파일·무시되는 파일 — carried) → 그렇다고 알린다.
+  덮였다        확정 뒤에 정본에서 다시 바뀌었고 그 뒤의 내용이 운영에 올랐다(superseded) → 그렇다고 알린다.
 
 통지는 대화의 늦은 결과로 간다(late_results) — 화면에 뜨고, 다음 턴의 실행자가 읽는다. 자동으로 이어 도는
 턴은 없다. 다시 고치려면 주인의 다음 말이 필요하다.
@@ -78,6 +79,15 @@ def carried(repo, relatives, live=None):
     return [rel for rel in relatives if rel in inputs or rel in live]
 
 
+def _source_sha(repo, rel):
+    """지금 정본에 있는 그 경로의 지문. 없으면 None."""
+    import generation_store as gens
+    try:
+        return gens._sha(Path(repo) / rel)
+    except (FileNotFoundError, IsADirectoryError):
+        return None
+
+
 def deliver(record, text):
     """그 턴의 대화에 늦은 결과로 전달한다. 대화가 없는 턴(직접 표면 등)은 로그로만 남는다."""
     target = record.get('conversation')
@@ -116,6 +126,22 @@ def settle(repo, state, *, notify=deliver, commit=commit_revert, inventory=None)
                     '쓰인 그대로이며, 봉인 나무 밖의 변경은 쓴 때부터 반영돼 있습니다.'))
                 done.append((record['turn'], 'not_needed'))
                 continue
+            # 확정 뒤에 정본에서 다시 바뀌었고 그 뒤의 내용이 이미 운영에 오른 경로 — 이 턴이 확정한 바이트는
+            # 어느 세대에도 실리지 않는다. 기다리면 끝이 없다(2026-12-09 의 턴이 8일을 기다리며 5초마다 재고를 셌고,
+            # 끝내 남의 부팅 실패를 제 실패로 통지받았다). 열린 턴이 잠깐 고친 것은 후보가 되지 않으므로 여기 들지 않는다.
+            moved = sorted(rel for rel, sha in paths.items() if live.get(rel) != sha and live.get(rel) == _source_sha(repo, rel))
+            if moved:
+                rest = {rel: sha for rel, sha in paths.items() if rel not in moved}
+                if all(live.get(rel) == sha for rel, sha in rest.items()):
+                    turn_changes.settle_swap(repo, record['turn'], 'superseded', superseded=moved,
+                                             generation=state.get('generation'))
+                    _notify(notify, record, (
+                        f"[세대 교체 — 이후 변경에 덮임] 이 대화의 턴이 확정한 변경 가운데 {_short(moved)} 은(는) 확정 뒤에 "
+                        '정본에서 다시 바뀌었고, 지금 운영에는 그 뒤의 내용이 올라 있습니다. 이 턴이 확정한 내용 그대로는 '
+                        '오르지 않으며 더 올 통지도 없습니다.'
+                        + (f" 나머지 {len(rest)}건은 확정한 내용대로 운영에 올랐습니다: {_short(rest)}." if rest else '')))
+                    done.append((record['turn'], 'superseded'))
+                    continue
             if not all(live.get(rel) == sha for rel, sha in paths.items()):
                 pending.append(record)
                 continue

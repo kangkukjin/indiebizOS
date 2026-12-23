@@ -336,10 +336,12 @@ def test_declared_daemon_is_adopted_but_undeclared_leftover_still_blocks(runtime
         eventually(lambda: not psutil.pid_exists(tool) or psutil.Process(tool).status() == psutil.STATUS_ZOMBIE)
         time.sleep(0.6)
         assert adapter.status(initial)["active_children"] == 1
-        receipt = read_json(control_dir(base) / "processes" / f"{initial['generation']}-{tool}.json")
-        assert stray in receipt["members"]
+        stray_receipt = control_dir(base) / "processes" / f"{initial['generation']}-{tool}.json"
+        assert stray in read_json(stray_receipt)["members"]
         signal_owned(stray, force=True)
         eventually(lambda: adapter.status(initial)["active_children"] == 0)
+        # 구성원이 모두 끝난 영수증은 남지 않는다(지우는 곳이 없어 36만 개가 쌓였다, 2026-12-23).
+        eventually(lambda: not stray_receipt.exists())
 
         # 같은 빠른 종료에서도 선언된 데몬은 입양된다.
         tool, daemon = spawn("declared-daemon", linger=0)
@@ -354,6 +356,23 @@ def test_declared_daemon_is_adopted_but_undeclared_leftover_still_blocks(runtime
     finally:
         for ident in daemons:
             signal_owned(ident, force=True)
+
+
+def test_receipts_without_a_living_member_are_swept(tmp_path):
+    """워커가 죽어 지우지 못한 영수증과 옛 세대의 영수증은 다음 워커가 걷는다. 살아 있는 것이 적힌 영수증은 남는다."""
+    import runtime_work
+    folder = control_dir(tmp_path) / "processes"
+    folder.mkdir(parents=True)
+    me = identity(os.getpid())
+    gone = {"pid": me["pid"], "born": me["born"] - 1000.0}     # 같은 pid 의 다른 출생 = 이미 끝난 프로세스
+    atomic_json(folder / "old-1.json", {"generation": "old", "members": [gone]})
+    atomic_json(folder / "old-2.json", {"generation": "old", "members": [gone], "adopted": [gone]})
+    atomic_json(folder / "now-3.json", {"generation": "now", "members": [me]})
+    atomic_json(folder / "old-4.json", {"generation": "old", "members": [gone], "adopted": [me]})   # 입양 데몬이 살아 있다
+    (folder / "old-5.json").write_text("{깨진 기록")
+    assert runtime_work.sweep_receipts(tmp_path) == 2
+    assert sorted(p.name for p in folder.iterdir()) == ["now-3.json", "old-4.json", "old-5.json"]
+    assert runtime_work.sweep_receipts(tmp_path / "없는 몸") == 0
 
 
 def test_real_auth_and_pid_reuse(runtime):

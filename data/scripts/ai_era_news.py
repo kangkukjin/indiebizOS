@@ -335,14 +335,19 @@ def main(args):
                         "evidence": s["blocked"][k]["evidence"], "attempts": s["blocked"][k]["count"]}
                        for k in sorted(open_) if given_up(s, k, s["candidates"][k])]
         pending = open_ - {u["key"] for u in unreachable}
-        errors = [e for e in s.get("last_normalize", {}).get("errors", [])
-                  if e["key"] in pending]
-        issues = s.get("last_prepare", {}).get("issues", [])
-        return {"items": [], "success": not errors and not issues,
+        # 막혔지만 다음 회차에 다시 볼 출처. 이름이 errors 면 호출한 쪽이 이 조회 자체를 불완전한 결과로 읽는다.
+        normalized = s.get("last_normalize") or {}
+        retrying = [e for e in normalized.get("errors", []) if e["key"] in pending]
+        prepared, sent = s.get("last_prepare") or {}, s.get("last_publish") or {}
+        issues = prepared.get("issues", [])
+        # 실패 = 할 일(또는 보고서 문제)이 남았는데 이번 회차(마지막 prepare 뒤)에 한 건도 보내지 못한 것.
+        # 2026-12-23 사용자 결정: 막힌 출처 한 건으로 매시 "실패"가 찍혀 한 달 멈춘 진짜 고장과 구별되지 않았다.
+        published = bool(sent.get("sent")) and sent.get("time", 0) >= prepared.get("time", 0)
+        return {"items": [], "success": published or not (pending or issues), "published": published,
                 "candidates": len(s["candidates"]), "done": len(s["done"]),
-                "pending_count": len(pending), "errors": errors, "issues": issues,
+                "pending_count": len(pending), "retrying": retrying, "issues": issues,
                 "unreachable": unreachable,
-                "prepare": s.get("last_prepare"), "normalize": s.get("last_normalize"),
+                "prepare": s.get("last_prepare"), "normalize": {k: v for k, v in normalized.items() if k != "errors"},
                 "publish": s.get("last_publish")}
     raise ValueError("지원하지 않는 작업")
 

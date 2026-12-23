@@ -234,3 +234,28 @@ def test_report_citing_none_of_its_verified_sources_is_an_issue(news):
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__]))
+
+
+def test_run_fails_only_when_work_remains_and_nothing_was_sent(news):
+    """2026-12-23: 막힌 출처 한 건이 38건을 보낸 회차를 "실패"로 만들어, 한 달 멈춘 진짜 고장과 구별되지 않았다."""
+    module, candidate = news
+
+    def status(sent=None, issues=()):
+        module.prepare()
+        module.normalize([refused(candidate, "HTTP 403: 봇 차단")])
+        s = module.load_state()
+        s["last_prepare"]["issues"] = list(issues)
+        if sent:
+            s["last_publish"] = {"time": s["last_prepare"]["time"] + sent[0], "sent": sent[1]}
+        module.save_state(s)
+        return module.main({"op": "status"})
+
+    assert status()["success"] is False                              # 아무것도 못 보냄
+    mixed = status(sent=(1, 38), issues=[{"reason": "보고서 문제"}])
+    assert mixed["success"] is True and mixed["published"] is True   # 보냈으면 정상 — 막힌 출처·문제는 그대로 보인다
+    assert mixed["retrying"] and mixed["issues"] and "errors" not in mixed
+    assert status(sent=(-3600, 38))["success"] is False              # 지난 회차의 발행은 이번 성공이 아니다
+    module.main({"op": "retry", "keys": [candidate["key"]]})
+    s = module.load_state(); s["done"][candidate["key"]] = s["candidates"][candidate["key"]]["version"]
+    s["last_publish"]["time"] = 0; module.save_state(s)
+    assert module.main({"op": "status"})["success"] is True   # 남은 일이 없으면 정상

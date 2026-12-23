@@ -17,9 +17,30 @@ BUILTINS = {"len": (1, 1), "has": (2, 2), "get": (2, 3), "json": (1, 1),
             "number": (1, 2), "text": (1, 1), "abs": (1, 1), "round": (1, 2),
             "min": (1, 1000), "max": (1, 1000), "sum": (1, 1),
             "is_ok": (1, 1), "unwrap": (1, 1), "error_of": (1, 1), "propagate": (1, 1),
-            "evidence": (1, 1), "reduce": (3, 3)}
+            "evidence": (1, 1), "reduce": (3, 3),
+            # null 이 아닌 첫 값(2026-12-23 언어 개정, 사용자 승인). `값 or 기본값`은 빈 값을 거짓으로 보는 꼴이라
+            # 받지 않고, `??`는 실패에만 듣는다 — null 하나만 가르는 짧은 꼴이 없어 조건 값을 매번 길게 썼다.
+            "coalesce": (2, 1000),
+            # 값의 종류 묻기(2026-12-23 언어 개정, 사용자 승인) — 구문 해석이 둘째 인자를 "Record|List" 꼴로 바꿔 넘긴다.
+            "isinstance": (2, 2)}
 
 BUILTINS.update({name: spec[:2] for name, spec in CONTRACTS.items()})
+
+
+# 값의 종류를 묻는 이름(2026-12-23 언어 개정, 사용자 승인). 숫자는 한 종류라 int·float 는 함께만 쓴다.
+KINDS = {'dict': 'Record', 'list': 'List', 'str': 'Text', 'bool': 'Bool', 'int': 'Number', 'float': 'Number'}
+KIND_NAMES = ('isinstance가 가르는 종류는 dict·list·str·bool·(int, float)입니다: isinstance($값, dict), '
+              'isinstance($값, (list, dict)). null은 $값 == null로 묻습니다.')
+ONE_NUMBER = '숫자는 한 종류입니다. 정수와 실수를 가르지 않고 isinstance($값, (int, float))로 묻습니다.'
+
+
+def kinds_text(names):
+    """종류 이름들 → 실행이 견주는 종류 글자("Record|List"). 구문 해석과, 값으로 넘긴 isinstance 가 함께 쓴다."""
+    if not names or any(name not in KINDS for name in names):
+        raise Fault("KIND", KIND_NAMES)
+    if ('int' in names) != ('float' in names):
+        raise Fault("KIND", ONE_NUMBER)
+    return '|'.join(dict.fromkeys(KINDS[name] for name in names))
 
 
 @dataclass(frozen=True)
@@ -93,8 +114,7 @@ _PYTHON_ONLY = {
     "chr": "번호로 글자를 만들지 않습니다. 글자를 그대로 쓰세요.",
     "bool": "참거짓은 물어서 만듭니다: len($목록) > 0, $값 != null.",
     "print": "보일 값은 return으로 돌려주세요.", "open": "파일은 [self:read]·[self:write]가 맡습니다.",
-    "type": "값의 종류는 [case:]나 has(레코드, 키)로 가르세요.",
-    "isinstance": "값의 종류는 [case:]나 has(레코드, 키)로 가르세요.",
+    "type": "값의 종류는 isinstance($값, dict)처럼 묻습니다(dict·list·str·bool·(int, float)).",
     "next": "첫 항목은 [x for x in $목록 if 조건][0]입니다.", "iter": "목록을 그대로 쓰세요.",
     "input": "바깥 값은 inputs로 받습니다.", "eval": "식을 그대로 쓰세요.",
 }
@@ -135,7 +155,7 @@ def check_arity(name, count):
 def boolean(value):
     if type(value) is not bool:
         raise Fault("BOOL_REQUIRED", "조건에는 Bool이 필요합니다. 빈 값은 거짓이 아닙니다 — "
-                    "len($목록) == 0, $값 == null처럼 물으세요.")
+                    "len($목록) == 0, $값 == null처럼 물으세요. `값 or 기본값`은 coalesce($값, 기본값)입니다.")
     return value
 
 
@@ -206,7 +226,7 @@ def scalar_text(value):
                     details={"actual": "Thing", "ibl_type": "Thing", "expected": "Bool | Number | Text"})
     if value is None:
         raise Fault("TEXT_REQUIRED", "Text·Number·Bool만 문자열로 바꿀 수 있습니다. 이 값은 null입니다 — "
-                    "보간·text() 앞에서 `$x == null ? '없음' : text($x)`처럼 가르세요.",
+                    "보간·text() 앞에서 coalesce($x, '없음')처럼 기본값을 정하세요.",
                     details={"actual": "Null", "ibl_type": "Null", "expected": "Bool | Number | Text"})
     raise Fault("TEXT_REQUIRED", "Text·Number·Bool만 문자열로 바꿀 수 있습니다. 구조에는 json()을 쓰세요.",
                 details={"actual": type(value).__name__, "ibl_type": diagnostic_type(value),
@@ -290,6 +310,14 @@ def pure_call(name, args, *, tick=lambda: None, callback=None):
         if not isinstance(first, (str, list, dict)):
             raise Fault("SIZED_REQUIRED", "len에는 Text, List, Record가 필요합니다.")
         return len(normalized_text(first) if isinstance(first, str) else first)
+    if name == "coalesce":
+        return next((value for value in args if value is not None), None)
+    if name == "isinstance":
+        asked = args[1]
+        if not isinstance(asked, str):      # `$f = isinstance` 로 넘겨 부르면 종류 이름이 내장 함수 값으로 온다
+            given = asked if isinstance(asked, list) else [asked]
+            asked = kinds_text([item.name if isinstance(item, Builtin) else None for item in given])
+        return diagnostic_type(first) in asked.split("|")
     if name in ("has", "get"):
         if not isinstance(first, dict) or not isinstance(args[1], str):
             raise Fault("RECORD_REQUIRED", "has/get은 Record와 Text 키를 받습니다.",

@@ -2,7 +2,7 @@
 
 추가·수정·등록 해제의 반복 절차는 [능력 변경](capability_change.md)의 `능력변경완료` 관용구로 연결할 수 있다.
 
-독립 계산은 셸에서 Python이나 Wolfram Language로 실행한다. [Wolfram 예제](wolfram.md)는
+Python이나 Wolfram Language 계산은 `~turn/`의 파일이나 등록 id를 `[self:script]`로 불러 값으로 잇는다. 셸에서 따로 돌리면 그 결과를 IBL로 가져올 때 모델을 한 번 더 거친다. [Wolfram 예제](wolfram.md)는
 같은 .wl 파일을 셸·턴·등록에서 쓴다. .wl은 stdin 대신 마지막 인자로 JSON 파일 경로를 받는다.
 
 ## 회원대화앱

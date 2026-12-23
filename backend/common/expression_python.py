@@ -11,6 +11,7 @@ from common import expression_modules
 from common.expression_ir import Fault, Node
 from common.expression_methods import valid_spec
 from common.expression_modules import MODULES
+from common.expression_ops import KINDS, KIND_NAMES, kinds_text
 
 COMPARISONS = frozenset({'==', '!=', '<', '>', '<=', '>=', 'in', 'not in', 'is', 'is not'})
 AUGMENTED = frozenset({'+', '-', '*', '/', '//', '%', '**'})
@@ -388,10 +389,26 @@ def is_repeatable(node):
     return numeric_value(node.data['value']) is None
 
 
+def kind_test(parser, left, args, end):
+    """`isinstance(값, 종류)` 의 종류 이름을 IBL 의 종류 글자로 바꾼다 — 실행과 검사는 이 글자만 본다."""
+    if len(args) != 2 or args[0].kind == 'kinds':
+        parser.fail(KIND_NAMES)
+    asked = args[1]
+    names = (asked.data['names'] if asked.kind == 'kinds'
+             else [asked.data['name']] if asked.kind == 'builtin' and asked.data['name'] in KINDS else None)
+    try:
+        kinds = kinds_text(names)
+    except Fault as fault:
+        parser.fail(str(fault))
+    return Node('pure_call', left.start, end, {'fn': left, 'args': [args[0], Node('literal', asked.start, asked.end, {'value': kinds})]})
+
+
 def applied(parser, left, args, named):
     """`f(…)` — 메서드, 이름 붙인 인자, 파이썬 순서의 map·filter 를 여기서 자리에 맞춘다."""
     from common.expression_methods import METHODS
     end = parser.tokens[parser.i - 1].end
+    if left.kind == 'builtin' and left.data['name'] == 'isinstance' and not named:
+        return kind_test(parser, left, args, end)
     if left.kind == 'field' and left.data['key'] in METHODS:
         name = '.' + left.data['key']
         args = [left.data['base'], *args]

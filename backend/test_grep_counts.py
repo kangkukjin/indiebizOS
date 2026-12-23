@@ -49,7 +49,7 @@ def test_real_selection_and_source_truncation_remain(tmp_path):
     path.write_text('needle ' * 100 + '\n')
     clipped = json.loads(GREP.run({'path': str(path), 'pattern': 'needle'}, str(tmp_path)))
     assert clipped['total'] == 1
-    assert clipped['truncations'] == [{'scope': 'source', 'reason': '일치 줄 본문 절단'}]
+    assert [(cut['scope'], cut['rows']) for cut in clipped['truncations']] == [('selection', 1)]
 
 
 if __name__ == "__main__":

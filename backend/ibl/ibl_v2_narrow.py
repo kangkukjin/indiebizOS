@@ -68,7 +68,7 @@ def predicate(node, depth=0):
     if node.kind == 'binary':
         return {'kind': 'binary', 'op': d['op'],
                 'left': predicate(d['left'], depth + 1), 'right': predicate(d['right'], depth + 1)}
-    if node.kind == 'pure_call' and d['fn'].kind == 'builtin' and d['fn'].data['name'] in ('has', 'keys', 'len'):
+    if node.kind == 'pure_call' and d['fn'].kind == 'builtin' and d['fn'].data['name'] in ('has', 'keys', 'len', 'isinstance'):
         return {'kind': 'pure_call', 'name': d['fn'].data['name'],
                 'args': [predicate(v, depth + 1) for v in d['args']]}
     return {'kind': 'opaque'}
@@ -117,6 +117,20 @@ def narrow_predicate(env, condition, truth=True):
         a = narrow_predicate(env, d["left"], truth)
         b = narrow_predicate(narrow_predicate(env, d["left"], not truth), d["right"], truth)
         return {k: join(a[k], b[k]) for k in env}
+    if condition["kind"] == "pure_call" and d["name"] == "isinstance":
+        # 종류를 물은 가지 안에서는 그 종류만 남는다. 모르는 값·명사값은 그대로 둔다(실행이 가른다).
+        args = d["args"]
+        keys = predicate_path(args[0]) if len(args) == 2 else None
+        if keys and keys[0] in env and args[1]["kind"] == "literal":
+            kinds = str(unpack(args[1]["wire"])).split("|")
+
+            def of_kind(typ):
+                if typ.kind == "Unknown" or typ.roles is not None:
+                    return typ
+                return typ if (typ.kind in kinds) == truth else None
+            refined = refine(env[keys[0]], keys[1:], of_kind)
+            return {**env, keys[0]: refined if refined is not None else NEVER}
+        return env.copy()
     if condition["kind"] == "pure_call" and d["name"] == "has":
         args = d["args"]
         if len(args) == 2:

@@ -12,15 +12,15 @@ actions:
       at: '2026-10-05'
       impl: 3c31b0566918933b
       dependencies:
-        backend/common/expression_eval.py: b34bce25e657af84b37ce101482ef82483aace0e1e4c7f0e6c007da004c70d5a # 재감사 2026-12-23: 파이썬 계산 모음(statistics·collections·itertools·math·re·datetime) (언어 개정 2단계). 받은 값만 계산한다 — I/O·인증·주체·경로·시계·난수 접근 없음. 업무 기록의 식은 safe_expr 문법만 받는다.
+        backend/common/expression_eval.py: 18cd6cf6e6354b1b74ecb3fcddb07ac47395256c6ec1a380465bb78d8b3b1f0f # 재감사 2026-12-23: 정규식이 맞은 자리의 번호·이름 접근($m[1]) (언어 개정). 받은 값의 묶음만 고른다 — 경로·권한 무관
         backend/common/expression_functions.py: aafcde3f8d5cb4cde47e9cc0e357c36a6a234f9d96ec06b8a53a8fc26192eccb # 재감사 2026-12-23: 묶음·사물의 순서, 글자 메서드 8개, 거절 안내문 (언어 개정). 받은 값만 계산한다 — I/O·인증·주입 없음.
         backend/common/expression_ir.py: e356f55e7221f04a8d48f465017f79b238963615bffa0ac15e98aa9dc83f072f # 재감사 2026-12-22: 사물·명사값의 전송 표현 추가 (언어 개정). 받은 값만 계산한다 — I/O·인증·주체·경로 접근 추가 없음. 업무 기록의 식은 safe_expr 문법만 받아 명사 호출이 들어올 길이 없다.
         backend/common/expression_legacy.py: 2081f12aabc9f67212091b818a1c2dd870a802d866e180a1490b68cdf88de4c9 # 재감사 2026-12-23: 파이썬 식 표기·메서드 (언어 개정). 받은 값만 계산한다 — I/O·인증·주체·경로 접근 추가 없음. 업무 기록의 식은 safe_expr 문법만 받는다.
-        backend/common/expression_ops.py: 56b1874f5c0213e131a9b5b7ea28218a043919c08bcde10a7e4535e5648f6c06 # 재감사 2026-12-23: 묶음·사물의 순서, 글자 메서드 8개, 거절 안내문 (언어 개정). 받은 값만 계산한다 — I/O·인증·주입 없음.
-        backend/common/expression_parser.py: 80c8c75d1ba45212a926ac3182605a34a02621acf1ae7358b1fb7b96c1eab248 # 재감사 2026-12-23: 수·참거짓 식의 & 거절, 거절 안내문 (언어 개정). 구문만 읽는다 — I/O·인증·주입 없음.
-        backend/common/expression_modules.py: 3c12d06adc350f7a8cbdf872bf4be37c2f77e9c9af8b985323710d8f9b259e68 # 재감사 2026-12-23: 묶음·사물의 순서와 거절 안내문 (언어 개정). 받은 값만 견준다 — I/O·인증·주입 없음.
+        backend/common/expression_ops.py: 1c3f1b14672041ee067636a9437138fe801bb15d54d53c7d0dd82fa2a4c5f6a0 # 재감사 2026-12-23: coalesce·isinstance 내장 함수와 거절 안내문 (언어 개정). 받은 값만 보는 순수 계산 — 경로·권한 무관
+        backend/common/expression_parser.py: 60ce7f0fdae0d4c52ebbc46d0323a03081cde481c40a3c02dc4227ff7f5d8385 # 재감사 2026-12-23: isinstance 의 종류 이름 묶음 읽기 (언어 개정). 구문 해석만 — 경로·권한 무관
+        backend/common/expression_modules.py: c48b006da9cd7569bc3ca09e3c3e5af570882613eead966a927bee0ccc972612 # 재감사 2026-12-23: 묶음 꺼내기를 한 함수로 모음 (언어 개정). 받은 값만 보는 순수 계산 — 경로·권한 무관
         backend/common/expression_methods.py: 84b0840caf3011fbee973cee4562d77c2a56ea2a82a59aef3957a05f07a33614 # 재감사 2026-12-23: 묶음·사물의 순서, 글자 메서드 8개, 거절 안내문 (언어 개정). 받은 값만 계산한다 — I/O·인증·주입 없음.
-        backend/common/expression_python.py: 667539a9a45b4aafda6330d6d5a88a4c0b4a56c87e61c073ebed2a256e318ced # 재감사 2026-12-23: 묶음·사물의 순서, 글자 메서드 8개, 거절 안내문 (언어 개정). 받은 값만 계산한다 — I/O·인증·주입 없음.
+        backend/common/expression_python.py: 985a2242ffb68d62e522c0587f4c88c8b64bc1cf4a8894cfefc86b6daed6f967 # 재감사 2026-12-23: isinstance 의 종류 이름을 종류 글자로 바꿈 (언어 개정). 구문 해석만 — 경로·권한 무관
         backend/common/expression_things.py: e100841bc43b74e04443b743b2260ec5a83594733483d04ef55cf72e3a6c4117 # 감사 2026-12-22: 사물·명사값 타입. 입출력·실행·경로 호출 없음.
         backend/common/expression_nouns.py: a8e911b8cdfe5e7acbef93152e192f27d837e15e1b07f4cc0d45dea8e2e7860b # 재감사 2026-12-22: 확인된 같음·표기 입히기, 섞인 종류에서 맞는 것만 쓰기, 표기 훅(기본은 그대로) 추가 (언어 개정). 받은 값만 계산한다 — I/O·인증·주체·경로 접근 추가 없음. 업무 기록의 식은 safe_expr 문법만 받아 명사 호출이 들어올 길이 없다.
         backend/base/principal.py: d7f943517c8ca857a01f8330c5b4a2695b2a999a8aa18962e380778bce3cc58a # 재감사 2026-10-15: PC별 회원 ID 설명만 수정. 인증·권한·실행 로직 불변.

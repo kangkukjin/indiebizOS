@@ -188,9 +188,10 @@ PROVEN = {
         're.search("a", $글) != null',
         'find_all($글, "a")',
     ],
-    '조건에는 Bool이 필요합니다. 빈 값은 거짓이 아닙니다 — len($목록) == 0, $값 == null처럼 물으세요.': [
+    '조건에는 Bool이 필요합니다. 빈 값은 거짓이 아닙니다 — len($목록) == 0, $값 == null처럼 물으세요. `값 or 기본값`은 coalesce($값, 기본값)입니다.': [
         'len($목록) == 0',
         '$값 == null',
+        'coalesce($빈값, 0)',
     ],
     '참거짓은 수가 아닙니다. 개수는 len([x for x in $목록 if 조건]), 0·1로는 (1 if 조건 else 0)으로 쓰세요. ': [
         'len([x for x in $목록 if x > 1])',
@@ -206,8 +207,8 @@ PROVEN = {
     '변수에 든 글자는 곱하지 않습니다(숫자 글자일 수 있어서). 되풀이는 "".join([$글] * 3)으로 쓰세요. ': [
         '"".join([$글] * 3)',
     ],
-    "Text·Number·Bool만 문자열로 바꿀 수 있습니다. 이 값은 null입니다 — 보간·text() 앞에서 `$x == null ? '없음' : text($x)`처럼 가르세요.": [
-        "$빈값 == null ? '없음' : text($빈값)",
+    "Text·Number·Bool만 문자열로 바꿀 수 있습니다. 이 값은 null입니다 — 보간·text() 앞에서 coalesce($x, '없음')처럼 기본값을 정하세요.": [
+        "text(coalesce($빈값, '없음'))",
     ],
     '빈 목록에는 {}이 없습니다: len($목록) == 0 ? 기본값 : {}($목록)': [
         'len($목록) == 0 ? 0 : max($목록)',
@@ -409,8 +410,21 @@ PROVEN = {
         'json($레코드)',
         '[try] { return 1 / 0 } [catch] { return $error.message }',
     ],
-    "null일 수 있는 값은 먼저 가르세요: ('-' if $값 == null else str($값))": [
-        "('-' if $빈값 == null else str($빈값))",
+    'isinstance가 가르는 종류는 dict·list·str·bool·(int, float)입니다: isinstance($값, dict), isinstance($값, (list, dict)). null은 $값 == null로 묻습니다.': [
+        'isinstance($레코드, dict)',
+        'isinstance($목록, (list, dict))',
+        '$빈값 == null',
+    ],
+    '값의 종류는 isinstance($값, dict)처럼 묻습니다(dict·list·str·bool·(int, float)).': [
+        'isinstance($레코드, dict)',
+        'isinstance($값, (int, float))',
+        '[isinstance($글, str), isinstance($값, bool), isinstance($목록, list)]',
+    ],
+    '숫자는 한 종류입니다. 정수와 실수를 가르지 않고 isinstance($값, (int, float))로 묻습니다.': [
+        'isinstance($값, (int, float))',
+    ],
+    "null일 수 있는 값은 기본값을 정해 넘기세요: str(coalesce($값, '-'))": [
+        "str(coalesce($빈값, '-'))",
     ],
     ' 레코드 봉투의 행 목록은 .items로 꺼내 전달하세요. 레코드의 키를 차례로 보려면 list($레코드)입니다.': [
         '$봉투.items',
@@ -419,9 +433,10 @@ PROVEN = {
     ' 글자의 낱자는 list($글)로 만드세요.': [
         'list($글)',
     ],
-    ' 빈 값은 거짓이 아닙니다: len($목록) == 0, $값 == null처럼 물으세요.': [
+    ' 빈 값은 거짓이 아닙니다: len($목록) == 0, $값 == null처럼 물으세요. `값 or 기본값`은 coalesce($값, 기본값)입니다.': [
         'len($목록) == 0',
         '$값 == null',
+        'coalesce($빈값, 0)',
     ],
     '값을 고르는 분기는 `조건 ? 값1 : 값2`입니다. 예: ($a,$r)=>$r.n > $a ? $r.n : $a': [
         'reduce($행, 0, ($a,$r)=>$r.n > $a ? $r.n : $a)',
@@ -449,8 +464,8 @@ PROVEN = {
     'f-문자열 안의 $이름 이 보간 자리({$이름}·${식}) 밖에 있어 보간되지 않고 문자 그대로 남습니다.': [
         'f"{$값}·${$값 + 1}"',
     ],
-    'null일 수 있는 값은 보간 안에서 갈라 넣으세요: f"{\'-\' if $값 == null else $값}". `??`는 실패에만 듣고 null에는 듣지 않습니다.': [
-        'f"{\'-\' if $빈값 == null else $빈값}"',
+    'null일 수 있는 값은 기본값을 정해 넣으세요: f"{coalesce($값, \'-\')}". `??`는 실패에만 듣고 null에는 듣지 않습니다.': [
+        'f"{coalesce($빈값, \'-\')}"',
     ],
     '목록·레코드를 통째로 넣으려면 json($값), 목록을 이어 넣으려면 ", ".join($목록), 레코드는 필드를 골라 넣으세요.': [
         'json($레코드)',

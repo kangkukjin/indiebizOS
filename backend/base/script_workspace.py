@@ -103,7 +103,7 @@ def source_path(raw):
     from script_languages import TURN_SUFFIXES
     if path is None or path.suffix not in TURN_SUFFIXES or not path.is_file():
         raise PermissionError('path는 현재 ~turn 작업 폴더 안의 실존 .py 또는 .wl 파일이어야 합니다. '
-                              '~turn에 작성한 뒤 실행하세요. 프로젝트 파일은 셸 실행 또는 등록 id를 사용하세요.')
+                              '~turn에 작성한 뒤 실행하세요. 되풀이해 쓸 프로젝트 파일은 등록해 id로 부르세요.')
     return path
 
 

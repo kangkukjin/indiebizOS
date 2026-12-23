@@ -158,13 +158,14 @@ def test_purified_transforms_still_run(code, expected):
 
 
 # ---------------------------------------------------------------- L18-4
-def test_tool_policy_bridges_script_values_without_forcing_shell_translation():
+def test_tool_policy_prefers_ibl_and_bridges_script_values():
     from providers.codex import CodexProvider
     from providers.claude_code import ClaudeCodeProvider
     for policy in (CodexProvider.TOOL_POLICY, ClaudeCodeProvider.TOOL_POLICY):
         assert "[self:script]" in policy and "~turn/" in policy
-        assert "직접 처리해도 된다" in policy
-        assert "다시 번역하지 않는다" in policy
+        # 2026-12-23: 공존(10-14)에서 "IBL로 할 수 있으면 IBL로"로 바뀌었다. 거절 관문은 되살리지 않는다.
+        assert "IBL로 할 수 있는 일은 IBL로 한다" in policy
+        assert "{id,args}" in policy and "직접 처리해도 된다" not in policy
 
 
 def test_codex_session_key_follows_tool_policy(monkeypatch):

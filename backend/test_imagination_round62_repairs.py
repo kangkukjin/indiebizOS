@@ -74,6 +74,7 @@ EXAMPLES = {
     'str': ('12', '12'), 'int': ('"12"', 12), 'float': ('"2.5"', 2.5), 'range': ('1,3', [1, 2]),
     'reversed': ('[1,2]', [2, 1]), 'list': ('"ab"', ['a', 'b']), 'dict': ('[["a",1]]', {'a': 1}),
     'from_json': ('"{\\"a\\":[1,null]}"', {'a': [1, None]}),
+    'coalesce': ('null,2', 2), 'isinstance': ('{a:1},dict', True),
 }
 
 

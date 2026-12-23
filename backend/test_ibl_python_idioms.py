@@ -438,6 +438,21 @@ $k if $z is None else $z
 $z if $z is not None else 0
 $z or 0
 [x for x in [1, None, 2] if x is not None]
+isinstance($d, dict)
+isinstance($xs, list)
+isinstance($w, str)
+isinstance($k, (int, float))
+isinstance($n, (int, float))
+isinstance($flags[0], bool)
+isinstance($w, (list, dict))
+isinstance($z, dict)
+isinstance($num, (int, float))
+[isinstance(x, dict) for x in [$d, $xs, $w, $k, $z]]
+[x for x in $pairs[0] if isinstance(x, str)]
+isinstance($k, int)
+isinstance($n, float)
+type($d) == dict
+isinstance(True, (int, float))
 str(None)
 None == 0
 len([x for x in [1, None] if x is None])'''
@@ -479,7 +494,7 @@ REFUSED = {
     'True if $k else False': 'len($목록) == 0',
     'not $e': 'len($목록) == 0',
     '$xs and $xs[0]': 'len($목록) == 0',
-    '$z or "기본"': 'len($목록) == 0',
+    '$z or "기본"': 'coalesce($값, 기본값)',
     '$k == 7 and "seven"': 'len($목록) == 0',
     '$xs.copy()': '그대로 쓰면 됩니다',
     'sum($grid, [])': '[y for 행 in $목록 for y in 행]',
@@ -547,7 +562,10 @@ REFUSED = {
     'list(map(str.upper, ["a"]))': 'lambda x: x.upper()',
     'list(filter(str.isdigit, ["1", "a"]))': 'lambda x: x.upper()',
     '$xs[slice(1, 3)]': '$목록[1:3]',
-    '$z or 0': 'len($목록) == 0',
+    '$z or 0': 'coalesce($값, 기본값)',
+    'isinstance($k, int)': 'isinstance($값, (int, float))',
+    'isinstance($n, float)': 'isinstance($값, (int, float))',
+    'type($d) == dict': 'isinstance($값, dict)',
     '($k > 1) & ($k < 9)': '둘 다 참인지는 and',
 }
 
@@ -591,7 +609,7 @@ WAYS = {
     'True if $k else False': '$k != 0',
     'not $e': 'len($e) == 0',
     '$xs and $xs[0]': '$xs if len($xs) == 0 else $xs[0]',
-    '$z or "기본"': '"기본" if $z == null else $z',
+    '$z or "기본"': 'coalesce($z, "기본")',
     '$k == 7 and "seven"': '"seven" if $k == 7 else false',
     '$xs.copy()': '$xs',
     'sum($grid, [])': '[y for 행 in $grid for y in 행]',
@@ -660,7 +678,10 @@ WAYS = {
     'list(map(str.upper, ["a"]))': 'list(map(lambda x: x.upper(), ["a"]))',
     'list(filter(str.isdigit, ["1", "a"]))': 'list(filter(lambda x: x.isdigit(), ["1", "a"]))',
     '$xs[slice(1, 3)]': '$xs[1:3]',
-    '$z or 0': '0 if $z == null else $z',
+    '$z or 0': 'coalesce($z, 0)',
+    'isinstance($k, int)': 'isinstance($k, (int, float))',
+    'isinstance($n, float)': 'isinstance($n, (int, float))',
+    'type($d) == dict': 'isinstance($d, dict)',
     '($k > 1) & ($k < 9)': '($k > 1) and ($k < 9)',
 }
 
@@ -669,6 +690,7 @@ DIFFERENT = {
     '"Z" < "a"': [False, '글자의 순서는 대소문자를 가리지 않는다'],
     '0.1 + 0.2 == 0.3': [True, '십진수로 계산한다'],
     'True == 1': [False, '참거짓은 수가 아니다'],
+    'isinstance(True, (int, float))': [False, '참거짓은 수가 아니다'],
     'str(True)': ["true", '글자로 바꾼 참거짓은 소문자다'],
     'f"{1 + 1}"': ["{1 + 1}", '`$` 없는 중괄호는 글자다. 값은 f"${1 + 1}"'],
 }
@@ -698,10 +720,10 @@ FROM_TURNS = [
     ('startswith($w, "he")', '$값.startswith(…)', '$w.startswith("he")', True),
     ('matches($w, "^h")', 're.search(패턴, $글) != null', 're.search("^h", $w) != null', True),
     ('$t[find($t, ",") + 1:]', '$글.find(찾을것)', '$t[$t.find(",") + 1:]', 'b,,c'),
-    ('f"{$z}원"', 'if $값 == null else $값}', """f"{'-' if $z == null else $z}원\"""", '-원'),
+    ('f"{$z}원"', "{coalesce($값, ", """f"{coalesce($z, '-')}원\"""", '-원'),
     ('str($d)', 'json($값)', 'json($d)', '{"b": 1, "a": 2}'),
     ('text($xs)', 'json($값)', 'json($xs)', '[3, 1, 2]'),
-    ('str($z)', 'if $값 == null else str($값)', "('-' if $z == null else str($z))", '-'),
+    ('str($z)', "str(coalesce($값, '-'))", "str(coalesce($z, '-'))", '-'),
     ('json_parse("[1]")', 'from_json', 'from_json("[1]")', [1]),
     ('$xs.items', '.items/.value를 붙이지 말고', '$xs', [3, 1, 2]),
 ]
@@ -815,4 +837,4 @@ def test_the_measure():
     count = collections.Counter(
         'refused' if e in REFUSED else 'no_way' if e in NO_WAY else 'different' if e in DIFFERENT
         else 'both_fail' if e in BOTH_FAIL else 'same' for _, e in _groups())
-    assert dict(count) == {'same': 265, 'refused': 105, 'no_way': 11, 'different': 5, 'both_fail': 3}
+    assert dict(count) == {'same': 276, 'refused': 108, 'no_way': 11, 'different': 6, 'both_fail': 3}

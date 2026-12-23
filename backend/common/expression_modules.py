@@ -282,6 +282,28 @@ def _match(found):
                                        'groups': list(found.groups()), 'named': found.groupdict()}
 
 
+MATCH_FIELDS = frozenset(('text', 'start', 'end', 'groups', 'named'))
+
+
+def is_match(value):
+    """정규식이 맞은 자리 — re.search 류의 결과와 find_all 의 행이 같은 모양이다."""
+    return isinstance(value, dict) and not isinstance(value, (Thing, NounValue)) and MATCH_FIELDS <= value.keys()
+
+
+def match_group(found, key):
+    """`$m.group(1)` 과 `$m[1]` 이 함께 쓰는 묶음 꺼내기. 0 은 맞은 글 전체, 맞지 않은 선택 묶음은 null."""
+    if isinstance(key, str):
+        if key in found['named']:
+            return found['named'][key]
+    else:
+        key = _whole(key, '묶음 번호')
+        if key == 0:
+            return found['text']
+        if 0 < key <= len(found['groups']):
+            return found['groups'][key - 1]
+    raise Fault('INDEX', f'정규식에 그런 묶음이 없습니다: {key}. 묶음은 {len(found["groups"])}개입니다.')
+
+
 def _re(name, args, tick):
     short = name.partition('.')[2]
     from common.expression_functions import text
@@ -379,21 +401,11 @@ def _method(name, args, tick):
     if name in ('.group', '.groups', '.groupdict', '.start', '.end'):
         if first is None:
             raise Fault('NO_MATCH', '정규식에 맞는 곳이 없습니다(null). $m == null인지 먼저 물으세요.')
-        if not isinstance(first, dict) or not {'text', 'start', 'end', 'groups', 'named'} <= first.keys():
+        if not is_match(first):
             raise Fault('METHOD_RECEIVER', f'{name}(…)은 re.search·match·fullmatch·finditer 결과의 메서드입니다.')
         if name != '.group':
             return first[{'.groups': 'groups', '.groupdict': 'named'}.get(name, name[1:])]
-        key = args[1] if len(args) > 1 else 0
-        if isinstance(key, str):
-            if key in first['named']:
-                return first['named'][key]
-        else:
-            key = _whole(key, '묶음 번호')
-            if key == 0:
-                return first['text']
-            if 0 < key <= len(first['groups']):
-                return first['groups'][key - 1]
-        raise Fault('INDEX', f'정규식에 그런 묶음이 없습니다: {key}. 묶음은 {len(first["groups"])}개입니다.')
+        return match_group(first, args[1] if len(args) > 1 else 0)
     moment, date_only = _moment(first, name[1:])
     if name == '.strftime':
         from common.expression_functions import text

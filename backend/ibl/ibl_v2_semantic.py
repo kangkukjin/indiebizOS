@@ -902,7 +902,7 @@ def format_type(compiler, parts):
         if not compatible(typ, expected):
             from ibl_v2_types import alternatives
             kinds = {member.kind for member in alternatives(typ)}
-            advice = ({'hint': "null일 수 있는 값은 보간 안에서 갈라 넣으세요: f\"{'-' if $값 == null else $값}\". "
+            advice = ({'hint': "null일 수 있는 값은 기본값을 정해 넣으세요: f\"{coalesce($값, '-')}\". "
                                "`??`는 실패에만 듣고 null에는 듣지 않습니다."} if kinds <= {'Null', 'Text', 'Number', 'Bool'}
                       else {'hint': '목록·레코드를 통째로 넣으려면 json($값), 목록을 이어 넣으려면 ", ".join($목록), '
                                     '레코드는 필드를 골라 넣으세요.'} if kinds & {'List', 'Record'} else {})

@@ -129,7 +129,7 @@ return $결과
 
 | 파이썬 | 여기서는 |
 | --- | --- |
-| 빈 값을 거짓으로: `if $목록`, `$x or 기본` | 거절. `len($목록) == 0`, `$x == null`, `get($r,"키",기본)` |
+| 빈 값을 거짓으로: `if $목록`, `$x or 기본` | 거절. `len($목록) == 0`, `$x == null`, null이면 쓸 기본값은 `coalesce($x, 기본)`(null이 아닌 첫 값 — 빈 글자·0·빈 목록은 값이다), 레코드의 없는 키는 `get($r,"키",기본)` |
 | 목록 표기·lambda 안의 도구 호출 | 순수 식만. 항목마다 도구를 부르면 `[table:each]` |
 | `append`·`sort`·`$a[0] = 1` | 거절. 값은 바뀌지 않는다: `$a += [1]`, `sorted($a)`, `{**$r, 키:값}` |
 | set·tuple·class·import·def·try·print·break | 거절. 대신 쓸 꼴을 거절문이 말한다 |
@@ -139,7 +139,8 @@ return $결과
 | `0.1 + 0.2`, `round(2.675, 2)` | 십진수로 계산한다: 0.3, 2.68 |
 | 글자로 바꾼 `4/2`·`True`: "2.0"·"True" | "2"·"true" |
 | `sorted(["b","a","B"])` = B a b, `"Z" < "a"` 참 | a b B, 거짓 — 글자의 순서는 대소문자를 가리지 않는다 |
-| `True == 1` 참, `True + 1`, `sum([True, False])` | 거짓, 거절 — 참거짓은 수가 아니다. 개수는 `len([x for x in $목록 if 조건])` |
+| `True == 1` 참, `True + 1`, `sum([True, False])`, `isinstance(True, (int, float))` 참 | 거짓, 거절, 거절, 거짓 — 참거짓은 수가 아니다. 개수는 `len([x for x in $목록 if 조건])` |
+| `isinstance($x, int)`, `isinstance($x, float)`, `type($x) == dict` | 거절. 숫자는 한 종류라 `isinstance($x, (int, float))`로 묻는다. 종류 이름은 `dict`·`list`·`str`·`bool`·`(int, float)`뿐이고 여럿은 `(list, dict)`로 묶는다. null은 `$x == null`, 사물·명사값은 어느 종류에도 들지 않는다 |
 | `5 & 3`(비트), `(a > 1) & (b < 2)`, `a \| b`, `^`, `<<`, `~` | 비트 연산은 없다. `&`는 가지의 결과를 목록으로 묶는 병렬이고 `>>`는 파이프다. 수·참거짓의 `&`를 비롯해 모두 거절하며(식에 적은 꼴은 구문에서, 변수에 든 수·참거짓은 실행 전 검사가 형으로. 목록·레코드 둘을 묶는 `$a & $b >> [table:join]{…}`은 그대로) `and`·`or`, `[a, b]`, `union`·`intersection`, `{**$a, **$b}`를 안내한다 |
 | 같은 키가 두 번 나오는 레코드 표기(뒤의 값이 덮음) | 거절. `unique`·`collections.Counter`·`itertools.groupby`를 안내한다 |
 | `$b = $a; $a += [1]` 뒤의 `$b`, lambda 속 바깥 값 | 그때의 값 그대로 |
@@ -169,7 +170,10 @@ return $결과
 객체·목록 안의 직접 제어 블록은 허용하지 않는다. 앞 문장이나 명시 함수 본문에 둔다.
 설계·검증: [컨테이너 호출](../../docs/IBL_CONTAINER_CALLS_2026_09_26.md).
 `len`, `has`, `get`, `json`, `number`, `text`, `abs`, `round`, `min`, `max`, `sum`,
-`reduce(목록,초깃값,($누적,$행)=>식)`, `is_ok`, `unwrap`, `error_of`, `propagate`, `evidence`가 내장 함수다.
+`reduce(목록,초깃값,($누적,$행)=>식)`, `is_ok`, `unwrap`, `error_of`, `propagate`, `evidence`, `coalesce`, `isinstance`가 내장 함수다.
+`coalesce(값, …, 기본값)`은 null이 아닌 첫 인자다(2026-12-23 개정). 인자는 보통 함수처럼 먼저 다 평가하고, 결과 형에서 앞 인자들의 null은 빠진다 — `f"{coalesce($m[2], '')}"`가 검사를 지난다. 실패를 잡는 `??`와 다른 일이다: `??`는 null에 듣지 않는다.
+`isinstance(값, 종류)`는 값의 종류를 묻는다(2026-12-23 개정). 물은 가지 안에서 그 변수의 형이 그 종류로 좁혀져, 모양이 섞인 값(읽어 온 JSON)을 깊이 훑는 반복을 쓸 수 있다: `if isinstance($o, dict) { … $o.values() … } elif isinstance($o, list) { … }`. 재귀 호출은 없으므로 깊이 훑기는 쌓아 둔 목록을 `while`로 비운다.
+정규식이 맞은 자리(`re.search`·`re.finditer`의 결과, `find_all`의 행)는 `$m[1]`·`$m[0]`·`$m["이름"]`으로도 묶음을 꺼낸다 — `$m.group(1)`과 같다(2026-12-23 개정).
 람다 `=>` 뒤 줄바꿈을 허용한다. `number()`는 유한 숫자로 해석할 수 없으면
 입력 미리보기·기대 타입을 포함한 `NUMBER_REQUIRED`로 실패한다. `number(value, fallback)`은 숫자 해석 실패만 명시한 fallback 값으로 돌려준다(예: `number("측정 실패", null)`). 두 인자는 보통 함수처럼 먼저 평가하므로 인자 계산 오류·예산 중단은 잡지 않는다. 반환 타입은 Number와 fallback 타입의 합이다. 숫자 의미는 value_semantics를 공유한다.
 `has($행,"필드")`가 참인 분기·filter 뒤에는 그 필드의 존재를 인정한다(타입·비null 보장은 아님).

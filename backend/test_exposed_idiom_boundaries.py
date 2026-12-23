@@ -149,10 +149,16 @@ def test_narrow_read_can_sample_many_matches_in_both_search_paths(call, tmp_path
     assert len(out["value"]["items"]) == 3
 
 
-def test_narrow_read_does_not_hide_clipped_source_line(call, tmp_path):
-    (tmp_path / "sample.py").write_text("TODO " + "a" * 600)
+def test_narrow_read_gives_the_whole_long_line(call, tmp_path):
+    """긴 줄에서 검색이 보이는 것은 일치한 곳 둘레뿐이지만, 읽기는 그 줄을 통째로 준다(2026-12-23).
+
+    검색이 긴 줄을 '불완전'으로 적던 때에는 줄이 긴 파일에서 이 관용구가 통째로 거절됐다 —
+    쓰는 것은 위치뿐이고 본문은 읽기가 다시 가져오는데도."""
+    line = "TODO " + "a" * 600
+    (tmp_path / "sample.py").write_text(line)
     out = call("좁혀서읽기", {"패턴": "TODO", "루트": "sample.py", "파일패턴": "*.py"})
-    assert not out["success"] and not out["source_complete"]
+    assert out["success"] and out["source_complete"], out.get("error")
+    assert line in json.dumps(out["value"], ensure_ascii=False)
 
 
 @pytest.mark.parametrize("row_count,size_cap", [(0, False), (2, False), (6, True)])

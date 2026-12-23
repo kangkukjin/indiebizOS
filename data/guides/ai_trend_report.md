@@ -13,7 +13,7 @@
 ## 0. 저장·실행 규약 (예외 없음)
 
 - **고정 폴더** `~workspace/outputs/ai_trend_reports/` · **파일명** `ai_trend_report_YYYY-MM-DD.md`(작성 당일, 사전순=시간순). 상태 파일 3종이 같은 폴더에 산다: `_coverage_ledger.json`(최근 10호 태그) · `_methodology_rules.md`(규칙 원장) · `_scan_log.json`(빈 날 점검 로그, §4-1 — 빈 날이 한 번도 없었으면 **아직 없다**, §1).
-- **저장·검증은 결과·경로로 판단한다.** `[self:write]`·`[self:edit]`·`[self:list]`·`[self:grep]`·`[self:read]`로 값을 잇거나 셸·네이티브로 처리한다. 수단 자체는 경험의 가치가 아니다.
+- **저장·검증은 결과·경로로 판단한다.** `[self:write]`·`[self:edit]`·`[self:list]`·`[self:grep]`·`[self:read]`로 값을 잇는다. 수단 자체는 경험의 가치가 아니다.
 - **의미를 보존하며 왕복을 줄이는 IBL·셸을 택한다.** 등록 스크립트: GitHub 다건 = `github저장소메타` · arXiv 카테고리 피드 = `arxiv최신피드` · HTML 렌더 = `보고서HTML` · 수집 원문 다시 읽기 = `수집원문`(따로 저장하지 않는다).
 - **AI 단계의 재료 관문에만 `criteria`를 둔다.** 행 수·필수 열·날짜 하한·중복 같은 반증 가능한 속성으로 검사한다. 취향 산문·결정론 단계에는 붙이지 않는다. 정본 `docs/IBL_QUALITY_CONTRACT_HANDOFF.md`, 최종 검수는 [결과물 검증 규약](result_quality.md).
 - **목록은 필요한 열만 훑고 선택한 원문을 정독한다.** 왕복·전달량을 함께 줄이되 문자 수 감소를 실제 시간·토큰 절감으로 간주하지 않는다.

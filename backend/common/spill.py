@@ -150,10 +150,6 @@ def spill_write(payload: str, tag: str = "step") -> Dict[str, Any]:
     """통화(문자열)를 스필 파일로 내리고 참조 봉투(dict)를 돌려준다."""
     gc()
     d = spill_dir()
-    name = f"{time.strftime('%Y%m%d_%H%M%S')}_{tag}_{uuid.uuid4().hex[:6]}.json"
-    path = os.path.join(d, name)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(payload)
     kind, count = "text", None
     s = payload.lstrip()
     if s[:1] in "{[":
@@ -167,6 +163,13 @@ def spill_write(payload: str, tag: str = "step") -> Dict[str, Any]:
                 kind = "json"
         except Exception:
             pass
+    # 이름의 확장자는 내용을 따른다. 글을 .json 으로 내리면 [self:read]{path} 가 JSON 으로 풀다 실패해
+    # 넘친 결과를 IBL 로 다시 읽을 수 없다(2026-12-23, 넘친 model_result 30개 중 28개가 글이었다).
+    ext = "txt" if kind == "text" else "json"
+    name = f"{time.strftime('%Y%m%d_%H%M%S')}_{tag}_{uuid.uuid4().hex[:6]}.{ext}"
+    path = os.path.join(d, name)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(payload)
     return {"items": [], "ref": make_ref(path, kind, count, len(payload)), "_spilled": True}
 
 

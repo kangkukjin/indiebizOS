@@ -8,6 +8,7 @@ from decimal import Decimal
 from ibl_v2_ir import Unit, ResultValue, Fault
 from ibl_v2_expr import Builtin, Closure
 from common.expression_ops import CallableRef
+from common.expression_modules import MATCH_FIELDS
 
 
 @dataclass(frozen=True, eq=False, repr=False)
@@ -507,6 +508,8 @@ def select_type(base, key, default=None):
                 value, absent = fields[key], False
             elif isinstance(key, str):
                 value, absent = (UNKNOWN if member.open else NEVER), True
+            elif type(key) is int and not member.open and fields.keys() == MATCH_FIELDS:
+                value, absent = join(TEXT, NULL), False      # 정규식이 맞은 자리의 `$m[1]` = `$m.group(1)`
             else:
                 value, absent = UNKNOWN if member.open else NEVER, True
                 for field in fields.values():

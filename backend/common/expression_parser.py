@@ -230,6 +230,7 @@ class Parser:
         self.bare_keys = {}     # 레코드 노드 → 따옴표 없이 쓴 키
         self.formats = {}       # f 문자열 노드 → 원문. `$` 없는 반복 변수가 나중에 알려질 때 다시 읽는다.
         self.heading = False    # `for … in 식 {` 의 식 — 뒤의 `{` 는 인자가 아니라 본문이다.
+        self.kinds = False      # isinstance(…) 의 인자 안 — 종류 이름의 묶음 (int, float)을 받는다.
         self.joined = False     # 레코드 값 안 — 줄바꿈이 문장을 끝내지 않는다.
         self.indexed = 0        # 바깥 블록이 `$i` 를 만들었는가
         self.bound = False      # 이 자리 앞에서 `$i` 에 넣은 적이 있는가
@@ -450,7 +451,12 @@ class Parser:
             if op == "(" and left.kind not in BLOCK_STATEMENTS:
                 self.pop()
                 named = {}
-                args = self.arguments(")", named)
+                # isinstance 의 둘째 인자만 종류 이름의 묶음 (int, float)을 받는다 — 튜플은 여전히 없다.
+                outer, self.kinds = self.kinds, left.kind == "builtin" and left.data["name"] == "isinstance"
+                try:
+                    args = self.arguments(")", named)
+                finally:
+                    self.kinds = outer
                 left = python.applied(self, left, args, named)
                 continue
             if op == "if" and minimum <= TERNARY:
@@ -714,6 +720,18 @@ class Parser:
             self.nl()
             if self.t.text == "for":
                 return self.within(python.comprehension, self, start, value, ")")
+            if self.t.text == "," and self.kinds and value.kind == "builtin" and value.data["name"] in python.KINDS:
+                names = [value.data["name"]]
+                while self.accept(","):
+                    self.nl()
+                    if self.t.text == ")":
+                        break
+                    if self.t.kind != "name" or self.t.text not in python.KINDS:
+                        self.fail(python.KIND_NAMES)
+                    names.append(self.pop().text)
+                    self.nl()
+                self.pop(")")
+                return self.node("kinds", start, names=names)
             if self.t.text == ",":
                 self.fail("튜플은 없습니다. 값 묶음은 목록 [a, b]로 쓰세요.")
             self.pop(")")

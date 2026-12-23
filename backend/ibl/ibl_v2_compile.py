@@ -164,7 +164,8 @@ class Compiler(CallAnalysis):
                     if expected.kind == "List" and actual.kind == "Record"
                     else " 글자의 낱자는 list($글)로 만드세요." if expected.kind == "List" and actual.kind == "Text"
                     else " 참거짓은 수가 아닙니다: (1 if 조건 else 0)으로 쓰세요." if actual.kind == "Bool" and "Number" in str(expected)
-                    else " 빈 값은 거짓이 아닙니다: len($목록) == 0, $값 == null처럼 물으세요." if expected.kind == "Bool" else "")
+                    else " 빈 값은 거짓이 아닙니다: len($목록) == 0, $값 == null처럼 물으세요. `값 or 기본값`은 coalesce($값, 기본값)입니다."
+                    if expected.kind == "Bool" else "")
             self.issue(node, "TYPE", f"{expected}가 필요하지만 {actual}입니다.{hint}",
                        expected=str(expected), actual=str(actual))
 

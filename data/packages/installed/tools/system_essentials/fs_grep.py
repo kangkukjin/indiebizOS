@@ -85,6 +85,13 @@ def _context_windows(abs_fp, line_nums, context, cache):
     return out
 
 
+def _match_window(line, finder, width):
+    """긴 줄에서 일치한 곳 둘레 width 자. 줄 머리부터 자르면 일치한 곳이 보이지 않을 수 있다."""
+    found = finder.search(line) if finder is not None else None
+    start = 0 if found is None else max(0, min(found.start() - width // 3, len(line) - width))
+    return ("… " if start else "") + line[start:start + width] + (" …(줄 잘림)" if start + width < len(line) else "")
+
+
 def _rg_line_text(value):
     """rg JSON은 UTF-8이 아닌 일치 줄을 base64 bytes로 보낸다."""
     if isinstance(value.get("text"), str):
@@ -357,10 +364,16 @@ def run(tool_input: dict, project_path: str) -> str:
     match_rows = []  # 공유 통화 table용 [파일, 줄번호, 내용]
     file_counts = {}  # output_mode=files_with_matches/count용 {파일: 매칭 수}
     file_order = []   # 파일 첫 등장 순서 보존
+    try:
+        finder = re.compile(pattern if use_regex else re.escape(pattern), re.IGNORECASE if ignore_case else 0)
+    except re.error:
+        finder = None       # rg 만 아는 문법이면 줄 머리부터 보인다
+    long_rows = 0
     for abs_fp, line_num, snippet in raw_rows:
         rel_path = os.path.relpath(abs_fp, project_path)
         if len(snippet) > MAX_LINE_CHARS:
-            snippet = snippet[:MAX_LINE_CHARS] + " …(줄 잘림)"
+            snippet = _match_window(snippet, finder, MAX_LINE_CHARS)
+            long_rows += 1
         results.append(f"{rel_path}:{line_num}: {snippet}")
         match_rows.append([rel_path, line_num, snippet])
         if rel_path not in file_counts:
@@ -446,8 +459,10 @@ def run(tool_input: dict, project_path: str) -> str:
         for (abs_fp, ln, _s), it in zip(raw_rows, items):
             win = _windows.get(abs_fp, {}).get(ln, [])
             rel = it["파일"]
-            it["문맥"] = "\n".join(f"{n}{'>' if n == ln else ' '} {t[:MAX_LINE_CHARS]}" for n, t in win)
-            blocks.append("\n".join(f"{rel}{':' if n == ln else '-'}{n}{':' if n == ln else '-'} {t[:MAX_LINE_CHARS]}" for n, t in win))
+            # 일치한 줄은 위에서 고른 둘레를 그대로 쓴다(문맥 줄은 머리부터).
+            win = [(n, it["내용"] if n == ln else t[:MAX_LINE_CHARS]) for n, t in win]
+            it["문맥"] = "\n".join(f"{n}{'>' if n == ln else ' '} {t}" for n, t in win)
+            blocks.append("\n".join(f"{rel}{':' if n == ln else '-'}{n}{':' if n == ln else '-'} {t}" for n, t in win))
         text = "\n--\n".join(blocks) + truncated
     else:
         text = "\n".join(results) + truncated
@@ -464,8 +479,12 @@ def run(tool_input: dict, project_path: str) -> str:
         if full_counts is not None:
             marker["total"] = grand_total
         truncations.append(marker)
-    if any(len(row[2]) > MAX_LINE_CHARS for row in raw_rows):
-        truncations.append({"scope": "source", "reason": "일치 줄 본문 절단"})
+    if long_rows:
+        # 찾은 줄은 빠짐없이 있고 긴 줄의 글만 일치한 곳 둘레로 줄였다 — 못 읽은 원천이 아니라 보일 부분을 고른 것이다.
+        # source 로 적으면 판본 2 가 결과 전체를 거절하는데 호출자가 풀 인자가 없었다(2026-12-23, 낱장처럼 줄이 긴 파일은 매번 걸렸다).
+        truncations.append({"scope": "selection", "unit": "line_chars", "reason": "긴 줄은 일치한 곳 둘레만",
+                            "limit": MAX_LINE_CHARS, "rows": long_rows,
+                            "full": "[self:read]{path:파일, offset:줄번호, limit:1}"})
     return json.dumps({"text": text, "items": items, "total": grand_total, "excluded": _excl_note,
                        "total_files": n_files, "truncated": bool(truncations),  # truncation-scope: bounded — 명시 limit 선택과 시간·크기 원천 상한을 별도 truncations로 신고
                        "truncations": truncations, "total_complete": full_counts is not None or not search_done},

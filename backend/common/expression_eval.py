@@ -5,6 +5,7 @@ from common.expression_ir import Fault, UNIT
 from common.expression_things import NounValue, Thing
 from common.expression_methods import SAME
 from common.value_semantics import integer_value, TextView
+from common.expression_modules import is_match, match_group
 from common.expression_ops import (Builtin, Closure, binary, boolean, number,
                                    scalar_text, pure_call, check_arity, free_names, CallableRef,
                                    diagnostic_type as _value_type)
@@ -183,6 +184,8 @@ class ExpressionEvaluator:
             view = TextView(base.value) if isinstance(base.value, str) else None
             key = Binding(d["key"]) if kind == "field" else sub(d["key"])
             if isinstance(base.value, dict) and isinstance(key.value, str):
+                if kind == "index" and key.value not in base.value and is_match(base.value) and key.value in base.value["named"]:
+                    return Binding(base.value["named"][key.value], self.parents([base, key]))   # `$m["이름"]` = `$m.group("이름")`
                 if key.value not in base.value:
                     raise Fault("MISSING_FIELD", f"필드가 없습니다: {key.value}", node,
                                 details={"missing_fields": [key.value], "available_fields": list(base.value)[:20]})
@@ -202,6 +205,10 @@ class ExpressionEvaluator:
                     raise Fault("INDEX", f"인덱스 {position} 가 범위를 벗어났습니다(길이 {length}, {span}).",
                                 node, details=details)
                 key = Binding(position, key.evidence)
+            elif (kind == "index" and not isinstance(key.value, bool) and integer_value(key.value) is not None
+                  and is_match(base.value)):
+                # 정규식이 맞은 자리의 `$m[1]` 은 `$m.group(1)` 과 같다(2026-12-23 언어 개정) — 파이썬의 그 꼴 그대로.
+                return Binding(match_group(base.value, key.value), self.parents([base, key]))
             else:
                 raise Fault("FIELD_TYPE", "이 값에는 해당 필드/인덱스 접근을 할 수 없습니다.", node,
                             details={"field": key.value, "actual_type": type(base.value).__name__,

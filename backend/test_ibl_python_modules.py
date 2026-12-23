@@ -147,6 +147,11 @@ re.search(r"(\d+)-(\d+)", $s)
 re.search(r"(\d+)-(\d+)", $s).group(1)
 re.search(r"(\d+)-(\d+)", $s).group()
 re.search(r"(?P<area>\d+)-", $s).group("area")
+re.search(r"(\d+)-(\d+)", $s)[1]
+re.search(r"(\d+)-(\d+)", $s)[0]
+re.search(r"(\d+)-(\d+)(x)?", $s)[3]
+re.search(r"(?P<area>\d+)-", $s)["area"]
+[m[0] for m in re.finditer(r"\d+", $s)]
 re.search(r"(\d+)-(\d+)", $s).groups()
 re.search(r"(?P<area>\d+)-", $s).groupdict()
 re.search(r"\d+", $s).start()

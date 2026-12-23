@@ -2,7 +2,7 @@
 from urllib.parse import quote
 
 from ibl_v2_ir import Fault, Node, digest, span
-from ibl_v2_types import Type, UNKNOWN, NUMBER, TEXT, BOOL, join, alternatives
+from ibl_v2_types import Type, UNKNOWN, NUMBER, TEXT, BOOL, NULL, MATCH_FIELDS, join, alternatives
 from ibl_v2_expr import number
 
 
@@ -476,6 +476,9 @@ def access_type(compiler, node, base, key, key_type=None):
                               field=key, observed=observed)
             compiler.need(node, UNKNOWN, UNKNOWN)
         return UNKNOWN
+    if (base.kind == 'Record' and node.kind == 'index' and not base.open and dict(base.fields).keys() == MATCH_FIELDS
+            and (type(key) is int or (key is None and key_type is not None and key_type.kind == 'Number'))):
+        return join(TEXT, NULL)      # 정규식이 맞은 자리의 `$m[1]` = `$m.group(1)`(2026-12-23 언어 개정)
     if base.kind == 'Record' and key is None and node.kind == 'index':
         compiler.need(node, key_type, TEXT)
         selected, missing = select_type(base, key_type)
@@ -802,6 +805,17 @@ def builtin_type(compiler, node, name, types, env=None, names=None, readonly=Non
         if name == 'round':
             need(1, NUMBER)
         return NUMBER
+    if name == 'isinstance':
+        return BOOL
+    if name == 'coalesce':
+        # 마지막 인자가 기본값이다 — 앞 인자들의 null 은 결과에 남지 않는다.
+        from ibl_v2_types import NEVER
+        result = types[-1] if types else NULL
+        for typ in types[:-1]:
+            for member in alternatives(typ):
+                if member.kind != 'Null' and member != NEVER:
+                    result = join(result, member)
+        return result
     if name == 'propagate':
         if types and types[0].kind == 'Record':
             from ibl_v2_types import NEVER
@@ -848,7 +862,7 @@ def builtin_type(compiler, node, name, types, env=None, names=None, readonly=Non
                 issue['hint'] = ('목록·레코드를 글자로 만드는 것은 json($값)입니다. 한 필드만이면 필드를 고르세요'
                                  '(오류 값은 $error.message).')
             elif 'Null' in kinds:
-                issue['hint'] = "null일 수 있는 값은 먼저 가르세요: ('-' if $값 == null else str($값))"
+                issue['hint'] = "null일 수 있는 값은 기본값을 정해 넘기세요: str(coalesce($값, '-'))"
         # 컴파일 시 값이 정해진 글자·정수는 글자 리터럴로 전달한다 — 자원 정체(가지별 경로)의 재료(100회차 L100-2).
         if types and types[0].kind == 'Text' and isinstance(types[0].literal, str):
             return Type('Text', literal=types[0].literal)

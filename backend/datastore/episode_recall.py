@@ -222,6 +222,18 @@ def path_records(root, episode_ids):
     return found
 
 
+def learned_counts(root, episode_ids):
+    """이 실행들이 단서 원장에 남긴 경험(해 본 방법과 결과)의 수. 지금 주체에게 보이는 것만 센다. 없는 것이 정상이다."""
+    try:
+        from clue_store import ClueStore
+        graph = ClueStore(Path(root) / "data" / "task_memory" / "단서" / "graph.sqlite3")
+        found = graph.learned_in([int(key) for key in episode_ids if str(key).isdigit()],
+                                 principal.current().key(), limit=0)
+    except Exception:   # 보탬은 기존 제시를 막지 않는다
+        return {}
+    return {episode: row["experience"] for episode, row in found.items() if row["experience"]}
+
+
 def _item(row, excerpt):
     item = {"episode_id": row["id"], "started_at": row["started_at"], "agent": row["agent"],
             "excerpt": excerpt, "source": "당시 요청",
@@ -356,6 +368,10 @@ def search(root, query, *, limit=5, history=None, agent=None):
     for item in items:
         if item["episode_id"] in charted:
             item["path_record"] = True   # 그 실행의 길 기록(지나온 걸음·닫은 길·도착)이 trace 응답의 path 에 실린다
+    learned = learned_counts(root, [item["episode_id"] for item in items])
+    for item in items:
+        if learned.get(item["episode_id"]):
+            item["experience"] = learned[item["episode_id"]]   # 그 실행에서 해 본 방법과 결과가 trace 응답의 learned 에 실린다
     if status in ("ok", "empty"):
         status = "ok" if items else "empty"
     coverage = "lexical+semantic"

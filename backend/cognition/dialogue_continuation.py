@@ -60,10 +60,13 @@ def run(factory, message, history, agent_id, task_id, handoff=None, cancel_check
         while True:
             failed, final = False, None
             observations = []
+            record = []   # 이 구간이 실제로 한 일(말·호출·결과)의 순서 — 길 기록이 없는 턴의 경험 학습 재료
             prompt = (context + "[이번 사용자 요청]\n" + current) if context else current
             for event in _execute(factory, prompt, history, query):
                 kind = event.get("type")
                 handoff.observe(event)
+                if kind in {"text", "tool_start", "tool_result"}:
+                    record.append({k: v for k, v in event.items() if k != "images"})
                 if kind == "final":
                     final = event
                 elif kind == "_turn_meta":
@@ -103,7 +106,7 @@ def run(factory, message, history, agent_id, task_id, handoff=None, cancel_check
                 if not limit:
                     from clue_learning import learn_from_path, learn_from_reading
                     learn_from_reading(final, query, observations, background=True)
-                    learn_from_path(final, query, background=True)
+                    learn_from_path(final, query, record, background=True)
                 yield final
                 return
             history += [{"role": "user", "content": prompt}]

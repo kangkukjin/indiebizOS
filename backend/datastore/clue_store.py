@@ -443,6 +443,45 @@ class ClueStore:
                 (r["id"], r["event_key"], origin.creator, origin.executor, episode_id, answer_hash)
                 for r in saved))
 
+    def learned_in(self, episode_ids, reader, *, limit=8):
+        """이 실행들이 남긴 낱장을 실행 번호로 읽는다. 고르는 판단이 없다 — 독자에게 보이는 것을 그대로 돌려준다.
+
+        {번호: {"total": n, "experience": m, "items": [...]}}. 해 본 결과(measured)와 그것을 전제로 한 판단을
+        읽은 자료의 사실보다 앞에 두고 limit 건까지 싣는다. 원장이 없거나 읽지 못하면 빈 dict 다.
+        """
+        ids = sorted({i for i in episode_ids if type(i) is int and i > 0})
+        out = {}
+        if not ids or not isinstance(reader, str) or not reader or not self.path.is_file():
+            return out
+        order = {"measured": 0, "synthesis": 1, "hypothesis": 2}
+        try:
+            with self.transaction() as db:
+                if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reading_episode'").fetchone():
+                    return out
+                self._audience(db, reader)
+                rows = db.execute(f"""SELECT DISTINCT r.episode_id, n.id, n.title, e.key, e.payload, e.seq
+                    FROM reading_episode r JOIN temp.node n ON n.id=r.node
+                    JOIN event e ON e.node=r.node AND e.key=r.key
+                    WHERE r.episode_id IN ({",".join("?" * len(ids))})
+                    AND n.state IN ('active','conflict') AND e.state IN {clue_index.ACTIVE}
+                    ORDER BY r.episode_id, e.seq""", ids).fetchall()
+        except (Refused, OSError, sqlite3.Error):
+            return out
+        for row in rows:
+            entry = effective(json.loads(row["payload"]))
+            if entry["kind"] not in CLAIMS:
+                continue
+            item = dict(id=row["id"], title=row["title"],
+                        **{k: entry[k] for k in ("basis", "scope", "method", "text", "reason", "observed_at")
+                           if entry.get(k)})
+            found = out.setdefault(row["episode_id"], {"total": 0, "experience": 0, "items": []})
+            found["total"] += 1
+            found["experience"] += entry.get("basis") == "measured"
+            found["items"].append(item)
+        for found in out.values():
+            found["items"] = sorted(found["items"], key=lambda item: order.get(item.get("basis"), 3))[:limit]
+        return out
+
     def reuse_reading(self, selection, origin, episode_id, answer_hash):
         """동일한 선별 입력에 한해 새 발견 경위만 기록한다. 판본이 바뀌면 옛 판단을 되살리지 않는다."""
         with self.transaction(write=True) as db:

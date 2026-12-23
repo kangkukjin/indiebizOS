@@ -658,6 +658,14 @@ cues에는 이번 주제의 고유한 이름보다 목표·조건·징후를 쓴
 {"trials":[{"step":1,"quote":"…","title":"…","method":"…","text":"…","scope":"…","cues":["…"]}],
 "judgments":[{"step":2,"premises":[1],"answer_quote":"…","title":"…","text":"…","scope":"…","reason":"…","cues":["…"]}]}"""
 
+_WRITTEN = """steps는 실행자가 일하는 동안 적은 걸음(본 것 → 판단 → 다음, 가지 않은 길과 까닭)과 되돌아보기(알게 된 것, 달라진 판단)다."""
+# 실행자가 길을 적지 않은 턴의 재료. 고르는 기준과 대조 규칙은 같고 재료의 설명만 다르다.
+EXPERIENCE_ACTED = EXPERIENCE.replace(_WRITTEN, """steps는 실행자가 따로 정리해 적은 글이 아니라 그 턴이 실제로 한 일의 기록이다.
+걸음마다 [말](그 호출 직전에 실행자가 한 말), [호출](부른 도구와 인자), [결과](돌아온 것, 통하지 않았으면 '실패' 표시)가 있고
+긴 것은 가운데가 잘려 있다. 실패한 호출 뒤에 무엇으로 바꿔 통했는지, 어떤 확인이 무엇을 드러냈는지를 본다.
+같은 호출을 인자만 고쳐 다시 부른 것은 문법의 실수이므로 남기지 않는다.""")
+assert EXPERIENCE_ACTED != EXPERIENCE
+
 PATH_RECORD = 6000   # 기록 한 건에서 보이는 글자 수. 되돌아보기는 알게 된 것이 앞에 온다
 PATH_TOTAL = 30000
 
@@ -696,6 +704,100 @@ def walked_path(binding):
         source = digest(encode(["path", binding.task, len(passages), text]).encode())
         passages.append(Passage(source, text, "experience", True))
     if not passages:
+        return [], "steps_too_short"
+    if sum(len(p.text) for p in passages) > PATH_TOTAL:
+        return [], "path_too_long"
+    return passages, ""
+
+
+# ── 길 기록이 없는 턴: 그 턴이 실제로 한 호출과 받은 결과 ─────────────────────
+# 문제공간차트는 실행자가 스스로 적어야 생긴다. 2026-12-23 실행자를 바꾸자 차트 없는 턴이 237턴 가운데 64턴에서
+# 39턴 가운데 28턴이 됐고(긴 턴 10개 가운데 8개), 그 턴들의 경험은 어디에도 남지 않았다. 재료를 실행자가 적어 준
+# 글에만 두지 않는다. 차트가 길을 주지 못하면 턴이 남긴 호출·결과·사이에 한 말에서 고른다.
+# 길이 닫힌 턴(실패가 드러난 뒤에도 일이 이어졌다)과 긴 턴만 본다. 같은 날 실사용 80턴의 호출 수는
+# 0회 12 · 1~2회 10 · 3~5회 15 · 6~11회 18 · 12~24회 12 · 25회 이상 13턴이었다.
+RECORD_CALLS = 12          # 실패가 없어도 긴 길로 보는 호출 수
+RECORD_KEEP = (30, 70)     # 호출이 100회를 넘으면 앞 30회와 뒤 70회만 싣는다
+RECORD_TOTAL = 27000       # 구간 글자 합의 목표. 표식 글자를 더해도 PATH_TOTAL 안이다
+_UNWALKED = ("no_chart", "no_steps", "research_receipts_only", "single_step")
+# 단서 조회의 결과는 이미 원장에 있는 글이고, 할 일 목록은 일의 결과가 아니다.
+_BOOKKEEPING = ("clue_memory", "todo_write")
+
+
+def _call_failed(event):
+    """공급자의 실패 표시, 또는 봉투의 success·ok 가 거짓인 결과(IBL 거절은 정상 응답으로 온다)."""
+    if event.get("is_error"):
+        return True
+    head = str(event.get("result") or "")[:200].replace(" ", "")
+    return '"success":false' in head or '"ok":false' in head
+
+
+# 도구 결과에는 파일 자리가 흔하다. 자리는 URL 과 같이 그 토막만 가린다(redact 는 주소가 아닌 민감 정보의 줄을 통째로 버린다).
+_PLACE = re.compile(r"(?:~/|/(?:Users|home|private|Volumes)/|\b[A-Z]:\\)[^\s\"'<>,;)\]}]*")
+
+
+def _clip(text, limit):
+    """자리는 토막만, 그 밖의 민감한 줄은 줄 단위로 먼저 가린 뒤에 한 줄로 줄인다."""
+    # 결과 속 문자열의 이스케이프 표기를 먼저 푼다. 그대로 두면 `path:\\"…` 나 `글자:\\n` 이 드라이브 경로로 읽혀
+    # 줄이 버려진다(연구 턴 하나에서 결과 16건 가운데 14건).
+    text = str(text).replace("\\n", " ").replace("\\t", " ").replace('\\"', '"')
+    text = " ".join(redact(_PLACE.sub(GAP, text)).split())
+    if len(text) <= limit:
+        return text
+    head = limit * 2 // 3
+    return text[:head] + " " + GAP + " " + text[len(text) - (limit - head):]
+
+
+def acted_path(binding, record):
+    """(구간들, 비었을 때의 까닭). 실행자가 따로 적은 글이 아니라 그 턴이 실제로 한 일의 기록이다.
+
+    record 는 실행 스트림의 text·tool_start·tool_result 사건이 온 순서 그대로다. 마지막 호출 뒤의 말은 도착(최종
+    답변)이므로 싣지 않는다.
+    """
+    calls, said, starts = [], [], {}
+    for event in record or ():
+        kind = event.get("type")
+        if kind == "text":
+            said.append(str(event.get("content") or ""))
+        elif kind == "tool_start":
+            starts[event.get("id")] = (event, "".join(said))
+            said = []
+        elif kind == "tool_result":
+            if event.get("id") in starts:
+                start, words = starts.pop(event.get("id"))
+            else:   # 시작 사건 없이 결과만 온 호출
+                start, words, said = event, "".join(said), []
+            name = str(start.get("name") or event.get("name") or "").rsplit("__", 1)[-1]
+            if not name or name in _BOOKKEEPING:
+                continue
+            given = start.get("input")
+            if not isinstance(given, str):
+                given = json.dumps(given, ensure_ascii=False, default=str)
+            calls.append((name, given, str(event.get("result") or ""), _call_failed(event), words))
+    if not calls:
+        return [], "no_calls"
+    failures = [i for i, call in enumerate(calls) if call[3]]
+    if not (len(calls) >= RECORD_CALLS or (failures and failures[0] < len(calls) - 1)):
+        return [], "short_record"
+    front, back = RECORD_KEEP
+    kept = calls if len(calls) <= front + back else calls[:front] + [None] + calls[-back:]
+    share = max(240, min(1500, RECORD_TOTAL // len(kept)))
+    passages = []
+    for call in kept:
+        if call is None:
+            text = GAP   # 싣지 않은 가운데 구간의 자리
+        else:
+            name, given, returned, failed, words = call
+            lines = ["[말] " + _clip(words, share // 4)] if words.strip() else []
+            lines.append(f"[호출] {name}: " + _clip(given, share // 4))
+            lines.append(("[결과 · 실패] " if failed else "[결과] ") + _clip(returned, share // 2))
+            text = clue_feedback.strip_refs(redact("\n".join(lines))).strip()
+            # 가리고 나서 호출도 결과도 남지 않은 걸음은 고를 것이 없다.
+            if len(re.sub(r"\[(?:말|호출|결과(?: · 실패)?)\]|" + re.escape(GAP), "", text).strip()) < 24:
+                continue
+        source = digest(encode(["record", binding.task, len(passages), text]).encode())
+        passages.append(Passage(source, text, "experience", True))
+    if not any(p.text != GAP for p in passages):
         return [], "steps_too_short"
     if sum(len(p.text) for p in passages) > PATH_TOTAL:
         return [], "path_too_long"
@@ -755,10 +857,13 @@ class Walked:
     turn: str
     matches: tuple
     steps: tuple
+    material: str = "chart"
 
 
-def learn_from_path(final, query, *, background=False):
-    """그 턴이 지나온 길에서 다른 일에 쓸 경험을 고른다. 답변을 바꾸지 않고 실행 권한을 만들지 않는다."""
+def learn_from_path(final, query, record=(), *, background=False):
+    """그 턴이 지나온 길에서 다른 일에 쓸 경험을 고른다. 답변을 바꾸지 않고 실행 권한을 만들지 않는다.
+
+    길은 실행자가 적은 문제공간차트에서 읽고, 차트가 길을 주지 못하면 record(그 턴의 실제 호출·결과)에서 읽는다."""
     try:
         binding = execution_turn.current()
         if not binding or runtime_utils.in_test_process() or thread_context.is_health_check_mode():
@@ -784,13 +889,18 @@ def learn_from_path(final, query, *, background=False):
             from episode_logger import record_trajectory_event
             record_trajectory_event("clue.feedback.read", {"claims": len(binding.clue_reads),
                                                            "choices": len(matches)})
+        material, lack = "chart", ""
+        if not passages and why in _UNWALKED:
+            acted, lack = acted_path(binding, record)
+            if acted:
+                passages, material = acted, "record"
         if not passages and not (matches and why == "single_step"):
-            return _path_skipped(why)
+            return _path_skipped(why, lack)
         from clue_events import now
         from episode_logger import current_trajectory_identity
         job = Walked(origin, tuple(passages), current_trajectory_identity().get("episode_id"),
                      digest(answer.encode()), now(),
-                     digest(encode([origin.creator, origin.executor, binding.task]).encode()), matches, steps)
+                     digest(encode([origin.creator, origin.executor, binding.task]).encode()), matches, steps, material)
         if background:
             from clue_worker import submit
             return submit(binding, _process_path, job)
@@ -800,11 +910,14 @@ def learn_from_path(final, query, *, background=False):
         _path_skipped("error")
 
 
-def _path_skipped(reason):
-    """경험 학습이 돌지 않은 까닭을 그 턴의 흔적으로 남긴다. 흔적을 못 남겨도 턴은 간다."""
+def _path_skipped(reason, record=""):
+    """경험 학습이 돌지 않은 까닭을 그 턴의 흔적으로 남긴다. 흔적을 못 남겨도 턴은 간다.
+
+    record 는 차트가 길을 주지 못해 실제 기록을 보았을 때 그것도 쓰지 못한 까닭이다."""
     try:
         from episode_logger import record_trajectory_event
-        record_trajectory_event("clue.experience.skipped", {"reason": reason})
+        record_trajectory_event("clue.experience.skipped",
+                                {"reason": reason, **({"record": record} if record else {})})
     except Exception:
         pass
 
@@ -817,7 +930,8 @@ def _process_path(binding, job, allowed):
     rejected = Counter()
     payload = {"steps": [dict(step=i, text=p.text) for i, p in enumerate(job.passages, 1)]}
     try:
-        prompt = EXPERIENCE + clue_feedback.extend(payload, job.matches, job.steps)
+        prompt = ((EXPERIENCE_ACTED if job.material == "record" else EXPERIENCE)
+                  + clue_feedback.extend(payload, job.matches, job.steps))
         obj = _json(_background(binding, prompt, payload))
         trials, cases = _parse_path(obj, job.passages, job.observed_at, rejected)
         uses = clue_feedback.proposals(obj.get("uses", []), job, rejected)
@@ -837,11 +951,11 @@ def _process_path(binding, job, allowed):
     judgments = [(entry, parents) for i, (entry, parents, _) in enumerate(cases) if i in approved]
     record_trajectory_event("clue.experience.selected", {
         "steps": len(job.passages), "trials": len(trials), "judgments": len(judgments),
-        "rejected": dict(rejected)})
+        "rejected": dict(rejected), "material": job.material})
     if not trials or not allowed():
         return
     saved = store().learn_reading(trials, judgments, origin=job.origin,
                                  verified={p.source for p in job.passages}, private=True,
                                  episode_id=job.episode_id, answer_hash=job.answer_hash)
-    record_trajectory_event("clue.experience.saved", {"receipts": len(saved)})
+    record_trajectory_event("clue.experience.saved", {"receipts": len(saved), "material": job.material})
     return saved

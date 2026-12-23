@@ -361,7 +361,8 @@ def note_outside_hit(store_key: str, user_message: str, r: dict) -> None:
 # 같은 날 오전 6694가 보류한 길을 다시 걸었다 — 6694의 줄이 구획에 있었다.)
 EPISODES_NOTE = ("닮은 요청의 기록이다. 이전 작업의 식별자·결정·진행 지점이나 실패 경위가 필요할 때 해당 번호만 연다. "
                  '[self:body]{op:"trajectory", view:"trace", episode_id:번호}. 길 기록이 있는 실행은 응답의 path 에 '
-                 "닿은 곳, 닫은 길과 가지 않은 길, 지나온 걸음이 실린다. 관련 없으면 무시한다.")
+                 "닿은 곳, 닫은 길과 가지 않은 길, 지나온 걸음이 실린다. '경험 n건'인 실행은 응답의 learned 에 "
+                 "그때 해 본 방법과 드러난 결과가 실린다. 관련 없으면 무시한다.")
 
 
 # 최근 조사 줄이 있을 때만 붙인다(episode_recall._recent_inquiry). 같은 대상을 다시 평가할 때 지난 판단과 뒤이은
@@ -424,6 +425,10 @@ def _episodes(req: RecallRequest, recall: Recall) -> Block:
         label = "당시 요청" if item.get("trace_args") else "당시 요청(요약만 남음)"
         if item.get("path_record"):
             label = "길 기록 있음 · " + label
+        if item.get("experience"):
+            # 그 실행이 남긴 경험은 실행 번호로 열린다. 요청문으로 단서를 골라 싣지 않는다(2026-12-23 실측: 실사용 요청문
+            # 180건으로 단서를 검색하면 151건에서 후보가 나왔고 읽어 본 앞 60건의 대부분이 요청과 무관했다).
+            label = f"경험 {item['experience']}건 · " + label
         if item.get("recent"):
             label = "최근 조사 · " + label
         prefix = f'{item["started_at"][:10]} · {who} · #{item["episode_id"]} · {label} “'

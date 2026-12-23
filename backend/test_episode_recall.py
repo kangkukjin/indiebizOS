@@ -227,6 +227,42 @@ def test_a_recalled_run_says_whether_its_path_record_is_still_kept(catalog, monk
     assert marked and set(marked) <= {"#2", "#3"} and "길 기록 있음" not in lines["#126"]
 
 
+def test_a_recalled_run_says_what_experience_it_left_and_the_trace_carries_it(catalog, monkeypatch):
+    """지난 실행이 단서 원장에 남긴 경험은 실행 번호로 열린다. 요청문으로 골라 싣지 않는다(2026-12-23)."""
+    import principal
+    from types import SimpleNamespace
+    from clue_events import now
+    from clue_store import ClueStore, Origin
+    from execution_trace import ExecutionTrace
+    graph = ClueStore(catalog / "data" / "task_memory" / "단서" / "graph.sqlite3")
+    trial = dict(title="큰 목록은 나눠 받기", scope="응답 시간에 상한이 있는 원격 목록 조회", method="목록을 묶음으로 나눠 다시 받았다.",
+                 text="한 번에 받는 호출은 응답하지 않았고 묶음으로 나누자 모두 돌아왔다.", cues=["응답 시간 초과"],
+                 source="record-1", basis="measured", observed_at=now())
+    fact = dict(title="가마 온도 안내", scope="제조사 안내문", text="안내문은 예열 구간을 따로 둔다고 적었다.", cues=["가마 예열"],
+                source="doc-1", basis="reported")
+    for episode in (2, 3):   # 같은 요청의 두 실행. 자동 제시는 둘 가운데 하나만 싣는다
+        graph.learn_reading([trial, fact], [], origin=Origin(principal.OWNER.key(), "작업자"),
+                            verified={"record-1", "doc-1"}, private=True, episode_id=episode, answer_hash="a" * 64)
+    assert episode_recall.learned_counts(catalog, [2, 3, 4, "x"]) == {2: 1, 3: 1}   # 읽은 자료의 사실은 경험으로 세지 않는다
+    learned = ExecutionTrace._learned(SimpleNamespace(resolver=SimpleNamespace(root=catalog)), [{"id": 2}, {"id": 4}])
+    assert learned["total"] == 2 and [item["basis"] for item in learned["items"]] == ["measured", "reported"]
+    assert learned["items"][0]["method"] == trial["method"] and "event_key" not in learned["items"][0]
+    with principal.narrow(principal.member("a", 4, "d")):                      # 남의 비공개 낱장은 보이지 않는다
+        assert graph.learned_in([2], principal.current().key()) == {}
+    assert ExecutionTrace._learned(SimpleNamespace(resolver=SimpleNamespace(root=catalog)), [{"id": 4}]) is None
+    items = {i["episode_id"]: i for i in episode_recall.search(catalog, "A-105")["items"]}
+    assert items[2].get("experience") == 1 and "experience" not in items[126]
+    source = next(s for s in associative_recall.SOURCES if s.name == "episodes")
+    monkeypatch.setattr(associative_recall, "SOURCES", (source,))
+    monkeypatch.setattr(episode_recall, "current_trajectory_identity", lambda: {"episode_id": 10})
+    block = associative_recall.begin(None, "도예 가마 열전대 A-105", history=[]).route("THINK").blocks[0].text
+    root = ElementTree.fromstring(block)
+    lines = {line.split(" · ")[2]: line for line in root.text.strip().splitlines()}
+    marked = [key for key, line in lines.items() if "경험 1건 · 당시 요청" in line]
+    assert marked and set(marked) <= {"#2", "#3"} and "경험" not in lines["#126"]
+    assert "learned" in root.attrib["note"]
+
+
 # ── 반복 조사: 같은 대화 소유자·에이전트의 최근 조사와 그 산출물을 이어 쓴 후속 턴 (2026-12-16) ──
 
 REPORT = "/x/부동산/outputs/오송 보고서.html"

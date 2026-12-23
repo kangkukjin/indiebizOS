@@ -40,7 +40,8 @@ def test_left_join_defaults_and_actual_null_remain_distinct(run):
 def test_pair_pipeline_and_explicit_bundle_share_the_handler(run, action):
     option = ',on:"id"' if action == 'join' else ''
     for code in [
-        f'([{{id:"a"}}] & [{{id:"a"}}]) >> [table:{action}]' + '{' + option.lstrip(',') + '}',
+        # 이미 있는 값의 묶음은 목록으로 넘긴다(값끼리의 `&`는 2026-12-24 개정으로 거절).
+        f'[[{{id:"a"}}], [{{id:"a"}}]] >> [table:{action}]' + '{' + option.lstrip(',') + '}',
         f'[table:{action}]' + '{inputs:[[{id:"a"}],[{id:"a"}]]' + option + '}',
         f'[table:{action}]' + '{left:[{id:"a"}],right:[{id:"a"}]' + option + '}',
     ]:
@@ -52,10 +53,10 @@ def test_pair_pipeline_and_explicit_bundle_share_the_handler(run, action):
 @pytest.mark.parametrize('action', ['merge', 'union'])
 def test_all_parallel_branches_and_empty_sources_survive(run, action):
     option = 'by:"id"' if action == 'merge' else ''
-    result = run(f'([{{id:"a"}}] & [] & [{{id:"b"}}]) >> [table:{action}]' + '{' + option + '}')
+    result = run(f'[[{{id:"a"}}], [], [{{id:"b"}}]] >> [table:{action}]' + '{' + option + '}')
     assert result['success'], result
     assert result['value']['items'] == [{'id': 'a'}, {'id': 'b'}]
-    assert run(f'([] & []) >> [table:{action}]' + '{}')['value']['items'] == []
+    assert run(f'[[], []] >> [table:{action}]' + '{}')['value']['items'] == []
 
 
 @pytest.mark.parametrize('action', ['join', 'merge', 'union'])
@@ -71,12 +72,12 @@ def test_bad_or_ambiguous_pair_inputs_rejected_before_execution(action, args):
 
 @pytest.mark.parametrize('action', ['join', 'merge', 'union'])
 def test_pipeline_cannot_silently_override_explicit_pair(action):
-    code = f'([] & []) >> [table:{action}]' + '{left:[],right:[]' + (',on:"id"' if action == 'join' else '') + '}'
+    code = f'[[], []] >> [table:{action}]' + '{left:[],right:[]' + (',on:"id"' if action == 'join' else '') + '}'
     assert compile_program(code, load_registry()).issues
 
 
 def test_join_cannot_discard_a_third_branch(run):
-    result = run('([] & [] & []) >> [table:join]{on:"id"}')
+    result = run('[[], [], []] >> [table:join]{on:"id"}')
     assert not result['success']
 
 

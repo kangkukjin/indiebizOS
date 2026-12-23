@@ -31,7 +31,7 @@ return {date:$날짜,items:$행}
 ```
 
 `join`은 정확히 두 출처를, `merge/union`은 두 개 이상의 출처를 받는다.
-`($첫 & $둘 & $셋) >> [table:merge]{by:"id"}` 또는 `inputs:[$첫,$둘,$셋]`도 가능하다.
+`[$첫, $둘, $셋] >> [table:merge]{by:"id"}` 또는 `inputs:[$첫,$둘,$셋]`도 가능하다(이미 받은 값끼리는 `&`가 아니라 목록으로 묶는다).
 이 세 도구의 결과도 `each/filter/sort/select/compute`에 그대로 전달한다. 명시적인 `.items` 선택도 가능하다.
 `left/right`와 `inputs`(파이프 포함)를 함께 지정하지 않는다. 결과는 Record이므로 행은 `.items`로
 읽는다. 실패한 분기를 건너뛰어 만든 결과는 부분 결과이며 `source_complete:false`를 유지한다.

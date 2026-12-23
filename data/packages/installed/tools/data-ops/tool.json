@@ -416,7 +416,7 @@
     },
     {
       "name": "data_join",
-      "description": "table×table 또는 items×items → 키 열로 결합. how=inner(기본)/left/right/full/semi/anti; defaults는 보존 결합의 빈 쪽 열만 채운다. on(양쪽 공통 키 열, 필수). null·필드 부재·빈/공백 문자열은 키 없음으로 제외(0·False는 유효 키). 결과 열=좌측 전체+우측(키 제외). & 병렬 두 입력, 또는 left/right 에 직접(변수 참조 가능). 예: [A] & [B] >> [table:join]{on:\"연도\"}.",
+      "description": "table×table 또는 items×items → 키 열로 결합. how=inner(기본)/left/right/full/semi/anti; defaults는 보존 결합의 빈 쪽 열만 채운다. on(양쪽 공통 키 열, 필수). null·필드 부재·빈/공백 문자열은 키 없음으로 제외(0·False는 유효 키). 결과 열=좌측 전체+우측(키 제외). & 병렬 두 입력(실행끼리), 이미 받은 값은 [$a, $b] >> 또는 left/right 에 직접(변수 참조 가능). 예: [A] & [B] >> [table:join]{on:\"연도\"}.",
       "input_schema": {
         "type": "object",
         "properties": {

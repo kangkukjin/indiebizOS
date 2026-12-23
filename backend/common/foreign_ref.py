@@ -17,7 +17,9 @@ class ForeignRef:
     def view(self):
         return {"$ibl": "foreign_ref", "provider": self.provider, "type": self.type_name,
                 "environment": self.environment, "lifetime": "execution_only",
-                "hint": "최상위 실행 종료 후 만료됩니다. 실행 안에서 값/파일로 export하세요."}
+                "hint": "값이 아니라 객체입니다. 이 실행이 끝나면 사라지니 같은 프로그램 안에서 값으로 꺼내세요: "
+                        '[self:script]{id:"python_libraries",args:{receiver:$객체,op:"export",format:"list"}}'
+                        "(튜플·집합·배열=list, 표=records, 바이트=bytes)."}
 
 
 def contains_foreign(value):

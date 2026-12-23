@@ -2771,7 +2771,7 @@ nodes:
         fixture: '[sense:sqlite]{op: "tables", path: "~workspace/data/world_pulse.db"}'
         description: SQLite 파일 읽기 전용 조회 (op 분기) — query(SELECT → 행 items)·tables(표 목록·행 수)·schema(열 목록). 몸의 원장(.db)을 셸 sqlite3 대신 문장으로 본다. 쓰기는 거절.
         group: system
-        target_description: 'op=query(기본): path(SQLite 파일 — ~workspace/·절대·저장소 상대)·query(SELECT/WITH/PRAGMA/EXPLAIN 만 — INSERT·UPDATE·DELETE·DDL 은 거절)·params(? 자리 값 목록)·limit(기본 200, 상한 100000; 명시한 유효 limit은 selection, 기본값·안전 상한은 source) → items(행 dict)+columns / tables: path → items(name·rows) / schema: path·table → items(cid·name·type·notnull·pk). BLOB은 {$blob:{bytes,hex}} 무손실 표현과 markers.blob_columns로 신고한다. 중복 열 이름은 AS로 구별해야 하며 설정 변경 PRAGMA는 거절한다. 표·열 이름을 모르면 tables→schema→query 순. 결과는 >> [table:filter]/[table:groupby] 로 흐른다.'
+        target_description: 'op=query(기본): path(SQLite 파일 — ~workspace/·절대·저장소 상대)·query(SELECT/WITH/PRAGMA/EXPLAIN 만 — INSERT·UPDATE·DELETE·DDL 은 거절)·params(? 자리 값 목록)·limit(기본 200, 상한 100000; 명시한 유효 limit은 selection, 기본값·안전 상한은 source. SQL 바깥쪽에 LIMIT 를 적으면 기본값 대신 그것을 따르고, 상한보다 많으면 LIMIT … OFFSET … 으로 나눠 읽는다) → items(행 dict)+columns / tables: path → items(name·rows) / schema: path·table → items(cid·name·type·notnull·pk). BLOB은 {$blob:{bytes,hex}} 무손실 표현과 markers.blob_columns로 신고한다. 중복 열 이름은 AS로 구별해야 하며 설정 변경 PRAGMA는 거절한다. 표·열 이름을 모르면 tables→schema→query 순. 결과는 >> [table:filter]/[table:groupby] 로 흐른다.'
         router: handler
         tool: sqlite_op
         implementation: system_essentials/sqlite_ops.py — sqlite3 mode=ro URI 연결, 문장 머리 관문 + SQLite authorizer(실제 쓰기 연산·설정 PRAGMA 거절), fetchmany(limit+1) 로 절단 신고. 열 이름은 데이터(세계의 명사).
@@ -2908,7 +2908,7 @@ nodes:
         lands_on: hub
         path_audited:
           at: '2026-12-23'
-          impl: aa480ac16c94baa4
+          impl: 205a55189f661bba
         aliases:
           limit:
           - count
@@ -3044,7 +3044,7 @@ nodes:
         lands_on: hub
         path_audited:
           at: '2026-12-23'
-          impl: aa480ac16c94baa4
+          impl: 205a55189f661bba
         returns: items
         side_effect: false
         fixture: '[sense:crawl]{url: "https://example.com"}'
@@ -3085,7 +3085,7 @@ nodes:
         fixture: '[sense:http]{op: "head", url: "https://example.com"}'
         description: HTTP 탐침(읽기 전용, op 분기) — head(기본)/body 로 상태 코드·헤더·Content-Type·길이·Range 응답·지연을 items 1행으로. 본문을 읽는 건 crawl, 상태와 헤더를 보는 건 이것(curl 대신).
         group: research
-        target_description: 'url 필수. op=head(기본): 상태·헤더만 / body: 본문을 max_bytes(기본 64KB)까지 받아 bytes·body_preview(텍스트일 때 앞 max_preview 자) 동반. range("bytes=0-99999" — 206·Content-Range 확인)·headers(추가 헤더 dict)·timeout(초, 기본 15). 4xx/5xx 는 success:true·ok:false·status 로 관측 — 연결 실패·타임아웃만 success:false. >> [table:select]{columns: ["status", "content_type", "elapsed_ms"]} 로 좁혀 받는다.'
+        target_description: 'url 필수. op=head(기본): 상태·헤더만 / body: 본문을 max_bytes(기본 64KB)까지 받아 bytes·body_preview(텍스트일 때 앞 max_preview 자) 동반. range("bytes=0-99999" — 206·Content-Range 확인)·headers(추가 헤더 dict)·timeout(초, 기본 15). 4xx/5xx 는 success:true·ok:false·status 로 관측 — 연결 실패·타임아웃만 success:false. 같은 이름의 응답 헤더(Set-Cookie 등)가 여럿이면 headers 값 하나에 줄바꿈으로 이어 담는다(.split("\n")). url 의 한글·공백은 인코딩해 보내고 보낸 주소는 final_url. >> [table:select]{columns: ["status", "content_type", "elapsed_ms"]} 로 좁혀 받는다.'
         router: handler
         tool: http_probe
         implementation: web/tool_http.py — urllib HEAD/GET, 리다이렉트 5홉 추적(final_url·redirected), Range 헤더 전달, 본문은 max_bytes 까지만. 텍스트 타입만 미리보기.
@@ -6040,19 +6040,19 @@ nodes:
           at: '2026-10-05'
           impl: 3c31b0566918933b
           dependencies:
-            backend/common/expression_eval.py: 18cd6cf6e6354b1b74ecb3fcddb07ac47395256c6ec1a380465bb78d8b3b1f0f
-            backend/common/expression_functions.py: aafcde3f8d5cb4cde47e9cc0e357c36a6a234f9d96ec06b8a53a8fc26192eccb
+            backend/common/expression_eval.py: 8ed0820106346a164828d29dabfec9d3182d04f0111e7284c99b565c1c34a0ae
+            backend/common/expression_functions.py: bd06079a565a93044b59d58fb6fd02bfc0ca7e510962f3bbd77d0a7ca88a83b0
             backend/common/expression_ir.py: e356f55e7221f04a8d48f465017f79b238963615bffa0ac15e98aa9dc83f072f
             backend/common/expression_legacy.py: 2081f12aabc9f67212091b818a1c2dd870a802d866e180a1490b68cdf88de4c9
-            backend/common/expression_ops.py: 1c3f1b14672041ee067636a9437138fe801bb15d54d53c7d0dd82fa2a4c5f6a0
-            backend/common/expression_parser.py: 60ce7f0fdae0d4c52ebbc46d0323a03081cde481c40a3c02dc4227ff7f5d8385
-            backend/common/expression_modules.py: c48b006da9cd7569bc3ca09e3c3e5af570882613eead966a927bee0ccc972612
-            backend/common/expression_methods.py: 84b0840caf3011fbee973cee4562d77c2a56ea2a82a59aef3957a05f07a33614
+            backend/common/expression_ops.py: dc29a0dac40d258b184a06b39441b781b1ceed9148324e1a1954eea0152dee64
+            backend/common/expression_parser.py: 108d2873a0ecd4d37304cbe80cfa81459a0f6459e4c00d45702c97f0014bdee8
+            backend/common/expression_modules.py: 3c9a49dd4e49d8bfcc437ac6cefd8ce04f8d4f0c2f7342a5a3cc4bd334f72e42
+            backend/common/expression_methods.py: 906b25cb7d8cded7dc428203a5cee95e689962429823152c9ef0cc7bab4101f7
             backend/common/expression_python.py: 985a2242ffb68d62e522c0587f4c88c8b64bc1cf4a8894cfefc86b6daed6f967
             backend/common/expression_things.py: e100841bc43b74e04443b743b2260ec5a83594733483d04ef55cf72e3a6c4117
             backend/common/expression_nouns.py: a8e911b8cdfe5e7acbef93152e192f27d837e15e1b07f4cc0d45dea8e2e7860b
             backend/base/principal.py: d7f943517c8ca857a01f8330c5b4a2695b2a999a8aa18962e380778bce3cc58a
-            backend/base/runtime_utils.py: 73ae43267a0f942275d13548d0913fec3c7aecfbdcf9b3c5f28c6f0be93da580
+            backend/base/runtime_utils.py: 89e518a0fcc72e27f7f510169043fd854c97ee70aa944a94e1f8f4fa324ef697
             backend/common/field_path.py: b9126e62791f69d4a24bdb928dbbe582d795745a21951378a91cd43ed21449df
             backend/common/ibl_vars.py: c34c6be2bd233867b0a2cd9e675249d0a5f49459831cd2abcdb4ef1ea6b9944e
             backend/common/record_contract.py: ae4ef8cd12cc2d659a1604a896fdf3884a9643042df96ad323f7ae8392fc3fe5
@@ -6155,7 +6155,7 @@ nodes:
         lands_on: hub
         path_audited:
           at: '2026-12-23'
-          impl: 845dbceea92053f8
+          impl: dfc333ca8f75801b
         callable_contract:
           version: 1
           params:
@@ -6183,7 +6183,7 @@ nodes:
         lands_on: hub
         path_audited:
           at: '2026-12-23'
-          impl: 845dbceea92053f8
+          impl: dfc333ca8f75801b
         read_resources:
           model: []
         returns: scalar
@@ -6316,7 +6316,7 @@ nodes:
         member_transform: member_documents:read_document
         path_audited:
           at: '2026-12-23'
-          impl: 845dbceea92053f8
+          impl: dfc333ca8f75801b
         target_key: path
         aliases:
           offset:
@@ -6334,7 +6334,7 @@ nodes:
         member_transform: member_documents:fill_document
         path_audited:
           at: '2026-12-23'
-          impl: 845dbceea92053f8
+          impl: dfc333ca8f75801b
         returns: items
         side_effect: true
         exempt: 템플릿 문서 경로 인자 필요(고정 fixture 부적합)
@@ -6413,7 +6413,7 @@ nodes:
         member_transform: member_documents:write
         path_audited:
           at: '2026-12-23'
-          impl: 845dbceea92053f8
+          impl: dfc333ca8f75801b
         target_key: path
       list:
         execution_hint: path, pattern?, hash:true → List 행(name,path,is_dir,sha256). 직속만.
@@ -6515,7 +6515,7 @@ nodes:
         fixture: '[self:file_find]{pattern: "*.md", path: "."}'
         description: 파일 찾기 — glob·메타 검색. 로컬 목록은 정밀 시각 mtime_ns(Text) 제공, hash:true는 선택 파일 내용을 읽어 SHA-256 지문 추가. 내용 검색은 grep.
         group: file
-        target_description: 'pattern(glob, 예 ''*.md'', ''**/*.tsx'' — **나 / 없으면 자동 재귀) 또는 메타 검색: search_term(이름 부분일치)·extension(확장자)·kind(image/video/audio/pdf/any)·min_size_mb·sort(mtime/size)·limit(기본 100). 상대 path는 프로젝트 기준. 메타 검색은 폴백에서도 이름·확장자·종류·크기 조건을 보존하고 정렬 후 limit을 적용한다. 색인/순회 후보 상한 도달 시 warning으로 부분 검색을 알린다. 메타 결과 items + 표형 table={columns,rows} 키. mtime은 표시용, mtime_ns는 나노초 정수의 Text(정밀도 보존). hash:true는 선별한 일반 파일 전체를 읽어 sha256 제공(기본 false, 폴더 null, 읽기 실패·동시 변경은 실패). 시각·크기 복원 탐지는 내용 지문으로. reuse에서도 매 실행 새로 검색하며, 같은 실행의 resume은 기록을 복원한다.'
+        target_description: 'pattern(glob, 예 ''*.md'', ''**/*.tsx'' — / 가 없으면 자동 재귀, / 가 있으면 적은 단계만 보므로 하위 전체는 **/ 를 붙인다. ** 는 링크·숨김·캐시 폴더에 들어가지 않고 25초 예산 안에서 돈다. limit 생략 시 200건까지이고 넘으면 거절, limit 을 적으면 그만큼의 선택) 또는 메타 검색: search_term(이름 부분일치)·extension(확장자)·kind(image/video/audio/pdf/any)·min_size_mb·sort(mtime/size)·limit(기본 100). 상대 path는 프로젝트 기준. 메타 검색은 폴백에서도 이름·확장자·종류·크기 조건을 보존하고 정렬 후 limit을 적용한다. 색인/순회 후보 상한 도달 시 warning으로 부분 검색을 알린다. 메타 결과 items + 표형 table={columns,rows} 키. mtime은 표시용, mtime_ns는 나노초 정수의 Text(정밀도 보존). hash:true는 선별한 일반 파일 전체를 읽어 sha256 제공(기본 false, 폴더 null, 읽기 실패·동시 변경은 실패). 시각·크기 복원 탐지는 내용 지문으로. reuse에서도 매 실행 새로 검색하며, 같은 실행의 resume은 기록을 복원한다.'
         keywords:
         - 파일
         - 찾기
@@ -6527,7 +6527,7 @@ nodes:
         - 큰파일
         router: handler
         tool: glob_files
-        implementation: pattern 있으면 pathlib.glob(max_results 상한, 기본 200). 메타 파라미터만 있으면 backend/file_index.query 위임(mdfind 무상태, 비색인 경로는 라이브 walk 폴백 — 구 pc-manager _query_storage 이식).
+        implementation: pattern 있으면 fs_find.walk_matches — 단계별 바운드 순회(25초 예산, 기본 200). 메타 파라미터만 있으면 backend/file_index.query 위임(mdfind 무상태, 비색인 경로는 라이브 walk 폴백 — 구 pc-manager _query_storage 이식).
         target_key: pattern
       grep:
         callable_contract:
@@ -6543,6 +6543,7 @@ nodes:
             regex: Bool
             output_mode: Text
             include_logs: Bool
+            include_ignored: Bool
             limit: Number
             context: Number
             ignore_case: Bool
@@ -6603,6 +6604,7 @@ nodes:
         params:
           limit: integer
           include_logs: boolean
+          include_ignored: boolean
           context: integer
           ignore_case: boolean
         aliases:
@@ -6651,7 +6653,7 @@ nodes:
         fixture: '[self:grep]{pattern: "provider", path: "."}'
         description: 파일 내용에서 패턴 검색 (grep/ripgrep). items 통화(파일/줄번호/내용 필드) + total/truncated(절단 신고). 패턴은 기본 정규식(alternation 'a|b' 동작), regex=false면 리터럴. context:N 이면 앞뒤 N줄(문맥 필드). 파일명 검색은 find.
         group: file
-        target_description: 검색 패턴(pattern, Text 파이프 입력 가능; 기본 정규식, 'a|b' OR 가능). regex=false면 리터럴, ignore_case=true 면 대소문자 무시. path로 검색 루트, file_pattern 으로 확장자 필터. output_mode=content(매칭 라인, 기본)/files_with_matches(파일 목록)/count(파일별 매칭 수 — ★전수·결정적이라 집계엔 이것). context=N 이면 매칭 앞뒤 N줄을 '문맥' 필드로(grep -A/-B/-C 의 자리 — 앞뒤를 보려고 셸로 가지 말 것). total은 items와 같은 단위(content는 일치 줄 수, files_with_matches/count는 파일 수). 파일 모드의 total_matches가 일치 줄 수다. 위치 탐색은 files_with_matches로 좁힌 뒤 필요한 파일·줄만 읽는다. content는 limit(기본 100, 최대 2000)건 표본 + total·total_complete(전수 계수 여부)·truncated 봉투 키. truncations.scope=selection은 요청 상한에 따른 선택, source는 검색 시간·크기·줄 본문 절단이다. 전수 계수 미가용 시 total은 관측치이며 전체 개수로 단정하지 않는다. 로그(*.log·회전본)·_backups·.worktrees·spill 은 기본 제외(봉투 excluded 로 신고) — 로그를 뒤지려면 include_logs:true. reuse에서도 매 실행 새로 검색하며, 같은 실행의 resume은 기록을 복원한다.
+        target_description: 검색 패턴(pattern, Text 파이프 입력 가능; 기본 정규식, 'a|b' OR 가능). regex=false면 리터럴, ignore_case=true 면 대소문자 무시. path로 검색 루트, file_pattern 으로 확장자 필터. output_mode=content(매칭 라인, 기본)/files_with_matches(파일 목록)/count(파일별 매칭 수 — ★전수·결정적이라 집계엔 이것). context=N 이면 매칭 앞뒤 N줄을 '문맥' 필드로(grep -A/-B/-C 의 자리 — 앞뒤를 보려고 셸로 가지 말 것). total은 items와 같은 단위(content는 일치 줄 수, files_with_matches/count는 파일 수). 파일 모드의 total_matches가 일치 줄 수다. 위치 탐색은 files_with_matches로 좁힌 뒤 필요한 파일·줄만 읽는다. content는 limit(기본 100, 최대 2000)건 표본 + total·total_complete(전수 계수 여부)·truncated 봉투 키. truncations.scope=selection은 요청 상한에 따른 선택, source는 검색 시간·크기·줄 본문 절단이다. 전수 계수 미가용 시 total은 관측치이며 전체 개수로 단정하지 않는다. 로그(*.log·회전본)·_backups·.worktrees·spill 은 기본 제외(봉투 excluded 로 신고) — 로그를 뒤지려면 include_logs:true. .gitignore 대상·숨김 폴더도 기본 제외이고 excluded 에 개수와 예로 신고한다 — 포함하려면 include_ignored:true, 그 폴더를 path 로 주면 그대로 찾는다. reuse에서도 매 실행 새로 검색하며, 같은 실행의 resume은 기록을 복원한다.
         keywords:
         - 검색
         - 내용검색
@@ -7017,7 +7019,7 @@ nodes:
         unknown_param_hint: '최근 에피소드: [self:body]{op:"trajectory",view:"episodes",limit:10}. 반환 episode_id로 view:"trace", 원문 source_ref로 view:"document"를 읽습니다. 과거 요청 검색은 view:"search",query:"대상이나 작업명"을 사용합니다.'
         description: 내 몸의 변화·실행 이력 회상 + 각인(commit). 과거 요청은 trajectory의 view=search와 query로 검색한다. 최근 에피소드 분석은 trajectory의 view=episodes로 종료 목록, trace로 통합 기록, document로 로그·응답 근거를 읽는다. git 변화·런타임 쓰기와 수리 각인도 담당한다.
         group: system
-        target_description: 'op — changes(기본): 최근 파일 단위 변화(days 기본 7, path 스코프, 미커밋 포함) / log: 커밋 단위 이력 / file: 한 파일의 일생(path 필수) / writes: 런타임 쓰기 원장(관문 통과분만) / trajectory: view=events(기본)는 핵심 사건(hash/ref), 식별자(run_id·episode_id·task_id 중 하나) 없으면 최근 종료된 실사용 실행. view=episodes는 종료 목록(limit 기본 10·상한 100). view=search는 전체 보존 요청 검색(query 필수, limit 기본 5·상한 100). view=trace는 episode_id의 통합 기록과 원문 source_ref. 첫 조회는 같은 대화에서 보이는 완료 작업의 task_id로도 가능(limit 기본 5·상한 100, next_cursor로 계속). view=document는 같은 episode_id와 source_ref로 로그·응답 근거 읽기(offset 기본 0, limit 문자 기본·상한 12000). 페이지/원문 재조회에는 반환된 episode_id를 고정. 종료는 달성 판정이 아니다 / diff: 실제 바뀐 줄 / commit: 각인 — message·paths 필수, 임시 인덱스로 공유 인덱스 불가침, pre-commit 관문 통과 필요. events와 git 조회 limit 기본 200·상한 1000(초과 요청은 신고 후 상한).'
+        target_description: 'op — changes(기본): 최근 파일 단위 변화(days 기본 7, path 스코프, 미커밋 포함) / log: 커밋 단위 이력 / file: 한 파일의 일생(path 필수) / writes: 런타임 쓰기 원장(관문 통과분만) / trajectory: view=events(기본)는 핵심 사건(hash/ref), 식별자(run_id·episode_id·task_id 중 하나) 없으면 최근 종료된 실사용 실행. view=episodes는 종료 목록(limit 기본 10·상한 100). view=search는 전체 보존 요청 검색(query 필수, limit 기본 5·상한 100). view=trace는 episode_id의 통합 기록과 원문 source_ref. 첫 조회는 같은 대화에서 보이는 완료 작업의 task_id로도 가능(limit 기본 5·상한 100, next_cursor로 계속). view=document는 같은 episode_id와 source_ref로 로그·응답 근거 읽기(offset 기본 0, limit 문자 기본·상한 12000). 페이지/원문 재조회에는 반환된 episode_id를 고정. 종료는 달성 판정이 아니다 / diff: 실제 바뀐 줄(커밋 하나는 commit:"번호") / commit: 각인 — message·paths 필수, 임시 인덱스로 공유 인덱스 불가침, pre-commit 관문 통과 필요. events와 git 조회 limit 기본 200·상한 1000(초과 요청은 신고 후 상한).'
         target_key: op
         router: handler
         tool: body_op
@@ -7371,7 +7373,7 @@ nodes:
         member_transform: script_ops:member_script
         path_audited:
           at: '2026-12-23'
-          impl: 845dbceea92053f8
+          impl: dfc333ca8f75801b
           dependencies:
             backend/base/member_sandbox.py: 1e0cee42814162dd8ecc448d6c599bf3563834ce4f827e97722aac7ec6187b69
             backend/ibl/member_script.py: 1012f45df052d2c57612c4b629c2c80e75dfcb645acb4dff03811387ec2630c2
@@ -11165,7 +11167,7 @@ nodes:
           - array
           - object
           - string
-        description: 둘 이상의 행 목록을 이어 붙여 {items:[…]}로 반환한다. $a & $b >> [table:union]{} 또는 inputs:[$a,$b]로 준다. 중복은 지우지 않는다(지우려면 merge 또는 뒤에 dedup).
+        description: 둘 이상의 행 목록을 이어 붙여 {items:[…]}로 반환한다. 실행을 나란히 돌려 [A] & [B] >> [table:union]{}, 이미 받은 값은 [$a, $b] >> [table:union]{} 또는 inputs:[$a,$b]로 준다(값끼리의 & 는 거절). 중복은 지우지 않는다(지우려면 merge 또는 뒤에 dedup).
         target_description: '표형 table 입력은 열 이름으로 통합(순서 보존, 한쪽에만 있는 열은 None), items는 단순 concat. 죽은 분기(실패 봉투)는 기본 건너뛰고 branches_skipped 로 신고(on_error:"skip"), on_error:"stop"=하나라도 실패면 전체 실패. 예: [A] & [B] >> [table:union]. items 합치며 중복까지 지우려면 table:merge. 효과 봉투(items/table 없는 success 봉투 — write·notify 결과)는 분기당 1행(그 봉투의 필드)으로 받고 effect_rows 에 원래 입력의 분기 번호를 신고한다(실패 분기를 제외해도 번호 유지)(2026-09-05) — 병렬 부수효과 문장을 union 으로 닫아도 된다. 부수효과만이면 맨몸 [A] & [B] 로 끝내도 되며(결과=분기 봉투 목록) union 은 그것을 표로 만든다.'
         group: transform
         router: handler
@@ -11222,7 +11224,7 @@ nodes:
           - by
         runs_on: anywhere
         scope: workspace
-        description: 둘 이상의 행 목록을 합치면서 by 열이 같은 행은 먼저 온 것만 남겨 {items:[…]}로 반환한다. $a & $b >> [table:merge]{by:"url"} 또는 inputs:[$a,$b]. by가 없으면 union과 같다.
+        description: 둘 이상의 행 목록을 합치면서 by 열이 같은 행은 먼저 온 것만 남겨 {items:[…]}로 반환한다. [A] & [B] >> [table:merge]{by:"url"}, 이미 받은 값은 [$a, $b] >> [table:merge]{by:"url"} 또는 inputs:[$a,$b](값끼리의 & 는 거절). by가 없으면 union과 같다.
         target_description: 'by(선택, 중복 제거 키 필드 — 목록이면 복합키; 미지정 시 단순 concat). 여러 검색 결과를 한 목록으로 모을 때. 죽은 분기(실패 봉투)는 기본 건너뛰고 branches_skipped 로 신고(on_error:"skip"), on_error:"stop"=하나라도 실패면 전체 실패. 표형 결합은 table:union. 예: [sense:search]{source: "gnews", ...} & [sense:search]{...} >> [table:merge]{by: title}.'
         group: transform
         router: handler

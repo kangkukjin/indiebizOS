@@ -1,4 +1,4 @@
-"""파일 찾기 하부 — 바운드 walk + 중괄호 확장. handler.execute 의 file_find 가 쓴다.
+"""파일 찾기 하부 — 바운드 순회 + 중괄호 확장. handler.execute 의 file_find 와 fs_grep 이 쓴다.
 
 2026-08-29 분리: handler.py 가 1500줄 규칙을 넘겨(1526줄) 게이트가 커밋을 막았다.
 파일 계열 형제(fs_grep·fs_edit·fs_meta)와 같은 자리에 찾기의 하부를 둔다 —
@@ -31,10 +31,14 @@ except Exception:  # import 경로 미확보 시 폴백(동일 내용)
 FIND_DEADLINE_S = 25.0  # 엔진 타임아웃 전에 부분결과라도 반환
 
 
-def is_dead_dir(path):
-    """절대-dead(설치트리·캐시) 디렉토리면 True — walk 가 안 들어감(의도 불문 제외)."""
-    p = path.rstrip("/") + "/"
-    return any(n in p for n in DEAD_SUBSTR)
+def is_dead_dir(path, scope=""):
+    """절대-dead(설치트리·캐시) 디렉토리면 True — 훑기가 안 들어감.
+
+    scope 는 호출자가 이름을 대고 들어온 폴더다. 그 폴더가 이미 가진 조각으로는 판정하지 않는다 —
+    `path:".../__pycache__"` 처럼 스스로 고른 곳의 하위를 말없이 비우지 않기 위해서다.
+    """
+    p, inside = path.rstrip("/") + "/", scope.rstrip("/") + "/"
+    return any(n in p and n not in inside for n in DEAD_SUBSTR)
 
 
 def expand_braces(pat: str) -> list:
@@ -52,31 +56,125 @@ def expand_braces(pat: str) -> list:
     return out
 
 
-def bounded_find(root, basename_pat, max_results):
-    """root 하위를 바운드 재귀 순회 — 정크 가지치기 + dot-dir 스킵(glob ** 와 동일) + 시간 예산.
+class Skips:
+    """들어가지 않은 자리의 기록 — 까닭별 개수와 보기 몇 개. 빼는 것은 되지만 말없이 빼지는 않는다."""
 
-    무한정 walk 로 시스템을 멈추지 않는다. 시간 초과/상한 도달 시 partial=True 로 알린다.
+    def __init__(self, root):
+        self.root, self.seen, self.timed_out = root, {}, False
+
+    def add(self, reason, path):
+        row = self.seen.setdefault(reason, [0, []])
+        row[0] += 1
+        if len(row[1]) < 3:
+            name = os.path.relpath(path, self.root)
+            row[1].append(name if len(name) <= 60 else "…/" + "/".join(name.split("/")[-2:])[-56:])
+
+    def text(self):
+        return " · ".join(f"{reason} {count}곳(예: {', '.join(names)})"
+                          for reason, (count, names) in self.seen.items())
+
+
+def walk_matches(root, pattern, skips, *, deadline, prune=None, fold=True,
+                 dot_files=True, dot_dirs=False):
+    """글롭 하나를 폴더마다 한 번씩만 훑어 맞는 경로를 낸다. file_find 와 grep 의 Python 길이 같이 쓴다.
+
+    `**` 는 심볼릭 링크·숨김·prune 폴더로 들어가지 않는다(glob.glob 은 링크를 따라가 끝나지 않았다).
+    패턴이 이름을 댄 단계(`task_memory/하드웨어*`)는 들어간다 — 단계 수가 유한하다.
+    들어가지 않은 자리와 시간 초과는 skips 에 남는다.
     """
-    deadline = time.time() + FIND_DEADLINE_S
-    # macOS 한글 파일명=NFD(자모분해), 패턴은 보통 NFC → fnmatch 바이트비교가 침묵 누락.
-    # 양쪽을 NFC 로 정규화해 비교(mdfind 는 정규화하지만 fnmatch 는 안 함. forage_map #33).
-    matches, partial = [], False
-    for dirpath, dirs, files in os.walk(root, topdown=True):
+    prune = prune or (lambda path, scope, named: not named and is_dead_dir(path, scope))
+    parts = [part for part in pattern.split("/") if part not in ("", ".")]
+    base = "/" if pattern.startswith("/") else root
+    while len(parts) > 1 and not re.search(r"[*?\[]", parts[0]):
+        base = os.path.join(base, parts.pop(0))
+    parts = [part for i, part in enumerate(parts) if part != "**" or parts[i - 1:i] != ["**"]]
+    base = os.path.abspath(base)
+    if not parts or not os.path.isdir(base):
+        return
+    last = len(parts) - 1
+
+    def norm(name):
+        name = unicodedata.normalize("NFC", name)   # macOS 파일명은 NFD 일 수 있다
+        return name.lower() if fold else name
+
+    tests = [None if part == "**" else re.compile(fnmatch.translate(norm(part))) for part in parts]
+
+    def reach(i):   # `**` 는 0단계도 되므로 다음 조각까지 함께 기다린다
+        return {i} | (reach(i + 1) if parts[i] == "**" and i < last else set())
+
+    stack = [(base, reach(0), base)]
+    while stack:
+        folder, waiting, scope = stack.pop()
         if time.time() > deadline:
-            partial = True
-            break
-        # 가지치기: 절대-dead(공유 목록, path-substring) + dot-dir. 제자리 수정으로 walk 가 안 들어감.
-        #   ~/Library 통째가 아니라 캐시류만 → ~/Library/Mobile Documents(iCloud) 는 보존.
-        dirs[:] = [d for d in dirs
-                   if not d.startswith(".") and not is_dead_dir(os.path.join(dirpath, d))]
-        # 매칭: 파일 + 디렉토리 둘 다 (glob.glob 은 둘 다 매칭했음 — 예: .epub 번들·iCloud 책은 디렉토리).
-        # macOS 파일시스템은 대소문자 무시 → 소문자 비교로 맞춤.
-        for name in files + dirs:
-            if match_basename(name, basename_pat):
-                matches.append(os.path.join(dirpath, name))
-                if len(matches) >= max_results:
-                    return matches, True
-    return matches, partial
+            skips.timed_out = True
+            return
+        try:
+            with os.scandir(folder) as found:
+                entries = sorted(found, key=lambda entry: entry.name)
+        except FileNotFoundError:
+            continue        # 훑는 사이 사라진 폴더
+        except OSError:
+            if folder == base:
+                raise
+            skips.add("읽지 못한 폴더", folder)
+            continue
+        below = []
+        for entry in entries:
+            name, path, dotted = norm(entry.name), entry.path, entry.name.startswith(".")
+            try:
+                is_dir = entry.is_dir()
+            except OSError:
+                is_dir = False
+            hit, named, swept, stepped = False, False, set(), set()
+            for i in waiting:
+                if tests[i] is None:
+                    swept |= reach(i)
+                    hit = hit or i == last
+                elif tests[i].match(name):
+                    if dotted and not parts[i].startswith(".") and not (dot_dirs if is_dir else dot_files):
+                        if not is_dir and i == last:
+                            skips.add("숨김 파일", path)
+                        continue
+                    named = named or bool(parts[i].strip("*?"))
+                    hit = hit or i == last
+                    if i < last:
+                        stepped |= reach(i + 1)
+            if not is_dir:
+                if hit and (dot_files or not dotted or named):
+                    yield path
+                continue
+            closed = prune(path, scope, named)
+            hidden = dotted and not dot_dirs
+            if hit and not closed and (named or not hidden):
+                yield path
+            if closed:
+                if swept or stepped:
+                    skips.add("설치·캐시 등 제외 폴더", path)
+                continue
+            if swept and (hidden or entry.is_symlink()):
+                skips.add("숨김 폴더" if hidden else "심볼릭 링크 폴더", path)
+                swept = set()
+            elif swept and prune(path, scope, False):
+                skips.add("설치·캐시 등 제외 폴더", path)
+                swept = set()
+            if swept or stepped:
+                below.append((path, swept | stepped, path if named else scope))
+        stack.extend(reversed(below))
+
+
+def find(root, pattern, limit):
+    """file_find 의 글롭 길. (경로 목록, 잘린 까닭 None|'limit'|'time', Skips) — 중괄호 갈래가 시간 예산을 나눠 쓴다."""
+    skips, deadline, found = Skips(root), time.time() + FIND_DEADLINE_S, {}
+    for one in expand_braces(pattern):
+        # `/` 없는 이름 패턴만 하위 전체로 넓힌다. 단계를 적은 패턴(`*/x.sqlite`)은 그 자리만 본다.
+        one = expand_body_path(one) if one.startswith("~") else one
+        for path in walk_matches(root, one if "/" in one else "**/" + one, skips, deadline=deadline):
+            found[os.path.abspath(path)] = None
+            if len(found) > limit > 0:      # 하나 더 찾아야 '더 있다'를 안다
+                return sorted(found)[:limit], "limit", skips
+        if skips.timed_out:
+            return sorted(found), "time", skips
+    return sorted(found), None, skips
 
 
 def resolve_root(params, project_path):

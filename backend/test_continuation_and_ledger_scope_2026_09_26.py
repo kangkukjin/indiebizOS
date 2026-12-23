@@ -19,12 +19,13 @@ def _value(code, inputs=None):
 
 
 def test_leading_operators_continue_the_previous_expression():
-    assert _value("$a = 1\n$b = 2\nreturn [$a]\n  & [$b]") == [[1], [2]]
+    one = "[def:하나]($x){return [$x]}\n"      # 병렬의 가지는 실행이다(값끼리의 `&`는 2026-12-24 개정으로 거절)
+    assert _value(one + "$a = 1\n$b = 2\nreturn [fn:하나]{x:$a}\n  & [fn:하나]{x:$b}") == [[1], [2]]
     assert _value("[def:더하기]($x){return $x + 1}\n$r = 1\n  >> [fn:더하기]{}\nreturn $r") == 2
     tree = parse("$x = 1\n  ?? 7")
     assert tree.data["statements"][0].data["value"].kind == "fallback"   # 줄 머리 ?? 도 한 식
     # 빈 줄이 끼어도 잇는다
-    assert _value("$a = [1]\n\n  & [2]\nreturn $a") == [[1], [2]]
+    assert _value(one + "$a = [fn:하나]{x:1}\n\n  & [fn:하나]{x:2}\nreturn $a") == [[1], [2]]
 
 
 def test_plain_newlines_still_separate_statements():

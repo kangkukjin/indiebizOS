@@ -1,0 +1,8 @@
+#!ibl edition=2
+[def:DB살펴보기]($path) {
+  $표들 = [sense:sqlite]{path:$path, op:"tables"}.items
+  return $표들 >> [table:each] {
+    $열 = [sense:sqlite]{path:$path, op:"schema", table:$it.name}.items
+    return {name:$it.name, rows:$it.rows, columns:[f"${c.name} ${c.type}".strip() + (" PK" if c.pk else "") for c in $열]}
+  }
+}

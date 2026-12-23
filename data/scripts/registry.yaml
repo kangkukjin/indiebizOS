@@ -13,8 +13,8 @@ AI시대뉴스동기화:
     가운데 미처리분을 반환하고(절 제목은 보지 않는다), normalize는 key를 보존한 크롤 메타데이터를 원제·매체·날짜로 정규화한다. 원문이
     같은 보고서 판본에서 6회 반복 실패한 출처는 더 시도하지 않고 status의 unreachable로 증거 문구와 함께 보인다(시간 초과·
     연결·보관 실패 같은 일시 장애는 세지 않는다). publish는 정규화 결과에 title_ko를 추가한 행을 전송하며 원문 식별정보 변경을
-    거부한다. retry는 지정 키의 완료·거절 표시를 지우고, status는 미처리 수와 다시 시도할 출처(retrying)를 조회한다(할
-    일이 남았는데 마지막 prepare 뒤 한 건도 보내지 못했을 때만 실패).'
+    거부한다. retry는 지정 키의 완료·거절 표시를 지우고, status는 미처리 수와 다시 시도할 출처(retrying)를 조회한다(할 일이
+    남았는데 마지막 prepare 뒤 한 건도 보내지 못했을 때만 실패).'
   file: ai_era_news.py
   interpreter: python
   registered_at: '2026-10-01T20:33:02'
@@ -347,6 +347,213 @@ Cloudflare사용량:
   file: Cloudflare사용량.py
   interpreter: python
   registered_at: '2026-09-05T11:02:03'
+  timeout: 120
+HTML뽑기:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    defaults:
+      op: select
+    effects:
+    - read_external
+    enums:
+      op:
+      - select
+      - tables
+      - text
+      - links
+    exclusive:
+    - - html
+      - path
+    integers:
+    - limit
+    - max_chars
+    minimum:
+      limit: 0
+      max_chars: 0
+    nonempty:
+    - path
+    - selector
+    params:
+      attrs: List<Text>
+      html: Text
+      limit: Number
+      max_chars: Number
+      op: Text
+      path: Text
+      selector: Text
+      sep: Text
+    pipe_input: html
+    required: []
+    required_any:
+    - - html
+      - path
+    result:
+      total: Number
+    variants:
+    - required:
+      - selector
+      result:
+        items:
+          $list:
+            attrs: Record
+            cut: List<Text>
+            html: Text
+            tag: Text
+            text: Text
+        total: Number
+      when:
+        op: select
+    - forbidden:
+      - attrs
+      - max_chars
+      result:
+        items:
+          $list:
+            caption: Text?
+            columns: List<Text>
+            merged: Bool
+            rows: List<List<Text>>
+        total: Number
+      when:
+        op: tables
+    - forbidden:
+      - attrs
+      - max_chars
+      - limit
+      result:
+        text: Text
+        total: Number
+      when:
+        op: text
+    - forbidden:
+      - attrs
+      - max_chars
+      result:
+        items:
+          $list:
+            href: Text
+            text: Text
+        total: Number
+      when:
+        op: links
+    version: 1
+  created_at: '2026-12-23T14:41:56.581678+00:00'
+  description: HTML 글(html)이나 파일(path)을 해석해 CSS 선택자(selector)에 맞는 요소·표(tables)·링크(links)를
+    행으로, 또는 본문 글(text)을 준다. 정규식으로 태그를 뜯는 대신 쓴다. 네트워크 없음.
+  file: HTML뽑기.py
+  interpreter: python
+  registered_at: '2026-12-23T14:41:56.581672+00:00'
+  registration_updated_at: '2026-12-23T14:45:28.843621+00:00'
+  timeout: 120
+JSON훑기:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    defaults:
+      op: shape
+    effects:
+    - read_external
+    enums:
+      'on':
+      - key
+      - value
+      - any
+      op:
+      - shape
+      - leaves
+      - find
+    exclusive:
+    - - path
+      - value
+    integers:
+    - depth
+    - limit
+    - max_chars
+    minimum:
+      depth: 0
+      limit: 0
+      max_chars: 0
+    nonempty:
+    - path
+    - pattern
+    params:
+      depth: Number
+      limit: Number
+      max_chars: Number
+      'on': Text
+      op: Text
+      path: Text
+      pattern: Text
+      prefix: Text
+      value: Unknown
+    pipe_input: value
+    required: []
+    required_any:
+    - - path
+      - value
+    result:
+      items: List<Record>
+      more: Bool
+      total: Number
+    variants:
+    - forbidden:
+      - pattern
+      - 'on'
+      - max_chars
+      result:
+        items:
+          $list:
+            count: Number
+            length: Text?
+            more: Bool
+            path: Text
+            sample: Unknown
+            type: Text
+        more: Bool
+        total: Number
+      when:
+        op: shape
+    - forbidden:
+      - pattern
+      - 'on'
+      - depth
+      result:
+        items:
+          $list:
+            cut: Bool
+            length: Number
+            path: Text
+            value: Unknown
+        more: Bool
+        total: Number
+      when:
+        op: leaves
+    - forbidden:
+      - depth
+      required:
+      - pattern
+      result:
+        items:
+          $list:
+            cut: Bool
+            hit: Text
+            key: Text?
+            length: Number
+            path: Text
+            value: Unknown
+        more: Bool
+        total: Number
+      when:
+        op: find
+    version: 1
+  created_at: '2026-12-23T14:41:57.724947+00:00'
+  description: 큰 JSON 파일(path)이나 값(value)을 깊이까지 훑어 구조(shape)·모든 잎(leaves)·정규식에 맞는
+    키나 값의 자리(find)를 {path, …} 행으로 준다. 수 MB 파일도 된다.
+  file: JSON훑기.py
+  interpreter: python
+  registered_at: '2026-12-23T14:41:57.724938+00:00'
+  registration_updated_at: '2026-12-23T14:47:01.495500+00:00'
   timeout: 120
 LS102Append:
   callable_contract:
@@ -1924,6 +2131,311 @@ web_component:
   interpreter: python
   registered_at: '2026-10-20T02:46:40.371811+00:00'
   timeout: 120
+글도구:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    effects:
+    - read_external
+    enums:
+      form:
+      - NFC
+      - NFD
+      - NFKC
+      - NFKD
+      op:
+      - sha256
+      - md5
+      - bytes
+      - quote
+      - unquote
+      - escape
+      - unescape
+      - b64encode
+      - b64decode
+      - normalize
+      - int
+      - chr
+      - ord
+      - yaml
+      - diff
+    exclusive:
+    - - text
+      - items
+    - - text
+      - path
+    - - items
+      - path
+    - - code
+      - items
+    integers:
+    - code
+    - head
+    - base
+    - context
+    maximum:
+      base: 36
+    minimum:
+      base: 0
+      context: 0
+      head: 0
+    nonempty:
+    - path
+    params:
+      a: Text
+      b: Text
+      base: Number
+      code: Number
+      context: Number
+      form: Text
+      head: Number
+      items: List
+      op: Text
+      path: Text
+      safe: Text
+      text: Text
+    pipe_input: text
+    required:
+    - op
+    result:
+      value: Unknown
+    variants:
+    - forbidden:
+      - code
+      - a
+      - b
+      - head
+      - safe
+      - form
+      - base
+      - context
+      required_any:
+      - - text
+        - items
+        - path
+      when:
+        op: sha256
+    - forbidden:
+      - code
+      - a
+      - b
+      - head
+      - safe
+      - form
+      - base
+      - context
+      required_any:
+      - - text
+        - items
+        - path
+      when:
+        op: md5
+    - forbidden:
+      - code
+      - a
+      - b
+      - safe
+      - form
+      - base
+      - context
+      required_any:
+      - - text
+        - items
+        - path
+      when:
+        op: bytes
+    - forbidden:
+      - code
+      - a
+      - b
+      - head
+      - form
+      - base
+      - context
+      required_any:
+      - - text
+        - items
+        - path
+      when:
+        op: quote
+    - forbidden:
+      - code
+      - a
+      - b
+      - head
+      - safe
+      - form
+      - base
+      - context
+      required_any:
+      - - text
+        - items
+        - path
+      when:
+        op: unquote
+    - forbidden:
+      - code
+      - a
+      - b
+      - head
+      - safe
+      - form
+      - base
+      - context
+      required_any:
+      - - text
+        - items
+        - path
+      when:
+        op: escape
+    - forbidden:
+      - code
+      - a
+      - b
+      - head
+      - safe
+      - form
+      - base
+      - context
+      required_any:
+      - - text
+        - items
+        - path
+      when:
+        op: unescape
+    - forbidden:
+      - code
+      - a
+      - b
+      - head
+      - safe
+      - form
+      - base
+      - context
+      required_any:
+      - - text
+        - items
+        - path
+      when:
+        op: b64encode
+    - forbidden:
+      - code
+      - a
+      - b
+      - head
+      - safe
+      - form
+      - base
+      - context
+      required_any:
+      - - text
+        - items
+        - path
+      when:
+        op: b64decode
+    - forbidden:
+      - code
+      - a
+      - b
+      - head
+      - safe
+      - base
+      - context
+      required_any:
+      - - text
+        - items
+        - path
+      when:
+        op: normalize
+    - forbidden:
+      - code
+      - a
+      - b
+      - head
+      - safe
+      - form
+      - context
+      required_any:
+      - - text
+        - items
+        - path
+      when:
+        op: int
+    - forbidden:
+      - text
+      - path
+      - a
+      - b
+      - head
+      - safe
+      - form
+      - base
+      - context
+      required_any:
+      - - code
+        - items
+      when:
+        op: chr
+    - forbidden:
+      - code
+      - a
+      - b
+      - head
+      - safe
+      - form
+      - base
+      - context
+      required_any:
+      - - text
+        - items
+        - path
+      when:
+        op: ord
+    - forbidden:
+      - code
+      - a
+      - b
+      - head
+      - safe
+      - form
+      - base
+      - context
+      required_any:
+      - - text
+        - items
+        - path
+      when:
+        op: yaml
+    - forbidden:
+      - text
+      - items
+      - path
+      - code
+      - head
+      - safe
+      - form
+      - base
+      required:
+      - op
+      - a
+      - b
+      result:
+        value:
+          added: Number
+          lines: List<Text>
+          removed: Number
+          same: Bool
+      when:
+        op: diff
+    version: 1
+  created_at: '2026-12-23T14:41:58.738591+00:00'
+  description: '식에 없는 글 처리: 지문(sha256·md5)·UTF-8 바이트 수·주소 인코딩·HTML 문자 참조·base64·유니코드
+    정규화·진법·글자 번호·YAML 읽기·두 글의 diff. text·items(여럿)·path 하나를 받아 value로 준다.'
+  file: 글도구.py
+  interpreter: python
+  registered_at: '2026-12-23T14:41:58.738582+00:00'
+  registration_updated_at: '2026-12-23T14:41:58.738595+00:00'
+  timeout: 120
 나레이션생성:
   created_at: null
   description: '등록된 목소리로 나레이션 생성 (Qwen3-TTS 복제, Modal GPU) — args: lecture_id 또는 texts
@@ -2575,9 +3087,9 @@ web_component:
     values:
       값: price
       값의뜻: price_kind
+      날짜: end
       통화: currency
       팔린때: end
-      날짜: end
   - noun: 매물
     roles:
       매물:
@@ -3103,10 +3615,10 @@ web_component:
     values:
       값: price
       값의뜻: price_kind
+      날짜: last_sold_day
       통화: currency
       판수: sold
       팔린때: last_sold
-      날짜: last_sold_day
 이음큐브:
   callable_contract:
     adapter:

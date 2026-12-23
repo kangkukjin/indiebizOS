@@ -1,7 +1,6 @@
 import contextvars
 import os
 import sys
-import glob
 import re
 import time
 import subprocess
@@ -27,9 +26,6 @@ def _load_sibling(module_name):
 _file_io = _load_sibling("essentials_file_io")
 _command = _load_sibling("essentials_command")
 _fs_find = _load_sibling("fs_find")
-_FIND_DEADLINE_S = _fs_find.FIND_DEADLINE_S
-_bounded_find = _fs_find.bounded_find
-_expand_braces = _fs_find.expand_braces
 _normalize_read_range = _load_sibling("fs_read_range").normalize_read_range
 _text_read_bounds = _load_sibling("fs_read_range").text_read_bounds
 
@@ -441,14 +437,13 @@ def _execute(tool_input: dict, context) -> str:
                                end_line=end if content else None, total_lines=total)
                 if truncated:
                     env.update(truncated=True, total_lines=total,  # truncation-scope: bounded — 파일 범위 선택과 자원 상한을 truncations로 구분; 전체 목록은 false
-                               warning="처음 1MB만 표시했습니다. offset/limit으로 부분 읽기를 사용하세요.")
+                               warning=_file_io.preview_note(total))
                 return json.dumps(env, ensure_ascii=False)
             if ranged:
                 span = f"{start + 1}-{end}" if content else "없음"
                 return f"[줄 {span} / 전체 {total}줄, {file_size:,}바이트]\n" + content
             if truncated:
-                content += (f"\n\n... (파일이 {file_size // 1000}KB로 큽니다. 처음 1MB만 표시. "
-                            f"offset/limit으로 부분 읽기를 사용하세요. 전체 {total}줄)")
+                content += (f"\n\n... (파일이 {file_size // 1000}KB로 큽니다. {_file_io.preview_note(total)})")
             return content
 
         elif tool_name == "write_file":
@@ -567,42 +562,39 @@ def _execute(tool_input: dict, context) -> str:
             # - 미지정: project_path
             root = _fs_find.resolve_root(tool_input, project_path)
 
+            asked = tool_input.get("limit", tool_input.get("max_results"))
             try:
-                max_results = int(tool_input.get("limit", tool_input.get("max_results", 200)))
+                max_results = int(asked)
             except (TypeError, ValueError):
-                max_results = 200
+                asked, max_results = None, 200
 
-            partial = False
-            matches = []
-            for _pat in _expand_braces(pattern):
-                if "/" not in _pat and "**" not in _pat:
-                    # 재귀 basename 검색(지배적 케이스) — 바운드 walk: 정크 가지치기 + 시간예산.
-                    # glob.glob('~/**/*X*') 의 색인없는 홈 전체 stat(=타임아웃)을 회피.
-                    _m, _p = _bounded_find(root, _pat, max_results)
-                    partial = partial or _p
-                else:
-                    # 명시 경로/패턴(`/`·`**` 포함) — 보통 앵커돼 빠름. glob 유지.
-                    search_pattern = _pat if "**" in _pat else f"**/{_pat}"
-                    try:
-                        _m = glob.glob(os.path.join(root, search_pattern), recursive=True)
-                    except Exception as e:
-                        return json.dumps({"success": False, "error": f"검색 오류: {e}"}, ensure_ascii=False)
-                matches.extend(_m)
-            matches = list(dict.fromkeys(matches))
-
-            absolute_paths = sorted(os.path.abspath(m) for m in matches)
+            absolute_paths, cut, skips = _fs_find.find(root, pattern, max_results)
             total = len(absolute_paths)
-            truncated = (total > max_results > 0) or partial
-            if total > max_results > 0:
-                absolute_paths = absolute_paths[:max_results]
+            # 잘림의 두 갈래: 호출자가 적은 limit 은 고른 일부(selection), 기본 상한·시간 예산은 못 읽은 원천(source).
+            truncations, warning = [], None
+            if cut == "limit":
+                truncations.append({"scope": "selection" if asked is not None else "source",
+                                    "reason": "limit", "selected": total, "limit": max_results})
+            elif cut == "time":
+                budget = int(_fs_find.FIND_DEADLINE_S)
+                truncations.append({"scope": "source", "reason": f"시간 예산 {budget}초", "selected": total})
+                warning = ("path 를 더 깊은 폴더로 좁히거나, `**` 대신 단계를 적거나(예: pattern:\"*/x.md\"), "
+                           "pattern 대신 search_term(이름 일부, 색인 검색)을 쓰세요.")
+            skipped = skips.text()
+            if skipped:
+                skipped = f"들어가지 않은 곳: {skipped}. 안을 보려면 그 폴더를 path 로 주세요."
+            envelope = {"total": total, "total_complete": cut is None, "truncated": cut is not None,  # truncation-scope: bounded — 명시 limit 선택과 기본 상한·시간 예산을 truncations로 구분
+                        "truncations": truncations, "excluded": skipped or None}
 
             if absolute_paths:
-                header_parts = [f"{total}개 매칭"]
-                if partial:
-                    header_parts.append(f"(시간예산 {int(_FIND_DEADLINE_S)}초/상한 도달 — 부분 결과. 더 좁은 path 로 재검색하거나 메타 검색(search_term, OS색인) 사용 권장)")
-                elif truncated:
-                    header_parts.append(f"(상위 {max_results}개만 반환 — 더 많으면 max_results 또는 더 좁은 path 사용)")
+                header_parts = [f"{total}개 매칭" + ("" if cut is None else " (더 있을 수 있음)")]
+                if cut == "limit":
+                    header_parts.append(f"(limit {max_results}개까지만 반환 — 더 받으려면 limit 을 올리거나 path 를 좁히세요)")
+                if warning:
+                    header_parts.append(f"(시간 예산 도달 — 부분 결과. {warning})")
                 header_parts.append(f"root: {root}")
+                if skipped:
+                    header_parts.append(skipped)
                 header = " | ".join(header_parts)
                 text = header + "\n" + "\n".join(absolute_paths)
                 # === 공유 통화 table {columns, rows} (비파괴 ADD) ===
@@ -614,31 +606,32 @@ def _execute(tool_input: dict, context) -> str:
                     records.append(record)
                     rows.append(row)
                 table = {"columns": ["이름", "크기", "수정일", "경로"], "rows": rows}
-                # truncated/total 은 기계가 읽는 봉투 키(2026-08-08) — 경고가 text 헤더
-                # 문자열에만 살면 파이프에서 소멸해 부분 결과가 전량인 척 저장된다.
-                # 변환자(_emit_items/_emit_table)는 봉투를 비파괴 복사하므로 끝까지 생존.
-                return json.dumps({"text": text, "table": table, "items": records,
-                                   "total": total, "truncated": truncated},  # truncation-scope: bounded — 파일 범위 선택과 자원 상한을 truncations로 구분; 전체 목록은 false
+                # 잘림·제외는 기계가 읽는 봉투 키로도 싣는다 — text 헤더에만 살면 파이프에서 소멸한다.
+                # 값이 목록이라 excluded 는 판본 2 에서 떨어진다. warning 은 실행 기록(execution_notes)으로 남는다.
+                return json.dumps({"text": text, "table": table, "items": records, **envelope,
+                                   # 잘린 결과는 거절문이 되므로 고칠 길만 싣는다(제외는 excluded 에 있다).
+                                   **({"warning": warning or skipped} if warning or (skipped and not truncations) else {})},
                                   ensure_ascii=False)
 
             # 결과 없을 때 — 힌트는 준 것을 안 준 것처럼 말하지 않는다(2026-08-29 ①:
             # path 를 이미 준 호출에 "path 를 쓰세요"는 오진단 — 다른 원인을 못 보게 한다).
-            if tool_input.get("path") or tool_input.get("root_path"):
-                hint = (
-                    f"매칭 없음: pattern={pattern!r} root={root}\n"
-                    "힌트: 그 경로 아래 실제로 없거나 패턴이 어긋난 것입니다 — 패턴은 글롭"
-                    "(*·?·**·{a,b} 중괄호 확장)이고, / 없는 패턴은 하위 전체를 재귀 검색합니다. "
-                    "패턴을 넓혀 재시도하거나 위치가 불확실하면 메타 검색(search_term)을 쓰세요."
-                )
+            if not os.path.isdir(root):
+                hint = f"path 가 있는 폴더가 아닙니다: {root}"
+            elif cut:
+                hint = f"시간 예산 안에서는 못 찾았습니다. {warning}"
+            elif "/" in pattern and "**" not in pattern:
+                hint = "`/` 가 든 패턴은 적은 단계만 봅니다. 하위 전체에서 찾으려면 앞에 `**/` 를 붙이세요."
+            elif tool_input.get("path") or tool_input.get("root_path"):
+                hint = ("그 경로 아래 실제로 없거나 패턴이 어긋난 것입니다 — 패턴은 글롭"
+                        "(*·?·**·{a,b} 중괄호 확장)이고, / 없는 패턴은 하위 전체를 재귀 검색합니다. "
+                        "패턴을 넓혀 재시도하거나 위치가 불확실하면 메타 검색(search_term)을 쓰세요.")
             else:
-                hint = (
-                    f"매칭 없음: pattern={pattern!r} root={root}\n"
-                    "힌트: 프로젝트 밖을 검색하려면 path 파라미터를 사용하세요. "
-                    '예: {pattern: "*.docx", path: "~/Desktop"} 또는 {pattern: "*.docx", path: "/Users"}'
-                )
+                hint = ("프로젝트 밖을 검색하려면 path 파라미터를 사용하세요. "
+                        '예: {pattern: "*.docx", path: "~/Desktop"} 또는 {pattern: "*.docx", path: "/Users"}')
+            note = " ".join(x for x in (hint, skipped) if x)
             # 0건도 통화 봉투로(2026-08-08 ⑯) — 맨 문자열은 ??(폴백)의 빈손 술어가 못 잡는다
-            return json.dumps({"success": True, "items": [], "total": 0,
-                               "truncated": False, "text": hint}, ensure_ascii=False)  # truncation-scope: bounded — 파일 범위 선택과 자원 상한을 truncations로 구분; 전체 목록은 false
+            return json.dumps({"success": True, "items": [], **envelope, "warning": warning or note,
+                               "text": f"매칭 없음: pattern={pattern!r} root={root}\n힌트: {note}"}, ensure_ascii=False)
 
         elif tool_name == "edit_file":
             if "patch" in tool_input or "patch_ref" in tool_input:
@@ -932,7 +925,8 @@ def _execute(tool_input: dict, context) -> str:
             error_type = ("not_found" if isinstance(e, FileNotFoundError) else
                           "permission" if isinstance(e, PermissionError) else
                           "io" if isinstance(e, OSError) else "read")
-            failure = {"success": False, "error": str(e), "error_type": error_type,
+            said = (_file_io.read_failure(e, _get_path(tool_input)) if tool_name.startswith("read_") else None) or str(e)
+            failure = {"success": False, "error": said, "error_type": error_type,
                        "errno": getattr(e, "errno", None)}
             if isinstance(e, FileNotFoundError):
                 failure.update(error=f"파일을 찾을 수 없습니다: {getattr(e, 'filename', None)}",

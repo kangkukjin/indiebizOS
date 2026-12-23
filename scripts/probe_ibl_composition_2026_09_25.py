@@ -32,10 +32,12 @@ def cases():
                         inputs=inputs or {}, complete=complete))
 
     for count in (2, 3, 4, 8):
-        branches = ' & '.join('{n:' + str(n) + '}' for n in range(count))
-        add(f'parallel_record_{count}', '$x=' + branches + '\nreturn $x[0].n', 0)
-        lists = ' & '.join('[{n:' + str(n) + '}]' for n in range(count))
-        add(f'parallel_flat_map_{count}', '$x=' + lists + '''
+        # 병렬의 가지는 실행이다(값끼리의 `&`는 2026-12-24 개정으로 거절) — 값을 내는 함수로 가지를 세운다.
+        row = '[def:row]($n){return {n:$n}}\n[def:rows]($n){return [{n:$n}]}\n'
+        branches = ' & '.join('[fn:row]{n:' + str(n) + '}' for n in range(count))
+        add(f'parallel_record_{count}', row + '$x=' + branches + '\nreturn $x[0].n', 0)
+        lists = ' & '.join('[fn:rows]{n:' + str(n) + '}' for n in range(count))
+        add(f'parallel_flat_map_{count}', row + '$x=' + lists + '''
           $flat=$x >> [table:each]{mode:"flat_map"}{return $it}
           $flat >> [table:each]{return $it.n}''', list(range(count)))
     for choice in (1, 2):

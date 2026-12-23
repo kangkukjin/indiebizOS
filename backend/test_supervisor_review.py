@@ -6,10 +6,10 @@ import pytest
 from supervisor_review import ibl_shape_repair_key, ibl_error_render_repair_key
 from test_conscious_supervisor import supervisor, verdict, trigger_verdict  # noqa: F401
 
-BAD = '''$a=$s1 & $s2 >> [table:union]{};
+BAD = '''$a=[$s1, $s2] >> [table:union]{};
 $p=[t:read]{query:"same"} >> [table:select]{columns:["title"]};
 return {search:$a,paper:$p}'''
-GOOD = '''$a=$s1.items & $s2.items >> [table:union]{};
+GOOD = '''$a=[$s1.items, $s2.items] >> [table:union]{};
 $p=[t:read]{query:"same"};
 return {search:$a,paper:$p.items >> [table:select]{columns:["title"]}}'''
 

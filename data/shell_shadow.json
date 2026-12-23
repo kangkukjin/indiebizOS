@@ -157,6 +157,7 @@
         "pattern",
         "limit",
         "include_logs",
+        "include_ignored",
         "context",
         "ignore_case",
         "root_path"

@@ -6,4 +6,4 @@ $unvisited = $q.items >> [table:filter]{where:($r)=>$r.visits==0} >> [table:take
 $interest = $q.items >> [table:filter]{where:($r)=>$r.verdict=="관심"} >> [table:sort]{by: "last_visited"} >> [table:take]{n: 6}
 $files = [self:file_find]{path: "~workspace/outputs/housing_reports", pattern: "housing_report_*.md"}
 $recent = $files.items >> [table:sort]{by: "name", descending:true} >> [table:take]{n: 8} >> [table:select]{columns: ["name"]}
-$unvisited & $interest >> [table:union]{}
+[$unvisited, $interest] >> [table:union]{}

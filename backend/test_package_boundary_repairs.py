@@ -58,9 +58,10 @@ def test_memory_read_survives_public_adapter(monkeypatch, tmp_path, registry):
 
 def test_glob_failure_remains_tool_error(monkeypatch, tmp_path, registry):
     mod = module('system_essentials')
-    def failed_glob(*args, **kwargs):
+    (tmp_path / 'folder').mkdir()
+    def failed_scan(*args, **kwargs):
         raise OSError('synthetic filesystem failure')
-    monkeypatch.setattr(mod.glob, 'glob', failed_glob)
+    monkeypatch.setattr(mod._fs_find.os, 'scandir', failed_scan)
     raw = mod.execute({'pattern': 'folder/*.txt'}, ToolContext(str(tmp_path), 'glob_files'))
     assert json.loads(raw)['success'] is False
     with pytest.raises(Fault) as exc:

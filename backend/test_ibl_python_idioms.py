@@ -526,11 +526,11 @@ REFUSED = {
     '$d.copy()': '그대로 쓰면 됩니다',
     'set($ws)': 'unique',
     '{x for x in $ws}': 'unique',
-    'set($xs) & set($ys)': 'unique',
+    'set($xs) & set($ys)': 'intersection(a, b)',
     'set($xs) | set($ys)': 'union($a, $b)',
     'set($xs) - set($ys)': 'unique',
     'set($xs) ^ set($ys)': 'union($a, $b)',
-    'sorted(set($xs) & set($ys))': 'unique',
+    'sorted(set($xs) & set($ys))': 'intersection(a, b)',
     'sorted(set($xs) | set($ys))': 'union($a, $b)',
     'sorted(set($xs) - set($ys))': 'unique',
     'set($xs) == set([1, 2, 3])': 'unique',
@@ -699,7 +699,6 @@ DIFFERENT = {
 NO_WAY = {
     'ord("a")': '글자의 번호는 다루지 않는다',
     'chr(97)': '글자의 번호는 다루지 않는다',
-    'int("ff", 16)': '진법을 바꿔 읽지 않는다',
     '16 >> 2': '`>>`는 파이프다',
     'float("inf") > 1': '끝없는 수는 값이 아니다',
     'str(None)': 'null 을 글자로 바꾸지 않는다',
@@ -837,4 +836,4 @@ def test_the_measure():
     count = collections.Counter(
         'refused' if e in REFUSED else 'no_way' if e in NO_WAY else 'different' if e in DIFFERENT
         else 'both_fail' if e in BOTH_FAIL else 'same' for _, e in _groups())
-    assert dict(count) == {'same': 276, 'refused': 108, 'no_way': 11, 'different': 6, 'both_fail': 3}
+    assert dict(count) == {'same': 277, 'refused': 108, 'no_way': 10, 'different': 6, 'both_fail': 3}

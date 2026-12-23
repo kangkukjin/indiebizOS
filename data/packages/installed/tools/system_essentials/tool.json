@@ -105,6 +105,10 @@
             "type": "boolean",
             "description": "로그(*.log·회전본) 포함 여부 (기본 false — 로그·_backups·.worktrees·spill 은 검색 모집단에서 제외)"
           },
+          "include_ignored": {
+            "type": "boolean",
+            "description": ".gitignore 대상·숨김 폴더 포함 여부 (기본 false — 제외한 것은 봉투 excluded 로 신고)"
+          },
           "limit": {
             "type": "integer",
             "description": "self:grep 파라미터"
@@ -250,7 +254,7 @@
         "properties": {
           "pattern": {
             "type": "string",
-            "description": "glob 패턴 (예: '*.docx', '**/*.py'). '**'나 '/'가 없으면 자동 재귀. 생략 시 메타 검색 모드(search_term 등)"
+            "description": "glob 패턴 (예: '*.docx', '**/*.py'). '/'가 없으면 자동 재귀, 있으면 적은 단계만(하위 전체는 '**/'). 생략 시 메타 검색 모드(search_term 등)"
           },
           "path": {
             "type": "string",

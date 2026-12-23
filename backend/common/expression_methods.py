@@ -10,7 +10,7 @@ from decimal import Decimal
 from common import expression_modules
 from common.expression_ir import Fault
 from common.expression_things import NounValue, Thing
-from common.value_semantics import integer_value, normalized_text, values_equal
+from common.value_semantics import integer_value, normalized_text, values_equal, TextView
 
 # 이미 있는 함수와 뜻이 같은 것 — 검사도 실행도 그 함수 하나가 맡는다.
 SAME = {'str': 'text', '.get': 'get', '.keys': 'keys', '.values': 'values', '.items': 'entries',
@@ -23,7 +23,7 @@ _PAD = (2, 3, ('Text', 'Number', 'Text'), 'Text')
 # 이름 -> (최소 인자, 최대 인자, 위치별 형, 결과 형). 메서드의 첫 인자는 점 앞의 값이다.
 CONTRACTS = {
     'str': (1, 1, ('Text|Number|Bool',), 'Text'),
-    'int': (1, 1, ('Text|Number',), 'Number'),
+    'int': (1, 2, ('Text|Number', 'Number'), 'Number'),
     'float': (1, 1, ('Text|Number',), 'Number'),
     'range': (1, 3, ('Number', 'Number', 'Number'), 'List<Number>'),
     'reversed': (1, 1, ('Text|List',), 'List'),
@@ -48,7 +48,8 @@ CONTRACTS = {
     '.isdigit': _FLAG, '.isalpha': _FLAG, '.isalnum': _FLAG, '.isspace': _FLAG, '.isnumeric': _FLAG,
     '.islower': _FLAG, '.isupper': _FLAG,
     '.zfill': (2, 2, ('Text', 'Number'), 'Text'), '.ljust': _PAD, '.rjust': _PAD, '.center': _PAD,
-    '.find': (2, 2, ('Text', 'Text'), 'Number'), '.rfind': (2, 2, ('Text', 'Text'), 'Number'),
+    '.find': (2, 4, ('Text', 'Text', 'Number', 'Number'), 'Number'),
+    '.rfind': (2, 4, ('Text', 'Text', 'Number', 'Number'), 'Number'),
     '.index': (2, 2, ('Text|List', 'Unknown'), 'Number'),
     '.count': (2, 2, ('Text|List', 'Unknown'), 'Number'),
     # 표기를 풀 때만 쓰는 것
@@ -68,7 +69,7 @@ METHOD_HINTS = {
     'sort': '$목록 = sorted($목록)', 'reverse': '$목록 = reversed($목록)', 'pop': '$목록[-1] 과 $목록[:-1]',
     'remove': '[x for x in $목록 if x != 값]', 'clear': '$목록 = []', 'copy': '그대로 쓰면 됩니다(값은 바뀌지 않습니다)',
     'update': '{**$레코드, 키:값}', 'setdefault': '$레코드.get("키", 기본값)', 'add': '$목록 += [값]',
-    'format': 'f"{$값}"', 'encode': '글자 그대로 넘기세요',
+    'format': 'f"{$값}"', 'encode': '글자 그대로 넘기세요(UTF-8 바이트 수는 등록 스크립트 글도구가 셉니다)',
     'is_integer': '$수 % 1 == 0', 'fromkeys': '겹침 없애기는 unique($목록), 같은 값으로 채우기는 {k: 값 for k in $키}',
     'decode': '글자 그대로 쓰세요', 'isdecimal': '$글.isdigit()', 'expandtabs': '$글.replace("\t", "    ")',
     'union': 'union($a, $b)', 'intersection': 'intersection($a, $b)', 'difference': 'difference($a, $b)',
@@ -166,6 +167,12 @@ def call(name, args, tick, callback=None):
         return expression_modules.call(name, args, tick, callback)
     from common.expression_functions import text
     first = args[0]
+    if name == 'int' and len(args) > 1 and args[1] is not None:
+        base = _whole(args[1], '밑')
+        try:
+            return int(text(first).strip(), base)        # int("ff", 16) — 파이썬과 같은 값
+        except ValueError:
+            raise Fault('NUMBER_REQUIRED', f'int(): {base}진수로 읽을 수 없습니다: {str(first)[:80]!r}.') from None
     if name in ('int', 'float'):
         return _number_from_text(name, first)
     if name == 'range':
@@ -244,11 +251,46 @@ def call(name, args, tick, callback=None):
     if method in ('startswith', 'endswith') and isinstance(rest[0], list):
         rest[0] = tuple(text(part) for part in rest[0])      # 여럿 가운데 하나 — 파이썬의 튜플 자리
     result = getattr(source, method)(*rest)
+    if first != source:
+        result = _kept(method, first, source, rest, result)
     if isinstance(result, tuple):
         result = list(result)
     if isinstance(result, list):
         for _ in result:
             tick()
+    return result
+
+
+def _kept(method, raw, source, rest, result):
+    """NFC 가 아닌 원문에서 잘라 낸 결과 — 자리는 NFC 로 세고 조각은 원문 그대로 돌려준다.
+
+    값의 뜻(저장 원문은 바꾸지 않는다)을 split·strip·슬라이스와 같게 지킨다. 자모가 풀린 한글(맥의
+    파일 이름)이 메서드에 따라 말없이 합쳐진 글자로 바뀌면, 같은 이름이 글자 수와 바이트가 다른 값이 된다."""
+    view = TextView(raw)
+    cut, end = view.fragment, len(source)
+    if method in ('removeprefix', 'removesuffix'):
+        return cut(end - len(result), end) if method == 'removeprefix' else cut(0, len(result))
+    if method in ('partition', 'rpartition'):
+        head, middle = len(result[0]), len(result[0]) + len(result[1])
+        return [cut(0, head), cut(head, middle), cut(middle, end)]
+    if method == 'splitlines':
+        out, position = [], 0
+        for line, whole in zip(result, source.splitlines(True)):
+            out.append(cut(position, position + len(line)))
+            position += len(whole)
+        return out
+    if method == 'rsplit':
+        out, position = [], 0
+        for part in result:
+            position = source.index(part, position)
+            out.append(cut(position, position + len(part)))
+            position += len(part)
+        return out
+    if method in ('title', 'capitalize', 'casefold', 'swapcase'):
+        return getattr(raw, method)()
+    if method in ('zfill', 'ljust', 'rjust', 'center') and source in result:
+        position = result.index(source)
+        return result[:position] + raw + result[position + len(source):]
     return result
 
 

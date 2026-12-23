@@ -1007,7 +1007,7 @@ def test_parallel_collect_does_not_convert_permission_fault_to_success(abilities
 def test_parallel_result_keeps_foreign_ref_lifetime_boundary(abilities):
     from function_library import register, definitions
     reg, calls, _ = abilities
-    register('pair_values', '#!ibl edition=2\n[def:pair_values]($left,$right){return $left & $right}', edition=2)
+    register('pair_values', '#!ibl edition=2\n[def:pair_values]($left,$right){return [$left, $right]}', edition=2)
     plan = compile_program('return [fn:pair_values]{left:$ref,right:1}', reg,
                            definitions=definitions().interfaces_only(), input_types={'ref': Type('ForeignRef')},
                            value_protocols=['ibl-value/1'])

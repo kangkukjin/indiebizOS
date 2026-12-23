@@ -52,7 +52,7 @@ def test_g1_logs_and_noise_excluded_by_default(tmp_path, pattern):
     r2 = json.loads(G.run({"pattern": pattern, "path": root, "include_logs": True}, root))
     j2 = " ".join(str(x) for x in r2.get("items", [])) + " " + (r2.get("text") or "")
     assert "backend_keeper.log" in j2 and "old.log.1" in j2
-    assert r2.get("excluded") is None
+    assert "include_logs" not in r2["excluded"] and "_backups" in r2["excluded"]   # 남은 제외는 계속 밝힌다
 
 
 # ---------------------------------------------------------------- E1 edit replace_all

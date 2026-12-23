@@ -26,7 +26,7 @@ return $r.value''', False),
 $date=[self:time]{format:"%Y"}
 return f"${date} 강의 자료"''', False),
     ("T07", "세 출처 매물의 가격을 합쳐 정렬한다", '''
-$r=([{id:"a",price:3}] & [{id:"b",price:2}] & [{id:"c",price:1}]) >> [table:merge]{by:"id"}
+$r=[[{id:"a",price:3}], [{id:"b",price:2}], [{id:"c",price:1}]] >> [table:merge]{by:"id"}
 $r.items >> [table:sort]{by:"price"}''', False),
     ("T08", "강의 점수와 배수를 재사용 함수로 계산한다", '''
 [def:점수]($rows,$factor=2){$rows >> [table:compute]{set:($r)=>{weighted:$r.score*$factor}}}

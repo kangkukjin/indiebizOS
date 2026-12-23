@@ -49,5 +49,8 @@
   "noun:저자신작": "noun_author_new.ibl",
   "noun:접속": "noun_presence.ibl",
   "끊긴것": "stopped_things.ibl",
-  "noun:소원해진이웃": "noun_drifted_neighbors.ibl"
+  "noun:소원해진이웃": "noun_drifted_neighbors.ibl",
+  "파일정보": "file_info.ibl",
+  "덧붙여쓰기": "append_write.ibl",
+  "DB살펴보기": "db_overview.ibl"
 }

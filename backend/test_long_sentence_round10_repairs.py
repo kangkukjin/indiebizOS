@@ -107,7 +107,7 @@ def test_join_pipes_into_left_when_right_is_given(registry):
     left, right = [{'k': 1, 'a': 'x'}, {'k': 2, 'a': 'y'}], [{'k': 1, 'b': 'z'}]
     value = run('return ($l >> [table:join]{right:$r,on:"k",how:"inner"}).items', registry, {'l': left, 'r': right})['value']
     assert value == [{'k': 1, 'a': 'x', 'b': 'z'}]
-    pair = run('return ($l & $r >> [table:join]{on:"k",how:"anti"}).items', registry, {'l': left, 'r': right})['value']
+    pair = run('return ([$l, $r] >> [table:join]{on:"k",how:"anti"}).items', registry, {'l': left, 'r': right})['value']
     assert pair == [{'k': 2, 'a': 'y'}]
 
 

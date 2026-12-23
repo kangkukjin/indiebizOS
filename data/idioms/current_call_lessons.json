@@ -84,6 +84,18 @@
       "topic": "웹 검색·크롤링",
       "runtime_success_claimed": false,
       "seed_intent": "네이버 뉴스에서 최근 30일의 도서관 휴관일을, ddg에서 library closed days를 한 번에 검색해 질의당 5건씩 같은 열로 모으고 질의별 성공 여부를 알려줘."
+    },
+    {
+      "name": "파일정보",
+      "source_edition": 2,
+      "source_sha256": "ca8922bf2f9bc844ac7260a60818e8b72c43761ee57442390a4a3d652373607c",
+      "inputs": "path는 파일이나 폴더의 경로 하나다(~turn/·~workspace/·상대·절대). 반환 Record의 exists로 있는지 가르고, 있으면 is_dir·size·mtime·path를 읽는다. 없는 경로는 실패가 아니라 exists:false다.",
+      "example": "#!ibl edition=2\n$f = [fn:파일정보]{path:\"~turn/a.md\"}\nreturn $f.exists ? $f.size : 0",
+      "returns": "Record",
+      "intent": "경로 하나가 있는지, 파일인지 폴더인지, 크기와 고친 시각을 알고 싶을 때. 없는 경로는 실패가 아니라 exists:false 로 온다.",
+      "topic": "파일",
+      "runtime_success_claimed": false,
+      "seed_intent": "~turn/a.md 파일이 있는지 보고 있으면 크기를 알려줘."
     }
   ]
 }

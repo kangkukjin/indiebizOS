@@ -52,6 +52,29 @@ VALUES = {'목록': [3, 1, 2],
 
 # 문장(f-문자열이 끼우는 값은 {}로 적는다): [그 문장이 댄 꼴을 실제 식으로 적은 것] 또는 돌려 볼 꼴이 없는 까닭
 PROVEN = {
+    # 식에 쓴 파이썬 모듈 이름의 거절문 — 대는 꼴이 등록 부품 호출이라 test_ibl_shell_port_repairs 가 실제로 불러 본다.
+    'HTML은 [self:script]{id:"HTML뽑기",args:{html:$글,selector:"a"}}로 뜯고, 문자 참조(&amp;)는 [self:script]{id:"글도구",args:{op:"unescape",text:$글}}로 풉니다.': VOCAB,
+    'HTML은 [self:script]{id:"HTML뽑기",args:{html:$글,selector:"a"}}로 뜯습니다(op: select·tables·links·text).': VOCAB,
+    'YAML 글은 [self:script]{id:"글도구",args:{op:"yaml",text:$글}}로 값이 됩니다(파일은 path).': VOCAB,
+    '[self:script]{id:"글도구",args:{op:"b64encode",text:$글}}로 부르세요(풀기는 b64decode).': VOCAB,
+    'csv 파일은 [self:read]{path:$경로}가 행으로 읽고 [self:write]{path:$경로,content:$행,format:"csv"}가 씁니다.': VOCAB,
+    'sqlite 파일은 [sense:sqlite]{path:$경로,query:"SELECT …"}로 읽습니다(표 목록은 op:"tables").': VOCAB,
+    '경로의 끝 이름은 $경로.rsplit("/", 1)[-1], 확장자는 $경로.rsplit(".", 1)[-1], 있는지·크기는 [fn:파일정보]{path:$경로}입니다.': VOCAB,
+    '두 글의 다른 줄은 [self:script]{id:"글도구",args:{op:"diff",a:$앞,b:$뒤}}입니다.': VOCAB,
+    '압축은 [self:script]{id:"압축",args:{op:"list",path:$경로}}입니다(pack·unpack).': VOCAB,
+    '요청은 [sense:http]{url:$주소}(머리말·상태·본문)와 [sense:crawl]{url:$주소}(본문 글)가 맡습니다.': VOCAB,
+    '자모가 풀린 한글과 합쳐진 한글은 ==·in·레코드 키에서 같은 값입니다. 글자 자체를 바꾸려면 [self:script]{id:"글도구",args:{op:"normalize",text:$글,form:"NFC"}}입니다.': VOCAB,
+    '주소 인코딩은 [self:script]{id:"글도구",args:{op:"quote",text:$글}}, 요청은 [sense:http]{url:$주소}·[sense:crawl]{url:$주소}입니다.': VOCAB,
+    '파일 찾기는 [self:file_find]{path:$폴더,pattern:"*.md"}, 한 폴더의 목록은 [self:list]{path:$폴더}입니다.': VOCAB,
+    '파일의 지문은 [self:file_find]{path:폴더, pattern:이름, hash:true}의 sha256, 글의 지문은 [self:script]{id:"글도구",args:{op:"sha256",text:$글}}입니다.': VOCAB,
+    'filter 조건은 Bool이어야 합니다. 빈 값은 거짓이 아닙니다 — re.search(패턴, $글) != null, len($목록) > 0처럼 물으세요.': [
+        '[x for x in ["ab", "cd"] if re.search("a", x) != null]',
+        'len($목록) > 0',
+    ],
+    '없을 수 있는 값입니다(정규식의 묶음·get의 결과 등). coalesce($값, 기본값)으로 채우거나 $값 != null 인지 먼저 물으세요.': [
+        '[coalesce(m[1], "").upper() for m in re.finditer("(a)|b", "ab")]',
+        '$값 != null',
+    ],
     '여러 키로 정렬하려면 묶음을 키로 주세요: sorted($목록, key=lambda r: [r.a, r.b]). 표 동사는 열 목록을 받습니다: >> [table:sort]{by:["a", "b"]}.': [
         'sorted($행, key=lambda r: [r.g, r.n])',
     ],
@@ -220,7 +243,8 @@ PROVEN = {
         '[*$목록, 5]',
         '{**$레코드, b: 2}',
     ],
-    '`{}` 연산은 없습니다. 레코드 합치기는 {**$a, **$b}, 목록은 union($a, $b)·intersection·difference, 참거짓은 and·or입니다. 비트 연산은 없습니다.': [
+    '`{}` 연산은 없습니다. 레코드 합치기는 {**$a, **$b}, 목록은 union($a, $b)·intersection·difference, 참거짓은 and·or입니다. 비트 연산은 없습니다. 정규식 플래그는 re.M + re.S로 더합니다.': [
+        're.findall("^a.b", "a\\nb", re.M + re.S)',
         '{**$레코드, **$레코드2}',
         'union($a, $b)',
         'intersection($a, $b)',

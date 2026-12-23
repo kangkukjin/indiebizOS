@@ -9,7 +9,7 @@ inputs로 값을 전달하고 check:true로 검사한다.
 호출: [node:action]{key:"값",number:3,flag:true}. 큰따옴표 검색은 {query:'"구절" 추가어'}.
 주석은 #. f"{$변수}"·f"${식}"만 보간한다. 구조의 문자열화는 json($값).
 <!-- GRAMMAR_OPERATORS:START -->
-`>>`: 성공 값 전달; `&`: 독립 병렬·순서 보존 목록; `??`: 실패만 대체(0건·덜 받은 값은 유지); `;`: 문장 경계·실패 즉시 중단.
+`>>`: 성공 값 전달; `&`: 실행끼리 병렬·순서 보존 목록; `??`: 실패만 대체(0건·덜 받은 값은 유지); `;`: 문장 경계·실패 즉시 중단.
 <!-- GRAMMAR_OPERATORS:END -->
 목록 길이는 len($목록). .items/.count/.text는 Record의 실제 필드만 읽는다.
 이전 호출 변수는 inputs로 넘긴다. 정해진 절차는 한 프로그램으로 묶는다.
@@ -57,7 +57,7 @@ join에 right를 명시하면 파이프는 left다. 동일 의미의 문자열�
 each는 목록의 모든 입력을 처리하고 각 결과 하나를 모은다. 반환 목록을 한 겹 펼칠 때만 mode:"flat_map"을 쓴다.
 parallel:1~8은 출력 순서를 보존한다. 기본 실패는 stop이며 on_error:"collect"는 List<Result>를 반환한다.
 Result는 is_ok($r)로 가르고 unwrap($r).필드/error_of($r)로 읽는다(.value 금지). Unit을 원 행으로, 실패를 빈 목록으로 바꾸지 않는다.
-할당은 즉시 실행된다. $a=A; $b=B; $a & $b는 순차 실행 뒤 결과 결합이다. 실행 병렬화는 A & B다.
+할당은 즉시 실행된다. 병렬은 실행끼리 A & B다. 값끼리 $a & $b는 거절(묶음은 [$a,$b]).
 
 정해진 규칙은 table/순수 식, 새 의미 판단만 AI에 맡긴다. 관용구는 서명을 확인해 fn으로 호출하고 필요한 정의만 펼친다. 등록 함수도 같은 자리에서 해소한다.
 self:script{id,args}는 JSON stdout 전체, ibl-script/2는 value 자체를 준다. $r.text처럼 직접 읽는다.

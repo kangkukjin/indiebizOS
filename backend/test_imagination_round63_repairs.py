@@ -27,7 +27,6 @@ def registry(tmp_path_factory):
 
 @pytest.mark.parametrize('source', [
     '[{title:"강의"},"2026-09-25"]',
-    '({title:"강의"} & "2026-09-25")',
     '([{title:"강의"}]+["2026-09-25"])',
     '$input',
 ])

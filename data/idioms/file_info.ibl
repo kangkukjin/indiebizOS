@@ -1,0 +1,21 @@
+#!ibl edition=2
+[def:파일정보]($path) {
+  $깎음 = $path.rstrip("/")
+  $이름 = $깎음.split("/")[-1]
+  $없음 = {exists:false, path:$path, name:$이름, is_dir:null, size:null, mtime:null, mtime_ns:null}
+  [try] {
+    if $이름 in ["", ".", "..", "~", "~turn", "~workspace"] {
+      [self:list]{path:$path}
+      return {**$없음, exists:true, is_dir:true}
+    }
+    $부모 = $깎음[:len($깎음) - len($이름)]
+    $찾음 = [self:list]{path:"." if $부모 == "" else $부모, pattern:re.sub(r"([\[*?])", r"[\1]", $이름)}
+    if len($찾음) == 0 { return $없음 }
+    $행 = $찾음[0]
+    return {exists:true, path:$행.path, name:$행.name, is_dir:$행.is_dir, size:$행.size, mtime:$행.mtime, mtime_ns:$행.mtime_ns}
+  } [catch] {
+    # 부모 폴더가 없거나(2) 부모 자리가 파일이면(20) 그 경로는 없는 것이다. 권한 같은 다른 실패는 그대로 알린다.
+    assert $error.code == "NOT_FOUND" or get($error.details, "errno") == 20, $error.message, {path:$path}
+    return $없음
+  }
+}

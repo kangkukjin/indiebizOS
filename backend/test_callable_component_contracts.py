@@ -88,6 +88,7 @@ def test_installed_functions_have_single_source_and_compile(monkeypatch, tmp_pat
         '내음악찾기', '캐글대회찾기', '공개폴더목록', '게시판목록', '포털목록',
         '원장행더하기', '원장행고치기', '원장행지우기',   # 앱이 제 자료를 가질 때의 원장 관용구(2026-12-17)
             '끊긴것',   # 날짜가 있는 어느 명사에나 쓰는 첫 틀(2026-12-23)
+        '파일정보', '덧붙여쓰기', 'DB살펴보기',   # 셸로 나가던 자리(test -e·>>·.tables)를 메우는 관용구(2026-12-23)
     } | {definition_name(p.read_text()) for p in (ROOT/'data/idioms').glob('retirement_*.ibl')}
     for name, source in library.items():
         assert check_source(source, True, library=library) is None

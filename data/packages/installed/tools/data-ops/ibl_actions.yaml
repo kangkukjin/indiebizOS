@@ -843,7 +843,7 @@ actions:
       table2: [array, object, string]
       a: [array, object, string]
       b: [array, object, string]
-    description: '둘 이상의 행 목록을 이어 붙여 {items:[…]}로 반환한다. $a & $b >> [table:union]{} 또는 inputs:[$a,$b]로 준다. 중복은 지우지 않는다(지우려면 merge 또는 뒤에 dedup).'
+    description: '둘 이상의 행 목록을 이어 붙여 {items:[…]}로 반환한다. 실행을 나란히 돌려 [A] & [B] >> [table:union]{}, 이미 받은 값은 [$a, $b] >> [table:union]{} 또는 inputs:[$a,$b]로 준다(값끼리의 & 는 거절). 중복은 지우지 않는다(지우려면 merge 또는 뒤에 dedup).'
     target_description: '표형 table 입력은 열 이름으로 통합(순서 보존, 한쪽에만 있는 열은 None), items는 단순 concat. 죽은 분기(실패 봉투)는 기본 건너뛰고 branches_skipped 로 신고(on_error:"skip"), on_error:"stop"=하나라도 실패면 전체 실패. 예: [A] & [B] >> [table:union]. items 합치며 중복까지 지우려면 table:merge. 효과 봉투(items/table 없는 success 봉투 — write·notify 결과)는 분기당 1행(그 봉투의 필드)으로 받고 effect_rows 에 원래 입력의 분기 번호를 신고한다(실패 분기를 제외해도 번호 유지)(2026-09-05) — 병렬 부수효과 문장을 union 으로 닫아도 된다. 부수효과만이면 맨몸 [A] & [B] 로 끝내도 되며(결과=분기 봉투 목록) union 은 그것을 표로 만든다.'
     group: transform
     router: handler
@@ -879,7 +879,7 @@ actions:
       reads_fields: [by]
     runs_on: anywhere
     scope: workspace
-    description: '둘 이상의 행 목록을 합치면서 by 열이 같은 행은 먼저 온 것만 남겨 {items:[…]}로 반환한다. $a & $b >> [table:merge]{by:"url"} 또는 inputs:[$a,$b]. by가 없으면 union과 같다.'
+    description: '둘 이상의 행 목록을 합치면서 by 열이 같은 행은 먼저 온 것만 남겨 {items:[…]}로 반환한다. [A] & [B] >> [table:merge]{by:"url"}, 이미 받은 값은 [$a, $b] >> [table:merge]{by:"url"} 또는 inputs:[$a,$b](값끼리의 & 는 거절). by가 없으면 union과 같다.'
     target_description: 'by(선택, 중복 제거 키 필드 — 목록이면 복합키; 미지정 시 단순 concat). 여러 검색 결과를 한 목록으로 모을 때. 죽은 분기(실패 봉투)는 기본 건너뛰고 branches_skipped 로 신고(on_error:"skip"), on_error:"stop"=하나라도 실패면 전체 실패. 표형 결합은 table:union. 예: [sense:search]{source: "gnews", ...} & [sense:search]{...} >> [table:merge]{by: title}.'
     group: transform
     router: handler
@@ -1185,7 +1185,7 @@ tool_json:
       required:
       - by
   - name: data_join
-    description: 'table×table 또는 items×items → 키 열로 결합. how=inner(기본)/left/right/full/semi/anti; defaults는 보존 결합의 빈 쪽 열만 채운다. on(양쪽 공통 키 열, 필수). null·필드 부재·빈/공백 문자열은 키 없음으로 제외(0·False는 유효 키). 결과 열=좌측 전체+우측(키 제외). & 병렬 두 입력, 또는 left/right 에 직접(변수 참조 가능). 예: [A] & [B] >> [table:join]{on:"연도"}.'
+    description: 'table×table 또는 items×items → 키 열로 결합. how=inner(기본)/left/right/full/semi/anti; defaults는 보존 결합의 빈 쪽 열만 채운다. on(양쪽 공통 키 열, 필수). null·필드 부재·빈/공백 문자열은 키 없음으로 제외(0·False는 유효 키). 결과 열=좌측 전체+우측(키 제외). & 병렬 두 입력(실행끼리), 이미 받은 값은 [$a, $b] >> 또는 left/right 에 직접(변수 참조 가능). 예: [A] & [B] >> [table:join]{on:"연도"}.'
     input_schema:
       type: object
       properties:

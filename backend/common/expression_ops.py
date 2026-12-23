@@ -110,8 +110,8 @@ _PYTHON_ONLY = {
     "divmod": "몫과 나머지는 [a // b, a % b]입니다.",
     "hex": 'f"{$수:x}"로 쓰세요.', "bin": 'f"{$수:b}"로 쓰세요.', "oct": 'f"{$수:o}"로 쓰세요.',
     "repr": "글자는 str($값), 구조는 json($값)으로 바꿉니다.", "slice": "조각은 $목록[1:3]으로 씁니다.",
-    "ord": "글자의 번호는 다루지 않습니다. 글자끼리는 \"a\" < \"b\"처럼 바로 견줍니다.",
-    "chr": "번호로 글자를 만들지 않습니다. 글자를 그대로 쓰세요.",
+    "ord": "글자의 번호는 다루지 않습니다. 글자끼리는 \"a\" < \"b\"처럼 바로 견줍니다(번호가 꼭 필요하면 등록 스크립트 글도구의 op:\"ord\").",
+    "chr": "번호로 글자를 만들지 않습니다. 글자를 그대로 쓰세요(번호가 꼭 필요하면 등록 스크립트 글도구의 op:\"chr\").",
     "bool": "참거짓은 물어서 만듭니다: len($목록) > 0, $값 != null.",
     "print": "보일 값은 return으로 돌려주세요.", "open": "파일은 [self:read]·[self:write]가 맡습니다.",
     "type": "값의 종류는 isinstance($값, dict)처럼 묻습니다(dict·list·str·bool·(int, float)).",
@@ -138,6 +138,12 @@ def unknown_builtin_message(name):
     if name == "matches":
         return ("알 수 없는 내장 함수: matches. 정규식에 맞는지는 re.search(패턴, $글) != null, "
                 "맞은 조각 전부는 find_all($글, 패턴)입니다.")
+    import sys
+    if name in sys.stdlib_module_names and name not in _BUILTIN_SYNONYMS:
+        # 파이썬 모듈 이름에 비슷한 내장 함수(hashlib → has)를 권하면 길을 잃는다.
+        return (f"알 수 없는 이름: {name}. 식의 계산 모음은 {'·'.join(sorted(MODULES))}뿐입니다. 다른 파이썬 모듈의 함수는 "
+                f'[self:script]{{id:"python_libraries",args:{{op:"call",target:"{name}:함수이름",args:[인자]}}}}로 부르고, '
+                '셸·파이썬 습관별 IBL 꼴은 read_guide(query="shell_to_ibl.md")에 있습니다.')
     near = [_BUILTIN_SYNONYMS[name]] if name in _BUILTIN_SYNONYMS else []
     near += [c for c in get_close_matches(name, BUILTINS, n=3, cutoff=0.6)
              if c not in near and "." not in c]

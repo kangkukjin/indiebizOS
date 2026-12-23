@@ -256,7 +256,8 @@ def _output_download(url: str, params: dict, project_path: str) -> Any:
     try:
         # UA 없는 urlretrieve 는 다수 사이트(한겨레 등)가 403 (2026-08-16 6회차 실측) —
         # crawl 과 같은 부류의 평범한 브라우저 UA 로 요청한다.
-        req = urllib.request.Request(url, headers={
+        from runtime_utils import sendable_url
+        req = urllib.request.Request(sendable_url(url), headers={
             "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
                           "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"})
         with urllib.request.urlopen(req, timeout=60) as resp, open(save_path, "wb") as f:

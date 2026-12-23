@@ -7,7 +7,7 @@ IBL 밖으로 나갔다. Bash 로 나간 조회는 해마·타입 검사·관용
 계약(읽기 전용, 파괴 불가):
   · 연결은 `mode=ro` URI — 쓰기 SQL 은 엔진이 거절하고, 그 전에 문장 머리 관문과 SQLite authorizer가 조회 연산·읽기 PRAGMA만 허용한다.
   · op=query(기본): path·query(·params 목록·limit 기본 200, 상한 100000) → items(행 dict) + columns + truncated(limit 에 걸렸을 때).
-    명시 유효 limit은 selection, 기본·안전 상한은 source. BLOB은 {$blob:{bytes,hex}} 무손실 JSON 표기.
+    명시 유효 limit은 selection, 기본·안전 상한은 source. SQL 바깥쪽에 LIMIT 를 적었으면 그것이 부르는 쪽의 선택이라 기본 200 을 덧씌우지 않는다. BLOB은 {$blob:{bytes,hex}} 무손실 JSON 표기.
   · op=tables: path → items(name·rows) — 표 목록과 행 수(빠른 지도).
   · op=schema: path·table → items(cid·name·type·notnull·pk) — 열 목록(PRAGMA table_info).
   · 경로는 `~workspace/`·절대·상대(저장소 루트 기준). 저장소 밖도 읽기는 허용(사용자 파일) — 쓰기가 없으니 위험이 없다.
@@ -17,6 +17,7 @@ import re
 import sqlite3
 from pathlib import Path
 from common.currency import bounded_selection
+from common.value_semantics import integer_value
 
 from runtime_utils import expand_body_path  # 경로 펼침 단일 해소점 (~workspace/·~)
 
@@ -36,6 +37,14 @@ def _inner_limit(query, returned):
     if value.isdigit() and not rest.strip() and returned < int(value):
         return []
     return [{"scope": "selection", "reason": "query_limit", "retained": returned}]
+
+
+def _states_limit(query):
+    """가장 바깥 문장에 LIMIT 가 적혀 있는가 — 부속 질의의 LIMIT 는 결과 행 수를 정하지 않는다."""
+    text, before = _QUOTED.sub(" ", query), None
+    while text != before:
+        before, text = text, re.sub(r"\([^()]*\)", " ? ", text)
+    return re.search(r"\blimit\s", text, re.IGNORECASE) is not None
 
 
 def _db_path(tool_input):
@@ -93,6 +102,45 @@ def _limit(tool_input):
     return max(1, min(n, LIMIT_MAX))  # clamp-ok: 표본 상한 — 초과는 truncated 로 신고
 
 
+def _shell_command(q):
+    """sqlite3 셸의 점 명령은 SQL 이 아니다 — 같은 것을 보는 op 를 말한다."""
+    name, _, rest = q.partition(" ")
+    if name in (".schema", ".fullschema"):
+        table = rest.strip().strip("'\"`;") or "표이름"
+        way = f'열 목록은 op:"schema", table:"{table}" 로, CREATE 문은 query:"SELECT name, sql FROM sqlite_master" 로 보세요.'
+    elif name in (".tables", ".databases"):
+        way = '표 목록은 op:"tables" 로 보세요(query 없이).'
+    else:
+        way = '표 목록은 op:"tables", 열 목록은 op:"schema", 그 밖은 SELECT 문으로 쓰세요.'
+    return {"success": False, "items": [], "error": f"sqlite3 셸 명령({name})은 SQL 이 아니라 실행하지 않습니다 — {way}"}
+
+
+def _columns_named_in(conn, query):
+    """질의가 이름을 댄 표들의 실제 열 — 열 이름을 틀린 호출이 바로 고칠 재료."""
+    text = re.sub(r"'(?:[^']|'')*'", " ", query)
+    parts = []
+    for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type IN ('table','view') ORDER BY name").fetchall():
+        if not re.search(rf"(?<!\w){re.escape(table)}(?!\w)", text, re.IGNORECASE):
+            continue
+        names = [r["name"] for r in conn.execute(f"PRAGMA table_info({_identifier(table)})")]
+        more = f" 외 {len(names) - 40}개" if len(names) > 40 else ""
+        parts.append(f"{table}: {', '.join(names[:40])}{more}")
+    return " / ".join(parts[:4]) + (f" / 외 표 {len(parts) - 4}개" if len(parts) > 4 else "")
+
+
+def _sql_error(conn, query, error):
+    text = str(error)
+    if "one statement at a time" in text:
+        return "읽기 전용 SQL 오류: 한 번에 SQL 한 문장만 실행합니다 — 문장마다 [sense:sqlite] 를 따로 부르세요."
+    if text.startswith("no such column"):
+        try:
+            if known := _columns_named_in(conn, query):
+                return f"읽기 전용 SQL 오류: {text} — 있는 열은 {known}"
+        except sqlite3.Error:
+            pass
+    return f"읽기 전용 SQL 오류: {text}"
+
+
 def op_query(tool_input):
     p, err = _db_path(tool_input)
     if err:
@@ -100,6 +148,8 @@ def op_query(tool_input):
     q = str(tool_input.get("query") or "").strip().rstrip(";")
     if not q:
         return {"success": False, "items": [], "error": "query 가 필요합니다 — SELECT 문(읽기 전용)."}
+    if re.match(r"\.[a-zA-Z]", q):
+        return _shell_command(q)
     if not _READ_HEAD.match(q):
         return {"success": False, "items": [],
                 "error": "읽기 전용 낱말입니다 — SELECT/WITH/PRAGMA/EXPLAIN 만 실행합니다(INSERT·UPDATE·DELETE·DDL 거절).",
@@ -109,11 +159,16 @@ def op_query(tool_input):
         params = []
     if not isinstance(params, (list, tuple)):
         return {"success": False, "items": [], "error": "params 는 목록이어야 합니다 — query 의 ? 자리에 순서대로 들어갑니다."}
-    limit = _limit(tool_input)
+    requested = tool_input.get("limit")
+    limit = LIMIT_MAX if requested is None and _states_limit(q) else _limit(tool_input)
     try:
         conn = _connect(p)
         try:
-            cur = conn.execute(q, tuple(params))
+            try:
+                cur = conn.execute(q, tuple(params))
+            except (sqlite3.Error, sqlite3.Warning) as e:   # 3.11 이하는 여러 문장을 Warning 으로 낸다
+                return {"success": False, "items": [], "error": _sql_error(conn, q, e), "path": str(p),
+                        "hint": "표·열 이름이 불확실하면 op:\"tables\" / op:\"schema\" 로 먼저 보세요."}
             cols = [d[0] for d in (cur.description or [])]
             if len(set(cols)) != len(cols):
                 return {"success": False, "items": [],
@@ -138,8 +193,15 @@ def op_query(tool_input):
         out["markers"] = {"blob_columns": sorted(blob_columns), "blob_encoding": "hex"}
     if truncated:
         out["truncated"] = True  # truncation-scope: bounded — bounded_selection에서 원 요청·실효 상한·반환 건수를 대조; 기본값·미충족은 source
-        out.update(bounded_selection(tool_input.get("limit"), limit, len(items), True))
-        out["note"] = f"limit {limit} 에 걸렸습니다 — 더 보려면 limit 을 올리거나 WHERE 로 좁히세요(상한 {LIMIT_MAX})."
+        chosen = integer_value(requested) == limit
+        # 올릴 수 없는 상한에 걸린 것은 사유가 다르다 — `limit` 로 적으면 거절문이 "값을 올리세요"라고 한다.
+        ceiling = limit == LIMIT_MAX and not chosen
+        out.update(bounded_selection(requested, limit, len(items), True, reason="limit_max" if ceiling else "limit"))
+        if ceiling:
+            out["warning"] = (f"한 번에 {LIMIT_MAX:,}행까지만 읽습니다. SQL 에 ORDER BY … LIMIT {LIMIT_MAX} OFFSET 0 을 적고 "
+                              f"다음은 OFFSET {LIMIT_MAX} 으로 나눠 읽거나 WHERE·집계로 줄이세요.")
+        else:
+            out["note"] = f"limit {limit} 에 걸렸습니다 — 더 보려면 limit 을 올리거나 WHERE 로 좁히세요(상한 {LIMIT_MAX})."
     if inner := _inner_limit(q, len(items)):
         out["truncations"] = [*out.get("truncations", []), *inner]
     return out

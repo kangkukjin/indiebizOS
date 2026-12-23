@@ -9,4 +9,4 @@ $매매84 = $매매집계.items >> [table:sort]{by:"건수",descending:true} >> 
 $상권원문 = [sense:commercial]{lat:36.7849,lng:126.4503,radius:1500}
 $상권집계 = $상권원문.items >> [table:groupby]{by:"category"}
 $상권 = $상권집계.items >> [table:sort]{by:"count",descending:true} >> [table:take]{n:10}
-$전세단지 & $매매84 >> [table:union]{}
+[$전세단지, $매매84] >> [table:union]{}

@@ -144,12 +144,20 @@ def _scope_of(tool_input, root):
     return raw.rstrip("/"), None
 
 
-def _selection_scope(total, kept, requested, boundary):
-    """요청 limit으로 고른 표본. 원천 수집 실패와 구별한다."""
+def _selection_scope(total, kept, requested, boundary, maximum, narrow):
+    """요청 limit으로 고른 표본. 원천 수집 실패와 구별한다.
+
+    덜 읽은 결과는 다음 호출이 바로 되도록 전체 건수·limit 의 최대·좁히는 길(narrow)을 warning 으로 말한다."""
     from common.currency import bounded_selection
-    out = bounded_selection(requested, boundary, kept, total > kept)
+    from common.value_semantics import integer_value
+    asked = integer_value(requested)
+    # 최대를 넘긴 요청에는 "값을 올리세요"가 틀린 말이라 사유를 따로 적는다.
+    reason = "limit_max" if asked is not None and asked > maximum else "limit"
+    out = bounded_selection(requested, boundary, kept, total > kept, reason=reason)
     for marker in out.get("truncations", []):
         marker.update(total=total, kept=kept)
+        if marker["scope"] == "source":
+            out["warning"] = f"전체 {total}건 중 {kept}건입니다. limit 는 최대 {maximum}이고, 그보다 많으면 {narrow}."
     return out
 
 
@@ -199,7 +207,7 @@ def op_changes(tool_input):
     if notes:
         text += " · " + ", ".join(notes)
     return {"success": True, "items": rows, "total": total, "truncated": truncated,  # truncation-scope: bounded — _selection_scope가 명시 limit·기본 상한을 구분
-            **_selection_scope(total, len(rows), tool_input.get("limit"), limit), "text": text}
+            **_selection_scope(total, len(rows), tool_input.get("limit"), limit, _MAX_LIMIT, 'days 를 줄이거나 path 로 좁히세요'), "text": text}
 
 
 def op_log(tool_input):
@@ -237,7 +245,7 @@ def op_log(tool_input):
     if notes:
         text += " · " + ", ".join(notes)
     return {"success": True, "items": rows, "total": total, "truncated": truncated,  # truncation-scope: bounded — _selection_scope가 명시 limit·기본 상한을 구분
-            **_selection_scope(total, len(rows), tool_input.get("limit"), limit), "text": text}
+            **_selection_scope(total, len(rows), tool_input.get("limit"), limit, _MAX_LIMIT, 'days 를 줄이거나 path 로 좁히세요'), "text": text}
 
 
 def _join_episode_requests(root, rows):
@@ -332,7 +340,7 @@ def op_writes(tool_input):
     if notes:
         text += " · " + ", ".join(notes)
     return {"success": True, "items": rows, "total": total, "truncated": truncated,  # truncation-scope: bounded — _selection_scope가 명시 limit·기본 상한을 구분
-            **_selection_scope(total, len(rows), tool_input.get("limit"), limit), "text": text}
+            **_selection_scope(total, len(rows), tool_input.get("limit"), limit, _MAX_LIMIT, 'days 를 줄이거나 path 로 좁히세요'), "text": text}
 
 
 def _trace_failure(message):
@@ -522,7 +530,7 @@ def op_trajectory(tool_input):
     if notes:
         text += " · " + ", ".join(notes)
     return {"success": True, "items": events, "total": total,
-            "truncated": truncated, **_selection_scope(total, len(events), tool_input.get("limit"), limit),  # truncation-scope: bounded — _selection_scope가 명시 limit·기본 상한을 구분
+            "truncated": truncated, **_selection_scope(total, len(events), tool_input.get("limit"), limit, _MAX_LIMIT, 'view:"trace" 의 next_cursor 로 이어 읽으세요'),  # truncation-scope: bounded — _selection_scope가 명시 limit·기본 상한을 구분
             "run_id": run_id, "episode_id": episode_id,
             "task_id": task_id, "text": text,
             "trace_args": {"op": "trajectory", "view": "trace", "episode_id": episode_id}
@@ -568,7 +576,7 @@ def op_file(tool_input):
     if notes:
         text += " · " + ", ".join(notes)
     return {"success": True, "items": rows, "total": total, "truncated": truncated,  # truncation-scope: bounded — _selection_scope가 명시 limit·기본 상한을 구분
-            **_selection_scope(total, len(rows), tool_input.get("limit"), limit), "text": text}
+            **_selection_scope(total, len(rows), tool_input.get("limit"), limit, _MAX_LIMIT, 'op:"log" 의 path·days 로 기간을 나누세요'), "text": text}
 
 
 _DEFAULT_DIFF_LINES = 200   # 파일당 본문 줄 상한(기본) — 넘치면 자르고 신고
@@ -646,7 +654,7 @@ def op_diff(tool_input):
     if notes:
         text += " · " + ", ".join(notes)
     return {"success": True, "items": rows, "total": total, "truncated": truncated,  # truncation-scope: bounded — _selection_scope가 명시 limit·기본 상한을 구분
-            **_selection_scope(total, len(rows), tool_input.get("limit"), limit), "range": label, "text": text}
+            **_selection_scope(total, len(rows), tool_input.get("limit"), limit, _MAX_DIFF_FILES, 'path 로 좁히세요'), "range": label, "text": text}
 
 
 # ── 각인 (2026-08-27 신설) ──────────────────────────────────────────────────
@@ -784,8 +792,11 @@ def op_commit(tool_input, *, trusted_root=None):
         return err
     message = str(tool_input.get("message") or "").strip()
     if not message:
+        looked_up = str(tool_input.get("commit") or "").strip() or "커밋번호"
         return {"success": False,
-                "message": ("commit 은 message 가 필수입니다 — 이 요지가 원장(log op)의 회상 단위가 됩니다. "
+                "message": ("op:commit 은 새 커밋을 기록하는 op 라 message 가 필수입니다. 이미 있는 커밋의 바뀐 줄을 보려면 "
+                            f'[self:body]{{op: "diff", commit: "{looked_up}"}} 를 쓰세요. '
+                            "기록하려는 것이면 이 요지가 원장(log op)의 회상 단위가 됩니다. "
                             '예: [self:body]{op: "commit", message: "수리 요지", paths: ["backend/x.py"]}')}
     paths, perr = _norm_commit_paths(tool_input, root)
     if perr:

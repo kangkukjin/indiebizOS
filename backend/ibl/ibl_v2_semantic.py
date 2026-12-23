@@ -782,8 +782,8 @@ def frame_summary(compiler, analyze):
 def parallel_type(compiler, site, branches, values=False):
     """Compose independently framed branches with the existing admission law.
 
-    values = 가지에 호출이 하나도 없다. 그때 형이 수나 참거짓으로 알려진 가지가 있으면 거절한다 —
-    파이썬의 a & b 가 값을 내는 자리라서다(구문은 꼴로 드러난 것만 막는다)."""
+    values = 가지에 호출이 하나도 없다. 구문이 이미 거절하는 꼴이고(expression_parser.VALUE_PARALLEL),
+    구문을 거치지 않고 들어온 나무도 같은 문장으로 거절한다."""
     from ibl_v2_access import conflicts
     types, accesses, conflict, effects = [], set(), set(), set()
     for analyze in branches:
@@ -795,9 +795,9 @@ def parallel_type(compiler, site, branches, values=False):
     if conflict:
         compiler.issue(site, 'PARALLEL_WRITE_CONFLICT',
                        f'병렬 가지가 같은 선언 자원에 씁니다: {sorted(conflict)}')
-    if values and any(found.kind in ('Number', 'Bool') for found in types):
+    if values:
         from common.expression_parser import VALUE_PARALLEL
-        compiler.issue(site, 'TYPE', VALUE_PARALLEL, hint='두 값의 목록은 [a, b], 둘 다 참인지는 and로 쓰세요.')
+        compiler.issue(site, 'TYPE', VALUE_PARALLEL, hint='두 값의 목록은 [a, b]로 쓰세요.')
     if len(types) > 1 and 'unknown' in effects:
         compiler.warn(site, 'PARALLEL_RESOURCE_UNKNOWN',
                       '병렬 가지에 효과 미상 호출이 있어 실행 시 자원 독립성을 확정할 수 없어 거절됩니다. '

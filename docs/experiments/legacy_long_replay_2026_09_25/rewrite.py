@@ -42,7 +42,7 @@ $매매84 = $매매집계.items >> [table:sort]{by:"건수",descending:true} >> 
 $상권원문 = [sense:commercial]{lat:36.7849,lng:126.4503,radius:1500}
 $상권집계 = $상권원문.items >> [table:groupby]{by:"category"}
 $상권 = $상권집계.items >> [table:sort]{by:"count",descending:true} >> [table:take]{n:10}
-$전세단지 & $매매84 >> [table:union]{}
+[$전세단지, $매매84] >> [table:union]{}
 ''')
 code=old('rotation').replace('$q >>','$q.items >>').replace('where: "visits == 0"','where:($r)=>$r.visits==0').replace('where: "verdict == 관심"','where:($r)=>$r.verdict=="관심"').replace('desc: true','descending:true')
 code=code.replace('$recent = [self:file_find]', '$files = [self:file_find]').replace('} >> [table:sort]{by: "name"','}\n$recent = $files.items >> [table:sort]{by: "name"').replace('[table:union]','[table:union]{}')
@@ -113,7 +113,7 @@ $기록.items >> [table:groupby]{by:"verdict"}
 code=old('sources')
 code=code.replace('do:"[sense:crawl]{url:$it.url}"}', '}{[sense:crawl]{url:$it.url}}')
 # Previous each concatenated crawl rows. Keep the old flat result explicitly.
-code=code.replace('$초록=[table:each]', '$초록봉투=[table:each]').replace('; $추가검색 & $초록', '; $초록=$초록봉투 >> [table:each]{mode:"flat_map"}{return $it.items}; $추가검색 & $초록 >> [table:union]{}')
+code=code.replace('$초록=[table:each]', '$초록봉투=[table:each]').replace('; $추가검색 & $초록', '; $초록=$초록봉투 >> [table:each]{mode:"flat_map"}{return $it.items}; [$추가검색, $초록] >> [table:union]{}')
 save('sources',code)
 code=old('reinforce').replace('as:"q",do:"[sense:search]{source:\'ddg\',query:$q.q,limit:4}"}', 'mode:"flat_map"}{ $r=[sense:search]{source:"ddg",query:$it.q,limit:4}; return $r.items }')
 save('reinforce',code)

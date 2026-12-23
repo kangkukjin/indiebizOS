@@ -726,6 +726,9 @@ def builtin_type(compiler, node, name, types, env=None, names=None, readonly=Non
             compiler.need(node.data['args'][i], typ, declared(expected))
             for issue in compiler.issues[before:]:
                 issue['hint'] = f"{name}({', '.join(spec[2])})의 인자 순서를 확인하세요. {i + 1}번째는 {expected}입니다."
+                if 'Null' in str(typ) and 'Null' not in expected:
+                    issue['hint'] = ('없을 수 있는 값입니다(정규식의 묶음·get의 결과 등). coalesce($값, 기본값)으로 채우거나 '
+                                     '$값 != null 인지 먼저 물으세요.')
                 if name == 'contains' and i == 0 and typ.kind == 'List':
                     issue['hint'] = 'contains(목록, 값)에는 exact를 쓰지 않습니다. 목록은 값이 같은지로 찾습니다: $찾는값 in $목록'
                 elif name == 'join':

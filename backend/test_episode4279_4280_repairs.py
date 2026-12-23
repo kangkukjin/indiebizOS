@@ -73,13 +73,18 @@ def test_grep_summary_units_and_no_unnecessary_content_scan(tmp_path, monkeypatc
 
 
 def test_grep_incomplete_fallback_never_claims_complete_summary(tmp_path, monkeypatch):
+    """rg 없는 길의 count — 다 훑었으면 limit 과 무관하게 전수이고(2026-12-23: rg 길과 같게), 시간에 끊기면 완전하다고 하지 않는다."""
     monkeypatch.setattr(GREP, '_RG_BIN', None)
-    (tmp_path / 'a.txt').write_text('needle\n' * 5)
-    result = json.loads(GREP.run({'path': str(tmp_path), 'pattern': 'needle',
-                                 'output_mode': 'count', 'limit': 1}, str(tmp_path)))
-    assert result['total_complete'] is False
-    assert result['truncated'] is True
-    assert result['truncations'][0]['scope'] == 'source'
+    for name in ('a.txt', 'b.txt'):
+        (tmp_path / name).write_text('needle\n' * 5)
+    call = {'path': str(tmp_path), 'pattern': 'needle', 'output_mode': 'count', 'limit': 1}
+    whole = json.loads(GREP.run(call, str(tmp_path)))
+    assert whole['total_complete'] is True and whole['total'] == 2 and whole['total_matches'] == 10
+    monkeypatch.setattr(GREP, '_DEADLINE_S', -1)
+    cut = json.loads(GREP.run(call, str(tmp_path)))
+    assert cut['total_complete'] is False
+    assert cut['truncated'] is True
+    assert cut['truncations'][0]['scope'] == 'source'
 
 
 def test_mcp_command_carries_identity_and_failure(monkeypatch):

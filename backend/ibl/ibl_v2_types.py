@@ -419,7 +419,10 @@ def guard(value, spec, label):
     actual = infer(value)
     if not compatible(actual, expected):
         # 정적 검사(TYPE)와 같은 처방 — 값으로만 타입이 정해지는 입력은 실행에서 처음 드러난다.
-        hint = " 레코드 봉투의 행 목록은 .items로 꺼내 전달하세요." if expected.kind == "List" and actual.kind == "Record" else ""
+        hint = (" 레코드 봉투의 행 목록은 .items로 꺼내 전달하세요." if expected.kind == "List" and actual.kind == "Record"
+                else " 빈 값은 거짓이 아닙니다: re.search(패턴, $글) != null, len($목록) > 0처럼 물으세요." if expected.kind == "Bool"
+                else " 없을 수 있는 값입니다: coalesce($값, 기본값)으로 채우거나 $값 != null 인지 먼저 물으세요." if actual.kind == "Null"
+                else "")
         raise Fault("TYPE_CONTRACT", f"{label}: {expected}가 필요하지만 {actual}입니다.{hint}")
     return value
 

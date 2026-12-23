@@ -156,6 +156,7 @@ re.search(r"(\d+)-(\d+)", $s).groups()
 re.search(r"(?P<area>\d+)-", $s).groupdict()
 re.search(r"\d+", $s).start()
 re.search(r"\d+", $s).end()
+re.search(r"\d+", $s).span()
 re.search("없음", $s)
 re.search("없음", $s) is None
 re.match("tel", $s).group(0)

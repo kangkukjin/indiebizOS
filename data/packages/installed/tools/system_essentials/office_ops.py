@@ -20,6 +20,23 @@ def _get_path(tool_input: dict) -> str:
     return expand_body_path(raw) if raw else raw
 
 
+def _pdf_gap_note(missing, pages):
+    """글을 못 읽은 쪽이 섞인 PDF 의 안내. 거절문은 앞 200자만 보이므로 바로 쓸 수 있는 꼴을 먼저 적는다."""
+    gone, runs = set(missing), []
+    for page in sorted(set(pages) - gone):
+        if runs and page == runs[-1][1] + 1:
+            runs[-1][1] = page
+        else:
+            runs.append([page, page])
+    spec = ",".join(str(a) if a == b else f"{a}-{b}" for a, b in runs)
+    # 범위가 길면 잘린 채 보여 틀린 인자가 된다 — 그때는 쪽을 고르지 않아도 되는 길만 말한다.
+    ways = ([f'읽힌 쪽만: pages:"{spec}"'] if spec and len(spec) <= 60 else []) + [
+        "읽힌 만큼 그대로: [try]{…}[catch]{ return $error.partial.text }"]
+    listed = ", ".join(map(str, missing[:12])) + (" …" if len(missing) > 12 else "")
+    return (f"PDF {len(missing)}쪽은 글을 확정하지 못했습니다. " + " / ".join(ways)
+            + f". 해당 쪽: {listed}(OCR 상태는 ocr_pages, 빈 쪽인지는 미확인)")
+
+
 def _truthy(v) -> bool:
     """체크박스 값 해석 — bool 또는 흔한 참 표기 문자열."""
     if isinstance(v, bool):
@@ -411,8 +428,7 @@ def read_pdf(tool_input: dict, project_path: str) -> str:
             "incomplete_pages": incomplete_pages,
         }
         if incomplete_pages:
-            res['warning'] = ("PDF 추출 미완료 페이지: " + ', '.join(map(str, incomplete_pages))
-                              + ". OCR 상태·신뢰도는 ocr_pages를 확인하세요. 빈 페이지 여부는 미확인입니다.")
+            res['warning'] = _pdf_gap_note(incomplete_pages, [p + 1 for p in target_pages])
         if _truthy(tool_input.get("tables")):
             res["tables_found"] = len(pdf_tables)
             if pdf_tables:

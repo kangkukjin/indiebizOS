@@ -5,17 +5,19 @@ handler.py 에서 verbatim 이동: [self:grep] 2층 검색(rg --json 고속 경�
 handler 가 fs_meta 선례(_load_sibling)로 위임한다.
 """
 import base64
-import glob
 import json
 import os
 import re
 import shutil
 import subprocess
+import threading
 import time
+import unicodedata
+from common.pkg_utils import load_sibling
 from runtime_utils import expand_body_path  # 경로 펼침 단일 해소점 (~workspace/·~)
 
-# fs_find.FIND_DEADLINE_S 와 동일 값 (엔진 타임아웃 전에 부분결과라도 반환)
-_DEADLINE_S = 25.0
+_fs_find = load_sibling(__file__, "fs_find")
+_DEADLINE_S = _fs_find.FIND_DEADLINE_S  # 엔진 타임아웃 전에 부분결과라도 반환
 
 # === grep_files 내용 검색 2층 =====================================================
 # ripgrep(rg) 있으면 --json 고속 경로, 없으면 파이썬 줄 스캔 폴백(윈도우 등 rg 미보장).
@@ -104,11 +106,46 @@ def _rg_line_text(value):
             continue
 
 
-def _rg_grep(pattern, root, file_pattern, use_regex, max_results, max_line_chars, max_total_chars, include_logs=False, ignore_case=False):
+def _rg_scope(root, file_pattern, include_logs, include_ignored):
+    """rg 의 검색 모집단 인자 — 계수와 내용 검색이 같은 파일을 보게 한 벌만 둔다."""
+    args = ["--no-ignore", "--hidden"] if include_ignored else []
+    if not os.path.isfile(root) and file_pattern and file_pattern != "**/*":
+        # 파일명이 NFD 로 저장됐을 수 있다 — rg 글롭은 바이트 비교라 두 표기를 다 준다.
+        for form in dict.fromkeys(unicodedata.normalize(f, file_pattern) for f in ("NFC", "NFD")):
+            args += ["--glob", form]
+    for d in _GREP_SKIP_DIRS:
+        args += ["--glob", f"!**/{d}/**"]
+    for g in (() if include_logs else _GREP_LOG_GLOBS):
+        args += ["--glob", g]
+    # svg 는 텍스트라 rg 가 검색해버림 — 파이썬 경로의 SKIP_EXTS 와 의미 정렬(나머지는 바이너리 자동 스킵)
+    return args + ["--glob", "!*.svg"]
+
+
+_RG_IGNORED_RE = re.compile(r"ignoring (.+?): Ignore\(IgnoreMatch\((Gitignore|Hidden)")
+
+
+def _note_rg_ignored(log, cwd, file_pattern, skips):
+    """rg 가 .gitignore·숨김 때문에 건너뛴 자리를 적는다. 어차피 안 맞을 파일은 세지 않는다."""
+    names = [p.rsplit("/", 1)[-1] for p in _fs_find.expand_braces(file_pattern or "*")]
+    for line in log.splitlines():
+        found = _RG_IGNORED_RE.search(line)
+        if not found:
+            continue
+        path = os.path.normpath(os.path.join(cwd, found[1]))
+        name = os.path.basename(path)
+        folder = os.path.isdir(path)
+        if name in _GREP_SKIP_DIRS or not folder and (
+                os.path.splitext(name)[1].lower() in _GREP_SKIP_EXTS
+                or not any(_fs_find.match_basename(name, n) for n in names)):
+            continue
+        skips.add(("숨김 " if found[2] == "Hidden" else ".gitignore 대상 ") + ("폴더" if folder else "파일"), path)
+
+
+def _rg_grep(pattern, root, file_pattern, use_regex, max_results, max_line_chars, max_total_chars, include_logs=False, ignore_case=False, include_ignored=False):
     """ripgrep --json 위임(고속 경로). 성공 시 (rows, search_done, hit_size_cap) —
     rows=[(절대경로, 줄번호, 내용)]. 매칭 0 은 정상 결과([], False, False).
     rg 실행 실패·패턴 문법 오류(exit 2)면 None 반환 → 호출부가 파이썬 경로로 폴백.
-    바이너리는 rg 가 자동 스킵, .gitignore·숨김 파일 기본 스킵(파이썬 glob 도 dot 미매칭이라 동등).
+    바이너리는 rg 가 자동 스킵, .gitignore·숨김 파일 기본 스킵(include_ignored 로 포함).
     """
     # --sort path: 병렬 walk 의 도착 순서 복권을 제거(2026-08-08 실측 — 같은 질의 2연속이
     # 다른 100건을 반환·같은 파일 개수마저 상이). 단일 스레드가 되지만 스코프 검색엔 충분히
@@ -118,16 +155,9 @@ def _rg_grep(pattern, root, file_pattern, use_regex, max_results, max_line_chars
         cmd.append("-F")
     if ignore_case:
         cmd.append("-i")
-    if not os.path.isfile(root) and file_pattern and file_pattern != "**/*":
-        cmd += ["--glob", file_pattern]
-    for d in _GREP_SKIP_DIRS:
-        cmd += ["--glob", f"!**/{d}/**"]
-    if not include_logs:
-        for g in _GREP_LOG_GLOBS:
-            cmd += ["--glob", g]
-    # svg 는 텍스트라 rg 가 검색해버림 — 파이썬 경로의 SKIP_EXTS 와 의미 정렬(나머지는 바이너리 자동 스킵)
+    cmd += _rg_scope(root, file_pattern, include_logs, include_ignored)
     cwd = root if os.path.isdir(root) else os.path.dirname(os.path.abspath(root))
-    cmd += ["--glob", "!*.svg", "--regexp", pattern, "." if os.path.isdir(root) else os.path.basename(root)]
+    cmd += ["--regexp", pattern, "." if os.path.isdir(root) else os.path.basename(root)]
     rows, total_chars = [], 0
     search_done = hit_size_cap = False
     try:
@@ -135,12 +165,12 @@ def _rg_grep(pattern, root, file_pattern, use_regex, max_results, max_line_chars
                                 text=True, encoding="utf-8", errors="replace", cwd=cwd)
     except OSError:
         return None
-    deadline = time.time() + _DEADLINE_S
+    # 일치가 드문 검색은 한 줄도 안 내며 오래 돈다 — 줄을 받을 때만 시계를 보면 예산이 안 걸린다.
+    expired = threading.Event()
+    timer = threading.Timer(_DEADLINE_S, lambda: (expired.set(), proc.kill()))
+    timer.start()
     try:
         for raw in proc.stdout:
-            if time.time() > deadline:
-                search_done = True
-                break
             try:
                 ev = json.loads(raw)
             except ValueError:
@@ -159,6 +189,7 @@ def _rg_grep(pattern, root, file_pattern, use_regex, max_results, max_line_chars
                 hit_size_cap = total_chars >= max_total_chars
                 break
     finally:
+        timer.cancel()
         try:
             proc.stdout.close()
         except Exception:
@@ -168,12 +199,14 @@ def _rg_grep(pattern, root, file_pattern, use_regex, max_results, max_line_chars
             proc.wait(timeout=3)
         except Exception:
             proc.kill()
+    search_done = search_done or expired.is_set()
     if not rows and proc.returncode == 2:
         return None  # 패턴 문법 등 rg 오류 — 파이썬 경로가 컴파일 폴백까지 처리
     return rows, search_done, hit_size_cap
 
 
-def _rg_count(pattern, root, file_pattern, use_regex, include_logs=False, ignore_case=False):
+def _rg_count(pattern, root, file_pattern, use_regex, include_logs=False, ignore_case=False,
+              include_ignored=False, skips=None):
     """rg --count 전수 계수(2026-08-08, ⑥′ 수리의 핵).
 
     내용을 반환하지 않으므로 토큰 상한이 필요 없다 — 표본이 아니라 **전수**.
@@ -188,15 +221,11 @@ def _rg_count(pattern, root, file_pattern, use_regex, include_logs=False, ignore
         cmd.append("-F")
     if ignore_case:
         cmd.append("-i")
-    if not os.path.isfile(root) and file_pattern and file_pattern != "**/*":
-        cmd += ["--glob", file_pattern]
-    for d in _GREP_SKIP_DIRS:
-        cmd += ["--glob", f"!**/{d}/**"]
-    if not include_logs:
-        for g in _GREP_LOG_GLOBS:
-            cmd += ["--glob", g]
+    cmd += _rg_scope(root, file_pattern, include_logs, include_ignored)
+    if skips is not None and not include_ignored:
+        cmd.append("--debug")   # 건너뛴 자리를 같은 한 번의 훑기에서 받는다(stderr)
     cwd = root if os.path.isdir(root) else os.path.dirname(os.path.abspath(root))
-    cmd += ["--glob", "!*.svg", "--regexp", pattern, "." if os.path.isdir(root) else os.path.basename(root)]
+    cmd += ["--regexp", pattern, "." if os.path.isdir(root) else os.path.basename(root)]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=_DEADLINE_S, cwd=cwd)
@@ -204,6 +233,8 @@ def _rg_count(pattern, root, file_pattern, use_regex, include_logs=False, ignore
         return None
     if proc.returncode == 2:  # 패턴 오류 등 — 폴백 (1=매칭 없음, 정상)
         return None
+    if skips is not None:
+        _note_rg_ignored(proc.stderr or "", cwd, file_pattern, skips)
     counts = {}
     for line in (proc.stdout or "").splitlines():
         p, _, c = line.rpartition(":")
@@ -212,10 +243,48 @@ def _rg_count(pattern, root, file_pattern, use_regex, include_logs=False, ignore
     return dict(sorted(counts.items()))
 
 
-def _py_grep(pattern, root, file_pattern, use_regex, max_results, max_line_chars, max_total_chars, include_logs=False, ignore_case=False):
+# 두 정규식 방언이 같은 글을 다르게 읽는 꼴 — 이때는 후보를 좁히지 않고 전부 훑는다.
+_RE_DIALECT_GAP = re.compile(r"\\[<>]|\[[^\]]*(?:\[|&&|--|~~)")
+
+
+def _rg_candidates(pattern, root, file_pattern, use_regex, ignore_case, include_logs, include_ignored, deadline):
+    """한글 패턴이 들어 있을 수 있는 파일만 rg 로 추린다(UTF-8 로 한 번, cp949 로 한 번). 판정은 파이썬이 한다.
+
+    7만 파일을 파이썬으로 다 여는 데 49초가 걸려 시간 예산 안에 끝나지 않았다(2026-12-23 projects/ 실측).
+    None 은 '추리지 못함' — 호출부가 전부 훑는다.
+    """
+    if not _RG_BIN or not os.path.isdir(root) or (use_regex and _RE_DIALECT_GAP.search(pattern)):
+        return None
+    base = [_RG_BIN, "-l", "-0", "-a", "--crlf", "--no-messages", "--no-ignore", "--hidden",
+            *([] if use_regex else ["-F"]), *(["-i"] if ignore_case else []),
+            *_rg_scope(root, file_pattern, include_logs, include_ignored),
+            *(f"--glob=!*{ext}" for ext in sorted(_GREP_SKIP_EXTS)), "--regexp", pattern]
+    procs, found = [], set()
+    try:
+        for encoding in ([], ["--encoding", "euc-kr"]):
+            procs.append(subprocess.Popen([*base, *encoding, "."], stdout=subprocess.PIPE,
+                                          stderr=subprocess.PIPE, cwd=root))
+        for proc in procs:
+            out, err = proc.communicate(timeout=max(0.1, deadline - time.time()))
+            if proc.returncode == 2 and err.strip():    # 못 읽은 파일은 침묵(--no-messages), 남은 것은 문법 오류
+                return None
+            found.update(os.path.normpath(os.path.join(root, os.fsdecode(name))) for name in out.split(b"\0") if name)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    finally:
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.communicate()
+    return found
+
+
+def _py_grep(pattern, root, file_pattern, use_regex, max_results, max_line_chars, max_total_chars, include_logs=False, ignore_case=False,
+             include_ignored=False, skips=None):
     """파이썬 스캔 경로 — rg 없거나 한글(비ASCII) 패턴일 때.
     파일별로 _GREP_ENCODINGS 순서로 처음부터 재시도(부분 커밋 없음=중복 방지).
     반환 (rows, search_done, hit_size_cap, regex_error) — rows=[(절대경로, 줄번호, 내용)].
+    max_results=None 은 계수용 전수(내용은 싣지 않는다). search_done 은 정말 남은 것이 있을 때만 참이다.
     """
     regex_pattern, regex_error = None, None
     if use_regex:
@@ -230,59 +299,94 @@ def _py_grep(pattern, root, file_pattern, use_regex, max_results, max_line_chars
     # 검색할 파일 목록 (불필요 파일 필터링). root 가 단일 파일이면 그 파일만 검색한다 —
     # file_pattern 기본값 '**/*' 를 파일 경로에 join 하면 빈 목록 → 조용한 No matches 버그.
     # 사용자가 직접 지정한 파일이므로 SKIP 필터도 적용하지 않는다.
-    if os.path.isfile(root):
-        files = [root]
-    else:
-        # ★글롭 방언 정렬(2026-08-21): rg --glob 은 gitignore 방언이라 '*.py'(구분자 없는
-        # basename 글롭)가 전 깊이에서 매칭되는데, 파이썬 glob 은 recursive=True 여도
-        # '**' 가 없으면 최상위만 봤다 — 같은 질의가 어느 층을 타느냐(한글 패턴·rg 부재·
-        # rg 오류)에 따라 모집단이 조용히 갈리던 침묵 부분결과. 구분자·'**' 없는 패턴은
-        # '**/' 접두로 재귀 정렬. 구분자 있는 패턴('sub/*.py')은 앵커 의미 보존.
-        fp = file_pattern
-        if "/" not in fp and os.sep not in fp and "**" not in fp:
-            fp = os.path.join("**", fp)
-        files = glob.glob(os.path.join(root, fp), recursive=True)
-        files = [
-            f for f in files
-            if os.path.isfile(f)
-            and os.path.splitext(f)[1].lower() not in _GREP_SKIP_EXTS
-            and not any(skip in os.path.relpath(f, root).split(os.sep) for skip in _GREP_SKIP_DIRS)
-            and (include_logs or not _GREP_LOG_RE.search(os.path.basename(f)))
-        ]
+    skips = skips if skips is not None else _fs_find.Skips(root)
+    deadline = time.time() + _DEADLINE_S
+
+    def _files():
+        if os.path.isfile(root):
+            yield root
+            return
+        # ★글롭 방언 정렬(2026-08-21): rg --glob 은 gitignore 방언이라 '*.py'(구분자 없는 글롭)가
+        # 전 깊이에서 매칭된다. 구분자 없는 패턴은 '**/' 접두로 정렬하고, 있는 패턴('sub/*.py')은
+        # 앵커 의미를 보존한다. 중괄호는 rg 가 펼치므로 여기서도 펼친다.
+        seen = set()
+        # 흔한 말의 앞 N건은 바로 열어 보는 편이 빠르다. 전수 계수이거나 3초를 넘기면 후보부터 추린다.
+        narrowed, likely = pattern.isascii(), None
+        narrow_at = 0 if max_results is None else time.time() + 3
+        for one in _fs_find.expand_braces(file_pattern or "**/*"):
+            for f in _fs_find.walk_matches(
+                    root, one if "/" in one else "**/" + one, skips, deadline=deadline, fold=False,
+                    prune=lambda path, scope, named: os.path.basename(path) in _GREP_SKIP_DIRS,
+                    dot_files=include_ignored, dot_dirs=include_ignored):
+                if not narrowed and time.time() > narrow_at:
+                    narrowed, likely = True, _rg_candidates(
+                        pattern, root, file_pattern, use_regex, ignore_case, include_logs, include_ignored, deadline)
+                if likely is not None and os.path.normpath(f) not in likely:
+                    continue
+                if (f not in seen and os.path.isfile(f)
+                        and os.path.splitext(f)[1].lower() not in _GREP_SKIP_EXTS
+                        and (include_logs or not _GREP_LOG_RE.search(os.path.basename(f)))):
+                    seen.add(f)
+                    yield f
 
     def _scan_one(fp):
-        """한 파일 → [(줄번호, 내용)] (파일당 max_results 상한)."""
+        """한 파일 → [(줄번호, 내용)] (파일당 상한은 max_results 보다 하나 많게 — 남은 것이 있는지 안다)."""
         for enc, err in _GREP_ENCODINGS:
             found = []
             try:
                 with open(fp, 'r', encoding=enc, errors=err) as f:
                     for ln, line in enumerate(f, 1):
+                        if ln % 10_000 == 0 and time.time() > deadline:   # 큰 파일 하나가 예산을 넘기지 않게
+                            skips.timed_out = True
+                            break
                         # vj-ok: grep 의 -i 는 값 판정이 아니라 검색 옵션(정규식 IGNORECASE 와 같은 층) — 기본은 대소문자 구분 검색
                         matched = regex_pattern.search(line) if use_regex else (lit in (line.lower() if ignore_case else line))
                         if matched:
-                            found.append((ln, line.rstrip("\r\n")))
-                            if len(found) >= max_results:
+                            found.append((ln, line.rstrip("\r\n") if max_results is not None else ""))
+                            if max_results is not None and len(found) > max_results:
                                 break
                 return found
             except UnicodeDecodeError:
                 continue
-            except (PermissionError, OSError):
+            except OSError:
+                skips.add("읽지 못한 파일", fp)
                 return []
         return []
 
     rows, total_chars = [], 0
     search_done = hit_size_cap = False
-    for fp in files:
+    for fp in _files():
+        if time.time() > deadline:
+            skips.timed_out = True
+            break
         for ln, snippet in _scan_one(fp):
-            rows.append((os.path.abspath(fp), ln, snippet))
-            total_chars += min(len(snippet), max_line_chars)
-            if len(rows) >= max_results or total_chars >= max_total_chars:
+            if max_results is not None and (len(rows) >= max_results or total_chars >= max_total_chars):
                 search_done = True
                 hit_size_cap = total_chars >= max_total_chars
                 break
-        if search_done:
+            rows.append((os.path.abspath(fp), ln, snippet))
+            total_chars += min(len(snippet), max_line_chars)
+        if search_done or skips.timed_out:
             break
-    return rows, search_done, hit_size_cap, regex_error
+    return rows, search_done or skips.timed_out, hit_size_cap, regex_error
+
+
+_TIME_CUT = {"scope": "source", "reason": f"시간 예산 {int(_DEADLINE_S)}초"}
+_TIME_NOTE = "시간 안에 다 훑지 못했습니다. path 를 더 깊은 폴더로 좁히거나 file_pattern(예: \"*.py\")으로 파일을 줄이세요."
+
+
+def _exclusion_note(skips, include_logs, single_file):
+    """검색 모집단에서 뺀 것. 이것이 없으면 '없음'과 '안 봄'이 구별되지 않는다."""
+    if single_file:
+        return None
+    rules = ([] if include_logs else ["로그(*.log·회전본 — 보려면 include_logs:true)"]) + [
+        "_backups·.worktrees·spill·node_modules·가상환경·캐시·.git 폴더", "바이너리(그림·pdf·오피스·DB 등)"]
+    note = "기본 제외: " + ", ".join(rules)
+    if skips.seen:
+        note += f". 이번에 안 본 곳: {skips.text()}"
+        if any(reason.startswith((".gitignore", "숨김")) for reason in skips.seen):
+            note += " — .gitignore 대상·숨김까지 보려면 include_ignored:true, 한 폴더만이면 그 폴더를 path 로"
+    return note
 
 
 def run(tool_input: dict, project_path: str) -> str:
@@ -323,7 +427,8 @@ def run(tool_input: dict, project_path: str) -> str:
     except (TypeError, ValueError):
         context = 0
     context = max(0, min(context, 10))  # clamp-ok: 문맥 상한 10줄 — 더 보려면 [self:read]{start_line,end_line}
-    _excl_note = None if include_logs else "기본 제외: 로그(*.log·회전본)·_backups·.worktrees·spill — 로그를 보려면 include_logs: true"
+    include_ignored = tool_input.get("include_ignored") is True  # .gitignore 대상·숨김까지 (grep -r 의 모집단)
+    skips = _fs_find.Skips(root)
     # max_results: 파라미터화(2026-08-08 ⑥′ — 옛 100 하드코딩은 올릴 길이 없었다)
     try:
         # ★정본 limit(별칭 max_results — ibl_actions.yaml aliases). 관문이 정규화하지만
@@ -342,23 +447,26 @@ def run(tool_input: dict, project_path: str) -> str:
     # 실행마다 다른 답), content 는 표본이되 진짜 total 을 봉투에 실을 수 있게 된다.
     full_counts = None  # {절대경로: 매칭수} 전수, 경로순 — None 이면 미가용(폴백)
     if _RG_BIN and pattern.isascii():
-        full_counts = _rg_count(pattern, root, file_pattern, use_regex, include_logs, ignore_case)
+        full_counts = _rg_count(pattern, root, file_pattern, use_regex, include_logs, ignore_case,
+                                include_ignored, skips)
 
     # === 2층 검색: rg 고속 경로 → 파이썬 인코딩-인지 경로 (_rg_grep/_py_grep 참조) ===
     # 한글(비ASCII) 패턴은 cp949 파일을 rg 가 원리적으로 못 찾으므로 파이썬 경로로.
     raw_rows = None
     regex_error = None
-    if output_mode != "content" and full_counts is not None:
+    if full_counts is not None and (output_mode != "content" or not full_counts):
         raw_rows, search_done, hit_size_cap = [], False, False
-    elif _RG_BIN and pattern.isascii():
+    elif _RG_BIN and pattern.isascii() and output_mode == "content":
         rg_out = _rg_grep(pattern, root, file_pattern, use_regex,
-                          max_results, MAX_LINE_CHARS, MAX_TOTAL_CHARS, include_logs, ignore_case)
+                          max_results, MAX_LINE_CHARS, MAX_TOTAL_CHARS, include_logs, ignore_case, include_ignored)
         if rg_out is not None:
             raw_rows, search_done, hit_size_cap = rg_out
     if raw_rows is None:
         raw_rows, search_done, hit_size_cap, regex_error = _py_grep(
             pattern, root, file_pattern, use_regex,
-            max_results, MAX_LINE_CHARS, MAX_TOTAL_CHARS, include_logs, ignore_case)
+            max_results if output_mode == "content" else None,   # 집계는 표본 위에서 세지 않는다
+            MAX_LINE_CHARS, MAX_TOTAL_CHARS, include_logs, ignore_case, include_ignored, skips)
+    _excl_note = _exclusion_note(skips, include_logs, os.path.isfile(root))
 
     results = []
     match_rows = []  # 공유 통화 table용 [파일, 줄번호, 내용]
@@ -391,8 +499,8 @@ def run(tool_input: dict, project_path: str) -> str:
         return json.dumps({"success": True, "items": [], "total": 0, "total_files": 0,
                            "total_matches": 0, "excluded": _excl_note,
                            "truncated": bool(search_done),  # truncation-scope: bounded — 명시 limit 선택과 시간·크기 원천 상한을 별도 truncations로 신고
-                           "truncations": ([{"scope": "source", "reason": "검색 시간·크기 상한"}]
-                                           if search_done else []),
+                           "truncations": [_TIME_CUT] if search_done else [],
+                           **({"warning": _TIME_NOTE} if search_done else {}),
                            "total_complete": full_counts is not None or not search_done,
                            "text": f"No matches found for: {pattern}{regex_note}"},
                           ensure_ascii=False)
@@ -400,9 +508,9 @@ def run(tool_input: dict, project_path: str) -> str:
     # 진짜 총량 — 전수 계수가 있으면 그것, 없으면 관측치(+truncated 신호)
     grand_total = sum(full_counts.values()) if full_counts is not None else len(match_rows)
     n_files = len(full_counts) if full_counts is not None else len(file_order)
-    truncated_flag = bool(search_done) or (full_counts is not None and grand_total > len(match_rows))
+    truncated_flag = grand_total > len(match_rows) if full_counts is not None else bool(search_done)
 
-    if search_done and hit_size_cap:
+    if truncated_flag and hit_size_cap:
         truncated = ("\n... (결과가 너무 큽니다 — root_path/file_pattern 으로 범위를 좁히거나, "
                      "output_mode='files_with_matches'/'count' 로 먼저 분포를 보세요. 셸 grep 으로 갈아타지 말 것.)")
     elif truncated_flag and output_mode == "content":
@@ -422,8 +530,8 @@ def run(tool_input: dict, project_path: str) -> str:
                            "total_matches": grand_total, "excluded": _excl_note,
                            "total_files": n_files,
                            "total_complete": full_counts is not None or not search_done,
-                           "truncations": ([{"scope": "source", "reason": "검색 시간·크기 상한"}]
-                                           if full_counts is None and truncated_flag else []),
+                           "truncations": [_TIME_CUT] if full_counts is None and truncated_flag else [],
+                           **({"warning": _TIME_NOTE} if full_counts is None and truncated_flag else {}),
                            "truncated": False if full_counts is not None else truncated_flag},  # truncation-scope: bounded — 파일 수와 일치 줄 수를 구분; 미완료 스캔은 source
                           ensure_ascii=False)
 
@@ -440,8 +548,8 @@ def run(tool_input: dict, project_path: str) -> str:
                            "total_matches": grand_total, "excluded": _excl_note,
                            "total_files": n_files,
                            "total_complete": full_counts is not None or not search_done,
-                           "truncations": ([{"scope": "source", "reason": "검색 시간·크기 상한"}]
-                                           if full_counts is None and truncated_flag else []),
+                           "truncations": [_TIME_CUT] if full_counts is None and truncated_flag else [],
+                           **({"warning": _TIME_NOTE} if full_counts is None and truncated_flag else {}),
                            "truncated": False if full_counts is not None else truncated_flag},  # truncation-scope: bounded — 파일 수와 일치 줄 수를 구분; 미완료 스캔은 source
                           ensure_ascii=False)
 
@@ -468,14 +576,23 @@ def run(tool_input: dict, project_path: str) -> str:
         text = "\n".join(results) + truncated
     # 요청한 앞 N건 선택과 시간·크기 때문에 못 읽은 원천을 구분한다.
     # 판본 2는 selection만 정상 값으로 받으며 source/unknown 절단은 계속 거절한다.
-    truncations = []
+    truncations, warning = [], None
     if truncated_flag:
         from common.value_semantics import integer_value
         requested = integer_value(tool_input.get("limit", tool_input.get("max_results")))
-        limited = requested == max_results and len(raw_rows) >= max_results and not hit_size_cap
-        marker = {"scope": "selection" if limited else "source",
-                  "reason": "limit" if limited else "검색 시간·크기 상한",
-                  "selected": len(items), "limit": max_results}
+        marker = {"scope": "source", "reason": "limit", "selected": len(items), "limit": max_results}
+        # 까닭을 바로 적는다 — 건수에서 멈춘 것을 시간·크기로 적으면 limit 을 적으면 풀린다는 길이 가려진다.
+        if hit_size_cap:
+            marker.update(reason="결과 글자 상한", limit=MAX_TOTAL_CHARS)
+            warning = "path·file_pattern 으로 좁히거나 limit 을 줄이세요. 분포만 볼 때는 output_mode:\"count\" 가 전수입니다."
+        elif len(raw_rows) < max_results:
+            marker = {**_TIME_CUT, "selected": len(items)}
+            warning = _TIME_NOTE
+        elif requested == max_results:
+            marker["scope"] = "selection"
+        elif requested is not None:
+            marker["reason"] = "limit 최댓값"
+            warning = "limit 은 2000까지입니다. path·file_pattern 으로 나눠 찾거나 output_mode:\"count\"(전수)를 쓰세요."
         if full_counts is not None:
             marker["total"] = grand_total
         truncations.append(marker)
@@ -487,5 +604,5 @@ def run(tool_input: dict, project_path: str) -> str:
                             "full": "[self:read]{path:파일, offset:줄번호, limit:1}"})
     return json.dumps({"text": text, "items": items, "total": grand_total, "excluded": _excl_note,
                        "total_files": n_files, "truncated": bool(truncations),  # truncation-scope: bounded — 명시 limit 선택과 시간·크기 원천 상한을 별도 truncations로 신고
-                       "truncations": truncations, "total_complete": full_counts is not None or not search_done},
+                       "truncations": truncations, **({"warning": warning} if warning else {}), "total_complete": full_counts is not None or not search_done},
                       ensure_ascii=False)

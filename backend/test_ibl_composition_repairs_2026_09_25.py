@@ -30,17 +30,28 @@ def execute(code, inputs=None, registry=None):
     return result['value']
 
 
+# 병렬의 가지는 실행이어야 한다(값끼리의 `&`는 2026-12-24 개정으로 거절) — 값을 그대로 내는 함수로 가지를 세운다.
+ROW = '[def:row]($n){return {n:$n}}\n'
+
+
 @pytest.mark.parametrize('branches', [
-    '({n:1} & {n:2}) & {n:3}',
-    '{n:1} & ({n:2} & {n:3})',
-    '({n:1} & {n:2}) & ({n:3} & {n:4})',
+    '([fn:row]{n:1} & [fn:row]{n:2}) & [fn:row]{n:3}',
+    '[fn:row]{n:1} & ([fn:row]{n:2} & [fn:row]{n:3})',
+    '([fn:row]{n:1} & [fn:row]{n:2}) & ([fn:row]{n:3} & [fn:row]{n:4})',
 ])
 def test_parenthesized_parallel_types_match_runtime(branches):
-    assert execute('$rows=' + branches + '\nreturn $rows[2].n') == 3
+    assert execute(ROW + '$rows=' + branches + '\nreturn $rows[2].n') == 3
+
+
+@pytest.mark.parametrize('branches', ['{n:1} & {n:2}', '({n:1} & {n:2}) & {n:3}', '$a & $b', '[$a] & [$b]'])
+def test_parallel_of_values_alone_is_refused_at_syntax(branches):
+    from common.expression_ir import Fault
+    with pytest.raises(Fault, match=r'\[a, b\]'):
+        compile_program('$a={n:1}\n$b={n:2}\nreturn ' + branches, {})
 
 
 def test_function_returning_parallel_value_stays_a_single_branch():
-    code = '''[def:pair](){return {n:1} & {n:2}}
+    code = ROW + '''[def:pair](){return [fn:row]{n:1} & [fn:row]{n:2}}
     $rows=[fn:pair]{} & [fn:pair]{} & [fn:pair]{}
     return $rows[2][1].n'''
     assert execute(code) == 2

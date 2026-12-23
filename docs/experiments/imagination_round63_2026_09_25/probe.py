@@ -16,7 +16,7 @@ $j.items >> [table:sort]{by:"price"} >> [table:select]{columns:["id","memo"]}'''
 $j=[table:join]{left:[{course:"A",id:1,score:80},{course:"B",id:1,score:60}],right:[{course:"A",id:1,weight:2},{course:"B",id:1,weight:3}],on:["course","id"]}
 $j.items >> [table:select]{columns:($r)=>{course:$r.course,total:$r.score*$r.weight}}''','value',[{'course':'A','total':160},{'course':'B','total':180}]),
 ('T03','세 코너에서 모은 가족신문 기사를 합쳐 중복 제거', '''
-$r=([{id:"a",title:"여행"}] & [{id:"b",title:"강의"}] & [{id:"a",title:"여행"}]) >> [table:merge]{by:"id"}
+$r=[[{id:"a",title:"여행"}], [{id:"b",title:"강의"}], [{id:"a",title:"여행"}]] >> [table:merge]{by:"id"}
 $r.items >> [table:select]{columns:["title"]}''','value',[{'title':'여행'},{'title':'강의'}]),
 ('T04','가족신문 제작비를 누적하고 총액 표시', '''
 $r=[{cost:10},{cost:20}] >> [table:reduce]{init:0,step:"acc + cost",as:"total"}

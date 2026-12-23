@@ -6,12 +6,15 @@ crawl 은 본문을 문단으로 뭉개므로 "상태·헤더·바이트·지연
 계약(읽기 전용):
   · op=head(기본): url(·headers·range·timeout) → items 1행 {url, final_url, status, ok, elapsed_ms, content_type, content_length,
     accept_ranges, content_range, headers(소문자 키 dict), redirected}
+    같은 이름의 응답 머리말이 여럿이면 headers 값 하나에 줄바꿈으로 이어 담는다(Set-Cookie 등 — split("\\n") 으로 나눈다).
+  · url 의 한글·공백은 표준대로 인코딩해 보낸다(이미 %XX 인 자리는 그대로). 실제로 보낸 주소는 final_url 에 보인다.
   · op=body: 같은 행 + bytes(받은 본문 길이)·body_preview(앞 max_preview 자, 텍스트일 때만). 본문은 max_bytes 까지만 읽는다(기본 64KB).
   · range: "bytes=0-99999" 같은 Range 헤더 값 — 206·Content-Range 를 확인하는 자리.
   · GET/HEAD 만 — POST 같은 부작용 요청은 이 낱말이 아니다(등록 스크립트·[self:script]).
   · 4xx/5xx 도 실패가 아니라 관측이다: success:true, ok:false, status 로 말한다. 연결 실패·타임아웃만 success:false.
 """
 import json
+import re
 import time
 import urllib.error
 import urllib.request
@@ -35,8 +38,23 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def _row(url, resp_url, status, headers, elapsed_ms, hops):
-    h = {k.lower(): v for k, v in headers.items()} if headers else {}
+def _ascii_url(url):
+    """비ASCII·공백이 든 주소를 보낼 수 있는 꼴로 — 내려받기([self:download])와 같은 함수를 쓴다."""
+    from runtime_utils import sendable_url
+    return sendable_url(url)
+
+
+def _header_values(message):
+    """같은 이름의 머리말을 잃지 않는다. 쉼표는 Set-Cookie 값 안에도 나오므로, 값에 들 수 없는 줄바꿈으로 잇는다."""
+    values = {}
+    for name, value in (message.items() if message else ()):
+        # 옛 규격의 접힌 줄은 값 하나다 — 구분자 줄바꿈과 섞이지 않게 편다.
+        values.setdefault(name.lower(), []).append(re.sub(r"\s*[\r\n]+\s*", " ", str(value)))
+    return values
+
+
+def _row(url, resp_url, status, values, elapsed_ms, hops):
+    h = {name: vs[-1] for name, vs in values.items()}
     cl = h.get("content-length")
     try:
         cl = int(cl) if cl is not None else None
@@ -45,7 +63,7 @@ def _row(url, resp_url, status, headers, elapsed_ms, hops):
     return {"url": url, "final_url": resp_url or url, "status": status, "ok": 200 <= int(status) < 400,
             "elapsed_ms": elapsed_ms, "content_type": h.get("content-type"), "content_length": cl,
             "accept_ranges": h.get("accept-ranges"), "content_range": h.get("content-range"),
-            "redirected": hops > 0, "headers": h}
+            "redirected": hops > 0, "headers": {name: "\n".join(vs) for name, vs in values.items()}}
 
 
 def probe(tool_input: dict) -> dict:
@@ -75,7 +93,11 @@ def probe(tool_input: dict) -> dict:
     rng = tool_input.get("range")
     if isinstance(rng, str) and rng.strip():
         headers["Range"] = rng.strip() if rng.strip().lower().startswith("bytes=") else f"bytes={rng.strip()}"
-    req = urllib.request.Request(url, headers=headers, method="HEAD" if op == "head" else "GET")   # body = HTTP GET(이름은 정본 규칙 — get 금지)
+    try:
+        send_url = _ascii_url(url)
+    except ValueError as e:
+        return {"success": False, "items": [], "url": url, "error": f"주소를 해석할 수 없습니다: {e}"}
+    req = urllib.request.Request(send_url, headers=headers, method="HEAD" if op == "head" else "GET")   # body = HTTP GET(이름은 정본 규칙 — get 금지)
     redirector = _NoRedirect()
     opener = urllib.request.build_opener(redirector)
     t0 = time.time()
@@ -83,13 +105,13 @@ def probe(tool_input: dict) -> dict:
     try:
         with opener.open(req, timeout=timeout) as resp:
             status = resp.status
-            resp_headers = dict(resp.headers.items())
+            resp_headers = _header_values(resp.headers)
             resp_url = resp.geturl()
             if op == "body":
                 body = resp.read(max_bytes + 1)
     except urllib.error.HTTPError as e:                     # 4xx/5xx — 관측이지 실패가 아니다
         status = e.code
-        resp_headers = dict(e.headers.items()) if e.headers else {}
+        resp_headers = _header_values(e.headers)
         resp_url = e.geturl() if hasattr(e, "geturl") else url
         if op == "body":
             try:

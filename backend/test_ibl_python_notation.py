@@ -379,7 +379,7 @@ def test_same_statements_as_python(ours, theirs):
     ('for $x in $xs { $y = $x }\nreturn $y', '정의되지 않은 값'),
     ('[repeat:2] { for $i in $xs { $x = $i } }', '반복 차례'),
     ('return [[self:time]{} for x in $xs]', '순수'),
-    ('return 1 & 3', '수와 참거짓 식에는 쓰지 않습니다'), ('return ($k > 1) & ($k < 9)', '둘 다 참인지는 and'),
+    ('return 1 & 3', '돌릴 것이 없는 값끼리는 쓰지 않습니다'), ('return ($k > 1) & ($k < 9)', '둘 다 참인지는 and'),
     ('return $k > 1 & $k < 9', '둘 다 참인지는 and'), ('return $ok & ($k > 1)', r'\[a, b\]'), ('return $k & 1', '비트 연산은 없습니다'),
 ])
 def test_refusals_say_why_and_what_to_write(source, message):

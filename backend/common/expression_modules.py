@@ -14,7 +14,7 @@ from decimal import Decimal
 from common.expression_ir import Fault
 from common.expression_things import NounValue, Thing
 from common.value_semantics import (arithmetic_numbers, datetime_value, integer_value, normalized_text,
-                                    values_equal)
+                                    values_equal, TextView)
 
 MODULES = ('statistics', 'collections', 'itertools', 'math', 're', 'datetime')
 
@@ -64,6 +64,7 @@ CONTRACTS = {
     '.group': (1, 2, ('Record', 'Number|Text'), 'Text|Null'), '.groups': (1, 1, ('Record',), 'List'),
     '.groupdict': (1, 1, ('Record',), 'Record'),
     '.start': (1, 1, ('Record',), 'Number'), '.end': (1, 1, ('Record',), 'Number'),
+    '.span': (1, 1, ('Record',), 'List<Number>'),
     '.strftime': (2, 2, ('Text', 'Text'), 'Text'), '.isoformat': _TIME, '.date': _TIME,
     '.weekday': (1, 1, ('Text',), 'Number'), '.isoweekday': (1, 1, ('Text',), 'Number'),
     '.isocalendar': (1, 1, ('Text',), 'List<Number>'),
@@ -92,15 +93,39 @@ _HINTS = {
     'math.isclose': 'abs($a - $b) < 0.000001로 쓰세요.',
     'itertools.islice': '목록을 자르세요: $목록[시작:끝].', 'itertools.count': 'range(시작, 끝)을 쓰세요.',
 }
+_HTML = 'HTML은 [self:script]{id:"HTML뽑기",args:{html:$글,selector:"a"}}로 뜯습니다(op: select·tables·links·text).'
+_PATHS = ('경로의 끝 이름은 $경로.rsplit("/", 1)[-1], 확장자는 $경로.rsplit(".", 1)[-1], '
+          '있는지·크기는 [fn:파일정보]{path:$경로}입니다.')
 # 계산 모음이 아닌 흔한 모듈 — 대신 쓰는 꼴.
 OTHER_MODULES = {
     'json': '읽기는 from_json(글), 쓰기는 json(값)입니다.', 'random': '계산에는 난수가 없습니다. 필요하면 [self:script]로 부르세요.',
-    'os': '파일과 경로는 [self:read]·[self:list]가 맡습니다.', 'sys': '계산 밖의 일은 [self:script]로 부르세요.',
+    'os': '파일은 [self:read]·[self:write], 폴더는 [self:list]·[self:file_find]가 맡습니다. ' + _PATHS, 'sys': '계산 밖의 일은 [self:script]로 부르세요.',
     'time': _TODAY, 'functools': 'reduce(목록, 초깃값, ($누적, $행)=>식)을 쓰세요.',
     'operator': 'lambda r: r.이름 처럼 쓰세요.', 'calendar': '달의 끝 날은 month_end(날짜)입니다.',
     'np': 'statistics·math를 쓰거나 [self:script]로 부르세요.', 'numpy': 'statistics·math를 쓰거나 [self:script]로 부르세요.',
     'pd': '표 계산은 [table:…]입니다.', 'pandas': '표 계산은 [table:…]입니다.',
     'date': '모듈 이름까지 쓰세요: datetime.date.fromisoformat(글).', 'timedelta': _HINTS['datetime.timedelta'],
+    # 식에 없는 글·파일 일 — 등록된 부품의 이름을 댄다(셸로 나가지 않고 같은 프로그램에 잇는다).
+    'hashlib': '파일의 지문은 [self:file_find]{path:폴더, pattern:이름, hash:true}의 sha256, '
+               '글의 지문은 [self:script]{id:"글도구",args:{op:"sha256",text:$글}}입니다.',
+    'html': 'HTML은 [self:script]{id:"HTML뽑기",args:{html:$글,selector:"a"}}로 뜯고, '
+            '문자 참조(&amp;)는 [self:script]{id:"글도구",args:{op:"unescape",text:$글}}로 풉니다.',
+    'bs4': _HTML, 'BeautifulSoup': _HTML, 'lxml': _HTML,
+    'urllib': '주소 인코딩은 [self:script]{id:"글도구",args:{op:"quote",text:$글}}, 요청은 [sense:http]{url:$주소}·[sense:crawl]{url:$주소}입니다.',
+    'requests': '요청은 [sense:http]{url:$주소}(머리말·상태·본문)와 [sense:crawl]{url:$주소}(본문 글)가 맡습니다.',
+    'base64': '[self:script]{id:"글도구",args:{op:"b64encode",text:$글}}로 부르세요(풀기는 b64decode).',
+    'difflib': '두 글의 다른 줄은 [self:script]{id:"글도구",args:{op:"diff",a:$앞,b:$뒤}}입니다.',
+    'yaml': 'YAML 글은 [self:script]{id:"글도구",args:{op:"yaml",text:$글}}로 값이 됩니다(파일은 path).',
+    'unicodedata': '자모가 풀린 한글과 합쳐진 한글은 ==·in·레코드 키에서 같은 값입니다. 글자 자체를 바꾸려면 '
+                   '[self:script]{id:"글도구",args:{op:"normalize",text:$글,form:"NFC"}}입니다.',
+    'csv': 'csv 파일은 [self:read]{path:$경로}가 행으로 읽고 [self:write]{path:$경로,content:$행,format:"csv"}가 씁니다.',
+    'sqlite3': 'sqlite 파일은 [sense:sqlite]{path:$경로,query:"SELECT …"}로 읽습니다(표 목록은 op:"tables").',
+    'glob': '파일 찾기는 [self:file_find]{path:$폴더,pattern:"*.md"}, 한 폴더의 목록은 [self:list]{path:$폴더}입니다.',
+    'pathlib': _PATHS, 'Path': _PATHS,
+    'subprocess': '프로그램 실행은 등록 스크립트가 맡습니다: [self:script]{op:"list",query:"실행"}으로 찾으세요.',
+    'shutil': '복사·옮기기·지우기는 [self:copy]·[self:move]·[self:trash]입니다.',
+    'zipfile': '압축은 [self:script]{id:"압축",args:{op:"list",path:$경로}}입니다(pack·unpack).',
+    'tarfile': '압축은 [self:script]{id:"압축",args:{op:"list",path:$경로}}입니다(pack·unpack).',
 }
 
 
@@ -277,9 +302,16 @@ def _math(name, args, tick):
     return _out(getattr(math, short)(*(float(n) for n in numbers)))
 
 
-def _match(found):
-    return None if found is None else {'text': found.group(0), 'start': found.start(), 'end': found.end(),
-                                       'groups': list(found.groups()), 'named': found.groupdict()}
+def _match(found, view=None):
+    """정규식이 맞은 자리. view 는 NFC 가 아닌 원문의 자리표 — 맞은 글을 원문 조각 그대로 돌려준다."""
+    if found is None:
+        return None
+    if view is None:
+        return {'text': found.group(0), 'start': found.start(), 'end': found.end(),
+                'groups': list(found.groups()), 'named': found.groupdict()}
+    cut = [None if found.start(i) < 0 else view.fragment(*found.span(i)) for i in range(found.re.groups + 1)]
+    return {'text': cut[0], 'start': found.start(), 'end': found.end(), 'groups': cut[1:],
+            'named': {name: cut[i] for name, i in found.re.groupindex.items()}}
 
 
 MATCH_FIELDS = frozenset(('text', 'start', 'end', 'groups', 'named'))
@@ -317,22 +349,51 @@ def _re(name, args, tick):
     if flags & ~int(re.I | re.M | re.S) or flags < 0:
         raise Fault('PATTERN', 'flags에는 re.I, re.M, re.S만 씁니다. 함께 쓰려면 정규식 앞에 (?im)처럼 적으세요.')
     pattern, source = re.compile(texts[0], flags), texts[-1]
+    # 글의 자리는 NFC 로 세지만 돌려주는 조각은 원문 그대로다(값의 뜻: 저장 원문은 바꾸지 않는다).
+    # 자모가 풀린 한글(맥의 파일 이름)을 뜯은 결과가 말없이 합쳐진 글자가 되지 않게 한다.
+    raw = text(args[size - 1])
+    view = TextView(raw) if raw != source else None
     if short in ('search', 'match', 'fullmatch'):
-        return _match(getattr(pattern, short)(source))
+        return _match(getattr(pattern, short)(source), view)
     found = []
     for one in pattern.finditer(source):
         tick()
         found.append(one)
     if short == 'finditer':
-        return [_match(one) for one in found]
-    if short == 'findall':
+        return [_match(one, view) for one in found]
+    if short == 'findall' and view is None:
         return [list(x) if isinstance(x, tuple) else x for x in pattern.findall(source)]
-    if short == 'split':
+    if short == 'split' and view is None:
         return pattern.split(source, limit)
     # 바꿀 글이 되짚는 묶음까지 셈해 먼저 크기를 본다.
-    if len(found) * len(texts[1]) + (texts[1].count('\\') + 1) * len(source) > 50_000_000:
+    if short == 'sub' and len(found) * len(texts[1]) + (texts[1].count('\\') + 1) * len(source) > 50_000_000:
         raise Fault('TEXT_BUDGET', 're.sub의 결과가 너무 큽니다.')
-    return pattern.sub(texts[1], source, count=limit)
+    if short == 'sub' and view is None:
+        return pattern.sub(texts[1], source, count=limit)
+    return _kept_re(short, pattern, found, view, texts[1], limit)
+
+
+def _kept_re(short, pattern, found, view, template, limit):
+    """NFC 가 아닌 원문에서의 findall·split·sub — 맞은 자리로 원문 조각을 잘라 파이썬과 같은 모양을 만든다."""
+    def group(one, index):
+        return None if one.start(index) < 0 else view.fragment(*one.span(index))
+    count = pattern.groups
+    if short == 'findall':
+        if count == 0:
+            return [group(one, 0) for one in found]
+        if count == 1:
+            return [group(one, 1) or '' for one in found]
+        return [[group(one, i) or '' for i in range(1, count + 1)] for one in found]
+    out, position = [], 0
+    for one in found[:limit] if limit else found:
+        out.append(view.fragment(position, one.start()))
+        if short == 'split':
+            out.extend(group(one, i) for i in range(1, count + 1))
+        else:
+            out.append(one.expand(template))       # 새로 만든 글 — 되짚은 묶음은 NFC 다
+        position = one.end()
+    out.append(view.fragment(position, len(view.normalized)))
+    return out if short == 'split' else ''.join(out)
 
 
 def _itertools(name, args, tick, callback):
@@ -398,11 +459,13 @@ def _method(name, args, tick):
         rows = sorted(zip(first, counts), key=lambda row: row[1], reverse=True)
         limit = None if len(args) < 2 or args[1] is None else max(0, _whole(args[1], '개수'))
         return [list(row) for row in rows[:limit]]
-    if name in ('.group', '.groups', '.groupdict', '.start', '.end'):
+    if name in ('.group', '.groups', '.groupdict', '.start', '.end', '.span'):
         if first is None:
             raise Fault('NO_MATCH', '정규식에 맞는 곳이 없습니다(null). $m == null인지 먼저 물으세요.')
         if not is_match(first):
             raise Fault('METHOD_RECEIVER', f'{name}(…)은 re.search·match·fullmatch·finditer 결과의 메서드입니다.')
+        if name == '.span':
+            return [first['start'], first['end']]
         if name != '.group':
             return first[{'.groups': 'groups', '.groupdict': 'named'}.get(name, name[1:])]
         return match_group(first, args[1] if len(args) > 1 else 0)

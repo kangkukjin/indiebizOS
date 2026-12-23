@@ -161,7 +161,9 @@ class ExpressionEvaluator:
                 raise Fault("SLICE_STEP", "슬라이스 간격은 0일 수 없습니다.", node)
             view = TextView(base.value) if isinstance(base.value, str) else None
             result = view.select(slice(*edges)) if view else base.value[slice(*edges)]
-            selected = range(*slice(*edges).indices(len(view.normalized))) if view else result
+            # 글은 자른 글자마다가 아니라 천 자마다 한 걸음 — 줄마다 앞 150자를 자르는 고리가
+            # 줄 수의 150배 걸음을 쓰면 큰 글을 다루는 프로그램이 걸음 예산부터 넘는다.
+            selected = range(1 + len(result) // 1000) if view else result
             for _ in selected:
                 self.expression_tick()
             if not view:

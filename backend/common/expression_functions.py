@@ -310,7 +310,8 @@ def call(name, args, tick, callback=None):
             try:
                 value = callback(args[1], row)
                 if name == 'filter' and type(value) is not bool:
-                    raise Fault('BOOL_REQUIRED', 'filter 조건은 Bool이어야 합니다.')
+                    raise Fault('BOOL_REQUIRED', 'filter 조건은 Bool이어야 합니다. 빈 값은 거짓이 아닙니다 — '
+                                're.search(패턴, $글) != null, len($목록) > 0처럼 물으세요.')
             except Fault as exc:
                 exc.details.setdefault('list_index', index)
                 raise

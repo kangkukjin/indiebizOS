@@ -74,6 +74,33 @@ def atomic_write_text(path, content):
 TEXT_PREVIEW_CHARS = 1_000_000
 
 
+def preview_note(total):
+    """미리보기 상한의 안내. 범위를 적으면 상한이 없다 — offset·limit 은 글자가 아니라 줄이다."""
+    return (f"처음 1MB만 표시했습니다(전체 {total}줄). 전부 받으려면 줄 범위를 적으세요: offset:0, limit:{total}. "
+            "일부면 그만큼의 offset·limit(줄 단위), 찾을 것이 있으면 [self:grep] 을 쓰세요.")
+
+
+_IMAGE_EXTS = {'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'tif', 'tiff', 'heic', 'heif'}
+_ARCHIVE_EXTS = {'zip', 'tar', 'tgz', 'gz', 'bz2', 'xz'}
+
+
+def read_failure(exc, path):
+    """읽기 예외를 다음 길이 든 문장으로. 덧붙일 길이 없으면 None(예외 문장 그대로)."""
+    if isinstance(exc, IsADirectoryError):
+        return f'폴더입니다: {path} — 안의 목록은 [self:list]{{path:…}}, 하위에서 찾기는 [self:file_find] 입니다.'
+    if not isinstance(exc, UnicodeDecodeError):
+        return None
+    ext = Path(path).suffix.lstrip('.').lower()
+    if ext in _IMAGE_EXTS:
+        return (f'글이 아니라 그림 파일입니다: {path} — 내용은 [engines:image_read]{{path:…}}, '
+                '크기·형식 바꾸기는 등록 스크립트 [self:script]{id:"이미지변환"} 입니다.')
+    if ext in _ARCHIVE_EXTS:
+        return (f'글이 아니라 압축 파일입니다: {path} — 등록 스크립트로 목록을 봅니다: '
+                '[self:script]{id:"압축", args:{op:"list", path:…}} (풀기는 op:"unpack").')
+    return (f'UTF-8 글이 아닙니다: {path} ({exc}) — 옛 한글(cp949) 글이면 '
+            '[self:grep]{path:…, pattern:"."} 이 줄마다 읽습니다. 그 밖의 바이너리는 이 낱말로 읽을 수 없습니다.')
+
+
 def read_text_window(path, params, bounds, max_chars=TEXT_PREVIEW_CHARS):
     """행 범위/텍스트 미리보기. max_chars=None은 구조 파싱용 완전한 원문이다.
 
@@ -144,7 +171,7 @@ def structured_data(content, data_format, path):
         # U+FEFF는 원문 그대로 유지하며 중복 표식/손상 JSON은 여전히 실패한다.
         return parse_public_json(content.removeprefix("\ufeff"))
     except ValueError as exc:
-        raise ValueError(f"{path}: JSON 원문 오류: {exc}") from exc
+        raise ValueError(f'{path}: JSON 원문 오류: {exc} — 글 그대로 받으려면 format:"text" 를 주세요.') from exc
 
 
 def delimited_data(content, delimiter):

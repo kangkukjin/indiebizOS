@@ -64,10 +64,12 @@ def check_envelope(name: str, declared: str, value) -> list:
     return out
 
 
+# 병렬의 가지는 실행이다(값끼리의 `&`는 2026-12-24 개정으로 구문에서 거절) — 함수 호출로 가지를 세운다.
+_PROBE_BRANCH = '[def:탐침몫]($a,$b){return [$a / $b]}\n'
 PARALLEL_PROBES = [
-    ("병렬_한가지실패", '[1] & [1 / 0]', {"success": False, "code": "VALUE"}),
-    ("병렬_전가지실패", '[1 / 0] & [2 / 0]', {"success": False, "code": "VALUE"}),
-    ("병렬_정상", '[1] & [2]', {"success": True, "value": [[1], [2]]}),
+    ("병렬_한가지실패", _PROBE_BRANCH + '[fn:탐침몫]{a:1,b:1} & [fn:탐침몫]{a:1,b:0}', {"success": False, "code": "VALUE"}),
+    ("병렬_전가지실패", _PROBE_BRANCH + '[fn:탐침몫]{a:1,b:0} & [fn:탐침몫]{a:2,b:0}', {"success": False, "code": "VALUE"}),
+    ("병렬_정상", _PROBE_BRANCH + '[fn:탐침몫]{a:1,b:1} & [fn:탐침몫]{a:2,b:1}', {"success": True, "value": [[1], [2]]}),
 ]
 
 

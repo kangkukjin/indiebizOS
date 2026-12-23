@@ -174,17 +174,20 @@ def _noun_call(node):
 _PLAIN_KINDS = {"literal", "ref", "unary", "binary", "list", "record", "field", "index", "slice", "conditional", "lambda"}
 
 
+ADJACENT_TEXT = ("나란히 쓴 문자열은 이어지지 않습니다. 쉼표를 빠뜨렸으면 넣고, 이으려면 +를 쓰세요. "
+                 "f\"…\" 안에서 같은 따옴표를 쓰면 글이 거기서 끝납니다 — 안쪽은 작은따옴표로 쓰세요.")
 SPREAD_DOTS = "펼침은 `...`이 아니라 별표입니다: 목록 [*$a, 값], 레코드 {**$r, 키:값}."
-VALUE_PARALLEL = ("`&`는 가지를 나란히 돌려 그 결과의 목록을 만듭니다. 수와 참거짓 식에는 쓰지 않습니다 — "
-                  "파이썬의 a & b(둘 다 참, 비트 연산)와 달리 두 값의 목록이 되기 때문입니다. "
-                  "둘 다 참인지는 and, 두 값의 목록은 [a, b]입니다. 비트 연산은 없습니다.")
+VALUE_PARALLEL = ("`&`는 실행(낱말·함수 호출)을 나란히 돌려 그 결과를 목록으로 묶습니다. "
+                  "돌릴 것이 없는 값끼리는 쓰지 않습니다 — 두 값의 목록은 [a, b]입니다. "
+                  "파이썬의 a & b와 달리 둘 다 참인지는 and, 겹치는 원소는 intersection(a, b)이고 비트 연산은 없습니다.")
 
 
 def plain_value(node):
     """호출이 하나도 없는 식인가 — 내장 함수 호출까지는 값으로 본다. 모르는 꼴은 값이 아니라고 본다.
 
-    구문은 꼴로 드러난 수·참거짓만 막는다(_number_or_truth). 변수에 든 수·참거짓은 실행 전 검사가
-    형으로 막는다(ibl_v2_semantic.parallel_type) — 둘이 같은 문장으로 거절한다."""
+    `&`의 가지가 모두 이런 값이면 거절한다(2026-12-24 언어 개정). 값끼리의 `&`는 파이썬에서 뜻이 따로 있어
+    (둘 다 참·비트 연산·집합의 겹침) 그 꼴을 하나씩 골라 막아 왔는데, 새 꼴마다 새고 넓히면 멀쩡한 문장을 깼다.
+    돌릴 것이 없는 `&`는 목록 표기 [a, b]와 같은 값이라 잃는 표현이 없다."""
     if node.kind == "pure_call":
         if node.data["fn"].kind != "builtin":
             return False
@@ -200,26 +203,6 @@ def plain_value(node):
             return all(inside(item) for item in value.values())
         return True
     return inside(node.data)
-
-
-_TRUTH_OPS = {"==", "!=", "<", "<=", ">", ">=", "in", "not in", "is", "is not", "and", "or", "&&", "||"}
-_NUMBER_OPS = {"-", "*", "/", "//", "%", "**"}
-
-
-def _number_or_truth(node):
-    """수나 참거짓임이 꼴로 드러난 식인가 — 파이썬의 `a & b`가 값을 내는 자리(둘 다 참, 비트 연산).
-
-    변수·목록·레코드는 아니다: `$a & $b >> [table:join]{…}`처럼 값 둘을 묶는 꼴은 이 언어의 말이고
-    파이썬에는 그 자리의 값이 없다(목록 & 목록은 오류)."""
-    if node.kind == "literal":
-        return isinstance(node.data["value"], (bool, int, float, Decimal))
-    if node.kind == "unary":
-        return node.data["op"] in ("not", "!") or _number_or_truth(node.data["value"])
-    if node.kind == "binary":
-        op = node.data["op"]
-        return op in _TRUTH_OPS or op in _NUMBER_OPS or (
-            op == "+" and (_number_or_truth(node.data["left"]) or _number_or_truth(node.data["right"])))
-    return False
 
 
 class Parser:
@@ -274,7 +257,8 @@ class Parser:
         if text is not None and token.text != text:
             if token.text in ("|", "^"):
                 self.fail(f"`{token.text}` 연산은 없습니다. 레코드 합치기는 {{**$a, **$b}}, 목록은 union($a, $b)·"
-                          "intersection·difference, 참거짓은 and·or입니다. 비트 연산은 없습니다.")
+                          "intersection·difference, 참거짓은 and·or입니다. 비트 연산은 없습니다. "
+                          "정규식 플래그는 re.M + re.S로 더합니다.")
             self.fail(f"'{text}'가 필요합니다: {token.text}")
         self.i += 1
         return token
@@ -347,7 +331,8 @@ class Parser:
                 if self.t.text == "=":
                     self.fail("값의 일부만 바꾸는 대입은 없습니다. 레코드는 $r = {**$r, 키:값}(값으로 정한 키는 $키:값), 목록은 새 목록을 만들어 넣으세요.")
                 if self.t.kind == "string" and self.tokens[self.i - 1].kind == "string":
-                    self.fail("나란히 쓴 문자열은 이어지지 않습니다. +로 잇거나 쉼표를 확인하세요.")
+                    self.fail("나란히 쓴 문자열은 이어지지 않습니다. +로 잇거나 쉼표를 확인하세요. "
+                              "f\"…\" 안에서 같은 따옴표를 쓰면 글이 거기서 끝납니다 — 안쪽은 작은따옴표로 쓰세요.")
                 if self.t.text in ("|", "^"):
                     self.pop("\n")      # 같은 안내로 거절한다
                 self.fail("문장 사이에는 줄바꿈 또는 ;이 필요합니다.")
@@ -496,7 +481,7 @@ class Parser:
             kind = {">>": "pipe", "&": "parallel", "??": "fallback"}.get(op, "binary")
             if kind == "parallel":
                 branches = [*parallel_branches(left), *parallel_branches(right)]
-                if all(map(plain_value, branches)) and any(map(_number_or_truth, branches)):
+                if all(map(plain_value, branches)):
                     raise Fault("SYNTAX", VALUE_PARALLEL, Node("token", left.start, right.end), kind="compile")
             left = self.combine(kind, op, left, right)
         return left
@@ -575,7 +560,7 @@ class Parser:
                 break
             self.nl()
         if self.t.kind == "string" and self.tokens[self.i - 1].kind == "string":
-            self.fail("나란히 쓴 문자열은 이어지지 않습니다. 쉼표를 빠뜨렸으면 넣고, 이으려면 +를 쓰세요.")
+            self.fail(ADJACENT_TEXT)
         self.pop(close)
         return out
 
@@ -601,7 +586,7 @@ class Parser:
                 break
             self.nl()
         if self.t.kind == "string" and self.tokens[self.i - 1].kind == "string":
-            self.fail("나란히 쓴 문자열은 이어지지 않습니다. 쉼표를 빠뜨렸으면 넣고, 이으려면 +를 쓰세요.")
+            self.fail(ADJACENT_TEXT)
         self.pop("]")
         if not parts:
             return self.node("list", start, values=plain)

@@ -22,8 +22,10 @@ def test_parallel_pipe_diagnostic_and_explicit_grouping():
     good = compile_program(prefix + '(1 >> [fn:id]{}) & (2 >> [fn:id]{})', {})
     assert not good.issues
     assert Runtime(good).run()['value'] == [1, 2]
-    combined = compile_program(prefix + '("a" & "b") >> [fn:id]{}', {})      # 수끼리의 &는 거절(2026-12-23)
+    # 값끼리의 `&`는 거절한다(2026-12-24 개정) — 가지는 실행이고, 값의 묶음은 목록이다.
+    combined = compile_program(prefix + '([fn:id]{x:"a"} & [fn:id]{x:"b"}) >> [fn:id]{}', {})
     assert Runtime(combined).run()['value'] == ['a', 'b']
+    assert Runtime(compile_program(prefix + '["a", "b"] >> [fn:id]{}', {})).run()['value'] == ['a', 'b']
 
 
 def test_non_parallel_pipe_does_not_suggest_unrelated_parentheses():

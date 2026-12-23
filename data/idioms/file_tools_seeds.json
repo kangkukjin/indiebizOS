@@ -1,0 +1,44 @@
+[
+ {
+  "alias": "파일정보",
+  "always_on": true,
+  "source_file": "file_info.ibl",
+  "intent": "경로 하나가 있는지, 파일인지 폴더인지, 크기와 고친 시각을 알고 싶을 때. 없는 경로는 실패가 아니라 exists:false 로 온다.",
+  "nodes": "self",
+  "category": "phrase",
+  "source": "manual_seed",
+  "tags": "manual,file,shell_port",
+  "topic": "파일"
+ },
+ {
+  "alias": "덧붙여쓰기",
+  "always_on": false,
+  "source_file": "append_write.ibl",
+  "intent": "파일을 덮어쓰지 않고 끝에 글을 이어 쓸 때(셸의 >>). 파일이 없으면 새로 만들고, 쓰기 전후 크기를 돌려준다. 줄바꿈은 글에 직접 넣는다.",
+  "nodes": "self",
+  "category": "phrase",
+  "source": "manual_seed",
+  "tags": "manual,file,shell_port",
+  "topic": "파일"
+ },
+ {
+  "alias": "DB살펴보기",
+  "always_on": false,
+  "source_file": "db_overview.ibl",
+  "intent": "sqlite 파일을 처음 볼 때 표마다 행 수와 열 이름·형을 한 번에 본다. 이어서 sense:sqlite 의 query 로 조회한다.",
+  "nodes": "sense,table",
+  "category": "phrase",
+  "source": "manual_seed",
+  "tags": "manual,sqlite,shell_port",
+  "topic": "자료"
+ },
+ {
+  "intent": "작업 폴더의 보고서 초안이 있는지 보고 있으면 크기를 알려줘",
+  "ibl_code": "#!ibl edition=2\n$f = [fn:파일정보]{path:\"~turn/a.md\"}\nreturn $f.exists ? $f.size : 0",
+  "nodes": "fn",
+  "category": "composition",
+  "source": "manual_seed",
+  "tags": "manual,file",
+  "topic": "파일"
+ }
+]

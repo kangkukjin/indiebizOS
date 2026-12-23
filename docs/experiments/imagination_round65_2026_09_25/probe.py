@@ -106,7 +106,7 @@ CASES = [('T01',
   [{'id': 'a', 'price': 100, 'memo': '방문'}]),
  ('T17',
   '매물 원천 세 개를 병합하고 중복 제거 후 가격 정렬',
-  '$r=([{id:"a",price:100}] & [{id:"b",price:200}] & [{id:"a",price:110}]) >> '
+  '$r=[[{id:"a",price:100}], [{id:"b",price:200}], [{id:"a",price:110}]] >> '
   '[table:merge]{by:"id"}; $r.items >> [table:sort]{by:"price"}',
   'value',
   [{'id': 'a', 'price': 100}, {'id': 'b', 'price': 200}]),

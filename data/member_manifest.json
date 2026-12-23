@@ -58,7 +58,7 @@
       "side_effect": false,
       "path_audited": {
         "at": "2026-12-23",
-        "impl": "845dbceea92053f8"
+        "impl": "dfc333ca8f75801b"
       }
     },
     "self:ask_user": {
@@ -86,7 +86,7 @@
       },
       "path_audited": {
         "at": "2026-12-23",
-        "impl": "845dbceea92053f8"
+        "impl": "dfc333ca8f75801b"
       }
     },
     "self:list": {
@@ -129,7 +129,7 @@
       },
       "path_audited": {
         "at": "2026-12-23",
-        "impl": "845dbceea92053f8"
+        "impl": "dfc333ca8f75801b"
       }
     },
     "self:record": {
@@ -140,19 +140,19 @@
         "at": "2026-10-05",
         "impl": "3c31b0566918933b",
         "dependencies": {
-          "backend/common/expression_eval.py": "18cd6cf6e6354b1b74ecb3fcddb07ac47395256c6ec1a380465bb78d8b3b1f0f",
-          "backend/common/expression_functions.py": "aafcde3f8d5cb4cde47e9cc0e357c36a6a234f9d96ec06b8a53a8fc26192eccb",
+          "backend/common/expression_eval.py": "8ed0820106346a164828d29dabfec9d3182d04f0111e7284c99b565c1c34a0ae",
+          "backend/common/expression_functions.py": "bd06079a565a93044b59d58fb6fd02bfc0ca7e510962f3bbd77d0a7ca88a83b0",
           "backend/common/expression_ir.py": "e356f55e7221f04a8d48f465017f79b238963615bffa0ac15e98aa9dc83f072f",
           "backend/common/expression_legacy.py": "2081f12aabc9f67212091b818a1c2dd870a802d866e180a1490b68cdf88de4c9",
-          "backend/common/expression_ops.py": "1c3f1b14672041ee067636a9437138fe801bb15d54d53c7d0dd82fa2a4c5f6a0",
-          "backend/common/expression_parser.py": "60ce7f0fdae0d4c52ebbc46d0323a03081cde481c40a3c02dc4227ff7f5d8385",
-          "backend/common/expression_modules.py": "c48b006da9cd7569bc3ca09e3c3e5af570882613eead966a927bee0ccc972612",
-          "backend/common/expression_methods.py": "84b0840caf3011fbee973cee4562d77c2a56ea2a82a59aef3957a05f07a33614",
+          "backend/common/expression_ops.py": "dc29a0dac40d258b184a06b39441b781b1ceed9148324e1a1954eea0152dee64",
+          "backend/common/expression_parser.py": "108d2873a0ecd4d37304cbe80cfa81459a0f6459e4c00d45702c97f0014bdee8",
+          "backend/common/expression_modules.py": "3c9a49dd4e49d8bfcc437ac6cefd8ce04f8d4f0c2f7342a5a3cc4bd334f72e42",
+          "backend/common/expression_methods.py": "906b25cb7d8cded7dc428203a5cee95e689962429823152c9ef0cc7bab4101f7",
           "backend/common/expression_python.py": "985a2242ffb68d62e522c0587f4c88c8b64bc1cf4a8894cfefc86b6daed6f967",
           "backend/common/expression_things.py": "e100841bc43b74e04443b743b2260ec5a83594733483d04ef55cf72e3a6c4117",
           "backend/common/expression_nouns.py": "a8e911b8cdfe5e7acbef93152e192f27d837e15e1b07f4cc0d45dea8e2e7860b",
           "backend/base/principal.py": "d7f943517c8ca857a01f8330c5b4a2695b2a999a8aa18962e380778bce3cc58a",
-          "backend/base/runtime_utils.py": "73ae43267a0f942275d13548d0913fec3c7aecfbdcf9b3c5f28c6f0be93da580",
+          "backend/base/runtime_utils.py": "89e518a0fcc72e27f7f510169043fd854c97ee70aa944a94e1f8f4fa324ef697",
           "backend/common/field_path.py": "b9126e62791f69d4a24bdb928dbbe582d795745a21951378a91cd43ed21449df",
           "backend/common/ibl_vars.py": "c34c6be2bd233867b0a2cd9e675249d0a5f49459831cd2abcdb4ef1ea6b9944e",
           "backend/common/record_contract.py": "ae4ef8cd12cc2d659a1604a896fdf3884a9643042df96ad323f7ae8392fc3fe5",
@@ -193,7 +193,7 @@
       },
       "path_audited": {
         "at": "2026-12-23",
-        "impl": "845dbceea92053f8",
+        "impl": "dfc333ca8f75801b",
         "dependencies": {
           "backend/base/member_sandbox.py": "1e0cee42814162dd8ecc448d6c599bf3563834ce4f827e97722aac7ec6187b69",
           "backend/ibl/member_script.py": "1012f45df052d2c57612c4b629c2c80e75dfcb645acb4dff03811387ec2630c2",
@@ -226,7 +226,7 @@
       "side_effect": false,
       "path_audited": {
         "at": "2026-12-23",
-        "impl": "845dbceea92053f8"
+        "impl": "dfc333ca8f75801b"
       }
     },
     "self:workflow": {
@@ -262,7 +262,7 @@
       },
       "path_audited": {
         "at": "2026-12-23",
-        "impl": "845dbceea92053f8"
+        "impl": "dfc333ca8f75801b"
       }
     },
     "sense:book": {
@@ -307,7 +307,7 @@
       "side_effect": false,
       "path_audited": {
         "at": "2026-12-23",
-        "impl": "aa480ac16c94baa4"
+        "impl": "205a55189f661bba"
       }
     },
     "sense:crypto": {
@@ -467,7 +467,7 @@
       "side_effect": false,
       "path_audited": {
         "at": "2026-12-23",
-        "impl": "aa480ac16c94baa4"
+        "impl": "205a55189f661bba"
       }
     },
     "sense:search_shopping": {

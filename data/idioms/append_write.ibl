@@ -1,0 +1,11 @@
+#!ibl edition=2
+[def:덧붙여쓰기]($path, $글) {
+  $전 = [fn:파일정보]{path:$path}
+  $앞 = ""
+  if $전.exists {
+    # 줄 수를 넉넉히 적어 미리보기 상한 없이 끝까지 읽는다. 줄 끝 표기(CRLF 등)는 그대로 돌아온다.
+    $앞 = [self:read]{path:$전.path, format:"text", offset:0, limit:1000000000}.text
+  }
+  $쓴 = [self:write]{path:$path, content:$앞 + $글}
+  return {path:$쓴.path, created:not $전.exists, before:coalesce($전.size, 0), size:$쓴.size}
+}

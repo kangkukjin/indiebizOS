@@ -29,6 +29,20 @@ WAREHOUSE_DIRNAME = "공유창고"
 WORLD_PRODUCT_DIRS = ("outputs", WAREHOUSE_DIRNAME)
 
 
+def sendable_url(url: str) -> str:
+    """비ASCII·공백이 든 주소를 보낼 수 있는 꼴로(호스트=IDNA, 나머지=%XX). 이미 보낼 수 있는 주소는 그대로.
+
+    urllib 은 한글 주소를 받지 않는다('ascii' codec can't encode). 웹 수집은 받으므로 같은 주소가
+    낱말에 따라 실패하지 않게 요청을 보내는 자리마다 이 함수를 거친다. 풀 수 없는 주소는 ValueError."""
+    import re
+    if re.fullmatch(r"[\x21-\x7e]+", url):
+        return url
+    from requests.models import PreparedRequest
+    prepared = PreparedRequest()
+    prepared.prepare_url(url, None)
+    return prepared.url
+
+
 def expand_body_path(raw) -> str:
     """경로 값 펼침의 **단일 해소점** — IBL 표면(엔진·system_tools·패키지)의 모든 경로 파라미터는
     os.path.expanduser 대신 이 함수를 지난다(scripts/check_body_path_expansion.py 가 집행).

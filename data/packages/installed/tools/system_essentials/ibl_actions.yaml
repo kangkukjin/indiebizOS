@@ -11,7 +11,7 @@ nodes:
     actions:
       time:
         lands_on: hub
-        path_audited: {at: "2026-12-23", impl: "845dbceea92053f8"}  # 2026-12-10 회원 개방 감사: 시계 읽기와 도구 없는 원샷 모델 호출만, 경로 인자·디스크 쓰기 없음. 재감사 2026-12-22: sqlite 조회의 행 상한·LIMIT 표지와 스크립트 등록의 명사 선언(yields) 칸만 바뀌었다. 여는 파일·경로·주체 처리는 그대로.
+        path_audited: {at: "2026-12-23", impl: "dfc333ca8f75801b"}  # 2026-12-10 회원 개방 감사: 시계 읽기와 도구 없는 원샷 모델 호출만, 경로 인자·디스크 쓰기 없음. 재감사 2026-12-22: sqlite 조회의 행 상한·LIMIT 표지와 스크립트 등록의 명사 선언(yields) 칸만 바뀌었다. 여는 파일·경로·주체 처리는 그대로. 재감사 2026-12-23(밤): 파일 찾기의 바운드 순회·grep 제외 신고·읽기 거절문·sqlite 상한 안내·body 거절문만 바뀌었다. 여는 파일·경로·주체 처리는 그대로.
         callable_contract:
           version: 1
           params: {format: Text}
@@ -34,7 +34,7 @@ nodes:
         implementation: Python datetime으로 현재 시간 조회 (로컬 시스템 시계)
       ask:
         lands_on: hub
-        path_audited: {at: "2026-12-23", impl: "845dbceea92053f8"}  # 2026-12-10 회원 개방 감사: 시계 읽기와 도구 없는 원샷 모델 호출만, 경로 인자·디스크 쓰기 없음.
+        path_audited: {at: "2026-12-23", impl: "dfc333ca8f75801b"}  # 2026-12-10 회원 개방 감사: 시계 읽기와 도구 없는 원샷 모델 호출만, 경로 인자·디스크 쓰기 없음. 재감사 2026-12-23(밤): 파일 찾기의 바운드 순회·grep 제외 신고·읽기 거절문·sqlite 상한 안내·body 거절문만 바뀌었다. 여는 파일·경로·주체 처리는 그대로.
         # 자원 선언(2026-12-05): 모델 한 번 호출뿐 — 로컬 파일·DB 를 건드리지 않는다. 가지마다 판정을 맡기는 병렬이 "자원 미상"으로 거절됐다(11-18).
         read_resources: {model: []}
         returns: scalar
@@ -149,7 +149,7 @@ nodes:
         lands_on: body
         limb_op: {op: read, path: $path}
         member_transform: member_documents:read_document
-        path_audited: {at: "2026-12-23", impl: "845dbceea92053f8"}  # 회원 문서·스크립트 위임 경로 확인. 개인 등록부는 주인 쪽에서만 읽고 쓴다. 12-08 재감사: 프로젝트 경로는 로컬 등록 스크립트의 자식 환경에만 전달한다. 회원 문서 변환과 회원 기기 스크립트 위임 경로 확인.
+        path_audited: {at: "2026-12-23", impl: "dfc333ca8f75801b"}  # 회원 문서·스크립트 위임 경로 확인. 개인 등록부는 주인 쪽에서만 읽고 쓴다. 12-08 재감사: 프로젝트 경로는 로컬 등록 스크립트의 자식 환경에만 전달한다. 회원 문서 변환과 회원 기기 스크립트 위임 경로 확인. 재감사 2026-12-23(밤): 파일 찾기의 바운드 순회·grep 제외 신고·읽기 거절문·sqlite 상한 안내·body 거절문만 바뀌었다. 여는 파일·경로·주체 처리는 그대로.
         target_key: path
         # start/end 흡수(2026-07-18): 모델이 ~30% 확률로 start/end 를 써 조용히 무시되고
         # 통파일이 오던 것(file_size_modularization 측정). start=offset 은 1:1 별칭,
@@ -162,7 +162,7 @@ nodes:
         lands_on: body
         limb_op: {op: document_fill, path: $path}
         member_transform: member_documents:fill_document
-        path_audited: {at: "2026-12-23", impl: "845dbceea92053f8"}  # 회원 문서·스크립트 위임 경로 확인. 개인 등록부는 주인 쪽에서만 읽고 쓴다. 12-08 재감사: 프로젝트 경로는 로컬 등록 스크립트의 자식 환경에만 전달한다. 회원 문서 변환과 회원 기기 스크립트 위임 경로 확인.
+        path_audited: {at: "2026-12-23", impl: "dfc333ca8f75801b"}  # 회원 문서·스크립트 위임 경로 확인. 개인 등록부는 주인 쪽에서만 읽고 쓴다. 12-08 재감사: 프로젝트 경로는 로컬 등록 스크립트의 자식 환경에만 전달한다. 회원 문서 변환과 회원 기기 스크립트 위임 경로 확인. 재감사 2026-12-23(밤): 파일 찾기의 바운드 순회·grep 제외 신고·읽기 거절문·sqlite 상한 안내·body 거절문만 바뀌었다. 여는 파일·경로·주체 처리는 그대로.
         # data 없이 부르는 introspection 모드가 필드 목록을 items 로 이미 내고 있었다
         # (office_ops._fill_pdf/_fill_docx) — 라벨만 effect 로 뒤처져 설명과 어긋났다.
         returns: items
@@ -242,7 +242,7 @@ nodes:
         lands_on: body   # 회원 개방 — 회원 기기의 파일에 쓴다(§3-4). 번역표는 데이터.
         limb_op: {op: write, path: $path, content: $content}
         member_transform: member_documents:write
-        path_audited: {at: "2026-12-23", impl: "845dbceea92053f8"}  # 회원 문서·스크립트 위임 경로 확인. 개인 등록부는 주인 쪽에서만 읽고 쓴다. 12-08 재감사: 프로젝트 경로는 로컬 등록 스크립트의 자식 환경에만 전달한다. 회원 문서 변환과 회원 기기 스크립트 위임 경로 확인.
+        path_audited: {at: "2026-12-23", impl: "dfc333ca8f75801b"}  # 회원 문서·스크립트 위임 경로 확인. 개인 등록부는 주인 쪽에서만 읽고 쓴다. 12-08 재감사: 프로젝트 경로는 로컬 등록 스크립트의 자식 환경에만 전달한다. 회원 문서 변환과 회원 기기 스크립트 위임 경로 확인. 재감사 2026-12-23(밤): 파일 찾기의 바운드 순회·grep 제외 신고·읽기 거절문·sqlite 상한 안내·body 거절문만 바뀌었다. 여는 파일·경로·주체 처리는 그대로.
         target_key: path
       list:
         execution_hint: 'path, pattern?, hash:true → List 행(name,path,is_dir,sha256). 직속만.'
@@ -319,7 +319,7 @@ nodes:
         fixture: '[self:file_find]{pattern: "*.md", path: "."}'
         description: 파일 찾기 — glob·메타 검색. 로컬 목록은 정밀 시각 mtime_ns(Text) 제공, hash:true는 선택 파일 내용을 읽어 SHA-256 지문 추가. 내용 검색은 grep.
         group: file
-        target_description: 'pattern(glob, 예 ''*.md'', ''**/*.tsx'' — **나 / 없으면 자동 재귀) 또는 메타 검색: search_term(이름 부분일치)·extension(확장자)·kind(image/video/audio/pdf/any)·min_size_mb·sort(mtime/size)·limit(기본 100). 상대 path는 프로젝트 기준. 메타 검색은 폴백에서도 이름·확장자·종류·크기 조건을 보존하고 정렬 후 limit을 적용한다. 색인/순회 후보 상한 도달 시 warning으로 부분 검색을 알린다. 메타 결과 items + 표형 table={columns,rows} 키. mtime은 표시용, mtime_ns는 나노초 정수의 Text(정밀도 보존). hash:true는 선별한 일반 파일 전체를 읽어 sha256 제공(기본 false, 폴더 null, 읽기 실패·동시 변경은 실패). 시각·크기 복원 탐지는 내용 지문으로. reuse에서도 매 실행 새로 검색하며, 같은 실행의 resume은 기록을 복원한다.'
+        target_description: 'pattern(glob, 예 ''*.md'', ''**/*.tsx'' — / 가 없으면 자동 재귀, / 가 있으면 적은 단계만 보므로 하위 전체는 **/ 를 붙인다. ** 는 링크·숨김·캐시 폴더에 들어가지 않고 25초 예산 안에서 돈다. limit 생략 시 200건까지이고 넘으면 거절, limit 을 적으면 그만큼의 선택) 또는 메타 검색: search_term(이름 부분일치)·extension(확장자)·kind(image/video/audio/pdf/any)·min_size_mb·sort(mtime/size)·limit(기본 100). 상대 path는 프로젝트 기준. 메타 검색은 폴백에서도 이름·확장자·종류·크기 조건을 보존하고 정렬 후 limit을 적용한다. 색인/순회 후보 상한 도달 시 warning으로 부분 검색을 알린다. 메타 결과 items + 표형 table={columns,rows} 키. mtime은 표시용, mtime_ns는 나노초 정수의 Text(정밀도 보존). hash:true는 선별한 일반 파일 전체를 읽어 sha256 제공(기본 false, 폴더 null, 읽기 실패·동시 변경은 실패). 시각·크기 복원 탐지는 내용 지문으로. reuse에서도 매 실행 새로 검색하며, 같은 실행의 resume은 기록을 복원한다.'
         keywords:
         - 파일
         - 찾기
@@ -331,7 +331,7 @@ nodes:
         - 큰파일
         router: handler
         tool: glob_files
-        implementation: pattern 있으면 pathlib.glob(max_results 상한, 기본 200). 메타 파라미터만 있으면 backend/file_index.query 위임(mdfind 무상태, 비색인 경로는 라이브 walk 폴백 — 구 pc-manager _query_storage 이식).
+        implementation: pattern 있으면 fs_find.walk_matches — 단계별 바운드 순회(25초 예산, 기본 200). 메타 파라미터만 있으면 backend/file_index.query 위임(mdfind 무상태, 비색인 경로는 라이브 walk 폴백 — 구 pc-manager _query_storage 이식).
         target_key: pattern
       grep:
         callable_contract:
@@ -347,6 +347,7 @@ nodes:
             regex: Bool
             output_mode: Text
             include_logs: Bool
+            include_ignored: Bool
             limit: Number
             context: Number
             ignore_case: Bool
@@ -410,6 +411,7 @@ nodes:
         params:
           limit: integer
           include_logs: boolean   # 로그(*.log·회전본)는 기본 제외(2026-09-05, ep2836 오염) — true 면 포함
+          include_ignored: boolean   # .gitignore 대상·숨김 폴더까지 포함(기본 제외, 봉투 excluded 로 신고 — 2026-12-23)
           context: integer        # 매칭 줄 앞뒤 N줄(grep -C N). items 에 '문맥' 필드, text 는 grep -C 모양 (2026-09-05 그림자 관문 — 셸 grep -A/-B 로 도망가던 자리)
           ignore_case: boolean    # 대소문자 무시(grep -i)
         aliases:
@@ -426,7 +428,7 @@ nodes:
         fixture: '[self:grep]{pattern: "provider", path: "."}'
         description: 파일 내용에서 패턴 검색 (grep/ripgrep). items 통화(파일/줄번호/내용 필드) + total/truncated(절단 신고). 패턴은 기본 정규식(alternation 'a|b' 동작), regex=false면 리터럴. context:N 이면 앞뒤 N줄(문맥 필드). 파일명 검색은 find.
         group: file
-        target_description: 검색 패턴(pattern, Text 파이프 입력 가능; 기본 정규식, 'a|b' OR 가능). regex=false면 리터럴, ignore_case=true 면 대소문자 무시. path로 검색 루트, file_pattern 으로 확장자 필터. output_mode=content(매칭 라인, 기본)/files_with_matches(파일 목록)/count(파일별 매칭 수 — ★전수·결정적이라 집계엔 이것). context=N 이면 매칭 앞뒤 N줄을 '문맥' 필드로(grep -A/-B/-C 의 자리 — 앞뒤를 보려고 셸로 가지 말 것). total은 items와 같은 단위(content는 일치 줄 수, files_with_matches/count는 파일 수). 파일 모드의 total_matches가 일치 줄 수다. 위치 탐색은 files_with_matches로 좁힌 뒤 필요한 파일·줄만 읽는다. content는 limit(기본 100, 최대 2000)건 표본 + total·total_complete(전수 계수 여부)·truncated 봉투 키. truncations.scope=selection은 요청 상한에 따른 선택, source는 검색 시간·크기·줄 본문 절단이다. 전수 계수 미가용 시 total은 관측치이며 전체 개수로 단정하지 않는다. 로그(*.log·회전본)·_backups·.worktrees·spill 은 기본 제외(봉투 excluded 로 신고) — 로그를 뒤지려면 include_logs:true. reuse에서도 매 실행 새로 검색하며, 같은 실행의 resume은 기록을 복원한다.
+        target_description: 검색 패턴(pattern, Text 파이프 입력 가능; 기본 정규식, 'a|b' OR 가능). regex=false면 리터럴, ignore_case=true 면 대소문자 무시. path로 검색 루트, file_pattern 으로 확장자 필터. output_mode=content(매칭 라인, 기본)/files_with_matches(파일 목록)/count(파일별 매칭 수 — ★전수·결정적이라 집계엔 이것). context=N 이면 매칭 앞뒤 N줄을 '문맥' 필드로(grep -A/-B/-C 의 자리 — 앞뒤를 보려고 셸로 가지 말 것). total은 items와 같은 단위(content는 일치 줄 수, files_with_matches/count는 파일 수). 파일 모드의 total_matches가 일치 줄 수다. 위치 탐색은 files_with_matches로 좁힌 뒤 필요한 파일·줄만 읽는다. content는 limit(기본 100, 최대 2000)건 표본 + total·total_complete(전수 계수 여부)·truncated 봉투 키. truncations.scope=selection은 요청 상한에 따른 선택, source는 검색 시간·크기·줄 본문 절단이다. 전수 계수 미가용 시 total은 관측치이며 전체 개수로 단정하지 않는다. 로그(*.log·회전본)·_backups·.worktrees·spill 은 기본 제외(봉투 excluded 로 신고) — 로그를 뒤지려면 include_logs:true. .gitignore 대상·숨김 폴더도 기본 제외이고 excluded 에 개수와 예로 신고한다 — 포함하려면 include_ignored:true, 그 폴더를 path 로 주면 그대로 찾는다. reuse에서도 매 실행 새로 검색하며, 같은 실행의 resume은 기록을 복원한다.
         keywords:
         - 검색
         - 내용검색
@@ -748,7 +750,7 @@ nodes:
         unknown_param_hint: '최근 에피소드: [self:body]{op:"trajectory",view:"episodes",limit:10}. 반환 episode_id로 view:"trace", 원문 source_ref로 view:"document"를 읽습니다. 과거 요청 검색은 view:"search",query:"대상이나 작업명"을 사용합니다.'
         description: 내 몸의 변화·실행 이력 회상 + 각인(commit). 과거 요청은 trajectory의 view=search와 query로 검색한다. 최근 에피소드 분석은 trajectory의 view=episodes로 종료 목록, trace로 통합 기록, document로 로그·응답 근거를 읽는다. git 변화·런타임 쓰기와 수리 각인도 담당한다.
         group: system
-        target_description: 'op — changes(기본): 최근 파일 단위 변화(days 기본 7, path 스코프, 미커밋 포함) / log: 커밋 단위 이력 / file: 한 파일의 일생(path 필수) / writes: 런타임 쓰기 원장(관문 통과분만) / trajectory: view=events(기본)는 핵심 사건(hash/ref), 식별자(run_id·episode_id·task_id 중 하나) 없으면 최근 종료된 실사용 실행. view=episodes는 종료 목록(limit 기본 10·상한 100). view=search는 전체 보존 요청 검색(query 필수, limit 기본 5·상한 100). view=trace는 episode_id의 통합 기록과 원문 source_ref. 첫 조회는 같은 대화에서 보이는 완료 작업의 task_id로도 가능(limit 기본 5·상한 100, next_cursor로 계속). view=document는 같은 episode_id와 source_ref로 로그·응답 근거 읽기(offset 기본 0, limit 문자 기본·상한 12000). 페이지/원문 재조회에는 반환된 episode_id를 고정. 종료는 달성 판정이 아니다 / diff: 실제 바뀐 줄 / commit: 각인 — message·paths 필수, 임시 인덱스로 공유 인덱스 불가침, pre-commit 관문 통과 필요. events와 git 조회 limit 기본 200·상한 1000(초과 요청은 신고 후 상한).'
+        target_description: 'op — changes(기본): 최근 파일 단위 변화(days 기본 7, path 스코프, 미커밋 포함) / log: 커밋 단위 이력 / file: 한 파일의 일생(path 필수) / writes: 런타임 쓰기 원장(관문 통과분만) / trajectory: view=events(기본)는 핵심 사건(hash/ref), 식별자(run_id·episode_id·task_id 중 하나) 없으면 최근 종료된 실사용 실행. view=episodes는 종료 목록(limit 기본 10·상한 100). view=search는 전체 보존 요청 검색(query 필수, limit 기본 5·상한 100). view=trace는 episode_id의 통합 기록과 원문 source_ref. 첫 조회는 같은 대화에서 보이는 완료 작업의 task_id로도 가능(limit 기본 5·상한 100, next_cursor로 계속). view=document는 같은 episode_id와 source_ref로 로그·응답 근거 읽기(offset 기본 0, limit 문자 기본·상한 12000). 페이지/원문 재조회에는 반환된 episode_id를 고정. 종료는 달성 판정이 아니다 / diff: 실제 바뀐 줄(커밋 하나는 commit:"번호") / commit: 각인 — message·paths 필수, 임시 인덱스로 공유 인덱스 불가침, pre-commit 관문 통과 필요. events와 git 조회 limit 기본 200·상한 1000(초과 요청은 신고 후 상한).'
         target_key: op
         router: handler
         tool: body_op
@@ -1049,7 +1051,7 @@ nodes:
         member_transform: script_ops:member_script
         path_audited:
           at: "2026-12-23"
-          impl: "845dbceea92053f8"  # 재감사 2026-12-23: 주인 턴의 셸·스크립트 쓰기 경계만 더했고 회원 실행 함수는 그대로다. 재감사 2026-12-22: 일감표본조회에 읽기 계약이 붙어 그 지문만 바뀌었다(본문·파일 경로 제한은 그대로). 회원 위임 유지. 허브 조회는 감사한 Kaggle만, 폰 로컬은 주인·APK 동봉 모듈만 허용.
+          impl: "dfc333ca8f75801b"  # 재감사 2026-12-23(밤): 파일 찾기·grep·읽기 거절문·sqlite·body 만 바뀌었다 — 스크립트 실행·등록과 회원 실행 함수는 그대로다. 재감사 2026-12-23: 주인 턴의 셸·스크립트 쓰기 경계만 더했고 회원 실행 함수는 그대로다. 재감사 2026-12-22: 일감표본조회에 읽기 계약이 붙어 그 지문만 바뀌었다(본문·파일 경로 제한은 그대로). 회원 위임 유지. 허브 조회는 감사한 Kaggle만, 폰 로컬은 주인·APK 동봉 모듈만 허용.
           dependencies:
             backend/base/member_sandbox.py: "1e0cee42814162dd8ecc448d6c599bf3563834ce4f827e97722aac7ec6187b69"
             backend/ibl/member_script.py: "1012f45df052d2c57612c4b629c2c80e75dfcb645acb4dff03811387ec2630c2"
@@ -1177,7 +1179,7 @@ nodes:
         fixture: '[sense:sqlite]{op: "tables", path: "~workspace/data/world_pulse.db"}'
         description: SQLite 파일 읽기 전용 조회 (op 분기) — query(SELECT → 행 items)·tables(표 목록·행 수)·schema(열 목록). 몸의 원장(.db)을 셸 sqlite3 대신 문장으로 본다. 쓰기는 거절.
         group: system
-        target_description: 'op=query(기본): path(SQLite 파일 — ~workspace/·절대·저장소 상대)·query(SELECT/WITH/PRAGMA/EXPLAIN 만 — INSERT·UPDATE·DELETE·DDL 은 거절)·params(? 자리 값 목록)·limit(기본 200, 상한 100000; 명시한 유효 limit은 selection, 기본값·안전 상한은 source) → items(행 dict)+columns / tables: path → items(name·rows) / schema: path·table → items(cid·name·type·notnull·pk). BLOB은 {$blob:{bytes,hex}} 무손실 표현과 markers.blob_columns로 신고한다. 중복 열 이름은 AS로 구별해야 하며 설정 변경 PRAGMA는 거절한다. 표·열 이름을 모르면 tables→schema→query 순. 결과는 >> [table:filter]/[table:groupby] 로 흐른다.'
+        target_description: 'op=query(기본): path(SQLite 파일 — ~workspace/·절대·저장소 상대)·query(SELECT/WITH/PRAGMA/EXPLAIN 만 — INSERT·UPDATE·DELETE·DDL 은 거절)·params(? 자리 값 목록)·limit(기본 200, 상한 100000; 명시한 유효 limit은 selection, 기본값·안전 상한은 source. SQL 바깥쪽에 LIMIT 를 적으면 기본값 대신 그것을 따르고, 상한보다 많으면 LIMIT … OFFSET … 으로 나눠 읽는다) → items(행 dict)+columns / tables: path → items(name·rows) / schema: path·table → items(cid·name·type·notnull·pk). BLOB은 {$blob:{bytes,hex}} 무손실 표현과 markers.blob_columns로 신고한다. 중복 열 이름은 AS로 구별해야 하며 설정 변경 PRAGMA는 거절한다. 표·열 이름을 모르면 tables→schema→query 순. 결과는 >> [table:filter]/[table:groupby] 로 흐른다.'
         router: handler
         tool: sqlite_op
         implementation: system_essentials/sqlite_ops.py — sqlite3 mode=ro URI 연결, 문장 머리 관문 + SQLite authorizer(실제 쓰기 연산·설정 PRAGMA 거절), fetchmany(limit+1) 로 절단 신고. 열 이름은 데이터(세계의 명사).
@@ -1358,6 +1360,9 @@ tool_json:
         include_logs:
           type: boolean
           description: '로그(*.log·회전본) 포함 여부 (기본 false — 로그·_backups·.worktrees·spill 은 검색 모집단에서 제외)'
+        include_ignored:
+          type: boolean
+          description: '.gitignore 대상·숨김 폴더 포함 여부 (기본 false — 제외한 것은 봉투 excluded 로 신고)'
       required:
       - pattern
   - name: get_current_time
@@ -1477,7 +1482,7 @@ tool_json:
       properties:
         pattern:
           type: string
-          description: 'glob 패턴 (예: ''*.docx'', ''**/*.py''). ''**''나 ''/''가 없으면 자동 재귀. 생략 시 메타 검색 모드(search_term 등)'
+          description: 'glob 패턴 (예: ''*.docx'', ''**/*.py''). ''/''가 없으면 자동 재귀, 있으면 적은 단계만(하위 전체는 ''**/''). 생략 시 메타 검색 모드(search_term 등)'
         path:
           type: string
           description: 검색 루트. 절대경로(/Users/...), ~ 확장(~/Desktop), 상대경로(./src) 모두 가능. 미지정 시 glob=프로젝트 디렉토리, 메타=홈

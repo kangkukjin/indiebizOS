@@ -105,6 +105,28 @@
       "topic": "IBL"
     },
     {
+      "id": "ibl_composition_keys",
+      "name": "IBL 교재 — 같은 글자·같은 기록·그룹 대표",
+      "description": "이름·ID가 같다는 기준(NFC/NFD, 대소문자, 원문 키)을 정해 기록을 묶거나 그룹마다 대표 하나를 고를 때 읽는다.",
+      "keywords": [
+        "IBL",
+        "NFC",
+        "NFD",
+        "같은 이름",
+        "별칭",
+        "원문 키",
+        "레코드 키",
+        "중복 판정",
+        "평면 기록",
+        "ID로 묶기",
+        "그룹 대표",
+        "dedup",
+        "from_entries"
+      ],
+      "file": "ibl_composition_keys.md",
+      "topic": "IBL"
+    },
+    {
       "id": "audio_listen",
       "name": "소리 듣기 — 파일 전사·음악 검수·마이크",
       "description": "오디오·영상 파일에서 구간을 전사하거나 내용·음량·무음을 실제 소리로 검수할 때 읽는다.",

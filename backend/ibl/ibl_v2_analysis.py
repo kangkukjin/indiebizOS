@@ -415,15 +415,18 @@ def numeric_operand(compiler, node, typ):
         compiler.need(node, typ if typ.kind == 'Unknown' else UNKNOWN, NUMBER)
     elif typ.kind != 'Number':
         advice = {}
-        if typ.kind == 'Null':
+        if typ.kind == 'Null' and node.kind == 'pure_call' and node.data['fn'].data.get('name') == 'find':
+            advice['hint'] = ('find(글, 찾을것)은 못 찾으면 null입니다. 파이썬처럼 못 찾으면 -1인 수를 받으려면 '
+                              '$글.find(찾을것)으로 쓰세요. null을 직접 가르려면 $i == null ? 기본값 : $i + 1.')
+        elif typ.kind == 'Null':
             advice['hint'] = (
                 'null일 수 있는 피연산자는 같은 값을 직접 검사해 분기하세요: '
                 '$값 == null ? null : $값 * 2. 별도 상태 변수의 문자열 판정은 '
                 '원래 필드의 non-null 조건으로 연결해 추론하지 않습니다. '
                 'null 처리 결과는 과제 기준으로 정하세요.')
         if typ.kind == 'List':
-            advice['hint'] = ('목록은 수가 아닙니다. 되풀이는 [x for _ in range(n) for x in $목록], '
-                              '잇기는 $a + $b, 펴기는 [y for 행 in $목록 for y in 행]입니다.')
+            advice['hint'] = ('목록은 수가 아닙니다. 되풀이는 $목록 * 3, 잇기는 $a + $b, '
+                              '펴기는 [y for 행 in $목록 for y in 행]입니다.')
         compiler.issue(node, 'ARITHMETIC', f'산술로 관측할 수 없는 타입: {typ}',
                        expected='Number', actual=str(typ), **advice)
 
@@ -707,6 +710,8 @@ def builtin_type(compiler, node, name, types, env=None, names=None, readonly=Non
     if name not in ('has', 'get', 'json', 'evidence', 'keys', 'values', 'entries'):
         from ibl_v2_types import listed
         types = [listed(t) for t in types]
+    if name == 'contains' and len(types) == 2 and types[0].kind in ('List', 'Unknown'):
+        return declared('Bool')      # contains(목록, 값) = 값 in 목록. 형을 모르면 실행이 가른다.
     if name in CONTRACTS:
         spec = CONTRACTS[name]
         # join 은 두 인자의 순서를 묻지 않는다 — 첫 인자가 목록이거나, 둘째만 Text 로 확정이면 (목록, 구분자)로 읽는다.
@@ -719,8 +724,7 @@ def builtin_type(compiler, node, name, types, env=None, names=None, readonly=Non
             for issue in compiler.issues[before:]:
                 issue['hint'] = f"{name}({', '.join(spec[2])})의 인자 순서를 확인하세요. {i + 1}번째는 {expected}입니다."
                 if name == 'contains' and i == 0 and typ.kind == 'List':
-                    issue['hint'] = ('contains는 문자열의 부분 검색입니다. 목록의 값 일치는 '
-                                     '$찾는값 in $목록으로 표현하세요.')
+                    issue['hint'] = 'contains(목록, 값)에는 exact를 쓰지 않습니다. 목록은 값이 같은지로 찾습니다: $찾는값 in $목록'
                 elif name == 'join':
                     issue['hint'] = ('join은 구분자(Text)와 문자열 목록을 받습니다(순서는 어느 쪽이든). '
                                      '예: join(", ", ["가", "나"]). 목록의 원소는 Text여야 하니 '
@@ -836,7 +840,15 @@ def builtin_type(compiler, node, name, types, env=None, names=None, readonly=Non
             compiler.need(node, UNKNOWN, UNKNOWN)
         return UNKNOWN
     if name == 'text':
+        before = len(compiler.issues)
         need(0, join(join(TEXT, NUMBER), BOOL))
+        for issue in compiler.issues[before:]:
+            kinds = {member.kind for member in alternatives(types[0])}
+            if kinds & {'List', 'Record'}:
+                issue['hint'] = ('목록·레코드를 글자로 만드는 것은 json($값)입니다. 한 필드만이면 필드를 고르세요'
+                                 '(오류 값은 $error.message).')
+            elif 'Null' in kinds:
+                issue['hint'] = "null일 수 있는 값은 먼저 가르세요: ('-' if $값 == null else str($값))"
         # 컴파일 시 값이 정해진 글자·정수는 글자 리터럴로 전달한다 — 자원 정체(가지별 경로)의 재료(100회차 L100-2).
         if types and types[0].kind == 'Text' and isinstance(types[0].literal, str):
             return Type('Text', literal=types[0].literal)

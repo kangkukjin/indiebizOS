@@ -914,6 +914,30 @@ def sort_records(records, field: str, descending: bool = False,
     result = []
     for bucket, entries in buckets.items():
         if bucket != 3:
-            entries.sort(key=lambda entry: entry[0], reverse=descending)
+            listed = bucket == 2 and _sequence_column(entries, field, descending)
+            if listed:
+                entries = listed
+            else:
+                entries.sort(key=lambda entry: entry[0], reverse=descending)
         result.extend(row for _, row in entries)
     return result
+
+
+def _sequence_column(entries, field, descending):
+    """묶음(목록)만 든 열은 식의 순서(compare_order)로 — `sorted(key=lambda r: r.열)`과 같은 차례.
+
+    글자와 섞였거나 서로 견줄 수 없는 묶음이 있으면 None: 종전의 글자 꼴 순서로 둔다(열 정렬은 실패하지 않는다)."""
+    from functools import cmp_to_key
+    values = [row.get(str(field)) for _, row in entries]
+    if not values or not all(isinstance(value, _SEQUENCES) for value in values):
+        return None
+
+    def order(left, right):
+        found = compare_order(left[1].get(str(field)), right[1].get(str(field)))
+        if found is None:
+            raise ValueError
+        return int(found)
+    try:
+        return sorted(entries, key=cmp_to_key(order), reverse=descending)
+    except ValueError:
+        return None

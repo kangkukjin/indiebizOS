@@ -74,11 +74,17 @@ def test_what_has_no_order_is_refused_with_the_way_out(expression, words):
     assert words in str(result.get('error') or result.get('diagnostic'))
 
 
-def test_keyless_min_and_max_stay_numeric_and_say_how_to_pick():
-    for name in ('min', 'max'):
-        result = run(f'return {name}($p)', VALUES)
-        assert result['code'] == 'NUMBER_REQUIRED' and f'{name}($목록, key=lambda x: x)' in result['error']
-    assert run(HEAD + 'return min([r.누구 for r in $줄])')['code'] == 'NUMBER_REQUIRED'
+def test_keyless_min_and_max_follow_the_same_order_as_sorted():
+    """2026-12-23 개정(설계 16절) — 수 전용이던 키 없는 min·max 가 글자·묶음·사물도 순서 정본으로 고른다."""
+    for values in ('$p', '["b", "a", "C"]', '[[2, "x"], [1, "y"], [1, "b"]]'):
+        low, high, ordered = (run(f'return {code}', VALUES)['value']
+                              for code in (f'min({values})', f'max({values})', f'sorted({values})'))
+        assert low == ordered[0] and high == ordered[-1]
+    things = HEAD + '$누구 = [r.누구 for r in $줄]\n'
+    assert run(things + 'return min($누구) == sorted($누구)[0] and max($누구) == sorted($누구)[-1]')['value'] is True
+    assert run('return min([1, "a"])')['code'] == 'UNORDERED'        # 견줄 수 없는 값은 sorted 와 같이 거절
+    assert 'len($목록) == 0 ? 기본값' in run('return max($e)', {'e': []})['error']
+    assert run('return sum(["a"])')['code'] == 'NUMBER_REQUIRED'     # sum 은 그대로 수 전용
 
 
 def test_records_as_sort_keys_are_caught_before_running():

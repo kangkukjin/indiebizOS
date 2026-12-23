@@ -349,6 +349,7 @@ $nest.get("a", {}).get("b")
 $nest.get("x", {}).get("b")
 $d == {"a": 2, "b": 1}
 [f"{k}={v}" for k, v in sorted($d.items())]
+f"{1 + 1}"
 {r["name"]: r["n"] for r in $rows}
 {r["name"]: r for r in $rows}["b"]["n"]
 {g: [r["name"] for r in $rows if r["g"] == g] for g in sorted(set(r["g"] for r in $rows))}
@@ -452,8 +453,6 @@ REFUSED = {
     '"%s=%s" % ("a", 1)': '목록 [a, b]',
     '"%.2f" % 3.14159': 'f"{$값:.2f}"',
     'sorted($w)': 'list($글)',
-    'min($ws)': 'sorted(목록)[0]',
-    'max($ws)': 'sorted(목록)[0]',
     '$w.encode()': '글자 그대로',
     'repr($w)': 'json($값)',
     '"".join(sorted($w))': 'list($글)',
@@ -463,10 +462,6 @@ REFUSED = {
     'bin(5)': 'f"{$수:',
     'hex(255)': 'f"{$수:',
     'oct(8)': 'f"{$수:',
-    '5 | 3': 'union($a, $b)',
-    '5 ^ 3': 'union($a, $b)',
-    '1 << 4': '비트 연산',
-    '~5': '비트 연산',
     '3.0.is_integer()': '$수 % 1 == 0',
     '(3.5).is_integer()': '$수 % 1 == 0',
     'math.isclose(0.1 + 0.2, 0.3)': 'abs($a - $b)',
@@ -486,9 +481,8 @@ REFUSED = {
     '$xs and $xs[0]': 'len($목록) == 0',
     '$z or "기본"': 'len($목록) == 0',
     '$k == 7 and "seven"': 'len($목록) == 0',
-    '$xs * 2': 'for _ in range(n)',
     '$xs.copy()': '그대로 쓰면 됩니다',
-    'sum($grid, [])': 'for _ in range(n)',
+    'sum($grid, [])': '[y for 행 in $목록 for y in 행]',
     '[list(col) for col in zip(*$grid)]': '[[행[i] for 행 in $행들]',
     'list(filter(None, [0, 1, "", "a"]))': 'x != null',
     'list(dict.fromkeys($ws))': 'unique($목록)',
@@ -554,8 +548,120 @@ REFUSED = {
     'list(filter(str.isdigit, ["1", "a"]))': 'lambda x: x.upper()',
     '$xs[slice(1, 3)]': '$목록[1:3]',
     '$z or 0': 'len($목록) == 0',
-    '5 & 3': '둘 다 참인지는 and',
     '($k > 1) & ($k < 9)': '둘 다 참인지는 and',
+}
+
+# 거절문이 댄 꼴을 실제 식으로 옮긴 것 — 돌려서 파이썬의 값과 견준다(2026-12-23).
+# 거절문의 "대신 쓸 꼴"이 실제로 서고 같은 값을 내는지는 여기서만 잰다. REFUSED 의 꼴마다 한 줄이 있어야 한다.
+# (꼴: 대신 쓸 식) 또는 (꼴: [대신 쓸 식, 견줄 파이썬 식]) — 뒤의 것은 대신 쓸 꼴의 값이 원래 꼴과 모양이 다를 때다
+# (repr 의 작은따옴표, 수가 키인 dict, bytes).
+WAYS = {
+    '$w * 2': '"".join([$w] * 2)',
+    '$w.startswith(("x", "he"))': '$w.startswith(["x", "he"])',
+    '"{} and {}".format(1, 2)': 'f"${1} and ${2}"',
+    '"{0}-{1}".format("a", "b")': '''f"${'a'}-${'b'}"''',
+    '"{name}".format(name="x")': '''f"${'x'}"''',
+    '"%d items" % 3': 'f"${3} items"',
+    '"%s=%s" % ("a", 1)': '''f"${'a'}=${1}"''',
+    '"%.2f" % 3.14159': 'f"${3.14159:.2f}"',
+    'sorted($w)': 'sorted(list($w))',
+    '$w.encode()': ['$w', '$w'],
+    'repr($w)': ['json($w)', '\'"\' + $w + \'"\''],
+    '"".join(sorted($w))': '"".join(sorted(list($w)))',
+    'divmod(7, 2)': '[7 // 2, 7 % 2]',
+    'pow(2, 3)': 'math.pow(2, 3)',
+    'pow(2, 3, 5)': 'math.pow(2, 3) % 5',
+    'bin(5)': '"0b" + f"${5:b}"',
+    'hex(255)': '"0x" + f"${255:x}"',
+    'oct(8)': '"0o" + f"${8:o}"',
+    '3.0.is_integer()': '3.0 % 1 == 0',
+    '(3.5).is_integer()': '3.5 % 1 == 0',
+    'math.isclose(0.1 + 0.2, 0.3)': 'abs((0.1 + 0.2) - 0.3) < 0.000000001',
+    'bool(1)': '1 != 0',
+    'bool(0)': '0 != 0',
+    'bool("")': 'len("") > 0',
+    'bool("a")': 'len("a") > 0',
+    'bool([])': 'len([]) > 0',
+    'bool([0])': 'len([0]) > 0',
+    'bool(None)': 'null != null',
+    'True + 1': '(1 if true else 0) + 1',
+    'sum($flags)': 'sum([1 if x else 0 for x in $flags])',
+    'sum(x > 1 for x in $xs)': 'len([x for x in $xs if x > 1])',
+    'int(True)': '1 if true else 0',
+    'True if $k else False': '$k != 0',
+    'not $e': 'len($e) == 0',
+    '$xs and $xs[0]': '$xs if len($xs) == 0 else $xs[0]',
+    '$z or "기본"': '"기본" if $z == null else $z',
+    '$k == 7 and "seven"': '"seven" if $k == 7 else false',
+    '$xs.copy()': '$xs',
+    'sum($grid, [])': '[y for 행 in $grid for y in 행]',
+    '[list(col) for col in zip(*$grid)]': '[[행[i] for 행 in $grid] for i in range(len($grid[0]))]',
+    'list(filter(None, [0, 1, "", "a"]))': '[x for x in [0, 1, "", "a"] if x != null and x != 0 and x != ""]',
+    'list(dict.fromkeys($ws))': 'unique($ws)',
+    'list(set($ws))': 'unique($ws)',
+    'sorted(set($ws))': 'sorted(unique($ws))',
+    'len(set($ws))': 'len(unique($ws))',
+    'sum($xs) / len($xs) if $xs else 0': 'sum($xs) / len($xs) if len($xs) > 0 else 0',
+    '$xs[0] if $xs else None': '$xs[0] if len($xs) > 0 else null',
+    '$e[0] if $e else None': '$e[0] if len($e) > 0 else null',
+    'max($e, default=0)': 'len($e) == 0 ? 0 : max($e)',
+    'sorted($rows, key=lambda r: (r["g"], -r["n"]))[0]["name"]': 'sorted($rows, key=lambda r: [r["g"], -r["n"]])[0]["name"]',
+    'next(r for r in $rows if r["n"] == 1)["name"]': '[r for r in $rows if r["n"] == 1][0]["name"]',
+    'next((r for r in $rows if r["n"] == 9), None)': '(lambda m: m[0] if len(m) > 0 else null)([r for r in $rows if r["n"] == 9])',
+    'sorted($d)': 'sorted(list($d))',
+    'sorted($d, key=$d.get)': 'sorted(list($d), key=lambda k: $d[k])',
+    'sorted($d, key=lambda k: $d[k], reverse=True)': 'sorted(list($d), key=lambda k: $d[k], reverse=true)',
+    'max($d, key=$d.get)': 'max(list($d), key=lambda k: $d[k])',
+    'max($d, key=lambda k: $d[k])': 'max(list($d), key=lambda k: $d[k])',
+    '$d | $d2': '{**$d, **$d2}',
+    '{v: k for k, v in $d.items()}': ['{str(v): k for k, v in $d.items()}', '{str(v): k for k, v in $d.items()}'],
+    'dict(a=1, b=2)': '{a: 1, b: 2}',
+    'dict.fromkeys(["a", "b"], 0)': '{k: 0 for k in unique(["a", "b"])}',
+    '{g: [r["name"] for r in $rows if r["g"] == g] for g in sorted(set(r["g"] for r in $rows))}':
+        '{g: [r["name"] for r in $rows if r["g"] == g] for g in sorted(unique([r["g"] for r in $rows]))}',
+    '{w: $ws.count(w) for w in $ws}': 'collections.Counter($ws)',
+    'bool($d)': 'len($d) > 0',
+    '$d.copy()': '$d',
+    'set($ws)': 'unique($ws)',
+    '{x for x in $ws}': 'unique($ws)',
+    'set($xs) & set($ys)': 'intersection($xs, $ys)',
+    'set($xs) | set($ys)': 'union($xs, $ys)',
+    'set($xs) - set($ys)': 'difference($xs, $ys)',
+    'set($xs) ^ set($ys)': 'union(difference($xs, $ys), difference($ys, $xs))',
+    'sorted(set($xs) & set($ys))': 'sorted(intersection($xs, $ys))',
+    'sorted(set($xs) | set($ys))': 'sorted(union($xs, $ys))',
+    'sorted(set($xs) - set($ys))': 'sorted(difference($xs, $ys))',
+    'set($xs) == set([1, 2, 3])': 'sorted(unique($xs)) == sorted(unique([1, 2, 3]))',
+    'set($ys) <= set([2, 5, 9])': 'all([y in [2, 5, 9] for y in $ys])',
+    '2 in set($xs)': '2 in $xs',
+    'len(set($ws)) == len($ws)': 'len(unique($ws)) == len($ws)',
+    'sorted({r["g"] for r in $rows})': 'sorted(unique([r["g"] for r in $rows]))',
+    'frozenset($xs)': 'unique($xs)',
+    '(1, 2)': '[1, 2]',
+    '(1,)': '[1]',
+    '(1, 2)[0]': '[1, 2][0]',
+    'tuple($xs)': '$xs',
+    'len((1, 2, 3))': 'len([1, 2, 3])',
+    '(1, 2) + (3,)': '[1, 2] + [3]',
+    '(1, 2) < (1, 3)': '[1, 2] < [1, 3]',
+    '(1, 2) == (1, 2)': '[1, 2] == [1, 2]',
+    '[(x, x * 2) for x in $xs]': '[[x, x * 2] for x in $xs]',
+    '[a for a, b in [(1, 2), (3, 4)]]': '[a for a, b in [[1, 2], [3, 4]]]',
+    'sorted([(2, "b"), (1, "z"), (2, "a")])': 'sorted([[2, "b"], [1, "z"], [2, "a"]])',
+    'max([(1, "a"), (3, "b")])[1]': 'max([[1, "a"], [3, "b"]])[1]',
+    'dict([("a", 1), ("b", 2)])': 'dict([["a", 1], ["b", 2]])',
+    'list(zip(*[(1, "a"), (2, "b")]))': '[[행[i] for 행 in [[1, "a"], [2, "b"]]] for i in range(2)]',
+    'divmod(17, 5)[1]': '[17 // 5, 17 % 5][1]',
+    'min((r["n"], r["name"]) for r in $rows)[1]': 'min([[r["n"], r["name"]] for r in $rows])[1]',
+    'list(zip(range(3), "abc"))': 'list(zip(range(3), list("abc")))',
+    'list(enumerate("ab"))': 'list(enumerate(list("ab")))',
+    'dict(enumerate("ab"))': ['{str(i): c for i, c in enumerate(list("ab"))}', '{str(i): c for i, c in enumerate("ab")}'],
+    'list(map(lambda a, b: a + b, $xs, $ys))': '[a + b for a, b in zip($xs, $ys)]',
+    'list(map(str.upper, ["a"]))': 'list(map(lambda x: x.upper(), ["a"]))',
+    'list(filter(str.isdigit, ["1", "a"]))': 'list(filter(lambda x: x.isdigit(), ["1", "a"]))',
+    '$xs[slice(1, 3)]': '$xs[1:3]',
+    '$z or 0': '0 if $z == null else $z',
+    '($k > 1) & ($k < 9)': '($k > 1) and ($k < 9)',
 }
 
 # 파이썬과 다른 값 — 명세의 예외 표에 적힌 것만. (꼴: [여기서의 값, 까닭])
@@ -564,6 +670,7 @@ DIFFERENT = {
     '0.1 + 0.2 == 0.3': [True, '십진수로 계산한다'],
     'True == 1': [False, '참거짓은 수가 아니다'],
     'str(True)': ["true", '글자로 바꾼 참거짓은 소문자다'],
+    'f"{1 + 1}"': ["{1 + 1}", '`$` 없는 중괄호는 글자다. 값은 f"${1 + 1}"'],
 }
 
 # 대신할 것이 없는 거절 — 이 언어가 하지 않는 일. (꼴: 까닭)
@@ -574,7 +681,30 @@ NO_WAY = {
     '16 >> 2': '`>>`는 파이프다',
     'float("inf") > 1': '끝없는 수는 값이 아니다',
     'str(None)': 'null 을 글자로 바꾸지 않는다',
+    '5 | 3': '비트 연산은 없다',
+    '5 ^ 3': '비트 연산은 없다',
+    '5 & 3': '비트 연산은 없다',
+    '1 << 4': '비트 연산은 없다',
+    '~5': '비트 연산은 없다',
 }
+
+# 실제 턴에서 거절되던 꼴(2026-11-23~12-23 실행 기록의 식 거절) — 파이썬이 아니라 다른 언어나 옛 버릇에서 온 꼴이라
+# 견줄 파이썬 값이 없다. (꼴, 거절문에 있어야 하는 말 — None 이면 이제 값을 낸다, 대신 쓸 식, 그 값)
+# 여기 없는 것: `A >> B & C >> D`(어휘 호출이 있어야 선다 — 거절문은 PIPE_TARGET 이 괄호를 말한다).
+FROM_TURNS = [
+    ('contains($ws, "c")', None, '"c" in $ws', True),
+    ('[...$xs, 4]', '[*$a, 값]', '[*$xs, 4]', [3, 1, 2, 4]),
+    ('{...$d, c: 3}', '{**$r, 키:값}', '{**$d, c: 3}', {'b': 1, 'a': 2, 'c': 3}),
+    ('startswith($w, "he")', '$값.startswith(…)', '$w.startswith("he")', True),
+    ('matches($w, "^h")', 're.search(패턴, $글) != null', 're.search("^h", $w) != null', True),
+    ('$t[find($t, ",") + 1:]', '$글.find(찾을것)', '$t[$t.find(",") + 1:]', 'b,,c'),
+    ('f"{$z}원"', 'if $값 == null else $값}', """f"{'-' if $z == null else $z}원\"""", '-원'),
+    ('str($d)', 'json($값)', 'json($d)', '{"b": 1, "a": 2}'),
+    ('text($xs)', 'json($값)', 'json($xs)', '[3, 1, 2]'),
+    ('str($z)', 'if $값 == null else str($값)', "('-' if $z == null else str($z))", '-'),
+    ('json_parse("[1]")', 'from_json', 'from_json("[1]")', [1]),
+    ('$xs.items', '.items/.value를 붙이지 말고', '$xs', [3, 1, 2]),
+]
 
 # 파이썬도 오류인 꼴
 BOTH_FAIL = {'$d["x"]', 'max($e)', '$xs[5]'}
@@ -605,10 +735,14 @@ def plain(value):
     return round(float(value), 9) if isinstance(value, (int, float, Decimal)) else repr(value)
 
 
-def python_value(expression):
+def python_raw(expression):
     names = dict(VALUES, collections=collections, itertools=itertools, math=math, statistics=statistics, datetime=datetime)
+    return eval(re.sub(r'\$(?=[a-z])', '', expression), names)
+
+
+def python_value(expression):
     try:
-        return True, plain(eval(re.sub(r'\$(?=[a-z])', '', expression), names))
+        return True, plain(python_raw(expression))
     except Exception as exc:       # noqa: BLE001 — 파이썬이 무엇으로 거절하든 "값 없음"이다
         return False, type(exc).__name__
 
@@ -642,11 +776,38 @@ def test_every_idiom_is_same_or_refused_with_a_way_or_written_down(group, expres
         assert got == expected
 
 
+@pytest.mark.parametrize('expression', sorted(REFUSED))
+def test_the_way_a_refusal_names_runs_and_gives_pythons_value(expression):
+    """거절문이 "이렇게 쓰라"고 한 꼴이 실제로 서고, 파이썬이 원래 꼴에 주는 값을 낸다."""
+    way = WAYS[expression]
+    way, python = way if isinstance(way, list) else (way, expression)
+    expected = python_raw(python)
+    ok, got = ibl_value(way)
+    assert ok, f'대신 쓸 꼴이 거절된다: {way} — {got}'
+    if isinstance(expected, (set, frozenset)) or python.startswith('list(set('):
+        # 집합에는 차례가 없다 — 같은 원소가 한 번씩 있는지만 견준다
+        assert sorted(map(repr, got)) == sorted(repr(plain(item)) for item in expected), (way, got)
+    else:
+        assert got == plain(expected.decode() if isinstance(expected, bytes) else expected), (way, got)
+
+
+@pytest.mark.parametrize('expression, hint, way, value', FROM_TURNS)
+def test_forms_refused_in_real_turns_say_a_way_that_runs(expression, hint, way, value):
+    ok, got = ibl_value(expression)
+    if hint is None:
+        assert ok and got == plain(value), got
+    else:
+        assert not ok and hint in got, got
+    ok, got = ibl_value(way)
+    assert ok and got == plain(value), (way, got)
+
+
 def test_the_tables_only_name_idioms_that_are_measured():
     listed = {expression for _, expression in _groups()}
     for table in (REFUSED, DIFFERENT, NO_WAY, BOTH_FAIL):
         assert set(table) <= listed
     assert len(listed) == len(_groups())      # 같은 꼴을 두 번 적지 않는다
+    assert set(WAYS) == set(REFUSED)          # 거절에는 빠짐없이 돌려 본 길이 있다
 
 
 def test_the_measure():
@@ -654,4 +815,4 @@ def test_the_measure():
     count = collections.Counter(
         'refused' if e in REFUSED else 'no_way' if e in NO_WAY else 'different' if e in DIFFERENT
         else 'both_fail' if e in BOTH_FAIL else 'same' for _, e in _groups())
-    assert dict(count) == {'same': 262, 'refused': 113, 'no_way': 6, 'different': 4, 'both_fail': 3}
+    assert dict(count) == {'same': 265, 'refused': 105, 'no_way': 11, 'different': 5, 'both_fail': 3}

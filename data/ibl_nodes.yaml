@@ -6040,12 +6040,12 @@ nodes:
           at: '2026-10-05'
           impl: 3c31b0566918933b
           dependencies:
-            backend/common/expression_eval.py: 7902ca64c18d500d9a989d66930fb242f55f50b5af7c9ae151fbf7c9303a730e
-            backend/common/expression_functions.py: 61ee0503447888717f4710a1373079d8b7ff765b5440d785798069ed2d774798
+            backend/common/expression_eval.py: b34bce25e657af84b37ce101482ef82483aace0e1e4c7f0e6c007da004c70d5a
+            backend/common/expression_functions.py: aafcde3f8d5cb4cde47e9cc0e357c36a6a234f9d96ec06b8a53a8fc26192eccb
             backend/common/expression_ir.py: e356f55e7221f04a8d48f465017f79b238963615bffa0ac15e98aa9dc83f072f
             backend/common/expression_legacy.py: 2081f12aabc9f67212091b818a1c2dd870a802d866e180a1490b68cdf88de4c9
-            backend/common/expression_ops.py: 8ff85ffbac273a8afda4bcf9afbda8e1c40c96d27343b2c3d0cf03d71c241b8b
-            backend/common/expression_parser.py: 86f66b70c631094d29612b9cb079d4f30ca137bce672833459ef1e7bdd48749a
+            backend/common/expression_ops.py: 56b1874f5c0213e131a9b5b7ea28218a043919c08bcde10a7e4535e5648f6c06
+            backend/common/expression_parser.py: 80c8c75d1ba45212a926ac3182605a34a02621acf1ae7358b1fb7b96c1eab248
             backend/common/expression_modules.py: 3c12d06adc350f7a8cbdf872bf4be37c2f77e9c9af8b985323710d8f9b259e68
             backend/common/expression_methods.py: 84b0840caf3011fbee973cee4562d77c2a56ea2a82a59aef3957a05f07a33614
             backend/common/expression_python.py: 667539a9a45b4aafda6330d6d5a88a4c0b4a56c87e61c073ebed2a256e318ced
@@ -6058,7 +6058,7 @@ nodes:
             backend/common/record_contract.py: ae4ef8cd12cc2d659a1604a896fdf3884a9643042df96ad323f7ae8392fc3fe5
             backend/common/row_conditions.py: 154e8ad5edd447ac46996d174a7cb94e6bb1cfa7f4472cf1b6389d227ae9b9ce
             backend/common/safe_expr.py: 6db1cf30133815523e966769d1b20b0ea10b0a29307cb9e4fa5dd6962af2ea92
-            backend/common/value_semantics.py: c5f3841fdffc394f73c0a5d3b59418446a352efd4c666a2b7c2201f2b5925648
+            backend/common/value_semantics.py: 7928f7d9051d48bceb43e9d4d01229b1239f959323043c3c45322eb82cd8515d
             backend/datastore/record_admin.py: 26d13e5e73c42d56a8d6ed2119a81e0a7738c897c535ca3281311f05fcaa9dab
             backend/datastore/record_assets.py: b2271b04ac857ba746e8d883b756b7219d4ac0e4367f6a8ee718bc7d6caf5da9
             backend/datastore/record_commands.py: 294276901dfa8bc052ae82cbfdeb460e5c2a555c60c75477a6d37093cc832c53
@@ -6155,7 +6155,7 @@ nodes:
         lands_on: hub
         path_audited:
           at: '2026-12-23'
-          impl: 8a22a8e99f2a395e
+          impl: 5a9da6c20b5ed560
         callable_contract:
           version: 1
           params:
@@ -6183,7 +6183,7 @@ nodes:
         lands_on: hub
         path_audited:
           at: '2026-12-23'
-          impl: 8a22a8e99f2a395e
+          impl: 5a9da6c20b5ed560
         read_resources:
           model: []
         returns: scalar
@@ -6316,7 +6316,7 @@ nodes:
         member_transform: member_documents:read_document
         path_audited:
           at: '2026-12-23'
-          impl: 8a22a8e99f2a395e
+          impl: 5a9da6c20b5ed560
         target_key: path
         aliases:
           offset:
@@ -6334,7 +6334,7 @@ nodes:
         member_transform: member_documents:fill_document
         path_audited:
           at: '2026-12-23'
-          impl: 8a22a8e99f2a395e
+          impl: 5a9da6c20b5ed560
         returns: items
         side_effect: true
         exempt: 템플릿 문서 경로 인자 필요(고정 fixture 부적합)
@@ -6413,7 +6413,7 @@ nodes:
         member_transform: member_documents:write
         path_audited:
           at: '2026-12-23'
-          impl: 8a22a8e99f2a395e
+          impl: 5a9da6c20b5ed560
         target_key: path
       list:
         execution_hint: path, pattern?, hash:true → List 행(name,path,is_dir,sha256). 직속만.
@@ -7371,7 +7371,7 @@ nodes:
         member_transform: script_ops:member_script
         path_audited:
           at: '2026-12-23'
-          impl: 8a22a8e99f2a395e
+          impl: 5a9da6c20b5ed560
           dependencies:
             backend/base/member_sandbox.py: 1e0cee42814162dd8ecc448d6c599bf3563834ce4f827e97722aac7ec6187b69
             backend/ibl/member_script.py: 1012f45df052d2c57612c4b629c2c80e75dfcb645acb4dff03811387ec2630c2

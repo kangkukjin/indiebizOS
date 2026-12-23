@@ -233,6 +233,12 @@ class ExpressionEvaluator:
                 if isinstance(sequence, (str, list, tuple)) and isinstance(count, int):
                     for _ in range(len(sequence) * max(0, count)):
                         self.expression_tick()
+            if op == "*" and not d.get("legacy") and isinstance(a.value, list) != isinstance(b.value, list):
+                # 목록 되풀이 — 식에 적은 [0] * 3 과 같은 값이다. 글자는 곱하지 않는다(숫자 글자일 수 있어서).
+                items, count = (a.value, b.value) if isinstance(a.value, list) else (b.value, a.value)
+                if integer_value(count) is not None and not isinstance(count, (bool, str)):
+                    from common.expression_methods import call as method
+                    return Binding(method(".repeat", [items, count], self.expression_tick), self.parents([a, b]))
             return Binding(binary(op, *self.alike(op, [a.value, b.value]), legacy=d.get("legacy", False)), self.parents([a, b]))
         if kind == "lambda":
             captures = {name: env[name] for name in free_names(node) if name in env}

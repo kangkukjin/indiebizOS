@@ -689,8 +689,10 @@ class Compiler(CallAnalysis):
             return self.visit(d["right"], env, names, readonly, final, piped=left, piped_node=d["left"])
         if kind == "parallel":
             from ibl_v2_semantic import parallel_type
-            return parallel_type(self, node, [lambda branch=branch: sub(branch, env.copy())
-                                              for branch in parallel_branches(node)])
+            from common.expression_parser import plain_value
+            branches = list(parallel_branches(node))
+            return parallel_type(self, node, [lambda branch=branch: sub(branch, env.copy()) for branch in branches],
+                                 values=all(map(plain_value, branches)))
         if kind == "fallback":
             from ibl_v2_exits import source_fallback
             return source_fallback(self, node, env, names, readonly, final)
@@ -760,6 +762,9 @@ class Compiler(CallAnalysis):
         return False
 
     def named_target(self, node, arg_type, env, names, readonly, piped=None):
+        if arg_type == NEVER or (arg_type.kind == 'Record' and any(typ == NEVER for _, typ in arg_type.fields)):
+            # 인자를 만들 수 없는 자리 = 닿지 않는 호출이다(앞의 조건이 이미 함수를 끝냈다). 빠진 인자로 읽지 않는다.
+            return NEVER
         if arg_type.kind == 'Union':
             result = NEVER
             for arguments in alternatives(arg_type):

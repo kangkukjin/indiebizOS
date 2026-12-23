@@ -12,12 +12,12 @@ actions:
       at: '2026-10-05'
       impl: 3c31b0566918933b
       dependencies:
-        backend/common/expression_eval.py: 7902ca64c18d500d9a989d66930fb242f55f50b5af7c9ae151fbf7c9303a730e # 재감사 2026-12-23: 파이썬 계산 모음(statistics·collections·itertools·math·re·datetime) (언어 개정 2단계). 받은 값만 계산한다 — I/O·인증·주체·경로·시계·난수 접근 없음. 업무 기록의 식은 safe_expr 문법만 받는다.
-        backend/common/expression_functions.py: 61ee0503447888717f4710a1373079d8b7ff765b5440d785798069ed2d774798 # 재감사 2026-12-23: 묶음·사물의 순서, 글자 메서드 8개, 거절 안내문 (언어 개정). 받은 값만 계산한다 — I/O·인증·주입 없음.
+        backend/common/expression_eval.py: b34bce25e657af84b37ce101482ef82483aace0e1e4c7f0e6c007da004c70d5a # 재감사 2026-12-23: 파이썬 계산 모음(statistics·collections·itertools·math·re·datetime) (언어 개정 2단계). 받은 값만 계산한다 — I/O·인증·주체·경로·시계·난수 접근 없음. 업무 기록의 식은 safe_expr 문법만 받는다.
+        backend/common/expression_functions.py: aafcde3f8d5cb4cde47e9cc0e357c36a6a234f9d96ec06b8a53a8fc26192eccb # 재감사 2026-12-23: 묶음·사물의 순서, 글자 메서드 8개, 거절 안내문 (언어 개정). 받은 값만 계산한다 — I/O·인증·주입 없음.
         backend/common/expression_ir.py: e356f55e7221f04a8d48f465017f79b238963615bffa0ac15e98aa9dc83f072f # 재감사 2026-12-22: 사물·명사값의 전송 표현 추가 (언어 개정). 받은 값만 계산한다 — I/O·인증·주체·경로 접근 추가 없음. 업무 기록의 식은 safe_expr 문법만 받아 명사 호출이 들어올 길이 없다.
         backend/common/expression_legacy.py: 2081f12aabc9f67212091b818a1c2dd870a802d866e180a1490b68cdf88de4c9 # 재감사 2026-12-23: 파이썬 식 표기·메서드 (언어 개정). 받은 값만 계산한다 — I/O·인증·주체·경로 접근 추가 없음. 업무 기록의 식은 safe_expr 문법만 받는다.
-        backend/common/expression_ops.py: 8ff85ffbac273a8afda4bcf9afbda8e1c40c96d27343b2c3d0cf03d71c241b8b # 재감사 2026-12-23: 묶음·사물의 순서, 글자 메서드 8개, 거절 안내문 (언어 개정). 받은 값만 계산한다 — I/O·인증·주입 없음.
-        backend/common/expression_parser.py: 86f66b70c631094d29612b9cb079d4f30ca137bce672833459ef1e7bdd48749a # 재감사 2026-12-23: 수·참거짓 식의 & 거절, 거절 안내문 (언어 개정). 구문만 읽는다 — I/O·인증·주입 없음.
+        backend/common/expression_ops.py: 56b1874f5c0213e131a9b5b7ea28218a043919c08bcde10a7e4535e5648f6c06 # 재감사 2026-12-23: 묶음·사물의 순서, 글자 메서드 8개, 거절 안내문 (언어 개정). 받은 값만 계산한다 — I/O·인증·주입 없음.
+        backend/common/expression_parser.py: 80c8c75d1ba45212a926ac3182605a34a02621acf1ae7358b1fb7b96c1eab248 # 재감사 2026-12-23: 수·참거짓 식의 & 거절, 거절 안내문 (언어 개정). 구문만 읽는다 — I/O·인증·주입 없음.
         backend/common/expression_modules.py: 3c12d06adc350f7a8cbdf872bf4be37c2f77e9c9af8b985323710d8f9b259e68 # 재감사 2026-12-23: 묶음·사물의 순서와 거절 안내문 (언어 개정). 받은 값만 견준다 — I/O·인증·주입 없음.
         backend/common/expression_methods.py: 84b0840caf3011fbee973cee4562d77c2a56ea2a82a59aef3957a05f07a33614 # 재감사 2026-12-23: 묶음·사물의 순서, 글자 메서드 8개, 거절 안내문 (언어 개정). 받은 값만 계산한다 — I/O·인증·주입 없음.
         backend/common/expression_python.py: 667539a9a45b4aafda6330d6d5a88a4c0b4a56c87e61c073ebed2a256e318ced # 재감사 2026-12-23: 묶음·사물의 순서, 글자 메서드 8개, 거절 안내문 (언어 개정). 받은 값만 계산한다 — I/O·인증·주입 없음.
@@ -30,7 +30,7 @@ actions:
         backend/common/record_contract.py: ae4ef8cd12cc2d659a1604a896fdf3884a9643042df96ad323f7ae8392fc3fe5
         backend/common/row_conditions.py: 154e8ad5edd447ac46996d174a7cb94e6bb1cfa7f4472cf1b6389d227ae9b9ce
         backend/common/safe_expr.py: 6db1cf30133815523e966769d1b20b0ea10b0a29307cb9e4fa5dd6962af2ea92 # 재감사 2026-12-23: 파이썬 식 표기·메서드 (언어 개정). 받은 값만 계산한다 — I/O·인증·주체·경로 접근 추가 없음. 업무 기록의 식은 safe_expr 문법만 받는다.
-        backend/common/value_semantics.py: c5f3841fdffc394f73c0a5d3b59418446a352efd4c666a2b7c2201f2b5925648 # 재감사 2026-12-23: 묶음·사물의 순서와 거절 안내문 (언어 개정). 받은 값만 견준다 — I/O·인증·주입 없음.
+        backend/common/value_semantics.py: 7928f7d9051d48bceb43e9d4d01229b1239f959323043c3c45322eb82cd8515d # 재감사 2026-12-23: 묶음·사물의 순서와 거절 안내문 (언어 개정). 받은 값만 견준다 — I/O·인증·주입 없음.
         backend/datastore/record_admin.py: 26d13e5e73c42d56a8d6ed2119a81e0a7738c897c535ca3281311f05fcaa9dab
         backend/datastore/record_assets.py: b2271b04ac857ba746e8d883b756b7219d4ac0e4367f6a8ee718bc7d6caf5da9   # 재감사 2026-10-05: 사람 확인 토큰을 공통 승인 토큰(approval_tokens, 주체·self:record·변경 지문 결속 1회)으로 — 회원 권한 범위 불변
         backend/datastore/record_commands.py: 294276901dfa8bc052ae82cbfdeb460e5c2a555c60c75477a6d37093cc832c53   # 재감사 2026-10-05: 사람 확인 토큰을 공통 승인 토큰(approval_tokens, 주체·self:record·변경 지문 결속 1회)으로 — 회원 권한 범위 불변

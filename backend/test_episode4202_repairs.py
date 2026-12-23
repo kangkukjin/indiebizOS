@@ -91,7 +91,8 @@ def test_explicit_location_bypasses_failed_query(commercial, monkeypatch, locati
 
 
 @pytest.mark.parametrize("code,hint", [
-    ('return contains(["식료품 소매","의원"],"의원")', "$찾는값 in $목록"),
+    # contains(목록, 값)은 2026-12-23 언어 개정으로 받는다 — 남는 오류는 exact 를 준 경우다.
+    ('return contains(["식료품 소매","의원"],"의원",true)', "$찾는값 in $목록"),
     # join 은 2026-12-05 언어 개정으로 두 순서를 모두 받는다 — 남는 오류는 원소가 Text 가 아닌 경우다.
     ('return join([1,2],", ")', '구분자(Text)와 문자열 목록'),
 ])

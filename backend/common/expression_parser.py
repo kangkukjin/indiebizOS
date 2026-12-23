@@ -174,8 +174,17 @@ def _noun_call(node):
 _PLAIN_KINDS = {"literal", "ref", "unary", "binary", "list", "record", "field", "index", "slice", "conditional", "lambda"}
 
 
-def _plain_value(node):
-    """호출이 하나도 없는 식인가 — 내장 함수 호출까지는 값으로 본다. 모르는 꼴은 값이 아니라고 본다."""
+SPREAD_DOTS = "펼침은 `...`이 아니라 별표입니다: 목록 [*$a, 값], 레코드 {**$r, 키:값}."
+VALUE_PARALLEL = ("`&`는 가지를 나란히 돌려 그 결과의 목록을 만듭니다. 수와 참거짓 식에는 쓰지 않습니다 — "
+                  "파이썬의 a & b(둘 다 참, 비트 연산)와 달리 두 값의 목록이 되기 때문입니다. "
+                  "둘 다 참인지는 and, 두 값의 목록은 [a, b]입니다. 비트 연산은 없습니다.")
+
+
+def plain_value(node):
+    """호출이 하나도 없는 식인가 — 내장 함수 호출까지는 값으로 본다. 모르는 꼴은 값이 아니라고 본다.
+
+    구문은 꼴로 드러난 수·참거짓만 막는다(_number_or_truth). 변수에 든 수·참거짓은 실행 전 검사가
+    형으로 막는다(ibl_v2_semantic.parallel_type) — 둘이 같은 문장으로 거절한다."""
     if node.kind == "pure_call":
         if node.data["fn"].kind != "builtin":
             return False
@@ -184,7 +193,7 @@ def _plain_value(node):
 
     def inside(value):
         if isinstance(value, Node):
-            return value.kind == "builtin" or _plain_value(value)
+            return value.kind == "builtin" or plain_value(value)
         if isinstance(value, (list, tuple)):
             return all(inside(item) for item in value)
         if isinstance(value, dict):
@@ -385,6 +394,8 @@ class Parser:
 
     def name(self):
         if self.t.kind != "name":
+            if self.t.text == "." and self.tokens[self.i + 1].text == ".":
+                self.fail(SPREAD_DOTS)
             self.fail("이름이 필요합니다.")
         return self.pop().text
 
@@ -479,11 +490,8 @@ class Parser:
             kind = {">>": "pipe", "&": "parallel", "??": "fallback"}.get(op, "binary")
             if kind == "parallel":
                 branches = [*parallel_branches(left), *parallel_branches(right)]
-                if all(map(_plain_value, branches)) and any(map(_number_or_truth, branches)):
-                    raise Fault("SYNTAX", "`&`는 가지를 나란히 돌려 그 결과의 목록을 만듭니다. 수와 참거짓 식에는 쓰지 않습니다 — "
-                                "파이썬의 a & b(둘 다 참, 비트 연산)와 달리 두 값의 목록이 되기 때문입니다. "
-                                "둘 다 참인지는 and, 두 값의 목록은 [a, b]입니다. 비트 연산은 없습니다.",
-                                Node("token", left.start, right.end), kind="compile")
+                if all(map(plain_value, branches)) and any(map(_number_or_truth, branches)):
+                    raise Fault("SYNTAX", VALUE_PARALLEL, Node("token", left.start, right.end), kind="compile")
             left = self.combine(kind, op, left, right)
         return left
 
@@ -719,6 +727,8 @@ class Parser:
                       "zip(*$행들)처럼 행과 열을 바꾸려면 [[행[i] for 행 in $행들] for i in range(len($행들[0]))].")
         if text in ("~", "<"):
             self.fail(f"식을 읽을 수 없습니다: {text}. 비트 연산(~, <<)은 없습니다.")
+        if text == "." and self.tokens[self.i + 1].text == ".":
+            self.fail(SPREAD_DOTS)
         self.fail(f"식을 읽을 수 없습니다: {text}")
 
     def format_text(self, token, names=frozenset()):

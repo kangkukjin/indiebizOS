@@ -779,8 +779,11 @@ def frame_summary(compiler, analyze):
         compiler.effects |= effects
 
 
-def parallel_type(compiler, site, branches):
-    """Compose independently framed branches with the existing admission law."""
+def parallel_type(compiler, site, branches, values=False):
+    """Compose independently framed branches with the existing admission law.
+
+    values = 가지에 호출이 하나도 없다. 그때 형이 수나 참거짓으로 알려진 가지가 있으면 거절한다 —
+    파이썬의 a & b 가 값을 내는 자리라서다(구문은 꼴로 드러난 것만 막는다)."""
     from ibl_v2_access import conflicts
     types, accesses, conflict, effects = [], set(), set(), set()
     for analyze in branches:
@@ -792,6 +795,9 @@ def parallel_type(compiler, site, branches):
     if conflict:
         compiler.issue(site, 'PARALLEL_WRITE_CONFLICT',
                        f'병렬 가지가 같은 선언 자원에 씁니다: {sorted(conflict)}')
+    if values and any(found.kind in ('Number', 'Bool') for found in types):
+        from common.expression_parser import VALUE_PARALLEL
+        compiler.issue(site, 'TYPE', VALUE_PARALLEL, hint='두 값의 목록은 [a, b], 둘 다 참인지는 and로 쓰세요.')
     if len(types) > 1 and 'unknown' in effects:
         compiler.warn(site, 'PARALLEL_RESOURCE_UNKNOWN',
                       '병렬 가지에 효과 미상 호출이 있어 실행 시 자원 독립성을 확정할 수 없어 거절됩니다. '
@@ -894,8 +900,14 @@ def format_type(compiler, parts):
     known = []
     for typ, site in parts:
         if not compatible(typ, expected):
+            from ibl_v2_types import alternatives
+            kinds = {member.kind for member in alternatives(typ)}
+            advice = ({'hint': "null일 수 있는 값은 보간 안에서 갈라 넣으세요: f\"{'-' if $값 == null else $값}\". "
+                               "`??`는 실패에만 듣고 null에는 듣지 않습니다."} if kinds <= {'Null', 'Text', 'Number', 'Bool'}
+                      else {'hint': '목록·레코드를 통째로 넣으려면 json($값), 목록을 이어 넣으려면 ", ".join($목록), '
+                                    '레코드는 필드를 골라 넣으세요.'} if kinds & {'List', 'Record'} else {})
             compiler.issue(site, 'FORMAT_TYPE', f'보간에는 Text·Number·Bool이 필요하지만 {typ}입니다.',
-                           expected=str(expected), actual=str(typ))
+                           expected=str(expected), actual=str(typ), **advice)
         elif typ.kind == 'Unknown':
             compiler.need(site, typ, expected)
         known.append(static_text(typ) if static_text(typ) is not None else
@@ -941,6 +953,9 @@ def scalar_type(compiler, node, op, values, operand_nodes):
                for t in values for member in alternatives(t)):
             compiler.need(node, UNKNOWN, UNKNOWN)
             return UNKNOWN
+    if op == "*" and len(values) == 2 and sorted(t.kind for t in values) == ["List", "Number"]:
+        # 목록 되풀이 — 변수에 든 목록도 식에 적은 [0] * 3 과 같다(2026-12-23).
+        return Type("List", item=next(t for t in values if t.kind == "List").item or UNKNOWN)
     for operand, typ in zip(operand_nodes, values):
         numeric_operand(compiler, operand, typ)
     return NUMBER

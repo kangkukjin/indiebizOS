@@ -18,6 +18,7 @@ CONTRACTS = {
     'lower': (1, 1, ('Text',), 'Text'),
     # 세 번째 인자 exact(기본 false): true 면 대소문자를 가리는 부분 문자열 판정(NFC 만) — 약어(AI·LLM·fMRI)
     # 필터가 'pAInting' 을 AI 로 읽던 거짓 양성(2026-09-29 언어 개정, 상상훈련 77회차 G77-1·사용자 판정).
+    # 첫 인자가 목록이면 `값 in 목록`과 같은 뜻이다(2026-12-23 언어 개정 — 실행 기록에서 한 달 9번 거절된 꼴).
     'contains': (2, 3, ('Text', 'Text', 'Bool'), 'Bool'),
     # 두 인자의 순서를 묻지 않는다(2026-12-05 언어 개정, 사용자 승인): 구분자는 Text, 합칠 것은 목록이라
     # 타입이 자리를 가린다. join(목록, 구분자)로 쓴 호출이 검사에서 거절되던 것(실행 기록 11건)을 받는다.
@@ -82,9 +83,9 @@ def listing(value):
 
 
 # 여러 키 정렬의 안내 — 실제로 서는 꼴만 말한다(74회차 F74-1). 2026-12-23 개정으로 식에서는 묶음이
-# 키가 된다(파이썬의 튜플 키와 같은 값). 표 동사의 by 는 여전히 열 하나라 뒤 키부터 차례로 정렬한다.
+# 키가 된다(파이썬의 튜플 키와 같은 값). 표 동사의 by 는 열 목록을 받는다(앞 열부터).
 _MULTI_KEY_HINT = ('여러 키로 정렬하려면 묶음을 키로 주세요: sorted($목록, key=lambda r: [r.a, r.b]). '
-                   '표 동사는 뒤 키부터 차례로(정렬은 안정적): >> [table:sort]{by:"b"} >> [table:sort]{by:"a"}.')
+                   '표 동사는 열 목록을 받습니다: >> [table:sort]{by:["a", "b"]}.')
 
 
 def _unordered_key_hint(left, right):
@@ -241,6 +242,11 @@ def call(name, args, tick, callback=None):
     if name == 'join' and isinstance(first, list) and len(args) == 2 and isinstance(args[1], str):
         args = [args[1], first]  # join(목록, 구분자) — 타입이 자리를 가린다
         first = args[0]
+    if name == 'contains' and isinstance(first, list):
+        if len(args) == 3:
+            raise Fault('ARGUMENT', 'contains(목록, 값)에는 exact를 쓰지 않습니다. 목록은 값이 같은지로 찾습니다.')
+        from common.value_semantics import list_membership
+        return list_membership(args[1], first)
     if name in ('split', 'replace', 'strip', 'upper', 'lower', 'contains', 'join'):
         s = text(first)
         if name == 'split':

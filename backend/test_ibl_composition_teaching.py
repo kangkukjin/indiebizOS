@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / 'data/guides/ibl_composition.md'
 # 2026-10-07 분할: 본편(값·함수·병렬) + 도구·문서·재개. 예제는 두 파일에서 모은다.
 TOOLS_GUIDE = ROOT / 'data/guides/ibl_composition_tools.md'
-GUIDES = (GUIDE, TOOLS_GUIDE)
+KEYS_GUIDE = ROOT / 'data/guides/ibl_composition_keys.md'      # 2026-12-23 분할
+GUIDES = (GUIDE, TOOLS_GUIDE, KEYS_GUIDE)
 FRAGMENTS = ROOT / 'data/common_prompts/fragments'
 EXAMPLES = dict(pair for guide in GUIDES for pair in re.findall(
     r'<!-- example:(\w+) -->\s*```ibl\n(.*?)\n```', guide.read_text(), re.S))
@@ -295,9 +296,14 @@ def test_guide_is_reachable_from_actual_prompt_and_old_links():
         assert guide['match'] == 'filename' and guide['content'] == GUIDE.read_text()
     tools = _search_guide('ibl_composition_tools.md', {'read': True})
     assert tools['match'] == 'filename' and tools['content'] == TOOLS_GUIDE.read_text()
-    # 상시 프롬프트는 본편만 가리킨다 — 둘째 파일은 본편 머리말이 잇는다(상시 조각을 늘리지 않는다).
-    assert 'read_guide(query="ibl_composition_tools.md")' in GUIDE.read_text().split('## ')[0]
-    assert '(ibl_composition.md)' in TOOLS_GUIDE.read_text().split('## ')[0]
+    keys = _search_guide('ibl_composition_keys.md', {'read': True})
+    assert keys['match'] == 'filename' and keys['content'] == KEYS_GUIDE.read_text()
+    # 상시 프롬프트는 본편만 가리킨다 — 둘째·셋째 파일은 본편 머리말이 잇는다(상시 조각을 늘리지 않는다).
+    for name, other in (('ibl_composition_tools.md', TOOLS_GUIDE), ('ibl_composition_keys.md', KEYS_GUIDE)):
+        assert f'read_guide(query="{name}")' in GUIDE.read_text().split('## ')[0]
+        assert '(ibl_composition.md)' in other.read_text().split('## ')[0]
+    assert {'record_key_aliases', 'flat_record_identity', 'exact_key_groups', 'group_best'} == set(
+        re.findall(r'<!-- example:(\w+) -->', KEYS_GUIDE.read_text()))
     assert 'ibl_v2' not in [g['id'] for g in _search_guide('', {})['guides']]
     for compact in (True, False):
         prompt = build_environment(allowed_set={'table', 'self'},

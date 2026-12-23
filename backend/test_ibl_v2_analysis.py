@@ -90,8 +90,24 @@ def test_direct_nullable_guard_runs_without_coercing_missing_to_zero(rows):
     assert result['value'] == [None if row['price'] is None else row['price']*2 for row in rows]
 
 
+def test_call_after_a_guard_that_already_returned_is_not_a_missing_argument(registry):
+    """빈 목록임이 알려진 채 `[if:len($list) == 0] { return null }`을 지난 뒤의 도구 호출은 닿지 않는다.
+
+    그 인자(`$list[0].path`)는 값이 없는 자리(Never)인데, 이를 "필수 인자 누락"으로 거절하던 것(긴문장 41회차의
+    이전통계 함수 — test_visualization_report 가 실패하던 까닭). 고치기 전 컴파일러로는 이 시험이 실패한다."""
+    code = ('[def:이전]($list) {\n  [if:len($list) == 0] { return null }\n'
+            '  $d = [self:read]{path:$list[0].path}\n  return $d.data\n}\n'
+            'return [fn:이전]{list:$list}')
+    plan = compile_program(code, registry, {'list': []})
+    assert not plan.issues, plan.issues
+    assert not compile_program(code, registry, {'list': [{'path': 'a.json'}]}).issues
+    # 인자를 정말 빠뜨린 호출은 그대로 거절한다
+    assert [i['code'] for i in compile_program('return [self:read]{}', registry).issues] == ['MISSING_ARGUMENT']
+
+
 def test_other_arithmetic_type_errors_keep_their_own_advice():
-    plan = compile_program('return $x*2', inputs={'x': []})
+    # 목록 × 정수는 2026-12-23 부터 되풀이다 — 수가 아닌 값의 산술은 빼기로 본다.
+    plan = compile_program('return $x-2', inputs={'x': []})
     issue = next(i for i in plan.issues if i['code'] == 'ARITHMETIC')
     assert '상태 변수' not in issue['hint']
     assert not Runtime(plan, {'x': []}).run()['executed']

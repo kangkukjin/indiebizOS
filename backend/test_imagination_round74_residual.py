@@ -91,7 +91,8 @@ def test_callable_hint_no_longer_recommends_rejected_forms():
     from common.expression_functions import call
     with pytest.raises(Fault) as info:
         call('sorted', [[{"a": 1}], 3], lambda: None)
-    assert '뒤 키부터' in str(info.value) and 'by 목록' not in str(info.value)
+    # 안내하는 두 꼴은 실제로 선다(2026-12-23 — 표 동사의 by 는 열 목록을 받는다. 실행은 test_ibl_python_idioms 가 지킨다)
+    assert 'key=lambda r: [r.a, r.b]' in str(info.value) and '[table:sort]{by:["a", "b"]}' in str(info.value)
 
 
 def test_two_pass_stable_sort_gives_folders_first_then_name():

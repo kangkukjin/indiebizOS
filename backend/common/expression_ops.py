@@ -112,6 +112,12 @@ def unknown_builtin_message(name):
         return f"{name}은(는) 계산 모음입니다. {name}.이름(…)으로 부르세요."
     if home(name) and name not in _BUILTIN_SYNONYMS:
         return f"알 수 없는 내장 함수: {name}. {home(name)}(…)으로 쓰세요."
+    from common.expression_methods import METHODS
+    if name in METHODS and name not in _BUILTIN_SYNONYMS:      # 함수 꼴로 부른 메서드 — startswith($글, "x")
+        return f"알 수 없는 내장 함수: {name}. {name}은(는) 값 뒤에 붙여 부릅니다: $값.{name}(…)"
+    if name == "matches":
+        return ("알 수 없는 내장 함수: matches. 정규식에 맞는지는 re.search(패턴, $글) != null, "
+                "맞은 조각 전부는 find_all($글, 패턴)입니다.")
     near = [_BUILTIN_SYNONYMS[name]] if name in _BUILTIN_SYNONYMS else []
     near += [c for c in get_close_matches(name, BUILTINS, n=3, cutoff=0.6)
              if c not in near and "." not in c]
@@ -133,6 +139,20 @@ def boolean(value):
     return value
 
 
+def _extreme(name, values, tick):
+    """키 없는 min·max — 순서는 compare_order 한 곳(식의 <, sorted 와 같은 차례). 같으면 먼저 나온 값."""
+    from common.expression_functions import _unordered_key_hint
+    best = values[0]
+    for value in values[1:]:
+        tick()
+        order = compare_order(value, best)
+        if order is None:
+            raise Fault("UNORDERED", f"{name}: 서로 비교할 수 없는 값입니다. " + _unordered_key_hint(value, best))
+        if order < 0 if name == "min" else order > 0:
+            best = value
+    return best
+
+
 def not_a_number_hint(value, op=None):
     """수가 아닌 값이 산술에 왔을 때 — 파이썬에서 그 자리에 쓰던 꼴의 대신을 말한다."""
     if isinstance(value, bool):
@@ -140,7 +160,7 @@ def not_a_number_hint(value, op=None):
                 "0·1로는 (1 if 조건 else 0)으로 쓰세요. ")
     if isinstance(value, list):
         return ("목록은 수가 아닙니다. 목록 펴기는 [y for 행 in $목록 for y in 행], "
-                "되풀이는 [x for _ in range(n) for x in $목록]입니다. ")
+                "되풀이는 $목록 * 3(횟수는 정수)입니다. ")
     if isinstance(value, str) and op in (None, "%") and re.search(r"%[-+0 #]*[\d.]*[sdifgxr]", value):
         return '글자 % 값 서식은 없습니다. f"{$값:.2f}"처럼 쓰세요. '
     if isinstance(value, str) and op == "*":
@@ -305,14 +325,15 @@ def pure_call(name, args, *, tick=lambda: None, callback=None):
         return round(number(first))
     if name in ("min", "max", "sum"):
         values = first if len(args) == 1 and isinstance(first, list) else args
+        if name != "sum" and not values:
+            raise Fault("VALUE", f"빈 목록에는 {name}이 없습니다: len($목록) == 0 ? 기본값 : {name}($목록)")
+        if name != "sum" and any(isinstance(value, (str, list, Thing)) for value in values):
+            return _extreme(name, values, tick)      # 글자·묶음·사물 — sorted 와 같은 순서 정본
         numbers = []
         for value in values:
             tick()
             if isinstance(value, str):
-                raise Fault("NUMBER_REQUIRED", f"{name}은 Number 전용입니다. Text 목록은 sorted(목록)[0] 또는 sorted(목록)[-1]로 비교하세요.")
-            if isinstance(value, (list, Thing)) and name != "sum":
-                raise Fault("NUMBER_REQUIRED", f"키 없는 {name}은 Number 전용입니다. 묶음·사물은 키를 주어 고르세요: "
-                                               f"{name}($목록, key=lambda x: x)")
+                raise Fault("NUMBER_REQUIRED", "sum은 Number 전용입니다. 글자를 잇는 것은 \"\".join($목록)입니다.")
             numbers.append(number(value))
         numbers = arithmetic_numbers(numbers)
         return {"min": min, "max": max, "sum": sum}[name](numbers)

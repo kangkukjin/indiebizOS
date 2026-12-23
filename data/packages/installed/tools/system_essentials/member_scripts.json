@@ -8,7 +8,7 @@
   "이베이리서치행": {
     "file": "이베이리서치행.py",
     "description": "eBay 제품 리서치 화면의 한국어 text에서 판매 요약과 상품 행을 추출합니다.",
-    "sha256": "3854ef19a593a23ef55c08b6c973ad3955395bb57f1d3459b05bd5c6a8471983",
+    "sha256": "c1feb8ca052db88463d948a8bbbb7c70538c6d46cd1bb1b85ace822b5eac5ebe",
     "contract": "277d6f0228249af247c7e31599af3420b286372bc86613d28d16ec5dde36ad8d"
   },
   "팁중첩변환": {

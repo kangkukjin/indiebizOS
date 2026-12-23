@@ -183,8 +183,6 @@ Callable의 외부 JSON·Script·HTTP/MCP 전송은 지원하지 않으며 전�
 값 전용 평가기는 참조·명명 적용·도구 실행 권한을 얻지 않는다.
 작성 예제: [부품 조합 가이드](../../guides/ibl_component_composition.md).
 
-
-
 ### 공통 값 연산 (2026-09-27)
 
 문자열 함수는 Text를 받으며 숫자·Bool의 변환은 `text()`(`str()`), 구조의 문자열화는 `json()`으로 명시한다. null을 몰래 문자열로 바꾸지 않는다.
@@ -192,7 +190,7 @@ Callable의 외부 JSON·Script·HTTP/MCP 전송은 지원하지 않으며 전�
 
 | 함수 | 인자와 결과 |
 | --- | --- |
-| contains / join | `contains(text, part)` → Bool. 대소문자를 가리지 않는다(가리려면 `part in text`). `join(sep, List<Text>)` → Text(두 인자의 순서는 바꿔도 된다) |
+| contains / join | `contains(text, part)` → Bool. 대소문자를 가리지 않는다(가리려면 `part in text`). `contains(목록, 값)`은 `값 in 목록`. `join(sep, List<Text>)` → Text(두 인자의 순서는 바꿔도 된다) |
 | find / find_all / from_json | `find(글,글자,시작=0)` → 위치 또는 null(슬라이스와 같은 위치), `find_all(글,정규식,개수)` → `{text,start,end,groups,named}` 행, `from_json(글)` → 값 |
 | unique / union / intersection / difference | `unique(list)`, `union(a,b,...)`, `intersection(a,b)`, `difference(a,b)` → List |
 | sorted | key는 필드 이름도 받는다: `sorted($행,"점수",true)`. 묶음·사물도 키가 된다: `key=lambda r:[r.a,r.b]`. Bool 키는 실패 |
@@ -202,14 +200,13 @@ Callable의 외부 JSON·Script·HTTP/MCP 전송은 지원하지 않으며 전�
 목록 집합 연산은 `values_equal`로 비교하며 처음 나온 대표 값과 순서를 보존한다.
 숫자 표기·텍스트·날짜 관측도 기존 동등 계약을 따른다. 날짜와 시간의 관측 비교는
 엄격한 수학적 동치 관계가 아닐 수 있으므로 결과는 입력 순서의 대표 선택이다.
-독립 Set 타입은 없다. 행의 키 기준 교집합·차집합은 `table:join`의 `how:"semi"/"anti"`다.
+행의 키 기준 교집합·차집합은 `table:join`의 `how:"semi"/"anti"`다.
 
 `{**$기본, key:값, **$추가}`는 뒤 필드가 앞 필드를 대체한다. 함수·도구 인자에도 같은 표기를 사용하고,
 최종 인자는 기존 필수·타입·별칭·파이프 충돌 검사를 받는다. 중복 명시 키는 오류다.
 each의 mode/on_error/parallel은 기존 정적 옵션 계약을 지킨다. 동적 펼침으로 들어온 옵션은
 뒤에서 리터럴로 명시한다.
 
-여러 줄 본문은 삼중 따옴표로 쓴다.
 `assert 조건, "메시지", {상세:값}`은 Bool 조건을 검사한다. 메시지·상세는 선택이며
 실패할 때만 평가한다. 성공은 Unit, 실패는 `ASSERTION_FAILED`로 위치·상세·근거를 남긴다.
 try/catch로 복구할 수 있고 finally는 실행된다. 타입 검사나 임의의 업무 품질 보증을 대체하지 않는다.

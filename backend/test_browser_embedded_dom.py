@@ -206,9 +206,28 @@ def test_scope_includes_sibling_articles_and_link_omission_is_disclosed(operatio
         assert "둘째 문서" in result["content"]
         assert result["links_total"] == 90 and result["links_omitted"] == 10
         assert any(t["reason"] == "links_limit" for t in result["truncations"])
-        with pytest.raises(Fault):
-            decode_envelope({"success": True, **result}, ADAPTER)
+        # 글은 다 읽었다. 링크는 앞 80개의 선택이라 값은 통과하고, "이것이 전부"가 아니라는 표식이 따라간다.
+        assert result["source_complete"] is True and result["truncated"] is True
+        value, evidence = decode_envelope({"success": True, **result}, ADAPTER)
+        assert len(value["links"]) == 80 and value["links_omitted"] == 10
+        assert [t["reason"] for t in evidence["bounded"]] == ["links_limit"]
     observe(operation_source, '<article>첫째 문서</article><article>둘째 문서</article>' +
+            ''.join(f'<a href="/{i}">link {i}</a>' for i in range(90)), steps)
+
+
+def test_link_cap_does_not_hide_a_cut_body(operation_source):
+    async def steps(page):
+        # 글이 기본 상한에서 잘렸으면 링크가 몇 개든 원천 불완전이다.
+        default = await page.evaluate("operation('content')")
+        assert default["source_complete"] is False
+        with pytest.raises(Fault) as exc:
+            decode_envelope({"success": True, **default}, ADAPTER)
+        assert exc.value.code == "PARTIAL_SOURCE"
+        # 글을 구간으로 고르면 글과 링크 둘 다 선택으로 따라간다.
+        part = await page.evaluate("operation('content', {limit:500})")
+        _, evidence = decode_envelope({"success": True, **part}, ADAPTER)
+        assert sorted(t["reason"] for t in evidence["bounded"]) == ["limit", "links_limit"]
+    observe(operation_source, "<main>" + "가" * 13000 + "</main>" +
             ''.join(f'<a href="/{i}">link {i}</a>' for i in range(90)), steps)
 
 

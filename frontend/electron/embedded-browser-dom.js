@@ -103,7 +103,9 @@ export function pageOperation(op, args = {}) {
     if (next !== null) truncations.push({ scope: explicit ? 'selection' : 'source',
       reason: 'limit', limit, retained: Math.min(limit, Math.max(0, points.length - offset)), unit: 'characters' });
     if (captureTruncated) truncations.push({ scope: 'source', reason: 'capture_limit', limit: 500000, retained: points.length });
-    if (linksOmitted) truncations.push({ scope: 'source', reason: 'links_limit', limit: 80, retained: saved.links.length, total: saved.links_total });
+    // content 가 선언한 범위는 렌더링된 글이다. 링크는 문서 순서로 앞 80개만 딸려 보내는 목록이고 더 받을
+    // 인자가 없다. 이것을 원천 손실로 적으면 링크가 80개를 넘는 페이지는 글이 온전해도 전부 거절된다.
+    if (linksOmitted) truncations.push({ scope: 'selection', reason: 'links_limit', limit: 80, retained: saved.links.length, total: saved.links_total });
     return { ...metadata, content, cursor, offset, next_offset: next,
       truncated: truncations.length > 0, truncations, capture_truncated: captureTruncated,
       source_complete: !truncations.some(t => t.scope === 'source'), total_chars: points.length,

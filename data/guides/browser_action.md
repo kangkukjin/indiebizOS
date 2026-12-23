@@ -342,9 +342,11 @@ iframe list/switch 후 읽고 reset으로 돌아온다. 범위 한계 자체를 
 본문·링크·제목·수집 시각은 그 스냅샷에 고정된다. 새 추출이나 문서 이동 뒤 옛 커서는 STALE_CURSOR다.
 limit 기본 12000자, 허용 범위 500~20000자이며 offset은 0부터 센 유니코드 문자 위치다.
 상한 안에서 limit를 명시하면 그 구간 선택(`truncations.scope:"selection"`)으로 받아 IBL에서 이어 읽을 수 있다.
-next_offset이 null일 때 끝이다. 기본값 절단·범위 밖 limit의 보정·약50만자 수집 상한·링크80개 상한은
-`PARTIAL_SOURCE`로 드러나며 `$error.partial`에 확보한 본문과 커서를 보존한다. `capture_truncated`,
-`links_total/links_omitted`도 확인한다. 수집 상한에서 잃은 내용은 커서를 끝까지 읽어도 복원되지 않는다.
+next_offset이 null일 때 끝이다. 기본값 절단·범위 밖 limit의 보정·약50만자 수집 상한은
+`PARTIAL_SOURCE`로 드러나며 `$error.partial`에 확보한 본문과 커서를 보존한다. `capture_truncated`도
+확인한다. 수집 상한에서 잃은 내용은 커서를 끝까지 읽어도 복원되지 않는다.
+`links`는 문서 순서로 앞 80개만 싣는 선택이다(`truncations`의 `links_limit`, `scope:"selection"`). 본문 읽기는
+막지 않지만 `links_total/links_omitted`가 말하듯 전부가 아니므로, 거기 없다는 것으로 링크가 없다고 판단하지 않는다.
 `source_complete:true`는 선언된 DOM 범위/선택의 수집 완료이며 웹사이트 전체나 미로딩 목록 완료를 뜻하지 않는다.
 링크 URL의 쿼리는 제거되므로 쿼리로만 구분되는 다음 페이지는 snapshot에서 관측한 링크 ref를 클릭한다.
 메일 본문을 열면 읽음 상태가 바뀔 수 있으므로 상태 보존 요구가 있으면 열기 전에 확인한다.

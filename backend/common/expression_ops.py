@@ -98,9 +98,16 @@ def unknown_builtin_message(name):
     from difflib import get_close_matches
     if name in _PYTHON_ONLY:
         return f"알 수 없는 내장 함수: {name}. {_PYTHON_ONLY[name]}"
+    from common.expression_modules import MODULES, OTHER_MODULES, home
+    if name in OTHER_MODULES:
+        return f"알 수 없는 이름: {name}. {OTHER_MODULES[name]}"
+    if name in MODULES:
+        return f"{name}은(는) 계산 모음입니다. {name}.이름(…)으로 부르세요."
+    if home(name) and name not in _BUILTIN_SYNONYMS:
+        return f"알 수 없는 내장 함수: {name}. {home(name)}(…)으로 쓰세요."
     near = [_BUILTIN_SYNONYMS[name]] if name in _BUILTIN_SYNONYMS else []
     near += [c for c in get_close_matches(name, BUILTINS, n=3, cutoff=0.6)
-             if c not in near and c[0] != "."]
+             if c not in near and "." not in c]
     return f"알 수 없는 내장 함수: {name}" + (f". 비슷한 내장 함수: {', '.join(near)}" if near else "")
 
 

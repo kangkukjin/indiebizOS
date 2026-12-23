@@ -206,7 +206,7 @@ def arithmetic_numbers(values):
     if any(number is None for number in numbers):
         dated = any(isinstance(v, str) and datetime_value(v) is not None for v in values)
         raise ValueError("산술에는 관측 가능한 유한 숫자가 필요합니다."
-                         + (" 날짜 계산은 date_add(날짜, 일수)·date_diff(a, b)·month_end(날짜)로 하세요." if dated else ""))
+                         + (" 날짜 계산은 date_add(날짜, 일수)·date_diff(나중, 먼저)·month_end(날짜)로 하세요." if dated else ""))
     if any(approximate_float(number) for number in numbers):
         try:
             return [float(number) for number in numbers]

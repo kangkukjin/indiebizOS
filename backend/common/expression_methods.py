@@ -7,6 +7,7 @@
 import re
 from decimal import Decimal
 
+from common import expression_modules
 from common.expression_ir import Fault
 from common.expression_things import NounValue, Thing
 from common.value_semantics import integer_value, normalized_text, values_equal
@@ -53,6 +54,7 @@ CONTRACTS = {
     '.rows': (2, 2, ('List', 'Number'), 'List'),
     '.unpack': (2, 2, ('List', 'Number'), 'List'),
 }
+CONTRACTS.update(expression_modules.CONTRACTS)
 INTERNAL = {'.format', '.repeat', '.flat', '.rows', '.unpack'}
 METHODS = frozenset(name[1:] for name in CONTRACTS if name[0] == '.' and name not in INTERNAL)
 
@@ -62,7 +64,7 @@ METHOD_HINTS = {
     'sort': '$목록 = sorted($목록)', 'reverse': '$목록 = reversed($목록)', 'pop': '$목록[-1] 과 $목록[:-1]',
     'remove': '[x for x in $목록 if x != 값]', 'clear': '$목록 = []', 'copy': '그대로 쓰면 됩니다(값은 바뀌지 않습니다)',
     'update': '{**$레코드, 키:값}', 'setdefault': '$레코드.get("키", 기본값)', 'add': '$목록 += [값]',
-    'format': 'f"{$값}"', 'encode': '글자 그대로 넘기세요', 'group': 'find_all(글, 정규식)[0].groups',
+    'format': 'f"{$값}"', 'encode': '글자 그대로 넘기세요',
     'union': 'union($a, $b)', 'intersection': 'intersection($a, $b)', 'difference': 'difference($a, $b)',
 }
 
@@ -112,7 +114,7 @@ def _whole(value, name):
     return whole
 
 
-def _items(value, tick):
+def iterate(value, tick):
     """파이썬의 순회 — 목록은 원소, 글은 글자, 레코드는 키."""
     if isinstance(value, NounValue):
         value = value.rows
@@ -153,7 +155,9 @@ def _receiver(name, value, kinds):
     return value
 
 
-def call(name, args, tick):
+def call(name, args, tick, callback=None):
+    if name in expression_modules.CONTRACTS:
+        return expression_modules.call(name, args, tick, callback)
     from common.expression_functions import text
     first = args[0]
     if name in ('int', 'float'):
@@ -170,7 +174,7 @@ def call(name, args, tick):
     if name in ('list', 'reversed'):
         if name == 'reversed' and isinstance(first, dict) and not isinstance(first, NounValue):
             raise Fault('LIST_REQUIRED', 'reversed에는 List 또는 Text가 필요합니다.')
-        items = _items(first, tick)
+        items = iterate(first, tick)
         return items[::-1] if name == 'reversed' else items
     if name == 'dict':
         if isinstance(first, dict):
@@ -238,9 +242,11 @@ def call(name, args, tick):
     return result
 
 
-def result_type(compiler, node, name, types, fallback):
+def result_type(compiler, node, name, types, fallback, apply):
     """계약표보다 자세히 아는 결과 형."""
     from ibl_v2_types import Type, UNKNOWN, TEXT, NEVER, alternatives, join
+    if name in expression_modules.CONTRACTS:
+        return expression_modules.result_type(compiler, node, name, types, fallback, apply)
     if not types:
         return fallback
     if name in ('list', 'reversed', '.rows', '.unpack'):

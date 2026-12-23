@@ -329,7 +329,7 @@ class ExpressionEvaluator:
                 selected = [args[0].select(i) for i, test in enumerate(applied) if test.value]
                 return Binding.sequence(selected).controlled(self.parents(applied) | args[0].shape_evidence | args[1].evidence)
             return Binding(pure_call(fn.name, self.alike(fn.name, [a.value for a in args]), tick=self.expression_tick,
-                                     callback=lambda f, row: self.callback(f, [Binding(row, self.parents(args))]).value), self.parents(args))
+                                     callback=lambda f, *rows: self.callback(f, [Binding(r, self.parents(args)) for r in rows]).value), self.parents(args))
         if not isinstance(fn, Closure) or len(args) != len(fn.params):
             raise Fault("CALLABLE", "콜백 또는 인자 수가 잘못되었습니다.")
         env = {**fn.env, **dict(zip(fn.params, args))}

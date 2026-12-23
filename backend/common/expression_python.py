@@ -7,8 +7,10 @@
 from dataclasses import dataclass, field, replace
 import re
 
+from common import expression_modules
 from common.expression_ir import Fault, Node
 from common.expression_methods import valid_spec
+from common.expression_modules import MODULES
 
 COMPARISONS = frozenset({'==', '!=', '<', '>', '<=', '>=', 'in', 'not in', 'is', 'is not'})
 AUGMENTED = frozenset({'+', '-', '*', '/', '//', '%', '**'})
@@ -17,6 +19,7 @@ CONSTANTS = {'True': True, 'False': False, 'None': None, 'true': True, 'false': 
 # 이름 붙인 인자의 자리. 빈 이름은 위치로만 받는 자리다.
 KEYWORDS = {'sorted': ('', 'key', 'reverse'), 'enumerate': ('', 'start'), 'sum': ('', 'start'),
             'round': ('', 'ndigits'), '.split': ('', 'sep', 'maxsplit'), 'min': ('', 'key'), 'max': ('', 'key')}
+KEYWORDS.update(expression_modules.KEYWORDS)
 
 STATEMENTS = {
     'break': '`break`는 없습니다. 멈출 조건을 while 조건에 넣거나 [repeat:until:조건]{…}을 쓰세요.',
@@ -152,7 +155,7 @@ def targets(parser):
         start, marked = parser.t.start, parser.accept('$')
         if parser.t.text in ('*', '(', '['):
             parser.fail('반복 변수는 이름만 씁니다. 겹친 값은 이름 하나로 받아 [0]처럼 고르세요.')
-        name = parser.name()
+        name = plain_name(parser, marked)
         if name in [n for n, _, _ in out]:
             parser.fail(f'반복 변수 이름이 겹칩니다: {name}')
         out.append((name, bool(marked), Node('token', start, parser.tokens[parser.i - 1].end)))
@@ -163,11 +166,29 @@ def targets(parser):
     return out
 
 
+def plain_name(parser, marked):
+    """`$` 없이 만드는 이름 — 계산 모음의 이름이면 어느 쪽인지 갈리지 않으므로 받지 않는다."""
+    if not marked and parser.t.text in MODULES:
+        parser.fail(f'{parser.t.text}은(는) 계산 모음의 이름입니다. 다른 이름을 쓰세요.')
+    return parser.name()
+
+
+def in_module(parser):
+    """`math.floor` 가 시작되는 자리인가. 보간 안의 `${re.name}` 은 $re 의 필드일 수 있어 부르는 꼴만 읽는다."""
+    tokens, i = parser.tokens, parser.i
+    if tokens[i].text not in MODULES or tokens[i + 1].text != '.':
+        return False
+    if not parser.interpolation or parser.modular:
+        return True
+    name = f'{tokens[i].text}.{tokens[i + 2].text}'
+    return expression_modules.known(name) and (tokens[i + 3].text in ('(', '.') or name in expression_modules.CONSTANTS)
+
+
 def naming(names, reader):
     """이름마다 읽는 법을 정한 Step. `$` 를 붙여 만든 이름도 내장 함수와 겹치지 않으면 `$` 없이 읽힌다."""
     from common.expression_ops import BUILTINS
     readers = {name: reader(k, name) for k, (name, _, _) in enumerate(names)}
-    return (readers, {n: readers[n] for n, marked, _ in names if not marked or n not in BUILTINS},
+    return (readers, {n: readers[n] for n, marked, _ in names if not marked or n not in BUILTINS and n not in MODULES},
             frozenset(n for n, marked, _ in names if not marked))
 
 
@@ -283,7 +304,7 @@ def lambda_expression(parser):
     while parser.t.text != ':':
         marked = parser.accept('$')
         begin = parser.t.start
-        names.append((parser.name(), bool(marked), Node('token', begin, begin)))
+        names.append((plain_name(parser, marked), bool(marked), Node('token', begin, begin)))
         if parser.t.text == '=':
             parser.fail('lambda 인자에는 기본값을 둘 수 없습니다.')
         if not parser.accept(','):
@@ -600,17 +621,20 @@ def reads(value, content, offset, names):
     return reads(value.data, content, offset, names)
 
 
+_MODULE_START = re.compile(rf'\s*(?:{"|".join(MODULES)})\.\w')
+
+
 def interpolation(parser, content, offset, names):
     """`{…}` 안의 글 → 노드, 보간이 아니면 None.
 
-    `$` 로 시작하면 반드시 보간이다. `{len($x)}` 처럼 중간에 `$이름` 을 읽는 온전한 식도 보간이고,
+    `$` 나 `math.이름` 으로 시작하면 반드시 보간이다. `{len($x)}` 처럼 중간에 `$이름` 을 읽는 온전한 식도 보간이고,
     나머지(`{x}`·`{"a": 1}`·CSS·코드 조각)는 글자 그대로다."""
-    certain = content.lstrip().startswith('$')
+    certain = content.lstrip().startswith('$') or bool(_MODULE_START.match(content))
     if not certain and '$' not in content and not names:
         return None
     try:
         inner = type(parser)(content, offset, interpolation=True)
-        inner.formats = parser.formats
+        inner.formats, inner.modular = parser.formats, True
         value = inner.expr()
     except (Fault, SyntaxError, ValueError):
         if certain:

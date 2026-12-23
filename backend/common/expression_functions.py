@@ -189,7 +189,7 @@ def call(name, args, tick, callback=None):
             from common.expression_ops import pure_call
             return pure_call(name, args, tick=tick, callback=callback)
     elif name in expression_methods.CONTRACTS:
-        return expression_methods.call(name, args, tick)
+        return expression_methods.call(name, args, tick, callback)
     if name in expression_nouns.NOUN_CALLS:
         return expression_nouns.call(name, args, tick)
     if name in expression_nouns.SET_CALLS and any(isinstance(a, expression_nouns.NounValue) for a in args):

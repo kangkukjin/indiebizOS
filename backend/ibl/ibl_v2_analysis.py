@@ -426,6 +426,7 @@ def access_type(compiler, node, base, key, key_type=None):
             result = join(result, value)
         return result
     from common.expression_methods import method_hint
+    from common.expression_modules import date_field_hint, other_module
     from ibl_v2_types import select_type
     if base.kind == 'Thing':
         base = Type('Record', tuple((k, TEXT) for k in ('kind', 'id', 'label')), open=False)
@@ -477,6 +478,10 @@ def access_type(compiler, node, base, key, key_type=None):
         elif base.kind == 'Result':
             hint = ('반환값은 Result입니다. is_ok(값)으로 성공을 확인하고 unwrap(값)으로 값을 꺼내세요. '
                     '실패는 error_of(값)으로 읽습니다. .value는 전송 JSON 표시이며 IBL 필드가 아닙니다.')
+        elif base.kind == 'Callable' and (other := other_module(node.data['base'])):
+            hint = other
+        elif base.kind == 'Text' and node.kind == 'field' and (dated := date_field_hint(key)):
+            hint = dated
         elif node.kind == 'field' and (method := method_hint(key)):
             hint = method
         elif base.kind == 'List':
@@ -696,7 +701,8 @@ def builtin_type(compiler, node, name, types, env=None, names=None, readonly=Non
                                      '$it는 each 본문 안에서만 정의됩니다.')
         result = declared(spec[3])
         if name in PYTHON:
-            return result_type(compiler, node, name, types, result)
+            return result_type(compiler, node, name, types, result, lambda at, fn, given: compiler.apply_callable(
+                at, fn, given, [at] * len(given), env, names, readonly, require_pure=True))
         if name in ('map', 'filter') and types and types[0].kind == 'List':
             item = types[0].item or UNKNOWN
             callback = node.data['args'][1]

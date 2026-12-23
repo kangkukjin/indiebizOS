@@ -367,7 +367,6 @@ def test_same_statements_as_python(ours, theirs):
     ('for $x in $xs { $y = $x }\nreturn $y', '정의되지 않은 값'),
     ('[repeat:2] { for $i in $xs { $x = $i } }', '반복 차례'),
     ('return [[self:time]{} for x in $xs]', '순수'),
-    ('return statistics.median($xs)', 'statistics'),
 ])
 def test_refusals_say_why_and_what_to_write(source, message):
     try:

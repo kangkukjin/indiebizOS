@@ -8,6 +8,7 @@ import unicodedata
 from common.expression_ir import Fault, Node
 from common import expression_python as python
 from common.expression_methods import METHODS
+from common.expression_modules import member, namespace
 from common.expression_things import NOUN_FIELDS
 
 
@@ -174,7 +175,7 @@ class Parser:
     OPERAND = OPERAND
 
     def __init__(self, source, offset=0, *, interpolation=False):
-        self.interpolation = interpolation
+        self.interpolation, self.modular = interpolation, False
         self.bare_keys = {}     # 레코드 노드 → 따옴표 없이 쓴 키
         self.formats = {}       # f 문자열 노드 → 원문. `$` 없는 반복 변수가 나중에 알려질 때 다시 읽는다.
         self.heading = False    # `for … in 식 {` 의 식 — 뒤의 `{` 는 인자가 아니라 본문이다.
@@ -350,6 +351,13 @@ class Parser:
             if op in (".", "["):
                 if op == ".":
                     self.pop()
+                    if left.kind == "builtin" and namespace(left.data["name"]) and self.t.kind == "name":
+                        try:
+                            kind, value = member(left.data["name"], self.pop().text)
+                        except Fault as exc:
+                            self.fail(str(exc))
+                        left = self.node(kind, left.start, **{"value" if kind == "literal" else "name": value})
+                        continue
                     if self.t.kind != "name":
                         # `$x.9월` — 숫자로 시작하거나 기호가 든 필드 이름은 점 접근의 이름이 아니다(76회차 T04·F72-2).
                         self.fail(f"필드 이름이 필요합니다: '{self.t.text}'. 목록 위치는 $값[0], 숫자로 시작하거나 "
@@ -649,8 +657,9 @@ class Parser:
             self.pop(")")
             return value
         if token.kind == "name":
+            module = python.in_module(self)
             self.pop()
-            return self.node("ref" if self.interpolation and self.t.text != "(" else "builtin", start, name=text)
+            return self.node("ref" if self.interpolation and self.t.text != "(" and not module else "builtin", start, name=text)
         if text in ("**", "*"):
             self.fail(f"식을 읽을 수 없습니다: {text}. 펼침은 목록 [*$a, 값]과 레코드 {{**$r, 키:값}} 안에서만 씁니다.")
         self.fail(f"식을 읽을 수 없습니다: {text}")

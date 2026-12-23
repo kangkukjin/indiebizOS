@@ -112,6 +112,10 @@ return $결과
   (정본 목록 = `backend/common/expression_methods.py`의 `CONTRACTS`). `$r.이름(…)`에서 그 칸에 함수가 들어 있으면 메서드보다 그 함수가 먼저다.
 - **구현 경계**: `expression_python.py`가 모두 기존 노드로 푼다. 검사기·실행기·영수증·재개는 새 표기를 모른다. `for`·`while`은 `[repeat:]`다.
   본문의 `$i`는 바깥 값이며, `[repeat:]`의 차례 번호와 섞이지 않는다. 반복 안에서 처음 만든 이름은 반복 뒤에 보이지 않는다(거절).
+- **계산 모음**(2단계): `statistics` `collections` `itertools` `math` `re` `datetime`을 import 없이 모듈 이름째 부른다. 계산은 파이썬 표준 라이브러리가 하고
+  `expression_modules.py`는 값만 옮긴다. 부를 수 있는 이름은 그 파일의 `CONTRACTS`뿐이며, 없는 이름은 되는 것을 말하며 거절한다. `backend/test_ibl_python_modules.py`가 이름마다 파이썬과 견준다.
+  시계·난수는 읽지 않는다(`now`·`today`·`random` 거절, 오늘은 인자로 받는다). 차례로 내는 것(`pairwise`·`groupby` …)은 목록, 묶음은 목록, `Counter`는 레코드(셀 값은 글자), `re.search` 결과는 `find_all`과 같은 행이나 null이다.
+  날짜와 시각은 ISO 글자이므로 빼기와 `.year` 대신 `date_diff`·`date_add`와 자르기를 쓴다. 모듈 이름은 `$` 없는 반복 변수 이름으로 쓸 수 없다.
 - `$` 없는 이름은 목록 표기·lambda·for가 만든 것만 읽는다. `$i`·`$it`·`$error`는 그 이름을 만드는 블록 안에서만 읽기 전용이다.
 - 옛 판본(edition 1)의 식은 바뀌지 않는다.
 
@@ -219,7 +223,7 @@ Callable의 외부 JSON·Script·HTTP/MCP 전송은 지원하지 않으며 전�
 | sorted | `sorted(list,key=null,reverse=false)` → 안정 정렬 목록. 필드 이름 key는 table:sort와 같은 숫자·날짜·텍스트·결측 순서이며 결측은 양방향 모두 뒤로. 비어 있지 않은 전체 행에 필드가 없으면 실패. 콜백 또는 null(값 자체) key는 비교 불가능하면 실패 |
 | keys / values / entries | Record의 키·값·`[키,값]` 목록. 레코드의 필드 순서 보존 |
 | from_entries | `from_entries([[키,값],…])` → 열린 Record. 각 항목은 정확히 두 원소, 키는 Text만 허용하며 원문·순서를 보존. 빈 목록은 `{}`, 중복 키는 `DUPLICATE_KEY` 실패. 필드 미상은 관측 불일치가 아니므로 `UNOBSERVED_FIELD` 경고를 만들지 않음; 선택 키는 has/get으로 조회 |
-| date_add / date_diff / month_end | `date_add(날짜, 일수)` → 같은 표기의 Text, `date_diff(a, b)` → 달력 날짜 차 a − b(일), `month_end(날짜)` → 그 달 말일. 입력은 ISO 8601(`YYYY-MM-DD`·시각)만 |
+| date_add / date_diff / month_end | `date_add(날짜, 일수)` → 같은 표기의 Text, `date_diff(나중, 먼저)` → 달력 날짜 차(일). 거꾸로 쓰면 음수, `month_end(날짜)` → 그 달 말일. 입력은 ISO 8601(`YYYY-MM-DD`·시각)만 |
 
 위 표의 `=`는 기본값 설명이다. 이름으로 받는 인자는 `key`·`reverse`·`start`·`ndigits`·`sep`·`maxsplit`뿐이다.
 텍스트 비교·탐색과 len·인덱스·슬라이스의 위치는 NFC 관점이다. replace/split/strip은

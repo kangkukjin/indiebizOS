@@ -34,15 +34,16 @@ $행 = [{id:"a",qty:2}]
 [fn:환산]{목록:$행,단가:3}
 ```
 함수의 인자는 명시한다. 첫 인자가 파이프 자리다. return은 현재 프로그램·함수·each에서 즉시 반환한다.
-if/try는 반환 프레임을 만들지 않는다. 빈 목록은 정상 값이다.
-[if:len($목록)==0]{...}[else]{...}로 빈값을 다룬다. [try]{...}[catch]{...}는 잡을 수 있는 실패를 처리한다.
+if/try는 반환 프레임을 만들지 않는다.
+[try]{...}[catch]{...}는 잡을 수 있는 실패를 처리한다.
 식은 파이썬처럼 쓴다: [x.name for x in $행 if x.n>3], sorted($행,key=lambda r: r.n), $글.split(","), $n += 1, f"{$n:,.0f}". 변수엔 $, 블록은 중괄호(for $x in $행 {…}, if 조건 {…} else {…}).
-다른 것: 빈 값은 거짓이 아니다(len($x)==0, $x==null). append 대신 $a += [1]. 목록 표기·람다 안은 순수 식만. "1"==1은 참, 소수는 십진수. set·tuple·import·break는 없다.
-더 있는 함수: contains(대소문자 무시), unique/union/intersection/difference, from_entries([[키,값],…]), date_add(날짜,일수)·date_diff(a,b)·month_end(날짜).
+다른 것: 빈 값은 거짓이 아니다(len($x)==0, $x==null). append는 $a += [1]. 목록 표기·람다 안은 순수 식만. "1"==1은 참, 소수는 십진수. set·tuple·break는 없다.
+계산 모음은 import 없이: statistics.median, collections.Counter($a).most_common(3), itertools, math, re, datetime.
+더 있는 함수: contains(대소문자 무시), unique/union/intersection/difference, from_entries, date_add(날짜,일수)·date_diff(나중,먼저)·month_end.
 실제 여러 줄은 삼중 따옴표. assert 조건,"메시지",{상세:값}은 실패 시 ASSERTION_FAILED와 근거를 남긴다.
 필드는 has/get으로 확인한다. get(객체,키)는 누락 시 null, 셋째 인자는 기본값이다.
 호출은 연산·내장 함수 인자·보간에도 쓴다. 조건·람다·?:·and/or·기본값에는 효과 없는 지역 함수만 호출한다.
-람다는 ($r)=>$r.text 로도 쓴다. 줄 머리 +는 계속이 아니므로 괄호로 묶는다.
+줄 머리 +는 계속이 아니므로 괄호로 묶는다.
 
 명사: [noun:이름]{역할:값}=그 관계의 행, 뒤의 .역할=그 쪽 사물들. 예: 그 이웃과 나눈 쪽지=[noun:연락]{이웃:[noun:이웃]{이름:$이름}.이웃}.쪽지
 한정: 기본은 하나라도. every($x)=모두, atleast(n,$x)=n개 이상, none($x)=없음, through($x)=끝까지 이어서.

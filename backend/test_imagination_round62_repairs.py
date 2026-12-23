@@ -78,8 +78,8 @@ EXAMPLES = {
 
 
 def test_builtin_census_remains_complete():
-    # 점으로 시작하는 이름은 메서드라 값으로 꺼내지 않는다(test_ibl_python_notation 이 견준다).
-    assert set(EXAMPLES) == {name for name in BUILTINS if name[0] != '.'}
+    # 점이 든 이름은 메서드(.split)와 계산 모음(math.floor)이다 — test_ibl_python_notation·_modules 가 견준다.
+    assert set(EXAMPLES) == {name for name in BUILTINS if '.' not in name}
 
 
 @pytest.mark.parametrize('name', EXAMPLES)

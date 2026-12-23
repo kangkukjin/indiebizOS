@@ -127,6 +127,7 @@ return $결과
 변수에는 `$`를 붙이고 블록은 중괄호다: `for $x in $행 {…}`, `while 조건 {…}`, `if 조건 {…} elif … else {…}`, `$n += 1`, `$a, $b = $b, $a`.
 `[x.name for x in $행 if x.n > 3]`, `{r.id: r.n for r in $행}`, `sorted($행, key=lambda r: r.n, reverse=True)`, `$글.split(",")`,
 `$x if $x > 0 else 0`, `1 < $n <= 9`, `f"{$n:,.0f}"`를 그대로 쓴다. 목록 표기·lambda·for가 만든 이름은 `$` 없이도 읽는다.
+계산 모음 `statistics` `collections` `itertools` `math` `re` `datetime`은 import 없이 이름째 부른다: `statistics.median($간격)`, `collections.Counter($낱말).most_common(3)`, `datetime.date.fromisoformat($날).weekday()`(날짜 값은 ISO 글자).
 `for`는 차례로 돌며 바깥 변수에 넣는다(먼저 만들어 둔 변수). 항목마다 실패를 나누거나 나란히 돌릴 일은 `[table:each]`다.
 
 | 파이썬 | 여기서는 |
@@ -144,14 +145,13 @@ return $결과
 | `{k: 1}`의 k는 값 | 글자. 값이면 `{$k: 1}` |
 | `f"{x}"`, `f"{{"` | `$` 없는 중괄호는 글자다. 목록 표기·lambda·for가 만든 이름은 보간한다 |
 
-인덱스·슬라이스 경계·`round` 자릿수는 정수 값이다. `3/3`·`round(x, 0)`처럼 값이 정수면 받고,
-`1.5`는 `INDEX`로 거절한다(세부에 값·타입·길이). 계산한 위치는 `round(x)`나 `//`로 정수로 만든다.
+인덱스·슬라이스 경계·`round` 자릿수는 정수 값이다. `3/3`처럼 값이 정수면 받고 `1.5`는 `INDEX`로 거절한다. 계산한 위치는 `//`로 만든다.
 
 객체 필드·목록 원소·호출 인자에 `[fn:이름]{...}`·도구 호출·`>>`·`&`·`??`를 넣을 수 있다.
 예: `return {result:[fn:계산]{입력:$x}}`. 작성 순서대로 평가하고 중첩 인자 완료 후 바깥 호출을 실행한다.
 자동 병렬·롤백은 없고 실패 시 뒤의 값은 실행하지 않는다. 기존 권한·예산·근거·resume 규칙을 유지한다.
 연산 피연산자·내장 함수 인자·보간·슬라이스에는 호출·`>>` 조합을 그대로 쓴다(원문 순서로 한 번씩 평가): `sum($행 >> [table:each]{return $it.금액})`.
-조건·조건 값·`and`/`or`·기본값은 순수 식만 받는다. pure 계약의 도구·함수·Callable·파이프를 직접 조합한다. 외부 읽기·쓰기·모델·미확정 효과는 앞 문장에서 받는다. 값을 고르는 분기는 `값1 if 조건 else 값2` 또는 `조건 ? 값1 : 값2`다(값 자리에 블록을 넣지 않는다).
+조건·조건 값·`and`/`or`·기본값은 순수 식만 받는다. pure 계약의 도구·함수·Callable·파이프를 직접 조합한다. 외부 읽기·쓰기·모델·미확정 효과는 앞 문장에서 받는다. 값을 고르는 분기는 `값1 if 조건 else 값2`(또는 `조건 ? 값1 : 값2`)다.
 객체·목록 안의 직접 제어 블록은 금지하며 앞 문장이나 명시 함수 본문에 둔다.
 파이썬에 없는 내장 함수: `has`, `get`, `json`, `number`, `text`, `reduce(목록,초깃값,($누적,$행)=>식)`, `is_ok`, `unwrap`, `error_of`, `evidence`와 아래 표.
 `number()`는 해석 불가·범위 표기·비유한 값을 NUMBER_REQUIRED로 실패시킨다(null 반환 아님).
@@ -188,7 +188,7 @@ Callable의 외부 JSON·Script·HTTP/MCP 전송은 지원하지 않으며 전�
 ### 공통 값 연산 (2026-09-27)
 
 문자열 함수는 Text를 받으며 숫자·Bool의 변환은 `text()`(`str()`), 구조의 문자열화는 `json()`으로 명시한다. null을 몰래 문자열로 바꾸지 않는다.
-파이썬과 같은 기본 함수와 메서드(`zip`·`range`·`.split()`·`.items()` 등)는 표에서 뺐다. any·all은 Bool 목록만 받는다.
+파이썬과 같은 함수·메서드는 표에서 뺐다. any·all은 Bool 목록만 받는다.
 
 | 함수 | 인자와 결과 |
 | --- | --- |
@@ -197,7 +197,7 @@ Callable의 외부 JSON·Script·HTTP/MCP 전송은 지원하지 않으며 전�
 | unique / union / intersection / difference | `unique(list)`, `union(a,b,...)`, `intersection(a,b)`, `difference(a,b)` → List |
 | sorted | key는 필드 이름도 받는다: `sorted($행,"점수",true)`. 목록·Bool 키는 순서가 없어 실패 |
 | from_entries | `from_entries([[키,값],…])` → 열린 Record. 두 원소 쌍·Text 키만 허용, 원문·순서 보존, 빈 목록은 `{}`, 중복 키는 실패. 선택 키 조회는 has/get |
-| date_add / date_diff / month_end | `date_add(날짜, 일수)` → 같은 표기의 Text, `date_diff(a, b)` → 달력 날짜 차 a − b(일), `month_end(날짜)` → 그 달 말일. 입력은 ISO 8601(`YYYY-MM-DD`·시각)만 |
+| date_add / date_diff / month_end | `date_add(날짜, 일수)` → 같은 표기의 Text, `date_diff(나중, 먼저)` → 그 사이의 일수, `month_end(날짜)` → 그 달 말일. 입력은 ISO 8601(`YYYY-MM-DD`·시각)만 |
 
 목록 집합 연산은 `values_equal`로 비교하며 처음 나온 대표 값과 순서를 보존한다.
 숫자 표기·텍스트·날짜 관측도 기존 동등 계약을 따른다. 날짜와 시간의 관측 비교는

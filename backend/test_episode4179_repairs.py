@@ -84,7 +84,7 @@ def test_failed_large_inputs_are_referenced_with_types_and_without_retyping(boun
     from system_tools_ibl import _execute_ibl_unified_impl as run
     from model_result_view import resolve_input_refs
     values = {'template': 'HTML' * 4000, 'rows': [{'n': Decimal('1.25')}]}
-    first = json.loads(run({'edition': 2, 'code': '$i=1;return $rows', 'inputs': values}, str(tmp_path)))
+    first = json.loads(run({'edition': 2, 'code': '[repeat:1]{$i=1};return $rows', 'inputs': values}, str(tmp_path)))
     assert first['executed'] is False
     refs = first['request_inputs']['input_args']
     assert resolve_input_refs(refs)[0] == values
@@ -95,7 +95,7 @@ def test_failed_large_inputs_are_referenced_with_types_and_without_retyping(boun
 
 def test_failed_inputs_never_offer_secret_masked_values(boundary, tmp_path):
     from system_tools_ibl import _execute_ibl_unified_impl as run
-    first = json.loads(run({'edition': 2, 'code': '$i=1',
+    first = json.loads(run({'edition': 2, 'code': '[repeat:1]{$i=1}',
                            'inputs': {'config': {'api_key': 'sk-test-not-a-real-credential-12345678901234567890'}}}, str(tmp_path)))
     assert 'config' not in first['request_inputs']['input_args']
     assert 'config' in first['request_inputs']['unavailable']
@@ -131,7 +131,7 @@ def test_completed_call_reference_keeps_incomplete_source(boundary, tmp_path, mo
     second = json.loads(run({'edition': 2, 'code': 'return $입력', 'inputs': args}, str(tmp_path)))
     assert second['success'] and second['value'] == 7 and second['source_complete'] is False
     # A subsequent rejected edit must retain that source status too.
-    failed = json.loads(run({'edition': 2, 'code': '$i=1', 'inputs': args}, str(tmp_path)))
+    failed = json.loads(run({'edition': 2, 'code': '[repeat:1]{$i=1}', 'inputs': args}, str(tmp_path)))
     third = json.loads(run({'edition': 2, 'code': 'return $입력',
                            'inputs': failed['request_inputs']['input_args']}, str(tmp_path)))
     assert third['success'] and third['source_complete'] is False

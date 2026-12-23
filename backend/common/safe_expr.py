@@ -5,8 +5,7 @@ remains here. New IBL programs use the common parser directly.
 """
 from dataclasses import dataclass
 from typing import Any, List
-from common.expression_legacy import compile_legacy, OLD_NAMES
-from common.expression_ops import BUILTINS
+from common.expression_legacy import BUILTINS, compile_legacy, OLD_NAMES
 from common.expression_eval import ValueEvaluator, Binding
 from common.expression_ir import Fault
 

@@ -70,8 +70,8 @@ def free_names(node, bound=frozenset()):
 
 # 다른 언어의 관용 이름 → 이 언어의 내장 함수. 가까운 철자(difflib)로는 못 잇는 짝만 적는다
 # (count→len 을 모르는 모델이 BUILTIN 거절을 받고 같은 이름을 다시 쓰던 자리 — 76회차 T24·F72-2 재확인).
-_BUILTIN_SYNONYMS = {"count": "len", "length": "len", "size": "len", "str": "text", "string": "text",
-                     "int": "number", "float": "number", "includes": "contains", "has_text": "contains",
+_BUILTIN_SYNONYMS = {"count": "len", "length": "len", "size": "len", "string": "text",
+                     "includes": "contains", "has_text": "contains",
                      "distinct": "unique", "sort": "sorted", "concat": "join", "lowercase": "lower",
                      "uppercase": "upper", "trim": "strip", "items": "entries",
                      "findall": "find_all", "matches": "find_all", "search": "find_all", "regex": "find_all",
@@ -80,11 +80,27 @@ _BUILTIN_SYNONYMS = {"count": "len", "length": "len", "size": "len", "str": "tex
                      "parse": "from_json"}
 
 
+# 파이썬에는 있고 여기에는 없는 이름 — 대신 쓰는 꼴.
+_PYTHON_ONLY = {
+    "set": "집합은 없습니다. 겹침 없애기는 unique(목록), 합·교·차는 union·intersection·difference입니다.",
+    "tuple": "튜플은 없습니다. 목록 [a, b]를 쓰세요.",
+    "bool": "참거짓은 물어서 만듭니다: len($목록) > 0, $값 != null.",
+    "print": "보일 값은 return으로 돌려주세요.", "open": "파일은 [self:read]·[self:write]가 맡습니다.",
+    "type": "값의 종류는 [case:]나 has(레코드, 키)로 가르세요.",
+    "isinstance": "값의 종류는 [case:]나 has(레코드, 키)로 가르세요.",
+    "next": "첫 항목은 [x for x in $목록 if 조건][0]입니다.", "iter": "목록을 그대로 쓰세요.",
+    "input": "바깥 값은 inputs로 받습니다.", "eval": "식을 그대로 쓰세요.",
+}
+
+
 def unknown_builtin_message(name):
     """알 수 없는 내장 함수 이름의 진단 문장 — 컴파일·실행 두 자리가 같은 문장을 쓴다."""
     from difflib import get_close_matches
+    if name in _PYTHON_ONLY:
+        return f"알 수 없는 내장 함수: {name}. {_PYTHON_ONLY[name]}"
     near = [_BUILTIN_SYNONYMS[name]] if name in _BUILTIN_SYNONYMS else []
-    near += [c for c in get_close_matches(name, BUILTINS, n=3, cutoff=0.6) if c not in near]
+    near += [c for c in get_close_matches(name, BUILTINS, n=3, cutoff=0.6)
+             if c not in near and c[0] != "."]
     return f"알 수 없는 내장 함수: {name}" + (f". 비슷한 내장 함수: {', '.join(near)}" if near else "")
 
 
@@ -98,7 +114,8 @@ def check_arity(name, count):
 
 def boolean(value):
     if type(value) is not bool:
-        raise Fault("BOOL_REQUIRED", "조건에는 Bool이 필요합니다.")
+        raise Fault("BOOL_REQUIRED", "조건에는 Bool이 필요합니다. 빈 값은 거짓이 아닙니다 — "
+                    "len($목록) == 0, $값 == null처럼 물으세요.")
     return value
 
 
@@ -159,8 +176,17 @@ def binary(op, left, right, *, legacy=False):
     if op == "in":
         if isinstance(right, NounValue) and (right.bare or not right.rows):
             right = right.rows
+        if isinstance(right, str) and not legacy:       # 파이썬처럼 대소문자를 가린다.
+            if not isinstance(left, str):
+                raise Fault("TEXT_REQUIRED", "글 안에서 찾을 것은 Text입니다.")
+            return normalized_text(left) in normalized_text(right)
+        if isinstance(right, dict) and not isinstance(right, (NounValue, Thing)) and not legacy:
+            if not isinstance(left, str):
+                raise Fault("TEXT_REQUIRED", "레코드에 있는지 묻는 키는 Text입니다.")
+            return left in right
         if not isinstance(right, list):
-            raise Fault("LIST_REQUIRED", "in의 오른쪽은 List입니다. 문자열 부분 검색에는 contains(text, part)를 쓰세요.")
+            raise Fault("LIST_REQUIRED", "in의 오른쪽은 List입니다. 문자열 부분 검색에는 contains(text, part)를 쓰세요."
+                        if legacy else "in의 오른쪽은 List, Text(부분 글자), Record(키)입니다.")
         return list_membership(left, right)
     if op == "+" and isinstance(left, str) and isinstance(right, str):
         return left + right

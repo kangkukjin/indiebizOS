@@ -165,7 +165,7 @@ def test_stored_run_and_save_failures_name_their_cause(store):
 
 
 def test_save_syntax_error_keeps_code_and_position_in_the_saved_source(store):
-    r = save('[def:q]($s){ [if:$s>=90]{ return "A" } else { return "B" } }')
+    r = save('[def:q]($s){ [if:$s>=90]{ return "A" } otherwise { return "B" } }')
     assert r["diagnostic"]["code"] == "SYNTAX"
     assert r["diagnostic"]["source_span"]["column"] > 1
 
@@ -200,7 +200,7 @@ def test_saving_a_decomposed_program_explains_how(store):
     assert r["success"] is False and "보조 함수(행)부터 먼저" in r["error"] and "받은 정의 2개" in r["error"]
 
 
-@pytest.mark.parametrize("word,fix", [("else", "[else] {"), ("catch", "[catch] {"), ("elif", "[else] { [if:")])
+@pytest.mark.parametrize("word,fix", [("catch", "[catch] {"), ("finally", "[finally] {")])
 def test_bare_branch_words_are_told_the_bracket_form(word, fix):
     from ibl_v2_ir import Fault
     from ibl_v2_parser import parse

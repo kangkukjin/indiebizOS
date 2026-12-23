@@ -112,7 +112,7 @@ def source_repeat(compiler, node, env, names, readonly, final):
     from ibl_v2_exits import source_exits, export_source
 
     def body(local):
-        return source_exits(compiler, d['body'], local, names, readonly, final)
+        return source_exits(compiler, d['body'], local, names, frozenset(readonly or ()) | {'i'}, final)
 
     exits = repeat_exits(compiler, node, env, d['mode'],
                          lambda local: compiler.visit(d['value'], local, names, readonly, final), body,

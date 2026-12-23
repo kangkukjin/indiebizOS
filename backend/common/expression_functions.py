@@ -4,6 +4,7 @@ No effects and no private equality policy. Iteration reports work to the host's
 budget; stable list set operations retain the first representative value.
 """
 from functools import cmp_to_key
+from common import expression_methods
 from common.expression_ir import Fault
 from common.value_semantics import (values_equal, compare_order, text_match,
                                     equality_bucket, normalized_text, sort_records, TextView)
@@ -58,6 +59,8 @@ CONTRACTS = {
     'through': (1, 1, ('Unknown',), 'Unknown'),
     'why': (2, 2, ('Unknown', 'Unknown'), 'List<List>'),
 }
+
+CONTRACTS.update(expression_methods.CONTRACTS)
 
 
 def text(value):
@@ -180,6 +183,13 @@ def _text_call(name, args, tick):
 
 def call(name, args, tick, callback=None):
     from common import expression_nouns
+    if name in expression_methods.SAME:
+        name = expression_methods.SAME[name]
+        if name in ('text', 'get'):
+            from common.expression_ops import pure_call
+            return pure_call(name, args, tick=tick, callback=callback)
+    elif name in expression_methods.CONTRACTS:
+        return expression_methods.call(name, args, tick)
     if name in expression_nouns.NOUN_CALLS:
         return expression_nouns.call(name, args, tick)
     if name in expression_nouns.SET_CALLS and any(isinstance(a, expression_nouns.NounValue) for a in args):

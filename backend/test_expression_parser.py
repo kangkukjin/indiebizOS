@@ -8,24 +8,29 @@ from ibl_v2_runtime import Runtime
 
 
 @pytest.mark.parametrize('source', [
-    'return {files:[x.name for x in $f]}',
+    'return [x.name for x in $f]',
     'return [$x.name for $x in $f]',
     'return [x.name\nfor x in $f if x.ok]',
 ])
-def test_comprehension_points_to_map_and_each(source):
-    with pytest.raises(Fault) as raised:
-        parse(source)
-    fault = raised.value
-    assert fault.code == 'SYNTAX'
-    assert 'map($f,($x)=>$x.name)' in str(fault)
-    assert 'filter' in str(fault) and '[table:each]' in str(fault)
-    assert source[fault.node.start:fault.node.end] == 'for'
+def test_comprehension_is_an_ordinary_value(source):
+    """2026-12-23 언어 개정: 거절하던 목록 표기를 받는다."""
+    inputs = {'f': [{'name': 'a', 'ok': True}]}
+    plan = compile_program(source, {}, inputs=inputs)
+    assert not plan.issues, plan.report()
+    assert Runtime(plan, inputs=inputs).run()['value'] == ['a']
+
+
+def test_effects_inside_a_comprehension_point_to_each():
+    plan = compile_program('return [[self:time]{} for x in $f]', {}, inputs={'f': [1]})
+    assert plan.issues and '순수' in str(plan.issues)
 
 
 @pytest.mark.parametrize('name,role', [('i', 'repeat'), ('it', 'table:each'), ('error', 'catch')])
-def test_reserved_binding_outside_its_block_explains_role_and_alternative(name, role):
-    plan = compile_program(f'${name}=1;return 1', {})
-    issue = next(x for x in plan.issues if x['code'] == 'READONLY')
+def test_block_names_are_ordinary_outside_and_readonly_inside(name, role):
+    plan = compile_program(f'${name}=1;return ${name}', {})
+    assert not plan.issues and Runtime(plan).run()['value'] == 1
+    inside = {'i': '[repeat:2]{$i=1}', 'it': '[1]>>[table:each]{$it=1}', 'error': '[try]{1/0}[catch]{$error=1}'}[name]
+    issue = next(x for x in compile_program(inside, {}).issues if x['code'] == 'READONLY')
     assert role in issue['hint'] and '블록 밖' in issue['hint'] and '$image' in issue['hint']
 
 

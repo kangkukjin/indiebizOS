@@ -160,7 +160,8 @@ class Compiler(CallAnalysis):
             if item not in self.guards:
                 self.guards.append(item)
         elif not compatible(actual, expected):
-            hint = " 레코드 봉투의 행 목록은 .items로 꺼내 전달하세요." if expected.kind == "List" and actual.kind == "Record" else ""
+            hint = (" 레코드 봉투의 행 목록은 .items로 꺼내 전달하세요." if expected.kind == "List" and actual.kind == "Record"
+                    else " 빈 값은 거짓이 아닙니다: len($목록) == 0, $값 == null처럼 물으세요." if expected.kind == "Bool" else "")
             self.issue(node, "TYPE", f"{expected}가 필요하지만 {actual}입니다.{hint}",
                        expected=str(expected), actual=str(actual))
 
@@ -527,7 +528,7 @@ class Compiler(CallAnalysis):
             return env.get(d["name"], UNKNOWN)
         if kind == "bind":
             name = d["name"]
-            if name in readonly or name in RESERVED:
+            if name in readonly:
                 self.issue(node, "READONLY", f"읽기 전용 바인딩: ${name}")
             if self.reachable and self.returns_unconditionally(d["value"]):
                 # 블록을 값으로 받으려다 가지마다 return 을 쓴 모양 — return 은 함수 전체를 끝내 대입이 일어나지 않고
@@ -639,11 +640,13 @@ class Compiler(CallAnalysis):
             if piped is not None:
                 types.insert(0, piped)
                 nodes.insert(0, piped_node or node)
+            from ibl_v2_analysis import method_target
+            fn_type, types, nodes = method_target(fn_type, types, nodes)
             return self.apply_callable(node, fn_type, types, nodes, env, names, readonly)
         if kind == "lambda":
             params = d["params"]
-            if len(set(params)) != len(params) or RESERVED.intersection(params):
-                self.issue(node, "PARAMETERS", "람다 인자는 서로 달라야 합니다. $it·$i·$error 대신 ($row)=>$row.text처럼 선언과 참조를 함께 바꾸세요.")
+            if len(set(params)) != len(params):
+                self.issue(node, "PARAMETERS", "람다 인자는 서로 달라야 합니다.")
             self.container_value(d["body"])
             typ = self.lambda_type(node, env, names, readonly)
             return typ
@@ -661,7 +664,7 @@ class Compiler(CallAnalysis):
                     parts.append((Type("Text", literal=part), node))
                     if isinstance(part, str) and _BARE_DOLLAR_NAME.search(part):
                         self.warn(node, "FORMAT_UNINTERPOLATED",
-                                  "f-문자열 안의 $이름 이 ${…} 밖에 있어 보간되지 않고 문자 그대로 남습니다.",
+                                  "f-문자열 안의 $이름 이 보간 자리({$이름}·${식}) 밖에 있어 보간되지 않고 문자 그대로 남습니다.",
                                   text=_BARE_DOLLAR_NAME.search(part)[0])
             return format_type(self, parts)
         if kind == "pipe":
@@ -941,7 +944,7 @@ class Compiler(CallAnalysis):
             result = NEVER
             for variant in alternatives(element) if element != NEVER else (element,):
                 local = {**env, "it": variant, "i": NUMBER}
-                result = join(result, self.visit(node.data["body"], local, names, frozenset(env) | RESERVED))
+                result = join(result, self.visit(node.data["body"], local, names, frozenset(env) | {"it", "i"}))
             return result
         result = iteration_type(self, node, args.get("items", UNKNOWN), options, analyze)
         from ibl_v2_methods import row_checks

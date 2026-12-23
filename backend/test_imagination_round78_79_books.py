@@ -228,15 +228,19 @@ def test_index_diagnostic_splits_fraction_from_range(registry):
     assert observed['diagnostic']['details']['index_type'] == 'Bool'
 
 
-def test_arithmetic_table_in_teaching_matches_runtime(registry):
+def test_differences_from_python_in_teaching_match_runtime(registry):
+    """교재는 파이썬과 다른 것만 적는다(2026-12-23). 적힌 값은 실제 실행과 같아야 한다."""
     text = (ROOT / 'data/common_prompts/fragments/12_ibl_only.md').read_text(encoding='utf-8')
-    for code, expected in [('2 * 3', '6'), ('7 / 2', '3.5'), ('7 // 2', '3'), ('7 % 3', '1')]:
-        assert f'`{code}` → {expected}' in text
+    assert '식은 파이썬처럼 쓴다' in text
+    for told, code, expected in [('참, 6', '"3" * 2', '6'), ('0.3, 2.68', '0.1 + 0.2', '0.3'),
+                                 ('0.3, 2.68', 'round(2.675, 2)', '2.68'), ('나란히 실행 `[1, 3]`', '1 & 3', '[1, 3]'),
+                                 ('| a b B |', 'join(" ", sorted(["b","a","B"]))', 'a b B')]:
+        assert told in text
         _, result = run(f'return {code}', registry)
         assert str(unpack(result['value_wire']['data'])) == expected
-    assert '`2 ** 0.5` → 1.414' in text
-    _, result = run('return 2 ** 0.5', registry)
-    assert str(unpack(result['value_wire']['data'])).startswith('1.414')
+    for code, expected in [('7 / 2', '3.5'), ('7 // 2', '3'), ('7 % 3', '1'), ('2 ** 0.5', '1.414')]:
+        _, result = run(f'return {code}', registry)
+        assert str(unpack(result['value_wire']['data'])).startswith(expected)
 
 
 def test_edition_1_routing_carries_desc_to_the_canonical_key():

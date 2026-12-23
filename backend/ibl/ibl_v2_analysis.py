@@ -75,7 +75,8 @@ HINTS = {
     "RECORD_RELATION_LIMIT": "확장할 레코드 후보를 조건으로 먼저 좁히거나 필요한 공통 필드를 선택하세요. 후보별 나머지 필드는 실행 때 확인합니다.",
     "REQUIREMENT_CONFLICT": "같은 입력의 무조건 요구를 함께 만족시킬 수 없습니다. 별개 입력으로 나누거나 조건/복구 경계를 명시하세요.",
     "CALLABLE_REQUIREMENT": "함수의 declared_requirements에 맞는 인자 방식·반환 타입·효과를 가진 콜백을 전달하세요.",
-    "FORMAT_UNINTERPOLATED": "값을 넣으려면 ${$이름} 또는 ${식} 으로 쓰세요. 구조 값은 ${json($이름)}. 글자 그대로가 맞으면 f 를 떼세요. 이미 실행했다면 원천을 다시 읽지 말고 resume.run_id를 reuse로 넘겨 표시식만 고치세요.",
+    "UNPACK": "왼쪽 이름의 수와 값의 수를 맞추세요. 일부만 필요하면 $값[0]처럼 자리로 읽으세요.",
+    "FORMAT_UNINTERPOLATED": "값을 넣으려면 {$이름} 또는 ${식} 으로 쓰세요. 구조 값은 ${json($이름)}. 글자 그대로가 맞으면 f 를 떼세요. 이미 실행했다면 원천을 다시 읽지 말고 resume.run_id를 reuse로 넘겨 표시식만 고치세요.",
     "NOT_FOUND": "요청한 파일·디렉토리가 없습니다. 경로를 확인하거나 원천을 다시 요청하세요. 선택 자료라면 catch로 부재를 명시하세요.",
     "TARGET_NODE": "@별칭 노드 지정은 [node:action]{…}@별칭 처럼 도구 호출 바로 뒤에만 씁니다. 함수 호출·each 블록은 지정하는 몸 없이 현재 몸에서 돕니다.",
     "UNSPECIFIED_INPUT": "선언됐지만 제공되지 않은 표면 입력(declared_inputs − inputs)은 호출 인자 자리(인자 생략)와 f-문자열 보간(빈 문자열)에서만 쓸 수 있습니다. 값이 필요하면 표면 입력에 default 를 선언하거나 호출 앞 문장에서 조건 값으로 정하세요.",
@@ -126,10 +127,10 @@ HINTS = {
     "FUNCTION": "같은 프로그램에 [def:이름]으로 정의하거나 저장된 함수 이름을 확인하세요. 도구 액션은 [node:action]으로 부릅니다.",
     "IR": "지원하지 않는 구문입니다. 같은 뜻을 현재 문법(문법 전문)의 문장으로 다시 쓰고, 반복되면 실행 기반 오류로 보고하세요.",
     "PARALLEL_WRITE_CONFLICT": "병렬 가지·each 병렬 반복이 같은 자원에 쓰면 최종 내용이 실행마다 달라집니다. 순차로 쓰거나(;·기본 each) 가지마다 다른 파일에 쓴 뒤 합치세요.",
-    "PARAMETERS": "람다 인자 이름은 서로 다르고 예약 이름($it·$i·$error)이 아니어야 합니다.",
+    "PARAMETERS": "람다 인자 이름은 서로 달라야 합니다.",
     "PIPE_TARGET": "파이프 오른쪽에는 앞 값을 첫 입력으로 받는 호출 하나를 둡니다. 내장 함수·람다는 첫 위치 인자로 받습니다: 값 >> abs(), 값 >> $f(다른값).",
     "PURE_EXPRESSION": "조건·조건 값(?:)·and/or·기본값에는 효과 있는 호출을 넣지 않습니다(순수 계약의 도구·함수·파이프는 가능). 효과 있는 반복은 [table:each] 본문에 두고, 호출 결과를 먼저 $이름=[...]으로 받아 그 변수를 쓰세요. 연산·내장 함수 인자·보간에서는 호출을 그대로 쓸 수 있습니다.",
-    "READONLY": "$i는 repeat의 반복 인덱스, $it는 table:each의 현재 항목, $error는 catch의 오류입니다. 이 이름들은 해당 블록 밖에서도 예약되어 대입할 수 없습니다. 결과를 저장하려면 $result 또는 $image처럼 다른 이름을 사용하세요. each 본문에서 본 바깥 변수도 새 이름에 받거나 each의 반환으로 모으세요.",
+    "READONLY": "$i는 repeat의 반복 인덱스, $it는 table:each의 현재 항목, $error는 catch의 오류입니다. 그 블록 안에서는 대입할 수 없습니다(블록 밖에서는 보통 이름입니다). 결과를 저장하려면 $result 또는 $image처럼 다른 이름을 사용하세요. each 본문에서 본 바깥 변수도 새 이름에 받거나 each의 반환으로 모으세요.",
     "RECURSION": "재귀 대신 반복을 쓰세요: 횟수는 [repeat:n]{...}, 누적은 reduce(목록,초기값,($acc,$x)=>...), 원소별 처리는 [table:each]입니다.",
     "RESERVED": "함수 인자 이름에 $it·$i·$error를 쓰지 마세요. 다른 이름으로 받으세요.",
     "SLICE_BOUND": "슬라이스 경계는 정수(음수는 끝에서부터), 간격은 0이 아닌 정수입니다. 예: $목록[0:3], $글[-2:].",
@@ -424,6 +425,7 @@ def access_type(compiler, node, base, key, key_type=None):
         for value in values[1:]:
             result = join(result, value)
         return result
+    from common.expression_methods import method_hint
     from ibl_v2_types import select_type
     if base.kind == 'Thing':
         base = Type('Record', tuple((k, TEXT) for k in ('kind', 'id', 'label')), open=False)
@@ -475,6 +477,8 @@ def access_type(compiler, node, base, key, key_type=None):
         elif base.kind == 'Result':
             hint = ('반환값은 Result입니다. is_ok(값)으로 성공을 확인하고 unwrap(값)으로 값을 꺼내세요. '
                     '실패는 error_of(값)으로 읽습니다. .value는 전송 JSON 표시이며 IBL 필드가 아닙니다.')
+        elif node.kind == 'field' and (method := method_hint(key)):
+            hint = method
         elif base.kind == 'List':
             hint = ('반환값은 List입니다. .items/.value를 붙이지 말고 값[0]처럼 직접 인덱싱하세요. '
                     '표 연산·each 에는 목록이든 {items:[…]} 봉투든 그대로 넘기면 됩니다.')
@@ -642,9 +646,21 @@ def json_argument(compiler, node, typ):
             compiler.guards.append(guard)
 
 
+def method_target(fn, types, nodes):
+    """`$r.이름(…)` — 레코드의 그 칸이 함수로 알려져 있으면 메서드가 아니라 그 함수다(실행기와 같은 규칙)."""
+    if fn.kind == 'Callable' and fn.item and fn.item[0] == 'builtin' and fn.item[1][:1] == '.' \
+            and types and types[0].kind == 'Record':
+        held = dict(types[0].fields).get(fn.item[1][1:])
+        if held is not None and held.kind == 'Callable':
+            return held, types[1:], nodes[1:]
+    return fn, types, nodes
+
+
 def builtin_type(compiler, node, name, types, env=None, names=None, readonly=None):
     """Structural obligations only; never invoke a callback or external tool."""
     from common.expression_functions import CONTRACTS
+    from common.expression_methods import SAME, CONTRACTS as PYTHON, result_type
+    name = SAME.get(name, name)
     from ibl_v2_types import declared
     if name in ('thing', 'every', 'atleast', 'none', 'through', 'why'):
         from ibl_v2_nouns import builtin_type as noun_builtin
@@ -679,6 +695,8 @@ def builtin_type(compiler, node, name, types, env=None, names=None, readonly=Non
                                      'each 결과를 $rows에 받은 뒤 join("\\n", $rows)로 합치세요. '
                                      '$it는 each 본문 안에서만 정의됩니다.')
         result = declared(spec[3])
+        if name in PYTHON:
+            return result_type(compiler, node, name, types, result)
         if name in ('map', 'filter') and types and types[0].kind == 'List':
             item = types[0].item or UNKNOWN
             callback = node.data['args'][1]

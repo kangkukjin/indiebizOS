@@ -92,7 +92,8 @@ def source_recovery(compiler, node, env, names, readonly, final):
     from ibl_v2_exits import source_exits, export_source
 
     def analyze(part, local):
-        return source_exits(compiler, d[part], local, names, readonly, final or part == 'final')
+        locked = frozenset(readonly or ()) | ({'error'} if part == 'catch' else set())
+        return source_exits(compiler, d[part], local, names, locked, final or part == 'final')
 
     exits = recovery_exits(compiler, env, analyze, caught=d['catch'] is not None,
                            cleanup=d['final'] is not None, final_mutated=assigned_names(d['final']),

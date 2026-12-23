@@ -3,9 +3,10 @@ from dataclasses import dataclass, field, replace
 import copy
 from common.expression_ir import Fault, UNIT
 from common.expression_things import NounValue, Thing
+from common.expression_methods import SAME
 from common.value_semantics import integer_value, TextView
 from common.expression_ops import (Builtin, Closure, binary, boolean, number,
-                                   scalar_text, pure_call, check_arity, free_names,
+                                   scalar_text, pure_call, check_arity, free_names, CallableRef,
                                    diagnostic_type as _value_type)
 
 COMPARING = frozenset({'==', '!=', 'in', 'why', 'union', 'intersection', 'difference'})
@@ -109,7 +110,7 @@ class ExpressionEvaluator:
             bindings = [sub(d["values"][0])]
             for op, value in zip(d["operators"], d["values"][1:]):
                 right = sub(value)
-                result = binary(op, *self.alike(op, [bindings[-1].value, right.value]))
+                result = binary(op, *self.alike(op, [bindings[-1].value, right.value]), legacy=True)
                 bindings.append(right)
                 if not result:
                     return Binding(False, self.parents(bindings))
@@ -246,6 +247,7 @@ class ExpressionEvaluator:
             else:
                 fn = sub(d["fn"])
                 args = [sub(a) for a in d["args"]]
+            fn, args = self.method(fn, args)
             apply = getattr(self, 'apply_component', None)
             result = apply(node, fn, args) if apply else self.callback(fn.value, args)
             return result.controlled(fn.evidence)
@@ -253,6 +255,16 @@ class ExpressionEvaluator:
             parts = [sub(p) if not isinstance(p, str) else Binding(p) for p in d["parts"]]
             return Binding("".join(scalar_text(p.value) for p in parts), self.parents(parts))
         return NotImplemented
+
+    @staticmethod
+    def method(fn, args):
+        """`$r.이름(…)` — 레코드의 그 칸에 함수가 들어 있으면 메서드가 아니라 그 함수다."""
+        name = fn.value.name if isinstance(fn.value, Builtin) else ""
+        if name[:1] == "." and args and isinstance(args[0].value, dict):
+            held = args[0].value.get(name[1:])
+            if isinstance(held, (Builtin, Closure, CallableRef)):
+                return args[0].select(name[1:]), args[1:]
+        return fn, args
 
     def alike(self, name, values):
         """사물을 견주는 자리 — 손으로 적은 번호와 원천이 준 번호가 한 사물이면 같다고 본다."""
@@ -267,6 +279,13 @@ class ExpressionEvaluator:
         if isinstance(fn, Builtin):
             self.check()
             check_arity(fn.name, len(args))
+            fn = Builtin(SAME.get(fn.name, fn.name))
+            if fn.name in ("list", ".rows", ".unpack") and isinstance(args[0].value, (list, NounValue)):
+                # 같은 목록이 그대로 지나간다 — 원소마다의 근거도 그대로다.
+                rows = args[0].select("items") if isinstance(args[0].value, NounValue) else args[0]
+                if fn.name != "list":
+                    pure_call(fn.name, [rows.value, args[1].value], tick=self.expression_tick)
+                return rows
             if fn.name in ("reduce", "map", "filter") and isinstance(args[0].value, NounValue):
                 args = [args[0].select("items"), *args[1:]]
             if fn.name == "reduce":

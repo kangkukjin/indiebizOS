@@ -71,12 +71,15 @@ EXAMPLES = {
     'none': ('thing("논문",1)', 'QUANTIFIER_NEEDS_ROLE'),
     'through': ('thing("논문",1)', 'QUANTIFIER_NEEDS_ROLE'),
     'why': ('from_json("[1]"),thing("논문",1)', 'KIND'),
+    'str': ('12', '12'), 'int': ('"12"', 12), 'float': ('"2.5"', 2.5), 'range': ('1,3', [1, 2]),
+    'reversed': ('[1,2]', [2, 1]), 'list': ('"ab"', ['a', 'b']), 'dict': ('[["a",1]]', {'a': 1}),
     'from_json': ('"{\\"a\\":[1,null]}"', {'a': [1, None]}),
 }
 
 
 def test_builtin_census_remains_complete():
-    assert set(EXAMPLES) == set(BUILTINS)
+    # 점으로 시작하는 이름은 메서드라 값으로 꺼내지 않는다(test_ibl_python_notation 이 견준다).
+    assert set(EXAMPLES) == {name for name in BUILTINS if name[0] != '.'}
 
 
 @pytest.mark.parametrize('name', EXAMPLES)
@@ -108,9 +111,10 @@ def test_every_builtin_can_be_passed_as_an_existing_callable(name, placement):
 @pytest.mark.parametrize('name', BUILTINS)
 def test_indirect_builtin_arity_is_checked_before_argument_access(name):
     # Known aliases now reject the same invalid arity as direct calls, before execution.
-    plan = compile_program(f'$f={name}; return $f()')
-    assert [issue['code'] for issue in plan.issues] == ['ARITY']
-    assert Runtime(plan).run()['executed'] is False
+    if name[0] != '.':
+        plan = compile_program(f'$f={name}; return $f()')
+        assert [issue['code'] for issue in plan.issues] == ['ARITY']
+        assert Runtime(plan).run()['executed'] is False
     # The independent runtime boundary still checks before indexing arguments.
     from ibl_v2_expr import Builtin
     from ibl_v2_ir import Fault

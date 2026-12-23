@@ -273,7 +273,8 @@ def test_fstring_bare_dollar_name_warns():
         assert not plan.issues
         return [w["code"] for w in plan.preflight.get("warnings", [])]
 
-    assert "FORMAT_UNINTERPOLATED" in codes('return f"() => {json($x)} and ${$x}"')
+    assert "FORMAT_UNINTERPOLATED" in codes('return f"() => json($x) and ${$x}"')
+    assert "FORMAT_UNINTERPOLATED" not in codes('return f"() => {json($x)} and ${$x}"')
     assert "FORMAT_UNINTERPOLATED" not in codes('return f"cost $5 and $(a) ${$x}"')
 
 

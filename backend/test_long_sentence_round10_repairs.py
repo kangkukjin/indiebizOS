@@ -80,7 +80,7 @@ def test_value_branch_and_list_spread_hints(registry):
     assert issue['code'] == 'VALUE_EXPRESSION' and '? ' in issue['hint']
     with pytest.raises(Fault) as refused:
         compile_program('return [**$a, 1]', registry, {'a': [0]})
-    assert '$a + [값]' in str(refused.value)
+    assert '[*$a, 값]' in str(refused.value)
 
 
 # ── L10-4: 행 목록과 봉투는 행이 필요한 자리에서 같다 ──

@@ -114,7 +114,7 @@ def test_dead_tail_return_types_do_not_leak_across_frames(wrapper):
 @pytest.mark.parametrize('tail,error', [
     ('return $missing', 'UNBOUND'),
     ('[try]{1}[finally]{return 2}', 'FINALLY_RETURN'),
-    ('$i=2', 'READONLY'),
+    ('[repeat:1]{$i=2}', 'READONLY'),
 ])
 def test_unreachable_source_still_gets_static_safety_checks(tail, error):
     plan, result = run('return 7; '+tail)

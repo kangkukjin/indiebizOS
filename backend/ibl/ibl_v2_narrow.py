@@ -11,7 +11,7 @@ def path(node):
     if node.kind == "field":
         base = path(node.data["base"])
         return (*base, node.data["key"]) if base else None
-    if node.kind == 'pure_call' and node.data['fn'].kind == 'builtin' and node.data['fn'].data['name'] == 'get':
+    if node.kind == 'pure_call' and node.data['fn'].kind == 'builtin' and node.data['fn'].data['name'] in ('get', '.get'):
         args = node.data['args']
         if (len(args) in (2, 3) and args[1].kind == 'literal'
                 and isinstance(args[1].data['value'], str)

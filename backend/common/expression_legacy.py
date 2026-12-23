@@ -6,7 +6,11 @@ Historical coercions are explicit compatibility nodes, not new-language rules.
 import ast
 import math
 from common.expression_ir import Node, Fault
-from common.expression_ops import BUILTINS
+from common.expression_methods import CONTRACTS as PYTHON_NAMES
+from common.expression_ops import BUILTINS as ALL_BUILTINS
+
+# 옛 판본의 이름 목록은 그대로다 — 2026-12-23 에 더한 파이썬 이름은 판본 2 의 것이다.
+BUILTINS = {name: spec for name, spec in ALL_BUILTINS.items() if name not in PYTHON_NAMES}
 
 OLD_NAMES = {'round', 'abs', 'min', 'max', 'int', 'float', 'len', 'str', 'sqrt', 'log',
              'split', 'replace', 'strip', 'upper', 'lower', 'contains', 'join'}

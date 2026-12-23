@@ -5,7 +5,7 @@ from decimal import Decimal
 from difflib import get_close_matches
 import re
 import unicodedata
-from common.expression_ir import Fault, Node
+from common.expression_ir import Fault, Node, parallel_branches
 from common import expression_python as python
 from common.expression_methods import METHODS
 from common.expression_modules import member, namespace
@@ -171,6 +171,48 @@ def _noun_call(node):
     return node if node.kind == "call" and node.data["node"] == "noun" else None
 
 
+_PLAIN_KINDS = {"literal", "ref", "unary", "binary", "list", "record", "field", "index", "slice", "conditional", "lambda"}
+
+
+def _plain_value(node):
+    """호출이 하나도 없는 식인가 — 내장 함수 호출까지는 값으로 본다. 모르는 꼴은 값이 아니라고 본다."""
+    if node.kind == "pure_call":
+        if node.data["fn"].kind != "builtin":
+            return False
+    elif node.kind not in _PLAIN_KINDS:
+        return False
+
+    def inside(value):
+        if isinstance(value, Node):
+            return value.kind == "builtin" or _plain_value(value)
+        if isinstance(value, (list, tuple)):
+            return all(inside(item) for item in value)
+        if isinstance(value, dict):
+            return all(inside(item) for item in value.values())
+        return True
+    return inside(node.data)
+
+
+_TRUTH_OPS = {"==", "!=", "<", "<=", ">", ">=", "in", "not in", "is", "is not", "and", "or", "&&", "||"}
+_NUMBER_OPS = {"-", "*", "/", "//", "%", "**"}
+
+
+def _number_or_truth(node):
+    """수나 참거짓임이 꼴로 드러난 식인가 — 파이썬의 `a & b`가 값을 내는 자리(둘 다 참, 비트 연산).
+
+    변수·목록·레코드는 아니다: `$a & $b >> [table:join]{…}`처럼 값 둘을 묶는 꼴은 이 언어의 말이고
+    파이썬에는 그 자리의 값이 없다(목록 & 목록은 오류)."""
+    if node.kind == "literal":
+        return isinstance(node.data["value"], (bool, int, float, Decimal))
+    if node.kind == "unary":
+        return node.data["op"] in ("not", "!") or _number_or_truth(node.data["value"])
+    if node.kind == "binary":
+        op = node.data["op"]
+        return op in _TRUTH_OPS or op in _NUMBER_OPS or (
+            op == "+" and (_number_or_truth(node.data["left"]) or _number_or_truth(node.data["right"])))
+    return False
+
+
 class Parser:
     OPERAND = OPERAND
 
@@ -220,6 +262,9 @@ class Parser:
     def pop(self, text=None):
         token = self.t
         if text is not None and token.text != text:
+            if token.text in ("|", "^"):
+                self.fail(f"`{token.text}` 연산은 없습니다. 레코드 합치기는 {{**$a, **$b}}, 목록은 union($a, $b)·"
+                          "intersection·difference, 참거짓은 and·or입니다. 비트 연산은 없습니다.")
             self.fail(f"'{text}'가 필요합니다: {token.text}")
         self.i += 1
         return token
@@ -293,6 +338,8 @@ class Parser:
                     self.fail("값의 일부만 바꾸는 대입은 없습니다. 레코드는 $r = {**$r, 키:값}(값으로 정한 키는 $키:값), 목록은 새 목록을 만들어 넣으세요.")
                 if self.t.kind == "string" and self.tokens[self.i - 1].kind == "string":
                     self.fail("나란히 쓴 문자열은 이어지지 않습니다. +로 잇거나 쉼표를 확인하세요.")
+                if self.t.text in ("|", "^"):
+                    self.pop("\n")      # 같은 안내로 거절한다
                 self.fail("문장 사이에는 줄바꿈 또는 ;이 필요합니다.")
             while self.t.text in ("\n", ";"):
                 self.pop()
@@ -430,6 +477,13 @@ class Parser:
                 left = python.builtin_call(".repeat", left.start, right.end, items, count)
                 continue
             kind = {">>": "pipe", "&": "parallel", "??": "fallback"}.get(op, "binary")
+            if kind == "parallel":
+                branches = [*parallel_branches(left), *parallel_branches(right)]
+                if all(map(_plain_value, branches)) and any(map(_number_or_truth, branches)):
+                    raise Fault("SYNTAX", "`&`는 가지를 나란히 돌려 그 결과의 목록을 만듭니다. 수와 참거짓 식에는 쓰지 않습니다 — "
+                                "파이썬의 a & b(둘 다 참, 비트 연산)와 달리 두 값의 목록이 되기 때문입니다. "
+                                "둘 다 참인지는 and, 두 값의 목록은 [a, b]입니다. 비트 연산은 없습니다.",
+                                Node("token", left.start, right.end), kind="compile")
             left = self.combine(kind, op, left, right)
         return left
 
@@ -661,7 +715,10 @@ class Parser:
             self.pop()
             return self.node("ref" if self.interpolation and self.t.text != "(" and not module else "builtin", start, name=text)
         if text in ("**", "*"):
-            self.fail(f"식을 읽을 수 없습니다: {text}. 펼침은 목록 [*$a, 값]과 레코드 {{**$r, 키:값}} 안에서만 씁니다.")
+            self.fail(f"식을 읽을 수 없습니다: {text}. 펼침은 목록 [*$a, 값]과 레코드 {{**$r, 키:값}} 안에서만 씁니다. "
+                      "zip(*$행들)처럼 행과 열을 바꾸려면 [[행[i] for 행 in $행들] for i in range(len($행들[0]))].")
+        if text in ("~", "<"):
+            self.fail(f"식을 읽을 수 없습니다: {text}. 비트 연산(~, <<)은 없습니다.")
         self.fail(f"식을 읽을 수 없습니다: {text}")
 
     def format_text(self, token, names=frozenset()):

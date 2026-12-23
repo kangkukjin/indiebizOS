@@ -160,7 +160,10 @@ class Compiler(CallAnalysis):
             if item not in self.guards:
                 self.guards.append(item)
         elif not compatible(actual, expected):
-            hint = (" 레코드 봉투의 행 목록은 .items로 꺼내 전달하세요." if expected.kind == "List" and actual.kind == "Record"
+            hint = (" 레코드 봉투의 행 목록은 .items로 꺼내 전달하세요. 레코드의 키를 차례로 보려면 list($레코드)입니다."
+                    if expected.kind == "List" and actual.kind == "Record"
+                    else " 글자의 낱자는 list($글)로 만드세요." if expected.kind == "List" and actual.kind == "Text"
+                    else " 참거짓은 수가 아닙니다: (1 if 조건 else 0)으로 쓰세요." if actual.kind == "Bool" and "Number" in str(expected)
                     else " 빈 값은 거짓이 아닙니다: len($목록) == 0, $값 == null처럼 물으세요." if expected.kind == "Bool" else "")
             self.issue(node, "TYPE", f"{expected}가 필요하지만 {actual}입니다.{hint}",
                        expected=str(expected), actual=str(actual))

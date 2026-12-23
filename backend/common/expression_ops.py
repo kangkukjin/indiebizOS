@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 import json
 import operator
+import re
 from common.value_semantics import (values_equal, compare_order,
                                     order_matches, list_membership, public_result,
                                     normalized_text, arithmetic_numbers)
@@ -84,6 +85,12 @@ _BUILTIN_SYNONYMS = {"count": "len", "length": "len", "size": "len", "string": "
 _PYTHON_ONLY = {
     "set": "집합은 없습니다. 겹침 없애기는 unique(목록), 합·교·차는 union·intersection·difference입니다.",
     "tuple": "튜플은 없습니다. 목록 [a, b]를 쓰세요.",
+    "frozenset": "집합은 없습니다. 겹침 없애기는 unique(목록), 합·교·차는 union·intersection·difference입니다.",
+    "divmod": "몫과 나머지는 [a // b, a % b]입니다.",
+    "hex": 'f"{$수:x}"로 쓰세요.', "bin": 'f"{$수:b}"로 쓰세요.', "oct": 'f"{$수:o}"로 쓰세요.',
+    "repr": "글자는 str($값), 구조는 json($값)으로 바꿉니다.", "slice": "조각은 $목록[1:3]으로 씁니다.",
+    "ord": "글자의 번호는 다루지 않습니다. 글자끼리는 \"a\" < \"b\"처럼 바로 견줍니다.",
+    "chr": "번호로 글자를 만들지 않습니다. 글자를 그대로 쓰세요.",
     "bool": "참거짓은 물어서 만듭니다: len($목록) > 0, $값 != null.",
     "print": "보일 값은 return으로 돌려주세요.", "open": "파일은 [self:read]·[self:write]가 맡습니다.",
     "type": "값의 종류는 [case:]나 has(레코드, 키)로 가르세요.",
@@ -126,12 +133,27 @@ def boolean(value):
     return value
 
 
+def not_a_number_hint(value, op=None):
+    """수가 아닌 값이 산술에 왔을 때 — 파이썬에서 그 자리에 쓰던 꼴의 대신을 말한다."""
+    if isinstance(value, bool):
+        return ("참거짓은 수가 아닙니다. 개수는 len([x for x in $목록 if 조건]), "
+                "0·1로는 (1 if 조건 else 0)으로 쓰세요. ")
+    if isinstance(value, list):
+        return ("목록은 수가 아닙니다. 목록 펴기는 [y for 행 in $목록 for y in 행], "
+                "되풀이는 [x for _ in range(n) for x in $목록]입니다. ")
+    if isinstance(value, str) and op in (None, "%") and re.search(r"%[-+0 #]*[\d.]*[sdifgxr]", value):
+        return '글자 % 값 서식은 없습니다. f"{$값:.2f}"처럼 쓰세요. '
+    if isinstance(value, str) and op == "*":
+        return '변수에 든 글자는 곱하지 않습니다(숫자 글자일 수 있어서). 되풀이는 "".join([$글] * 3)으로 쓰세요. '
+    return ""
+
+
 def number(value):
     try:
         return arithmetic_numbers([value])[0]
     except ValueError as exc:
         preview = repr(value)[:240]
-        raise Fault("NUMBER_REQUIRED", f"number(): 유한 숫자로 해석할 수 없습니다: {preview}. "
+        raise Fault("NUMBER_REQUIRED", f"number(): 유한 숫자로 해석할 수 없습니다: {preview}. " + not_a_number_hint(value) +
                     "해석 실패는 오류입니다. number(value, null)로 실패값을 명시하거나 [try]/[catch]로 처리하세요.",
                     details={"operation": "number", "input_preview": preview,
                              "input_type": type(value).__name__, "expected": "finite number"}) from exc
@@ -178,7 +200,8 @@ def binary(op, left, right, *, legacy=False):
     if op in ("<", ">", "<=", ">="):
         result = compare_order(left, right)
         if result is None:
-            raise Fault("UNORDERED", "서로 비교할 수 없는 값입니다.")
+            from common.expression_functions import _unordered_key_hint
+            raise Fault("UNORDERED", "서로 비교할 수 없는 값입니다. " + _unordered_key_hint(left, right))
         return order_matches(result, {"<": "lt", ">": "gt", "<=": "le", ">=": "ge"}[op])
     if op == "in":
         if isinstance(right, NounValue) and (right.bare or not right.rows):
@@ -208,7 +231,9 @@ def binary(op, left, right, *, legacy=False):
     try:
         a, b = arithmetic_numbers([left, right])
     except ValueError as error:
-        raise Fault("NUMBER_REQUIRED", str(error)) from error
+        from common.value_semantics import numeric_value
+        odd = next((v for v in (left, right) if isinstance(v, (bool, list)) or numeric_value(v) is None), None)
+        raise Fault("NUMBER_REQUIRED", (str(error) + " " + not_a_number_hint(odd, op)).strip()) from error
     if op == "**" and abs(b) > 10000:
         raise Fault("ARITHMETIC_BUDGET", "거듭제곱 지수 예산을 초과했습니다.", kind="budget")
     # Keep floor division/remainder's existing sign convention for Decimal.
@@ -285,6 +310,9 @@ def pure_call(name, args, *, tick=lambda: None, callback=None):
             tick()
             if isinstance(value, str):
                 raise Fault("NUMBER_REQUIRED", f"{name}은 Number 전용입니다. Text 목록은 sorted(목록)[0] 또는 sorted(목록)[-1]로 비교하세요.")
+            if isinstance(value, (list, Thing)) and name != "sum":
+                raise Fault("NUMBER_REQUIRED", f"키 없는 {name}은 Number 전용입니다. 묶음·사물은 키를 주어 고르세요: "
+                                               f"{name}($목록, key=lambda x: x)")
             numbers.append(number(value))
         numbers = arithmetic_numbers(numbers)
         return {"min": min, "max": max, "sum": sum}[name](numbers)

@@ -233,11 +233,12 @@ def test_differences_from_python_in_teaching_match_runtime(registry):
     text = (ROOT / 'data/common_prompts/fragments/12_ibl_only.md').read_text(encoding='utf-8')
     assert '식은 파이썬처럼 쓴다' in text
     for told, code, expected in [('참, 6', '"3" * 2', '6'), ('0.3, 2.68', '0.1 + 0.2', '0.3'),
-                                 ('0.3, 2.68', 'round(2.675, 2)', '2.68'), ('나란히 실행 `[1, 3]`', '1 & 3', '[1, 3]'),
+                                 ('0.3, 2.68', 'round(2.675, 2)', '2.68'),
                                  ('| a b B |', 'join(" ", sorted(["b","a","B"]))', 'a b B')]:
         assert told in text
         _, result = run(f'return {code}', registry)
         assert str(unpack(result['value_wire']['data'])) == expected
+    assert '수·참거짓의 `a & b` | 거절' in text       # 실제 거절은 test_ibl_python_notation 이 지킨다
     for code, expected in [('7 / 2', '3.5'), ('7 // 2', '3'), ('7 % 3', '1'), ('2 ** 0.5', '1.414')]:
         _, result = run(f'return {code}', registry)
         assert str(unpack(result['value_wire']['data'])).startswith(expected)

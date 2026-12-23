@@ -77,7 +77,7 @@ def test_user_rows_named_source_complete_stay_data():
 _CB = object()   # 콜백 키 자리(실행기는 Callable 값을 넘긴다)
 
 @pytest.mark.parametrize('rows,key,expect', [
-    ([{"d": True, "n": "b"}, {"d": False, "n": "a"}], lambda r: [not r["d"], r["n"]], "뒤 키부터"),
+    ([{"d": True, "n": "b"}, {"d": False, "n": "a"}], lambda r: [not r["d"], r["n"]], "같은 자리"),   # 묶음 키는 선다(2026-12-23), 참거짓 자리만 순서가 없다
     ([{"d": True}, {"d": False}], lambda r: r["d"], "조건 값"),
 ])
 def test_unordered_sort_key_names_the_working_form(rows, key, expect):

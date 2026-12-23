@@ -363,7 +363,7 @@ each 밖에선 `$it` 대신 결과 변수로 `join("\n",$rows)`나 `$rows >> joi
 보간은 `f"{$it.title}"` 또는 `f"${$it.title}"`이다. 그 안 문자열엔 바깥과 같은 따옴표도 쓴다.
 `unique/union/intersection/difference`는 순서 보존 목록 연산이며 집합 타입을 만들지 않는다.
 `zip/enumerate`의 각 행도 목록이다. `any/all`은 Bool 목록을 받으며,
-`sorted($행,"점수",true)` 또는 `sorted($행,($r)=>$r.점수)`로 키를 지정한다.
+`sorted($행,"점수",true)`나 `key=lambda r:[r.a,r.b]`로 키를 준다(묶음·사물도 키).
 필드 이름 정렬은 `table:sort`와 같다(결측/null 행은 마지막, 전 행에 필드가 없으면 실패).
 콜백의 누락 필드 접근은 오류다.
 문자열 비교·탐색·길이·슬라이싱 위치는 NFC 기준이며 반환은 원문 조각을 보존한다.

@@ -30,9 +30,12 @@ def run(code, registry, inputs=None, **kwargs):
 
 
 def test_report_static_reproductions(registry):
-    for name, error in [('ai_schema_typo', 'MISSING_FIELD'), ('sorted_list_key', 'UNORDERED')]:
+    for name, error in [('ai_schema_typo', 'MISSING_FIELD')]:
         plan = compile_program((FIXTURE / 'repro' / (name + '.ibl')).read_text(), registry)
         assert error in [i['code'] for i in plan.issues], plan.report()
+    # L2-7 의 재현(목록 키 정렬)은 2026-12-23 언어 개정으로 거절이 아니라 파이썬과 같은 값이다.
+    listed = run((FIXTURE / 'repro/sorted_list_key.ibl').read_text(), registry)
+    assert listed['value'] == [{'a': 1, 'b': 1}, {'a': 1, 'b': 2}]
     with pytest.raises(Fault) as raised:
         compile_program((FIXTURE / 'repro/ternary_pipe.ibl').read_text(), registry)
     assert raised.value.code == 'PURE_EXPRESSION'
@@ -73,7 +76,7 @@ def test_floor_division_and_display_have_no_input_path_bias(value):
     assert result['value'] == {'a': '-6', 'b': '-6', 'c': '6', 'negative': '-2', 'precise': 3, 'from_input': 3}
 
 
-@pytest.mark.parametrize('key', ['($x)=>[$x.a,$x.b]', '($x)=>{a:$x.a}', '($x)=>true'])
+@pytest.mark.parametrize('key', ['($x)=>[$x.a,$x.a>0]', '($x)=>[$x.a,{b:$x.b}]', '($x)=>{a:$x.a}', '($x)=>true'])
 def test_sorted_rejects_definitely_unordered_keys(key):
     plan = compile_program('return sorted([{a:1,b:2,nested:[]}], ' + key + ')', {})
     assert 'UNORDERED' in [i['code'] for i in plan.issues]

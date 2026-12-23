@@ -539,8 +539,38 @@ def regex_text(value: Any) -> str | None:
     return unicodedata.normalize("NFC", str(value))
 
 
+def _plain_order(left: str, right: str) -> OrderResult:
+    return OrderResult((left > right) - (left < right))
+
+
+def _thing_order(left: Thing, right: Thing) -> OrderResult:
+    """사물의 순서 — 종류, 식별자의 글자 순. 표시 이름은 같음과 마찬가지로 보지 않는다."""
+    by_kind = _plain_order(str(left["kind"]), str(right["kind"]))
+    return by_kind or _plain_order(str(left["id"]), str(right["id"]))
+
+
+def _sequence_order(left, right) -> OrderResult | None:
+    """목록의 순서 — 앞자리부터 견주어 처음 다른 자리가 정한다(파이썬의 목록 비교와 같은 값).
+
+    다른 자리의 두 값에 순서가 없으면 전체도 순서가 없다. 지어내지 않는다.
+    """
+    for a, b in zip(left, right):
+        if values_equal(a, b):
+            continue
+        return compare_order(a, b)
+    return OrderResult((len(left) > len(right)) - (len(left) < len(right)))
+
+
 def compare_order(left: Any, right: Any) -> OrderResult | None:
-    """공개 값의 크기 순서. 정의되지 않은 조합은 ``None``이다."""
+    """공개 값의 크기 순서. 정의되지 않은 조합은 ``None``이다.
+
+    수·시각·글자, 그리고 사물끼리(종류·식별자 순)와 목록끼리(앞자리부터)에 순서가 있다(2026-12-23 개정).
+    레코드·참거짓·null 과 서로 다른 종류 사이에는 순서가 없다.
+    """
+    if isinstance(left, Thing) or isinstance(right, Thing):
+        return _thing_order(left, right) if isinstance(left, Thing) and isinstance(right, Thing) else None
+    if isinstance(left, _SEQUENCES) and isinstance(right, _SEQUENCES):
+        return _sequence_order(left, right)
     a, b = classify_value(left), classify_value(right)
     if a.kind is ValueKind.NUMBER and b.kind is ValueKind.NUMBER:
         return OrderResult((a.number > b.number) - (a.number < b.number))
@@ -863,6 +893,9 @@ def value_sort_key(field: str, number_parser=comparison_number):
                 # Normalize once, without UTC datetime overflow or floating
                 # timestamp rounding; sort comparisons then use exact integers.
                 return 1, moment.tzinfo is not None, _moment_microseconds(moment)
+        if isinstance(value, Thing):
+            # 식의 순서(compare_order)와 같은 차례 — 종류, 식별자.
+            return 2, 0.0, f'{value["kind"]}\x1f{value["id"]}'
         classified = classify_value(value)
         text = (classified.text if classified.kind is ValueKind.TEXT
                 else str(value).strip().casefold())

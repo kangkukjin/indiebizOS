@@ -140,7 +140,7 @@ return $결과
 | `0.1 + 0.2`, `round(2.675, 2)` | 십진수로 계산한다: 0.3, 2.68 |
 | 글자로 바꾼 `4/2`·`True`: "2.0"·"True" | "2"·"true" |
 | `sorted(["b","a","B"])` = B a b | a b B |
-| `1 & 3` = 1 | 나란히 실행 `[1, 3]` |
+| 수·참거짓의 `a & b` | 거절. `and`·`[a, b]` |
 | `$b = $a; $a += [1]` 뒤의 `$b`, lambda 속 바깥 값 | 그때의 값 그대로 |
 | `{k: 1}`의 k는 값 | 글자. 값이면 `{$k: 1}` |
 | `f"{x}"`, `f"{{"` | `$` 없는 중괄호는 글자다. 목록 표기·lambda·for가 만든 이름은 보간한다 |
@@ -195,7 +195,7 @@ Callable의 외부 JSON·Script·HTTP/MCP 전송은 지원하지 않으며 전�
 | contains / join | `contains(text, part)` → Bool. 대소문자를 가리지 않는다(가리려면 `part in text`). `join(sep, List<Text>)` → Text(두 인자의 순서는 바꿔도 된다) |
 | find / find_all / from_json | `find(글,글자,시작=0)` → 위치 또는 null(슬라이스와 같은 위치), `find_all(글,정규식,개수)` → `{text,start,end,groups,named}` 행, `from_json(글)` → 값 |
 | unique / union / intersection / difference | `unique(list)`, `union(a,b,...)`, `intersection(a,b)`, `difference(a,b)` → List |
-| sorted | key는 필드 이름도 받는다: `sorted($행,"점수",true)`. 목록·Bool 키는 순서가 없어 실패 |
+| sorted | key는 필드 이름도 받는다: `sorted($행,"점수",true)`. 묶음·사물도 키가 된다: `key=lambda r:[r.a,r.b]`. Bool 키는 실패 |
 | from_entries | `from_entries([[키,값],…])` → 열린 Record. 두 원소 쌍·Text 키만 허용, 원문·순서 보존, 빈 목록은 `{}`, 중복 키는 실패. 선택 키 조회는 has/get |
 | date_add / date_diff / month_end | `date_add(날짜, 일수)` → 같은 표기의 Text, `date_diff(나중, 먼저)` → 그 사이의 일수, `month_end(날짜)` → 그 달 말일. 입력은 ISO 8601(`YYYY-MM-DD`·시각)만 |
 

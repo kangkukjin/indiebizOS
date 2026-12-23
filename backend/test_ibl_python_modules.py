@@ -204,7 +204,7 @@ def test_every_name_is_compared_with_python():
     ('statistics.correlation([1, 1], [1, 2])', 'STATISTICS', '구할 수 없습니다'),
     ('statistics.geomean($xs)', None, 'statistics에서 되는 것'),
     ('collections.Counter([1, 2])', 'TEXT_REQUIRED', 'str(x)'),
-    ('collections.Counter($p)', 'TYPE', '고르세요'),
+    ('collections.Counter($p)', 'TYPE', 'itertools.groupby(sorted('),
     ('collections.defaultdict(0)', None, '.get(키, 0)'),
     ('math.sqrt(-1)', 'MODULE_VALUE', 'math.sqrt'),
     ('math.log(0)', 'MODULE_VALUE', 'math.log'),

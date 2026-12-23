@@ -49,6 +49,16 @@ def runtime_hint(fault):
         fault.details.get("reason"),
         "진단의 경로와 값 타입을 확인하고 JSON으로 표현할 값을 명시적으로 선택하세요.")
 
+def _unordered(typ):
+    """순서가 없는 형이 들었는가 — 묶음은 자리마다 본다(2026-12-23: 묶음과 사물에는 순서가 있다)."""
+    for one in alternatives(typ):
+        if one.kind in ('Record', 'Bool', 'Unit', 'Callable', 'Result'):
+            return True
+        if one.kind == 'List' and one.item is not None and _unordered(one.item):
+            return True
+    return False
+
+
 HINTS = {
     # 명사 — 고치는 법은 언제나 "어느 역할에 무엇을" 이다.
     "UNKNOWN_NOUN": "메시지의 있는 명사 가운데 고르거나, 같은 프로그램에 [noun:이름](역할){…}으로 정의하세요. 동작은 [node:action], 함수는 [fn:이름]입니다.",
@@ -87,7 +97,7 @@ HINTS = {
     "RECORD_LENGTH": "len(Record)는 필드 수입니다. items 목록의 행 수는 len(값.items), 목록 자체는 len(값)을 쓰세요. 내부 목록 필드는 반환 계약으로 확인하세요. 필드 수를 의도했다면 현재 결과가 맞습니다.",
     "INPUTS": 'inputs는 {입력:값}이며 코드는 $입력을 사용합니다. 결과 참조는 inputs:{입력:{"$ref":"결과 id"}}처럼 이름의 값 자리에 둡니다.',
     "UNBOUND": "이 위치 전에 값을 정의하거나 함수의 명시 인자로 전달하세요.",
-    "UNORDERED": "정렬 콜백은 Number·Text처럼 순서가 있는 값을 반환해야 합니다. 여러 키는 뒤 키부터 안정 정렬하고 Bool은 조건 값으로 0/1로 바꾸세요.",
+    "UNORDERED": "정렬 키는 수·글자·시각·사물이거나 그런 값의 묶음입니다. 여러 키는 key=lambda r: [r.a, r.b], 레코드는 견줄 칸을 고르고 Bool은 조건 값으로 0/1로 바꾸세요.",
     "MISSING_FIELD": "입력·반환 필드를 확인하세요. 선택 필드는 has/get으로 처리하세요.",
     "FIELD_TYPE": "실제 반환 타입을 확인하세요. List는 직접 인덱싱하고, Record는 행 목록이 있는 필드를 선택한 뒤 인덱싱합니다.",
     "RESUME_CHANGED": "resume은 원래 소스·입력·의존성·권한이 같은 실행에만 씁니다. 다른 프로그램은 같은 문맥의 reuse로 앞 실행의 읽기를 쓰거나 새로 실행하세요. 외부 쓰기를 반복하기 전 실행 기록을 확인하세요.",
@@ -411,6 +421,9 @@ def numeric_operand(compiler, node, typ):
                 '$값 == null ? null : $값 * 2. 별도 상태 변수의 문자열 판정은 '
                 '원래 필드의 non-null 조건으로 연결해 추론하지 않습니다. '
                 'null 처리 결과는 과제 기준으로 정하세요.')
+        if typ.kind == 'List':
+            advice['hint'] = ('목록은 수가 아닙니다. 되풀이는 [x for _ in range(n) for x in $목록], '
+                              '잇기는 $a + $b, 펴기는 [y for 행 in $목록 for y in 행]입니다.')
         compiler.issue(node, 'ARITHMETIC', f'산술로 관측할 수 없는 타입: {typ}',
                        expected='Number', actual=str(typ), **advice)
 
@@ -445,9 +458,13 @@ def access_type(compiler, node, base, key, key_type=None):
             return select_type(base, key)[0]
         if not base.open:
             available = ', '.join(list(fields)[:24])
+            from common.expression_methods import METHODS
+            told = method_hint(key) or (f'메서드를 값으로 넘기지 않습니다. lambda k: $레코드.{key}(k)처럼 쓰세요.'
+                                        if key in METHODS else None)
             compiler.issue(node, 'MISSING_FIELD',
                            f'선언된 필드가 없습니다: {key}. 선택 필드는 has/get을 쓰세요.'
-                           + (f' 사용 가능한 필드: {available}' if available else ''))
+                           + (f' 사용 가능한 필드: {available}' if available else ''),
+                           **({'hint': told} if told else {}))
         else:
             if base.observed:
                 observed = [k for k, _ in base.fields]
@@ -481,6 +498,10 @@ def access_type(compiler, node, base, key, key_type=None):
                     '실패는 error_of(값)으로 읽습니다. .value는 전송 JSON 표시이며 IBL 필드가 아닙니다.')
         elif base.kind == 'Callable' and (other := other_module(node.data['base'])):
             hint = other
+        elif node.kind == 'field' and (method := method_hint(key)):
+            hint = method
+        elif base.kind == 'Callable' and node.data['base'].kind == 'builtin':
+            hint = ('형 이름에 딸린 함수(str.upper, dict.get)는 없습니다. lambda x: x.upper()처럼 쓰세요.')
         elif base.kind == 'Text' and node.kind == 'field' and (dated := date_field_hint(key)):
             hint = dated
         elif node.kind == 'field' and (method := method_hint(key)):
@@ -737,9 +758,10 @@ def builtin_type(compiler, node, name, types, env=None, names=None, readonly=Non
                     key_type = UNKNOWN
                 elif types[1].kind != 'Null':
                     key_type = UNKNOWN
-            if any(t.kind in ('List', 'Record', 'Bool', 'Unit', 'Callable', 'Result') for t in alternatives(key_type)):
+            if _unordered(key_type):
                 from common.expression_functions import _MULTI_KEY_HINT
-                compiler.issue(key_node, 'UNORDERED', 'sorted의 키는 순서 비교 가능한 값이어야 합니다. ' + _MULTI_KEY_HINT)
+                compiler.issue(key_node, 'UNORDERED', 'sorted의 키는 순서 비교 가능한 값이어야 합니다(수·글자·시각·사물, '
+                                                      '그런 값의 묶음). ' + _MULTI_KEY_HINT)
         if name in ('unique', 'intersection', 'difference', 'sorted') and types and types[0].kind == 'List':
             return Type('List', item=types[0].item or UNKNOWN)
         if name == 'union' and types:

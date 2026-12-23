@@ -81,7 +81,9 @@ def test_text_order_and_sort_share_the_same_normalized_order(data_ops):
     (10, "N/A"),
     ({"a": 1}, {"a": 2}),
     (None, 0),
-    ([1], [2]),
+    ([1], ["a"]),       # 묶음은 앞자리부터 견준다(2026-12-23). 자리의 값이 서로 견줄 수 없으면 순서도 없다
+    ([1], 1),
+    ([{"a": 1}], [{"a": 2}]),
 ])
 def test_undefined_order_is_never_fabricated_by_an_adapter(data_ops, left, right):
     assert semantics.compare_order(left, right) is None

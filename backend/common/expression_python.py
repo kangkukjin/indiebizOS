@@ -18,7 +18,7 @@ CONSTANTS = {'True': True, 'False': False, 'None': None, 'true': True, 'false': 
 
 # 이름 붙인 인자의 자리. 빈 이름은 위치로만 받는 자리다.
 KEYWORDS = {'sorted': ('', 'key', 'reverse'), 'enumerate': ('', 'start'), 'sum': ('', 'start'),
-            'round': ('', 'ndigits'), '.split': ('', 'sep', 'maxsplit'), 'min': ('', 'key'), 'max': ('', 'key')}
+            'round': ('', 'ndigits'), '.split': ('', 'sep', 'maxsplit'), '.rsplit': ('', 'sep', 'maxsplit'), 'min': ('', 'key'), 'max': ('', 'key')}
 KEYWORDS.update(expression_modules.KEYWORDS)
 
 STATEMENTS = {
@@ -401,6 +401,10 @@ def applied(parser, left, args, named):
     if named:
         slots = KEYWORDS.get(name)
         if slots is None:
+            if name == 'dict':
+                parser.fail('dict(a=1)은 레코드 표기로 쓰세요: {a: 1}')
+            if left.kind == 'field' and left.data.get('key') == 'format':
+                parser.fail('값.format(이름=…)은 받지 않습니다. 이렇게 쓰세요: f"{$값}"')
             what = f'{name}()은' if name else '이 호출은'
             parser.fail(f'{what} 이름 붙인 인자를 받지 않습니다. 위치로 넘기세요. 정의한 함수는 [fn:이름]{{인자:값}}입니다.')
         for key in named:
@@ -427,6 +431,10 @@ def applied(parser, left, args, named):
             args = filled
     elif name == 'sum' and len(args) == 2:
         args, extra = args[:1], args[1]
+    if name == 'map' and len(args) > 2 and args[0].kind in ('lambda', 'builtin'):
+        parser.fail('map은 목록 하나를 받습니다. 여러 목록은 짝지어 쓰세요: [a + b for a, b in zip($xs, $ys)]')
+    if name == 'filter' and len(args) == 2 and args[0].kind == 'literal' and args[0].data['value'] is None:
+        parser.fail('filter(None, …)은 빈 값을 거짓으로 봅니다. 조건을 쓰세요: [x for x in $목록 if x != null and x != ""]')
     if name in ('map', 'filter') and len(args) == 2 and args[0].kind in ('lambda', 'builtin'):
         args = [args[1], args[0]]       # 파이썬의 map(함수, 목록)
     node = Node('pure_call', left.start, end, {'fn': left, 'args': args})

@@ -1,16 +1,16 @@
 #!ibl edition=2
 [def:끊긴것]($행, $누구, $기준일, $배수=3, $최소=3, $최소기간=30) {
   $적힌것 = [{사물:r[$누구], 날짜:r.날짜} for r in list($행)]
-  $줄 = sorted([{열쇠:f"{r.사물.kind}:{r.사물.id}", 사물:r.사물, 날:r.날짜[0:10]} for r in $적힌것 if r.사물 != null and r.날짜 != null and r.날짜[0:10] <= $기준일], key=lambda r: r.열쇠)
+  $줄 = sorted([{사물:r.사물, 날:r.날짜[0:10]} for r in $적힌것 if r.사물 != null and r.날짜 != null and r.날짜[0:10] <= $기준일], key=lambda r: r.사물)
   $아는것 = []
   $모름 = 0
-  for $k, $묶음 in itertools.groupby($줄, key=lambda r: r.열쇠) {
+  for $사물, $묶음 in itertools.groupby($줄, key=lambda r: r.사물) {
     $날들 = sorted(unique([r.날 for r in $묶음]))
     $이어진날 = date_diff($날들[-1], $날들[0])
     if len($날들) < $최소 or $이어진날 < $최소기간 { $모름 += 1 } else {
       $평소 = statistics.median([date_diff(b, a) for a, b in itertools.pairwise($날들)])
       $멈춘날 = date_diff($기준일, $날들[-1])
-      $아는것 += [{사물:$묶음[0].사물, 만난날수:len($날들), 이어진날:$이어진날, 마지막:$날들[-1], 멈춘날:$멈춘날, 평소:$평소, 배:round($멈춘날 / $평소, 1)}]
+      $아는것 += [{사물:$사물, 만난날수:len($날들), 이어진날:$이어진날, 마지막:$날들[-1], 멈춘날:$멈춘날, 평소:$평소, 배:round($멈춘날 / $평소, 1)}]
     }
   }
   $끊긴것 = [r for r in $아는것 if r.멈춘날 > r.평소 * $배수]

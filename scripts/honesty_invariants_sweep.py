@@ -65,8 +65,8 @@ def check_envelope(name: str, declared: str, value) -> list:
 
 
 PARALLEL_PROBES = [
-    ("병렬_한가지실패", '[1] & (1 / 0)', {"success": False, "code": "VALUE"}),
-    ("병렬_전가지실패", '(1 / 0) & (2 / 0)', {"success": False, "code": "VALUE"}),
+    ("병렬_한가지실패", '[1] & [1 / 0]', {"success": False, "code": "VALUE"}),
+    ("병렬_전가지실패", '[1 / 0] & [2 / 0]', {"success": False, "code": "VALUE"}),
     ("병렬_정상", '[1] & [2]', {"success": True, "value": [[1], [2]]}),
 ]
 

@@ -202,9 +202,19 @@ def _lists(rows, tick):
     return out
 
 
-def _hashable(name, rows):
+_COUNT_BY_GROUP = '[[k, len(g)] for k, g in itertools.groupby(sorted($목록))]'
+
+
+def _hashable(name, rows, things=False):
     for index, row in enumerate(rows):
-        if isinstance(row, (list, dict)):
+        if isinstance(row, Thing) and things:
+            continue
+        if isinstance(row, (Thing, list)):
+            what = '사물' if isinstance(row, Thing) else '묶음'
+            raise Fault('TYPE', f'{name}의 결과는 레코드이고 레코드의 키는 글자라서 {what}은(는) 세지 못합니다. '
+                                f'{what}마다의 개수는 묶어서 셉니다: {_COUNT_BY_GROUP}',
+                        details={'list_index': index})
+        if isinstance(row, dict):
             raise Fault('TYPE', f'{name}은(는) 글자나 숫자를 셉니다. 셀 값을 고르세요: '
                                 f'{name}([r.이름 for r in $목록])', details={'list_index': index})
     return rows
@@ -215,7 +225,7 @@ def _hashable(name, rows):
 def _statistics(name, args, tick):
     short = name.partition('.')[2]
     if short in ('mode', 'multimode'):
-        rows = _hashable(name, _rows(args[0], tick))
+        rows = _hashable(name, _rows(args[0], tick), things=True)    # 가장 흔한 사물은 그 사물이다
         if short == 'mode' and not rows:
             _numbers(name, rows, tick, 1)
         return getattr(statistics, short)(rows)

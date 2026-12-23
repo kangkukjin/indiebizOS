@@ -213,6 +213,19 @@ $s.lower()
 $s.upper()
 "hello world".title()
 "hello".capitalize()
+"Hello".casefold()
+"Hello".swapcase()
+"a.b.c".rsplit(".", 1)
+$t.rsplit(sep=",", maxsplit=1)
+$s.rsplit()
+"a=b=c".partition("=")
+"a=b=c".rpartition("=")
+"abc".partition("x")
+"a-b-a".rfind("a")
+"abc".rfind("z")
+"abc".islower()
+"Abc".isupper()
+"ABC".isupper()
 $t.replace(",", ";")
 $t.replace(",", ";", 1)
 ", ".join(["a","b"])
@@ -269,7 +282,6 @@ DIFFERENT = {
     'round(2.675, 2)': (2.68, 2.67),
     'f"{$k * 0 + 2.675:.2f}"': ('2.68', '2.67'),
     'f"{1 + 1}"': ('{1 + 1}', '2'),
-    '1 & 3': ([1, 3], 1),
     'str(4 / 2)': ('2', '2.0'),
     'f"{$k > 3}"': ('true', 'True'),
     'f"{k}"': ('{k}', '7'), '{t: 1}': ({'t': 1}, {'a,b,,c': 1}),
@@ -360,13 +372,15 @@ def test_same_statements_as_python(ours, theirs):
     ('return int("3.9")', '정수로 읽을 수 없습니다'), ('return int("1,000")', r'number\('),
     ('return "abc".index("z")', '먼저 물으세요'), ('return [1].index(9)', '먼저 물으세요'),
     ('return [{k: v} for k, v in $d.items()]', '글자인지 값인지'), ('return map($xs, lambda x: {x: 1})', '글자인지 값인지'),
-    ('for x in $xs { return {x: 1} }', '글자인지 값인지'), ('return {$k: 1}', 'Text'),
-    ('return {x: 1 for x in [1,1]}', 'Text'), ('return {x: 1 for x in ["a","a"]}', '중복 키'),
+    ('for x in $xs { return {x: 1} }', '글자인지 값인지'), ('return {$k: 1}', '말없이 글자로 바꾸지 않습니다'),
+    ('return {x: 1 for x in [1,1]}', '말없이 글자로 바꾸지 않습니다'), ('return {x: 1 for x in ["a","a"]}', '중복 키'),
     ('return 1 if $k > 1', 'else가 필요'), ('return $xs >> .split(",")', '식을 읽을 수 없습니다'),
     ('return $t >> $t.split(",")', '메서드 대신 함수'), ('return 1 in "123"', 'Text'),
     ('for $x in $xs { $y = $x }\nreturn $y', '정의되지 않은 값'),
     ('[repeat:2] { for $i in $xs { $x = $i } }', '반복 차례'),
     ('return [[self:time]{} for x in $xs]', '순수'),
+    ('return 1 & 3', '수와 참거짓 식에는 쓰지 않습니다'), ('return ($k > 1) & ($k < 9)', '둘 다 참인지는 and'),
+    ('return $k > 1 & $k < 9', '둘 다 참인지는 and'), ('return $ok & ($k > 1)', r'\[a, b\]'), ('return $k & 1', '비트 연산은 없습니다'),
 ])
 def test_refusals_say_why_and_what_to_write(source, message):
     try:

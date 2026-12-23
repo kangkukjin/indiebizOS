@@ -34,17 +34,21 @@ CONTRACTS = {
     '.values': (1, 1, ('Record',), 'List'),
     '.items': (1, 1, ('Record',), 'List<List>'),
     '.split': (1, 3, ('Text', 'Text|Null', 'Number'), 'List<Text>'),
+    '.rsplit': (1, 3, ('Text', 'Text|Null', 'Number'), 'List<Text>'),
+    '.partition': (2, 2, ('Text', 'Text'), 'List<Text>'), '.rpartition': (2, 2, ('Text', 'Text'), 'List<Text>'),
     '.strip': _TRIM, '.lstrip': _TRIM, '.rstrip': _TRIM,
     '.lower': (1, 1, ('Text',), 'Text'), '.upper': (1, 1, ('Text',), 'Text'),
     '.title': (1, 1, ('Text',), 'Text'), '.capitalize': (1, 1, ('Text',), 'Text'),
+    '.casefold': (1, 1, ('Text',), 'Text'), '.swapcase': (1, 1, ('Text',), 'Text'),
     '.replace': (3, 4, ('Text', 'Text', 'Text', 'Number'), 'Text'),
     '.join': (2, 2, ('Text', 'List<Text>'), 'Text'),
     '.splitlines': (1, 1, ('Text',), 'List<Text>'),
-    '.startswith': (2, 2, ('Text', 'Text'), 'Bool'), '.endswith': (2, 2, ('Text', 'Text'), 'Bool'),
+    '.startswith': (2, 2, ('Text', 'Text|List<Text>'), 'Bool'), '.endswith': (2, 2, ('Text', 'Text|List<Text>'), 'Bool'),
     '.removeprefix': (2, 2, ('Text', 'Text'), 'Text'), '.removesuffix': (2, 2, ('Text', 'Text'), 'Text'),
     '.isdigit': _FLAG, '.isalpha': _FLAG, '.isalnum': _FLAG, '.isspace': _FLAG, '.isnumeric': _FLAG,
+    '.islower': _FLAG, '.isupper': _FLAG,
     '.zfill': (2, 2, ('Text', 'Number'), 'Text'), '.ljust': _PAD, '.rjust': _PAD, '.center': _PAD,
-    '.find': (2, 2, ('Text', 'Text'), 'Number'),
+    '.find': (2, 2, ('Text', 'Text'), 'Number'), '.rfind': (2, 2, ('Text', 'Text'), 'Number'),
     '.index': (2, 2, ('Text|List', 'Unknown'), 'Number'),
     '.count': (2, 2, ('Text|List', 'Unknown'), 'Number'),
     # 표기를 풀 때만 쓰는 것
@@ -65,6 +69,8 @@ METHOD_HINTS = {
     'remove': '[x for x in $목록 if x != 값]', 'clear': '$목록 = []', 'copy': '그대로 쓰면 됩니다(값은 바뀌지 않습니다)',
     'update': '{**$레코드, 키:값}', 'setdefault': '$레코드.get("키", 기본값)', 'add': '$목록 += [값]',
     'format': 'f"{$값}"', 'encode': '글자 그대로 넘기세요',
+    'is_integer': '$수 % 1 == 0', 'fromkeys': '겹침 없애기는 unique($목록), 같은 값으로 채우기는 {k: 값 for k in $키}',
+    'decode': '글자 그대로 쓰세요', 'isdecimal': '$글.isdigit()', 'expandtabs': '$글.replace("\t", "    ")',
     'union': 'union($a, $b)', 'intersection': 'intersection($a, $b)', 'difference': 'difference($a, $b)',
 }
 
@@ -235,7 +241,11 @@ def call(name, args, tick, callback=None):
             raise Fault('TEXT_BUDGET', f'글의 폭은 {_SHAPE}자까지입니다.')
         if len(rest) > 1 and len(text(rest[1])) != 1:
             raise Fault('TEXT_REQUIRED', '채울 글자는 한 글자입니다.')
+    if method in ('startswith', 'endswith') and isinstance(rest[0], list):
+        rest[0] = tuple(text(part) for part in rest[0])      # 여럿 가운데 하나 — 파이썬의 튜플 자리
     result = getattr(source, method)(*rest)
+    if isinstance(result, tuple):
+        result = list(result)
     if isinstance(result, list):
         for _ in result:
             tick()

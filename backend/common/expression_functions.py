@@ -81,18 +81,41 @@ def listing(value):
     return value
 
 
-# 판본 2 에서 실제로 서는 다중 키 정렬만 안내한다(74회차 F74-1 후속: 옛 안내가 권한 목록 키 콜백과
-# table:sort 의 by 목록은 둘 다 판본 2 에서 거절된다 — 안내가 실패하는 형태를 가르치던 자리).
-_MULTI_KEY_HINT = ('여러 키로 정렬하려면 뒤 키부터 차례로 정렬하세요(정렬은 안정적): '
-                   'sorted(sorted($목록, "b"), "a") 또는 >> [table:sort]{by:"b"} >> [table:sort]{by:"a"}.')
+# 여러 키 정렬의 안내 — 실제로 서는 꼴만 말한다(74회차 F74-1). 2026-12-23 개정으로 식에서는 묶음이
+# 키가 된다(파이썬의 튜플 키와 같은 값). 표 동사의 by 는 여전히 열 하나라 뒤 키부터 차례로 정렬한다.
+_MULTI_KEY_HINT = ('여러 키로 정렬하려면 묶음을 키로 주세요: sorted($목록, key=lambda r: [r.a, r.b]). '
+                   '표 동사는 뒤 키부터 차례로(정렬은 안정적): >> [table:sort]{by:"b"} >> [table:sort]{by:"a"}.')
 
 
 def _unordered_key_hint(left, right):
-    if isinstance(left, (list, tuple, dict)) or isinstance(right, (list, tuple, dict)):
-        return '목록·레코드 키는 순서가 없습니다. ' + _MULTI_KEY_HINT
+    from common.expression_things import Thing
+    things = isinstance(left, Thing), isinstance(right, Thing)
+    if any(things):
+        return '사물은 사물끼리만 견줍니다(종류, 식별자 순). 이름순은 .label을 키로 주세요.'
+    lists = isinstance(left, (list, tuple)), isinstance(right, (list, tuple))
+    if all(lists):
+        return ('묶음은 앞자리부터 견줍니다. 같은 자리에는 서로 견줄 수 있는 값이 와야 합니다(수끼리, 글자끼리, 사물끼리). '
+                'null·참거짓·레코드가 든 자리에는 순서가 없습니다.')
+    if any(lists):
+        return '묶음과 낱값은 견줄 수 없습니다. 키를 모두 묶음으로 하거나 모두 낱값으로 하세요.'
+    if isinstance(left, dict) or isinstance(right, dict):
+        return '레코드에는 순서가 없습니다. 견줄 칸을 고르세요: key=lambda r: r.칸. ' + _MULTI_KEY_HINT
     if isinstance(left, bool) or isinstance(right, bool):
         return 'Bool 키는 순서가 없습니다. 조건 값으로 숫자 키를 만드세요: ($r) => $r.조건 ? 0 : 1.'
-    return '키는 모두 Number, Text 또는 같은 종류의 시각이어야 합니다.'
+    return '키는 모두 Number, Text, 같은 종류의 시각, 사물이거나 그런 값의 묶음이어야 합니다.'
+
+
+def _key_refusal(key):
+    """레코드의 키가 못 되는 값 — 무엇이 왔는지에 따라 대신 쓸 꼴을 말한다."""
+    from common.expression_things import Thing
+    if isinstance(key, (Thing, list, tuple)):
+        what = '사물' if isinstance(key, Thing) else '묶음'
+        return (f'레코드의 키는 글자라서 {what}은(는) 키가 못 됩니다. {what}마다의 값은 행 목록으로 두세요: '
+                f'[{{키:k, 행:list(g)}} for k, g in itertools.groupby(sorted($행, key=f), key=f)]. '
+                '하나를 찾을 때는 [r for r in $행 if r.칸 == $찾는것].')
+    if isinstance(key, (int, float)) and not isinstance(key, bool):
+        return '레코드의 키는 글자입니다. 숫자를 말없이 글자로 바꾸지 않습니다. str($키)로 만들고 읽을 때도 글자로 읽으세요.'
+    return '레코드의 키는 Text여야 합니다. 자동 변환하지 않습니다.'
 
 
 def _moment(value, name):
@@ -262,11 +285,12 @@ def call(name, args, tick, callback=None):
                             details=details)
             key, value = pair
             if not isinstance(key, str):
-                raise Fault('TEXT_REQUIRED', 'from_entries의 키는 Text여야 합니다. 자동 변환하지 않습니다.',
-                            details=details)
+                raise Fault('TEXT_REQUIRED', _key_refusal(key), details=details)
             # Record 키는 원문 그대로다(entries/get/인덱싱과 같은 계약).
             if key in out:
-                raise Fault('DUPLICATE_KEY', f'from_entries에 중복 키가 있습니다: {key!r}. 먼저 중복을 정리하세요.',
+                raise Fault('DUPLICATE_KEY', f'레코드에 중복 키가 있습니다: {key!r}. 뒤의 값으로 말없이 덮지 않습니다. '
+                                             '키를 unique($목록)로 줄이거나, 세는 것이면 collections.Counter($목록), '
+                                             '묶는 것이면 itertools.groupby(sorted($행, key=f), key=f)를 쓰세요.',
                             details={**details, 'key': key})
             out[key] = value
         return out

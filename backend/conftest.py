@@ -122,7 +122,12 @@ def clean_turn_state():
     바꿨다(test_pursuit_connection — 단독 통과·전수 실패, 워커 배정이 바뀌자 드러남). 시험마다 비운다."""
     import thread_context
     thread_context.clear_goal_eval_outcome()
+    # 한 칸씩 비우면 다음 칸이 샌다(2026-12-23: 앞 시험이 남긴 출처 'user' 때문에 뒤 시험의 "출처 없는 턴"이
+    # 주인 턴으로 읽혔다 — test_reusable_lessons, 단독 통과·전수 간헐 실패). 시험 앞의 문맥 전체를 떠 두었다가
+    # 끝나면 그대로 되돌린다. restore 는 상태 전체의 복원이라 시험이 새로 세운 칸도 걷힌다.
+    before = thread_context.snapshot()
     yield
+    thread_context.restore(before)
     thread_context.clear_goal_eval_outcome()
 
 

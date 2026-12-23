@@ -150,6 +150,18 @@ async def browser_tab_close(params: dict) -> dict:
         }
 
 
+async def _frame_attribute(frame, attribute: str) -> str:
+    """iframe 요소에 적힌 속성. 프레임 문서의 응답이 오기 전에도 읽힌다.
+
+    Playwright 의 frame.name 은 프레임 문서가 자리를 잡은 뒤에야 채워진다. 이동 직후(프레임 응답이
+    아직 오지 않은 동안)에는 빈 글자라, 이름으로 찾는 전환이 "없다"고 답했다(2026-12-23 실측)."""
+    try:
+        element = await frame.frame_element()
+        return await element.get_attribute(attribute) or ""
+    except Exception:
+        return ""
+
+
 async def browser_iframe_list(params: dict) -> dict:
     """현재 페이지의 iframe 목록"""
     err = ensure_active()
@@ -167,16 +179,11 @@ async def browser_iframe_list(params: dict) -> dict:
             if frame == page.main_frame:
                 continue
             # iframe element 의 HTML id 속성도 노출(switch 가 id 로 전환 가능)
-            fid = ""
-            try:
-                el = await frame.frame_element()
-                fid = await el.get_attribute("id") or ""
-            except Exception:
-                pass
+            fid = await _frame_attribute(frame, "id")
             iframe_list.append({
                 "index": i,
                 "id": fid,
-                "name": frame.name or "",
+                "name": frame.name or await _frame_attribute(frame, "name"),
                 "url": frame.url or "",
             })
 
@@ -215,6 +222,12 @@ async def browser_iframe_switch(params: dict) -> dict:
                 if frame.name == name:
                     target_frame = frame
                     break
+            if target_frame is None:
+                # 프레임 응답이 아직 오지 않아 frame.name 이 빈 동안에는 요소에 적힌 name 으로 찾는다.
+                for frame in frames:
+                    if not frame.name and await _frame_attribute(frame, "name") == name:
+                        target_frame = frame
+                        break
 
         if frame_id and target_frame is None:
             # HTML id 속성으로 iframe element → content_frame() 로 Frame 획득

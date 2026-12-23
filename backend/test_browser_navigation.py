@@ -21,6 +21,60 @@ def test_tab_id_is_valid_in_closed_contract():
     assert not plan.issues, plan.report()
 
 
+def test_frame_is_found_by_name_before_its_document_arrives(browser, tmp_path):
+    """이동 직후 프레임 응답이 늦으면 Playwright 의 frame.name 은 아직 빈 글자다. 그때도 이름으로 찾아야 한다.
+
+    부하가 걸린 전체 실행에서 `[limbs:browser]{op:"iframe",mode:"switch",name:"terms"}` 가 간헐로
+    "지정한 iframe을 찾을 수 없습니다"를 내던 까닭(test_complete_two_portal_program)."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    release = threading.Event()
+
+    class Slow(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            if self.path == '/terms_frame':
+                release.wait(20)
+                body = b'<label><input type="checkbox" id="agree">agree</label>'
+            else:
+                body = b'<p>hold</p><iframe name="terms" src="/terms_frame"></iframe>'
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Slow)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    handler, module = browser
+    context = ToolContext(str(tmp_path), 'browser_op', task_id='late-frame')
+    async def call(**args):
+        return json.loads(await handler.execute({'driver': 'playwright', **args}, context))
+    async def run():
+        try:
+            moved = await call(op='navigate', url=f'http://127.0.0.1:{server.server_port}/', wait='load')
+            assert moved['success'], moved
+            page = next(iter(module.BrowserSession._sessions.values())).raw_page
+            assert [frame.name for frame in page.frames[1:]] == ['']       # 응답 전: 이름이 아직 없다
+            listed = await call(op='iframe', mode='list')
+            assert [frame['name'] for frame in listed['iframes']] == ['terms']
+            switched = await call(op='iframe', mode='switch', name='terms')
+            assert switched['success'], switched
+            assert not (await call(op='iframe', mode='switch', name='other'))['success']
+            release.set()
+            assert (await call(op='iframe', mode='switch', name='terms'))['success']
+            assert (await call(op='check', selector='#agree'))['success']
+        finally:
+            release.set()
+            await call(op='close')
+    try:
+        asyncio.run(run())
+    finally:
+        server.shutdown()
+
+
 def test_frames_navigation_and_explicit_consent(browser, tmp_path):
     handler, module = browser
     context = ToolContext(str(tmp_path), 'browser_op', task_id='frame-contract')

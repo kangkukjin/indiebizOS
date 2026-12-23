@@ -371,6 +371,9 @@ def test_new_session_during_initial_list_load_keeps_user_selection(browser_chat)
     page.route('**/chat-sessions',lambda route:created.append(route))
     page.evaluate('apPickAgent(0)')
     page.locator('#apSessionNew').click()
+    for _ in range(200):     # 누른 뒤 요청이 가로채지기까지는 한 박자가 있다 — 바로 단정하면 부하에서 빈다
+        if held and created:break
+        page.wait_for_timeout(25)
     assert held and created
     for route in held:
         route.fulfill(content_type='application/json',body=json.dumps({'sessions':[

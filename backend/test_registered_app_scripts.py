@@ -38,6 +38,9 @@ def apps(monkeypatch):
     import runtime_utils
     monkeypatch.setattr(runtime_utils, "get_base_path", lambda: ROOT)
     runtime = load_singleton(str(OPS), "app_runtime", module_key="indiebiz_app_runtime")
+    # app_runtime 은 get_base_path 를 불러올 때의 이름으로 잡아 둔다. 같은 워커의 앞 시험이 임시 몸을 세운 채
+    # 이 모듈을 처음 불러오면 그 임시 폴더가 박힌다(test_capability_changes 뒤에서 간헐 실패, 2026-12-23).
+    monkeypatch.setattr(runtime, "get_base_path", lambda: ROOT)
     monkeypatch.setattr(runtime, "_modules", {})
     return runtime
 

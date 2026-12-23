@@ -88,7 +88,8 @@ def test_collection_preserves_order_failure_origin_and_source_truncation(native,
     assert value['items'][1]['_error']['code']=='UNAVAILABLE'
     assert value['error_count']==1 and value['partial'] and not out['source_complete']
     assert value['truncations']
-    assert [a['url'] for k,a in calls if k=='sense:crawl']==['a','bad']
+    # 관용구가 [table:each]{parallel:4} 로 부르므로 두 호출이 시작되는 차례는 정해져 있지 않다(결과의 차례는 위에서 본다).
+    assert sorted(a['url'] for k,a in calls if k=='sense:crawl')==['a','bad']
 
 
 @pytest.mark.parametrize('rows',[[],[{'url':'a','title':'A'}]])

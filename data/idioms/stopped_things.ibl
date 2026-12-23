@@ -14,5 +14,5 @@
     }
   }
   $끊긴것 = [r for r in $아는것 if r.멈춘날 > r.평소 * $배수]
-  return {끊긴것:sorted($끊긴것, key=lambda r: r.배, reverse=true), 이어지는수:len($아는것) - len($끊긴것), 모름:$모름, 본것:len($아는것) + $모름}
+  return {끊긴것:sorted($끊긴것, key=lambda r: r.배, reverse=true), 이어지는수:len($아는것) - len($끊긴것), 모름:$모름, 본것:len($아는것) + $모름, 뺀행:len([r for r in $적힌것 if r.사물 == null or r.날짜 == null])}
 }

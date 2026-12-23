@@ -103,4 +103,5 @@ def test_what_stopped_is_judged_by_its_own_pace():
     text = ','.join(f'{{누구:thing("사람","{k}"),날짜:"{d}T08:00:00"}}' for k, days in rows.items() for d in days)
     out = run(source + f'\nreturn [fn:끊긴것]{{행:[{text},{{누구:null,날짜:"2026-12-01"}},{{누구:thing("사람","모름"),날짜:null}}],누구:"누구",기준일:"2026-12-23"}}')
     assert [(r['사물']['id'], r['평소'], r['멈춘날'], r['배']) for r in out['끊긴것']] == [('끊김', 10, 79, 7.9)], json.dumps(out, ensure_ascii=False)
+    assert out['뺀행'] == 2     # 못 본 행은 말없이 버리지 않는다
     assert (out['이어지는수'], out['모름'], out['본것']) == (1, 1, 3)

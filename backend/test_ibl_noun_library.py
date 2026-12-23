@@ -118,3 +118,16 @@ def test_a_revision_keeps_the_scope_it_was_found_in(save, monkeypatch):
 def test_a_missing_noun_is_named_as_a_noun(save):
     save(READ)
     assert '비슷한 명사: 열람' in describe('noun:열람표')['error']
+
+
+def test_saving_over_a_retired_name_brings_it_back(save):
+    """성공이라고 답하고 부를 수 없는 채로 남기지 않는다. 다시 쓰는 까닭은 적어야 한다."""
+    from ibl_v2_store import library
+    import function_library
+    save(READ), save(FRESH)
+    row = function_store.resolve('noun:신작')
+    function_library.retire('noun:신작', expected_revision=row['revision'])
+    assert 'noun:신작' not in library()
+    week = FRESH.replace('$일수=30', '$일수=7')
+    assert not save(week)['success'] and 'noun:신작' not in library()
+    assert save(week, reason='다시 쓴다')['success'] and ask('return [noun:신작]{}') == ['b']

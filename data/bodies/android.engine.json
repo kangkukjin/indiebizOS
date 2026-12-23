@@ -357,6 +357,7 @@
     "ibl/ibl_honesty",
     "ibl/ibl_member_library",
     "ibl/ibl_noun_open",
+    "ibl/ibl_noun_period",
     "ibl/ibl_noun_yields",
     "ibl/ibl_ops",
     "ibl/ibl_param_vocab",
@@ -703,8 +704,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 692,
-    "engine": 666,
+    "total": 693,
+    "engine": 667,
     "blocklist": 26
   }
 }

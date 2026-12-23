@@ -48,13 +48,13 @@ actions:
       search:
         - noun: 논문
           roles: {논문: {id: paper_id, label: title}}
-          values: {발표일: published, 연도: year, 주소: url, 인용수: citations}
+          values: {날짜: published, 발표일: published, 연도: year, 주소: url, 인용수: citations}
           asks: {paper_id: 논문}
           neutral: [source, limit, sort_by]
         - noun: 저작
           each: author_refs
           roles: {논문: ^논문, 저자: {kind: 사람, id: id, label: name, also: orcid}}
-          values: {순서: order}
+          values: {순서: order, 날짜: ^published}
           asks: {paper_id: 논문, author_id: 저자}
           neutral: [source, limit, sort_by]
     thing_args: {paper_id: {kind: 논문}, author_id: {kind: 사람}}

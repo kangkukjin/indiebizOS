@@ -2646,6 +2646,7 @@ nodes:
                 id: paper_id
                 label: title
             values:
+              날짜: published
               발표일: published
               연도: year
               주소: url
@@ -2667,6 +2668,7 @@ nodes:
                 also: orcid
             values:
               순서: order
+              날짜: ^published
             asks:
               paper_id: 논문
               author_id: 저자

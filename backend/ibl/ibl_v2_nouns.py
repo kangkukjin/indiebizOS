@@ -15,6 +15,7 @@ from common.expression_eval import Binding
 from common.expression_parser import annotated_kinds, definition_key
 from common.expression_things import NOUN_FIELDS, NounValue, Quantifier, Thing, contains_noun
 import ibl_noun_open as undecided
+import ibl_noun_period as period
 from ibl_v2_ir import Fault, Node, digest
 from ibl_v2_types import (BOOL, NEVER, NULL, NUMBER, TEXT, Type, UNKNOWN, alternatives, is_bare, join,
                           noun_type, rows_type, thing_type)
@@ -201,7 +202,8 @@ def source_call(compiler, node, args, names, piped):
     ok = len(compiler.issues)
     if KNOWN_AT in args and KNOWN_AT not in params:
         compiler.need(node, args[KNOWN_AT], TEXT)
-    for name in args.keys() - params.keys() - {KNOWN_AT}:
+    spans = [name for name in period.PERIOD if name in args and period.implied(name, params)]
+    for name in args.keys() - params.keys() - {KNOWN_AT, *spans}:
         near = get_close_matches(name, params, 2, 0.5)
         plain = [p for p in params if p not in roles]
         compiler.issue(node, 'UNKNOWN_ROLE', f"{noun}에 없는 역할입니다: {name}. 있는 역할: {algebra.role_text(roles)}."
@@ -256,7 +258,9 @@ def source_call(compiler, node, args, names, piped):
                 and not set(roles[role]) & set(roles[project]):
             compiler.issue(node, 'KIND', f"{noun}: through는 종류가 같은 두 역할 사이에서만 되풀이합니다. "
                            f"{role}:{algebra.kind_text(roles[role])} · {project}:{algebra.kind_text(roles[project])}")
-    return definition_type(compiler, sid, {k: t for k, t in args.items() if k in params and k not in roles}, node)
+    result = definition_type(compiler, sid, {k: t for k, t in args.items() if k in params and k not in roles}, node)
+    period.check(compiler, node, noun, [] if sid in getattr(compiler, 'supposed_rows', ()) else spans, args, result)
+    return result
 
 
 def definition_type(compiler, sid, plain, call=None):
@@ -863,6 +867,7 @@ def call(runtime, node, args, piped):
     at = _known_at(given.pop(KNOWN_AT).value if KNOWN_AT in given and KNOWN_AT not in params else outer, noun, node)
     if at and KNOWN_AT in params and (KNOWN_AT not in given or given[KNOWN_AT].value is None):
         given[KNOWN_AT] = Binding(at)     # 원천에 이력이 있는 명사는 그 시점을 제 인자로 받는다.
+    spans = {name: given.pop(name) for name in period.PERIOD if name in given and period.implied(name, params)}
     if piped is not None:
         kinds = {t['kind'] for t in algebra.members(piped.value, None, f"{noun}: ").things} if roles else None
         fits = _receiver(roles, params, given, kinds)
@@ -913,6 +918,7 @@ def call(runtime, node, args, piped):
         whole = undecided.filled(noun, definition, changes, node)
     needs, required = _needs(definition, roles)
     read = runtime.nouns.reads(definition)
+    bounds = {name: b.value for name, b in (*spans.items(), *((n, plain[n]) for n in period.PERIOD if n in plain))}
     evidence = set(args.evidence) | (piped.evidence if piped is not None else frozenset())
 
     def fetch(pushed):
@@ -926,6 +932,8 @@ def call(runtime, node, args, piped):
         value, roots = _answer(runtime, node, definition, roles, values, layers, changes, whole,
                                None if KNOWN_AT in params else at)
         evidence.update(roots)
+        if bounds:
+            value = period.within(runtime, node, noun, value, bounds, own=bounds.keys() - spans.keys())
         now = runtime.nouns.same(runtime)
         if now is not same:     # 읽는 동안 원천이 "그 번호는 이 사물"이라고 알려 주었다.
             for group in (*pushed.values(), *fixed.values(), *(q[2] for q in quants.values())):

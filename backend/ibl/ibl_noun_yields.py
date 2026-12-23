@@ -129,6 +129,9 @@ def problems(entry):
                         yield f'{where}.{role}: {spec} 는 앞서 선언한 행의 역할을 each 안에서만 가리킵니다'
                 elif not isinstance(spec, dict) or set(spec) - ROLE_FIELDS or not spec.get('id'):
                     yield f'{where}.{role}: {{kind, id, label, also}} 이며 id 가 필요합니다'
+            for name, field in (row.get('values') or {}).items():
+                if isinstance(field, str) and field.startswith('^') and not row.get('each'):
+                    yield f'{where}.{name}: {field} 는 each 안에서 바깥 행의 칸을 가리킬 때만 씁니다'
             clash = set(row.get('values') or {}) & set(row['roles'])
             if clash:
                 yield f'{where}: 역할과 값의 이름이 겹칩니다 {sorted(clash)}'
@@ -192,7 +195,7 @@ def rows_of(declarations, value):
                     if outside is not None:
                         also.append((row[role]['kind'], row[role]['id'], str(outside)))
                 key = tuple(row.values())
-                row.update({name: _field(part, field)
+                row.update({name: _field(item, field[1:]) if isinstance(field, str) and field.startswith('^') else _field(part, field)
                             for name, field in (spec.get('values') or {}).items()})
                 made.setdefault(key, row)
         out[spec['noun']] = list(made.values()), dropped, also
@@ -465,14 +468,15 @@ def missing_fields(entry, op, value):
     lost = []
     for spec in declared(entry, op):
         source = value.get(spec.get('items', 'items')) if isinstance(value, dict) else None
-        rows = [r for r in source or [] if isinstance(r, dict)]
+        rows = upper = [r for r in source or [] if isinstance(r, dict)]
         if spec.get('each'):
             rows = [p for r in rows for p in r.get(spec['each']) or [] if isinstance(p, dict)]
         if not rows:
             continue
         wanted = [s[f] for s in spec['roles'].values() if isinstance(s, dict) for f in ('id', 'label') if s.get(f)]
         for names in [*wanted, *(spec.get('values') or {}).values()]:
-            options = names if isinstance(names, list) else [names]
-            if not any(name in row for row in rows for name in options):
+            outer = isinstance(names, str) and names.startswith('^')
+            options = names if isinstance(names, list) else [names.lstrip('^')]
+            if not any(name in row for row in (upper if outer else rows) for name in options):
                 lost.append(f"{spec['noun']}: {'|'.join(options)}")
     return lost

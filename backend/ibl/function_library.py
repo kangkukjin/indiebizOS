@@ -201,6 +201,8 @@ def register(name, source, description='', provenance=None, *, expected_revision
     change = {'record': record, 'expected_revision': expected_revision, 'legacy_ids': ids}
     if state:
         change['state'] = state
+    elif old and old.get('state') == 'retired':
+        change['state'] = 'active'      # 치운 이름에 새로 저장한다는 것은 다시 쓰겠다는 뜻이다. 까닭(reason)은 원장이 요구한다.
     return store.publish([change], expected_generation=view['generation'], request_id=request_id, request_payload=request_payload)['functions'][0]
 
 

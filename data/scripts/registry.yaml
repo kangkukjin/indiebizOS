@@ -2577,6 +2577,7 @@ web_component:
       값의뜻: price_kind
       통화: currency
       팔린때: end
+      날짜: end
   - noun: 매물
     roles:
       매물:
@@ -3105,6 +3106,7 @@ web_component:
       통화: currency
       판수: sold
       팔린때: last_sold
+      날짜: last_sold_day
 이음큐브:
   callable_contract:
     adapter:

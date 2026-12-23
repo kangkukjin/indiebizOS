@@ -969,5 +969,7 @@ def slice_type(compiler, node, base, bounds, nodes):
                 compiler.issue(literal, 'SLICE_BOUND', '슬라이스는 정수 경계와 0이 아닌 간격을 받습니다.')
     result = NEVER
     for choice in alternatives(base):
-        result = join(result, Type('List', item=choice.item or UNKNOWN) if choice.kind == 'List' else choice)
+        # 자른 조각은 자르기 전의 그 입력이 아니다 — 형을 모르는 인자의 요구에 조각의 요구를 섞지 않는다.
+        result = join(result, Type('List', item=choice.item or UNKNOWN) if choice.kind == 'List'
+                      else UNKNOWN if choice.kind == 'Unknown' else choice)
     return result

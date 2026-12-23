@@ -474,3 +474,20 @@ def test_nested_brackets_stay_linear():
 if __name__ == '__main__':
     import sys
     raise SystemExit(pytest.main([__file__] + sys.argv[1:]))
+
+
+@pytest.mark.parametrize('code,expected', [
+    ('[r.x[0:1] for r in $a if r.x != null]', ['a', 'c']),
+    ('map(filter($a, ($r)=>$r.x != null), ($r)=>upper($r.x))', ['A', 'C']),
+    ('[r.x * 2 for r in $b if r.x != null and r.x > 1]', [4]),
+    ('[r.x for r in [r for r in $b if r.x != null] if r.x > 1]', [2]),
+    ('[r.x[0:1] for r in $a if r.x == null and r.x != null]', []),       # 있을 수 없는 조건 = 빈 목록
+])
+def test_a_condition_in_a_comprehension_is_known_in_its_body(code, expected):
+    """`[f(x) for x in xs if x != null]` — 파이썬에서 가장 흔한 문장이 검사에서 막히지 않는다."""
+    assert run('$a=[{x:"a"},{x:null},{x:"c"}]\n$b=[{x:1},{x:null},{x:2}]\nreturn ' + code)['value'] == expected
+
+
+def test_a_slice_is_not_the_input_it_was_cut_from():
+    source = '[def:해]($날){return number($날[0:4])}\n[def:다음해]($날){return [fn:해]{날:$날} + 1}\nreturn [fn:다음해]{날:"2026-12-01"}'
+    assert run(source)['value'] == 2027

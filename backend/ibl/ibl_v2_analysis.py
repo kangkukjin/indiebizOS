@@ -69,6 +69,7 @@ HINTS = {
     "UNDECIDED_NOUN": "재는 법이 정해지지 않은 개념입니다. 값을 지어내지 마세요. 시험 삼아 계산하려면 [suppose:{명사:{rows:[행]}}]{…}, 뜻을 정하려면 미정인 점을 사용자에게 보여 주고 답을 받아 같은 이름으로 본문을 저장합니다.",
     "UNDECIDED_SHADOW": "미정인 점을 정하는 선택이면 사용자에게 보여 주세요. 시험 삼아 계산하는 것이면 본문 대신 [suppose:{명사:{rows:[행]}}]{…}을 쓰면 답에 가정이라고 표시됩니다.",
     "SUPPOSE_EFFECT": "가정은 셈입니다. 블록에서 답만 받아 나온 뒤, 실제 세계를 다시 확인하고 쓰세요.",
+    "NO_DATE": "기간(부터·까지)은 행의 날짜 열을 봅니다. 때가 있는 명사로 묻거나, 내 명사라면 본문이 돌려주는 행에 날짜:\"2026-12-01\" 꼴의 열을 더하세요.",
     "NO_LINEAGE": "why는 명사가 낸 묶음과 그 안의 사물에 답합니다. 보통 목록으로 바꾸기 전의 값을 넘기세요.",
     "APART_CONFLICT": "한 행이 같은 번호를 서로 다른 둘로 가리킵니다. [self:workflow]{op:\"same\"}로 지금 기록을 보고, 어느 쪽인지 모르면 사용자에게 물으세요.",
     "NON_JSON_RESULT": JSON_RUNTIME_HINTS['unsupported_type'] + ' ' + RESULT_JSON_HINT,
@@ -580,20 +581,9 @@ def row_flow_type(compiler, node, contract, args, fields, values, result, env, n
     mode = flow.get('columns')
     if mode == 'keep':
         output = row
-        from ibl_v2_narrow import narrow
         for param in flow.get('row_condition_params', []):
-            candidates = list(alternatives(args.get(param, UNKNOWN)))
-            if candidates and all(t.kind == 'Callable' and t.item and t.item[0] == 'lambda'
-                                  for t in candidates):
-                from ibl_v2_types import NEVER
-                narrowed = NEVER
-                for candidate in candidates:
-                    predicate = compiler.lambda_nodes[candidate.item[1]]
-                    if len(predicate.data['params']) != 1:
-                        narrowed = row
-                        break
-                    name = predicate.data['params'][0]
-                    narrowed = join(narrowed, narrow({name: row}, predicate.data['body'])[name])
+            narrowed = kept_rows(compiler, args.get(param, UNKNOWN), row)
+            if narrowed is not None:
                 output = narrowed
                 break
     elif mode == 'subset' and projected and projected.kind == 'Record':
@@ -649,6 +639,23 @@ def json_argument(compiler, node, typ):
                  'actual': str(typ), 'call_path': list(compiler.call_path)}
         if guard not in compiler.guards:
             compiler.guards.append(guard)
+
+
+def kept_rows(compiler, callback, row):
+    """조건을 지난 행의 형 — `x != null` 로 거른 뒤의 x 는 null 이 아니다. 조건이 그 자리에 적은 함수가 아니면 None."""
+    from ibl_v2_narrow import narrow
+    from ibl_v2_types import NEVER
+    candidates = list(alternatives(callback))
+    if not candidates or not all(t.kind == 'Callable' and t.item and t.item[0] == 'lambda' for t in candidates):
+        return None
+    narrowed = NEVER
+    for candidate in candidates:
+        predicate = compiler.lambda_nodes[candidate.item[1]]
+        if len(predicate.data['params']) != 1:
+            return row
+        name = predicate.data['params'][0]
+        narrowed = join(narrowed, narrow({name: row}, predicate.data['body'])[name])
+    return narrowed
 
 
 def method_target(fn, types, nodes):
@@ -714,7 +721,9 @@ def builtin_type(compiler, node, name, types, env=None, names=None, readonly=Non
                                                               readonly, require_pure=True))
             if name == 'filter':
                 compiler.need(callback, mapped, BOOL)
-            return Type('List', item=item if name == 'filter' else mapped)
+                kept = kept_rows(compiler, types[1], item)
+                return Type('List', item=item if kept is None else kept)
+            return Type('List', item=mapped)
         if name == 'sorted' and types and types[0].kind == 'List':
             key_type = types[0].item or UNKNOWN
             key_node = node.data['args'][0]

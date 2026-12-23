@@ -152,6 +152,7 @@ def test_research_rows_and_summary(tp, monkeypatch, capsys):
     assert [(r["title"], r["sold"]) for r in out["items"]] == [("화면 키트", 1106), ("화면 개조 본체", 170)]   # 판 수가 많은 순
     assert out["items"][0]["shipping"] == 0.0 and out["items"][1]["shipping"] == 40.0 and out["items"][1]["price"] == 239.0
     assert out["rows_read"] == 2 and out["sold_sum"] == 1276 and "note" not in out
+    assert {r["last_sold_day"] for r in out["items"]} == {"2026-11-30"} and tp.day("Dec 7, 2026") is None
     top = run(tp, {"text": text, "상위": 1}, monkeypatch, capsys)
     assert len(top["items"]) == 1 and top["rows_read"] == 2 and top["sold_sum"] == 1106
 

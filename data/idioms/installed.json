@@ -47,5 +47,6 @@
   "noun:저작": "noun_authorship.ibl",
   "noun:논문글": "noun_paper_pages.ibl",
   "noun:저자신작": "noun_author_new.ibl",
-  "noun:접속": "noun_presence.ibl"
+  "noun:접속": "noun_presence.ibl",
+  "끊긴것": "stopped_things.ibl"
 }

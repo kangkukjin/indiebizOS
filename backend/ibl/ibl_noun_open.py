@@ -142,7 +142,7 @@ def report(runtime, result):
                                     '이 대상의 0건은 "관계가 없다"는 뜻이 아닙니다. 답에 그렇게 밝히고, 다른 번호나 이름으로 찾아보세요.',
                             'count': len(lost), 'items': lost[:20]}
     if left := list(runtime.nouns.left.values()):
-        out['left_out'] = {'note': '종류가 섞여 맞는 것만 물은 자리입니다. 찾은 것은 맞지만 전부가 아닙니다 — 뺀 종류와 수를 답에 밝히세요.',
+        out['left_out'] = {'note': '종류가 섞였거나 날짜를 몰라 일부를 빼고 물은 자리입니다. 찾은 것은 맞지만 전부가 아닙니다 — 무엇을 몇 개 뺐는지 답에 밝히세요.',
                            'items': left[:20]}
     if records := list(runtime.nouns.told.values()):
         from noun_library import told

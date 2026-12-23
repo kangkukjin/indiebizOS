@@ -56,6 +56,12 @@ def parse_summary(text):
             "sellers": int(m[7].replace(",", ""))}
 
 
+def day(label):
+    """'2026년 12월 7일' → '2026-12-07'. 다른 꼴이면 None(짐작하지 않는다)."""
+    m = re.fullmatch(r"(\d{4})년 (\d{1,2})월 (\d{1,2})일", str(label or "").strip())
+    return f"{m[1]}-{int(m[2]):02d}-{int(m[3]):02d}" if m else None
+
+
 def parse_rows(text):
     if ROWS_MARK not in text:
         return []
@@ -72,6 +78,7 @@ def parse_rows(text):
                      "price": money(lines[at + 1]), "format": lines[at + 2].strip(),
                      "shipping": money(lines[at + 3]), "sold": sold,
                      "revenue": money(lines[at + 6]), "last_sold": lines[at + 8].strip() if len(lines) > at + 8 else None,
+                     "last_sold_day": day(lines[at + 8]) if len(lines) > at + 8 else None,
                      "currency": "USD", "price_kind": "체결가"})
     return rows
 

@@ -80,6 +80,8 @@
 
 조회한 ID로 `[others:neighbor]{op:"detail", neighbor_id:$이웃}`을 호출하면 연락처와 최근 메시지를 함께 볼 수 있다. 이웃을 새로 저장할 때는 `op:"save"`와 `name`을 주고, 연락처를 추가할 때는 `op:"contact_add"`에 `neighbor_id`, `contact_type`, `contact_value`를 준다. 동명이인이면 연락처로 먼저 구분한다.
 
+연락이 뜸해진 사람을 찾을 때는 `[noun:소원해진이웃]{기준일:$오늘}`을 쓴다. 30일 넘게 주고받던 이웃 가운데 각자의 평소 간격의 세 배보다 오래 연락이 없는 사람이다. 전화·카카오톡은 기록에 없으므로 "연락이 끊겼다"고 단정하지 않는다.
+
 대화 목록은 `[others:messages]{op:"inbox"}`, 한 이웃과의 대화는 `[others:messages]{op:"thread", neighbor_id:$이웃}`으로 읽는다.
 
 ## 이웃에게 발신할 때

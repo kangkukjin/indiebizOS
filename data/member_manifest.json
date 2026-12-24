@@ -1,6 +1,20 @@
 {
   "version": 1,
   "actions": {
+    "engines:image": {
+      "lands_on": "body",
+      "package": "media_producer",
+      "side_effect": true,
+      "member_transform": "member_image:generate",
+      "limb_op": {
+        "op": "write",
+        "path": "$output_path"
+      },
+      "path_audited": {
+        "at": "2026-12-24",
+        "impl": "549f188dbde7cae1"
+      }
+    },
     "limbs:radio": {
       "lands_on": "body",
       "package": "radio",

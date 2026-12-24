@@ -84,7 +84,7 @@ def _ensure_phone_ai_configs(base_path):
     이 이름으로 낸다(2026-12-09 /models 실측). 남아 있는 옛 이름은 새 이름으로 옮긴다.
     추론 루프·도구 실행·jclass 가 전부 폰에서 일어나 손이 폰에 있다. DEEPSEEK_API_KEY 는
     keys.json 에서 env 주입 → apiKey="" 면 프로바이더가 env 폴백. GEMINI_API_KEY 는
-    이미지 생성([engines:image_gemini])용으로 계속 주입된다.
+    이미지 생성([engines:image])용으로 계속 주입된다.
     """
     import json as _json
     from phone_model_settings import RETIRED_MODELS

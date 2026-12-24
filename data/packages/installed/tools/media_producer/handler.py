@@ -9,7 +9,7 @@ from pathlib import Path
 # 등장 애니메이션(첫 1초 내)과 느린 루프를 둘 다 잡으려고 간격을 벌려 세 번 본다.
 STATIC_PROBE_GAPS_MS = (150, 500, 1500)
 # ★무거운 미디어 의존성(edge_tts·moviepy)은 모듈레벨에서 import하지 않는다 — 폰엔 이 라이브러리가
-# 없어 모듈 전체 import가 실패하고, 그러면 같은 파일의 *순수* 연산(image_critic·image_gemini =
+# 없어 모듈 전체 import가 실패하고, 그러면 같은 파일의 *순수* 연산(image_critic·[engines:image] =
 # 문자열/HTTP뿐)까지 mac에 갇혔다. 무거운 건 쓰는 함수 안에서 지연 import.
 # (table:document/structure 문서 emitter는 2026-07-03 표준 패키지 data-ops로 이관 — 표준 코어
 #  어휘가 개인 패키지에 살던 경계 이상 해소. 이 패키지는 순수 미디어 생성(engines)만 남음.)

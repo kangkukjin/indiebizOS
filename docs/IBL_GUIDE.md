@@ -62,7 +62,7 @@ IBL은 indiebizOS의 **신경계** — 모든 정보 소스(웹·파일·기기�
 - self: `read` `write` `grep` `file_find` `memory` `health` `photo` `manage_events` `workflow` `forage` `notify_user`
 - limbs: `browser` `screen` `android` `phone` `music` `radio` `os_open` `show_map`
 - others: `messages` `channel_send` `neighbor` `delegate` `feed` `auto_response`
-- engines: `slide` `document` `chart` `spreadsheet` `newspaper` `tts` `image_gemini` `web`
+- engines: `slide` `document` `chart` `spreadsheet` `newspaper` `tts` `image` `web`
 
 ---
 

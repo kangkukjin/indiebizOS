@@ -579,8 +579,8 @@ PC 바이너리와 APK의 정적 자산으로 파생한다. /m/app은 회원 키
   - (같은 날 뒤의 결정으로 논문 내려받기와 Google 검색은 열었고, 회원 파일은 회원 폴더로 간다 — 바로 아래 '회원의 자리'.)
   - 허브 디스크의 경로를 받는 낱말: `self:struct`(파일을 읽어 모델로 돌려준다)·`sense:sqlite`·`self:grep·file_find`·
     `engines:image_read`. 회원 기기에 착지시키는 번역(`lands_on: body`)이 있어야 한다.
-  - 허브에 파일을 만드는 낱말: `table:chart·document·spreadsheet`·`engines:render·image_gemini`. 산출물을 회원 기기로
-    보내는 길이 있어야 쓸모가 있다.
+  - 허브에 파일을 만드는 낱말: `table:chart·document·spreadsheet`·`engines:render`. 산출물을 회원 기기로
+    보내는 길이 있어야 쓸모가 있다. (`engines:image` — 옛 이름 `image_gemini` — 는 2026-12-24 에 열었다 — 아래 '회원의 그림'.)
   - `sense:feed`·`sense:http`: 주인 구현은 주소 검사가 없어 허브 안쪽 네트워크를 읽을 수 있다. 회원용 구현
     (`member_web.fetch_public` 같은 공개 주소 검사)이 있어야 한다. `source:"google"` 검색은 주인의 내장 브라우저(로그인
     세션), `curate` 는 주인의 관점 노트를 쓴다.
@@ -591,6 +591,17 @@ PC 바이너리와 APK의 정적 자산으로 파생한다. /m/app은 회원 키
 - 주의: 묶음의 `.py` 를 고치면 그 묶음의 열린 낱말이 회원에게 닫히고 `build --check` 가 실패한다 — 열린 낱말이 12개에서
   57개로 늘어 이 일이 잦아진다. 고친 내용이 위 감사 항목을 건드리는지 보고 지문을 갱신한다.
 - 시험 `backend/test_member_vocab_open_2026_12_10.py`.
+
+**회원의 그림 (2026-12-24 주인 결정 — "사용자도 chatgpt 이미지 생성 기능을 쓸 수 있도록").** `[engines:image]`(같은 날 `image_gemini` 에서 개명)를
+회원에게 열었다(`lands_on: body` + `member_transform: member_image:generate`). 그리는 길은 주인과 같은 핸들러이고
+(기본은 ChatGPT 구독 — Codex 내장 이미지 도구를 `codex exec` 한 번으로 부른다. 같은 날 주인 결정 "기본은 chatgpt로 해줘. 누가 하든"으로
+처음의 기본 Gemini 에서 바꿨다. Gemini 는 `model:"gemini"`·`quality` 로 고른 때, 그리고 이 몸에 ChatGPT 연결이 없을 때), 다른 것은
+놓이는 자리뿐이다: 허브는 턴 임시 폴더에 그려 회원 쓰기 봉투로 `images/<이름>.png` 에 넘기고 임시 파일을 지운다.
+- 변환기가 핸들러에 넘기는 것: `prompt·model·quality·aspect_ratio·image_size·style_preset`. `api_key`·허브 경로는 넘기지
+  않고, `output_path` 는 이름 줄기만 쓴다. 고칠 원본(`input_image`)은 회원의 자리에서 읽기 봉투로 받은 그림만(4개·32MB).
+- 대화창은 답변의 `![그림](images/…png)` 를 회원 폴더에서 받아 그림으로 띄운다(`shared/chat-media.js`, 원래 있던 길).
+- 비용: Gemini 길은 주인 키로 장당 과금, chatgpt 길은 주인의 ChatGPT 구독 한도를 쓴다(한 장 30초 안팎, 실측).
+- 시험 `backend/test_image_chatgpt_option_2026_12_24.py`. 실제 회원 대화창 턴은 아직 확인하지 않았다.
 
 **회원의 자리 — 파일과 기억 (2026-12-10 주인 결정 — "회원앱도 자기 파일을 가질 필요가 있다. 자기 기억이 누적되어야
 한다, 중앙 PC 에서건 그쪽 하드웨어건").** 회원의 파일·기억은 지금까지 회원 기기에만 있었다. 대화창(`/m/talk`)은 브라우저라

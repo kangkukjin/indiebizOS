@@ -1,5 +1,5 @@
 """
-gemini_image.py - Gemini AI 이미지 생성/편집 ([engines:image_gemini])
+gemini_image.py - AI 이미지 생성/편집 ([engines:image]) — 기본 ChatGPT 구독(chatgpt_image.py), Gemini 는 고른 때만(model:"gemini"·모델명·quality)
 
 handler.py 1500줄 규칙 분할(2026-08-13, gemini_vision.py 선례) — 프롬프트 프리셋 결합·
 input_image 편집 축·image_data 봉투 반환. handler 가 spec-load 로 가져다 디스패치한다.
@@ -96,6 +96,33 @@ def _image_envelope(path: str, max_bytes: int = 1_400_000):
         return None
 
 
+def _generate_with_chatgpt(tool_input, prompt, input_images, output_path):
+    """model:"chatgpt" — 같은 낱말·같은 결과 봉투, 그리는 쪽만 ChatGPT 구독(Codex 내장 이미지 도구)이다."""
+    from common.pkg_utils import load_singleton
+    chatgpt_image = load_singleton(__file__, "chatgpt_image", module_key="mp_chatgpt_image")
+    made = chatgpt_image.generate(_build_image_prompt(prompt, tool_input.get("style_preset")), output_path,
+                                  input_images=input_images, aspect_ratio=tool_input.get("aspect_ratio"))
+    if made.get("success") is not True:
+        return made
+    out = {
+        "success": True,
+        "message": ("이미지 편집 완료" if input_images else "이미지 생성 완료") + f": {made['path']}",
+        "path": made["path"],
+        "model": "chatgpt (ChatGPT 구독의 이미지 생성)" + (f" / {made['size']}" if made.get("size") else ""),
+        "prompt": prompt,
+        "seconds": made.get("seconds"),
+    }
+    # 해상도·품질 단계는 ChatGPT 쪽이 정한다 — 준 값이 듣지 않았음을 말없이 넘기지 않는다.
+    unheard = [k for k in ("image_size", "quality") if tool_input.get(k)]
+    if unheard:
+        out["not_applied"] = unheard
+        out["note"] = "model:\"chatgpt\" 에서는 " + "·".join(unheard) + " 를 정할 수 없습니다(실제 크기는 model 칸)."
+    env = _image_envelope(output_path)
+    if env:
+        out["image_data"] = env
+    return json.dumps(out, ensure_ascii=False, indent=2)
+
+
 def generate_gemini_image(tool_input, output_base):
     """Gemini API를 사용하여 이미지를 생성/편집합니다 (input_image 있으면 편집)."""
     import httpx
@@ -115,9 +142,17 @@ def generate_gemini_image(tool_input, output_base):
     if (tool_input.get("input_image") or tool_input.get("input_image_path")) and not input_images:
         return _err("input_image 경로의 파일이 없습니다. 절대 경로를 확인하세요.")
 
+    # 누가 그리나 — 기본은 ChatGPT 구독이다(2026-12-24 주인 결정 "기본은 chatgpt로 해줘. 누가 하든").
+    # ChatGPT = Codex 내장 이미지 도구(chatgpt_image.py), Gemini 키가 필요 없다.
+    # Gemini 는 고른 때만 간다: model:"gemini"·Gemini 모델명, 또는 quality(fast/pro/legacy 는 Gemini 의 단계다).
+    named = str(tool_input.get("model") or "").strip()
+    quality = tool_input.get("quality")  # "fast" | "pro" | "legacy"
+    chose = bool(named or quality)
+    chatgpt = named.lower() == "chatgpt" or not chose
     api_key = tool_input.get("api_key") or os.environ.get("GEMINI_API_KEY")
-    if not api_key:
-        return _err("GEMINI_API_KEY 환경변수가 설정되지 않았거나 api_key 파라미터가 필요합니다.")
+    if not api_key and not chatgpt:
+        return _err("GEMINI_API_KEY 환경변수가 설정되지 않았거나 api_key 파라미터가 필요합니다."
+                    " (model·quality 를 비우면 ChatGPT 구독으로 그립니다)")
 
     output_path = tool_input.get("output_path")
     # 편집(input_image)일 땐 aspect_ratio 미지정 시 비율을 강제하지 않는다(원본 비율 보존).
@@ -135,23 +170,38 @@ def generate_gemini_image(tool_input, output_base):
             "original as possible.\n\nEDIT INSTRUCTION: " + final_prompt
         )
 
-    # 모델 선택 — 기본은 Nano Banana 2 (Gemini 3.1 Flash, 2026-02 출시)
-    # quality 별칭으로 간편 선택, 또는 model로 직접 지정 가능
-    quality = tool_input.get("quality")  # "fast" | "pro" | "legacy"
+    # Gemini 모델 선택 — quality 별칭으로 간편 선택, 또는 model 에 모델명을 직접. model:"gemini" 는 Gemini 기본(Nano Banana 2).
     quality_map = {
-        "fast": "gemini-3.1-flash-image-preview",  # Nano Banana 2 (기본)
+        "fast": "gemini-3.1-flash-image-preview",  # Nano Banana 2 (Gemini 기본)
         "pro": "gemini-3-pro-image-preview",       # Nano Banana Pro — 4K, 더 정밀
         "legacy": "gemini-2.5-flash-image",        # 구버전 폴백
     }
-    model = tool_input.get("model") or quality_map.get(quality, "gemini-3.1-flash-image-preview")
+    model = (named if named and named.lower() not in ("chatgpt", "gemini")
+             else quality_map.get(quality, "gemini-3.1-flash-image-preview"))
 
     # output_path가 지정되면 output_base 기준으로 저장 — `~workspace/…`·절대 경로는 그 자리 그대로(73회차 B73-6 밭)
     if output_path:
         from runtime_utils import expand_body_path
         output_path = os.path.join(output_base, expand_body_path(output_path))
+        auto_named = False
     else:
-        output_path = os.path.join(output_base, f"gemini_image_{uuid.uuid4().hex[:8]}.png")
+        output_path = os.path.join(output_base, f"{'chatgpt' if chatgpt else 'gemini'}_image_{uuid.uuid4().hex[:8]}.png")
+        auto_named = True
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+
+    turned = None
+    if chatgpt:
+        made = _generate_with_chatgpt(tool_input, prompt, input_images, output_path)
+        absent = isinstance(made, dict) and made.get("unavailable")
+        if chose or not absent:
+            return made
+        # 고르지 않았는데 이 몸에 ChatGPT 연결이 없다(폰·ChatGPT 없는 PC) — Gemini 로 그리고 그 사실을 결과에 적는다.
+        # 그리다 실패한 것(시간 초과·거절)은 돌리지 않는다: 같은 그림에 두 번 쓰지 않는다.
+        if not api_key:
+            return _err(made["error"] + " Gemini 로 그리려면 GEMINI_API_KEY 가 필요합니다.")
+        turned = made["error"]
+        if auto_named:
+            output_path = output_path.replace("chatgpt_image_", "gemini_image_")
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
@@ -224,6 +274,8 @@ def generate_gemini_image(tool_input, output_base):
         }
         if description:
             out["description"] = description
+        if turned:
+            out["note"] = "기본인 ChatGPT 로 그리지 못해 Gemini 로 그렸습니다 — " + turned
         env = _image_envelope(output_path)
         if env:
             out["image_data"] = env

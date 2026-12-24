@@ -53,7 +53,7 @@
 ```
 - 렌더는 **native**(통짜 이미지)가 기본 — 따로 지정할 것 없다.
 - **aesthetic(톤, 한 덱 고정 = 일관된 책)**: `vintage_book`(빈티지북 — 기본) / `blueprint`(청사진) / `architect`(아키텍트) / `ink_orange`(먹과 주황). 같은 톤의 단발 생성은 같은 스크래치 덱에 모인다.
-- 옵션: `image_quality`(pro 기본/fast).
+- 옵션: `image_quality`(pro 기본/fast/chatgpt — ChatGPT 구독으로 그린다).
 
 ### 렌더 3단 사다리 — render 스위치 (2026-08-06 개편)
 선택은 **두 축뿐**이다: **톤**(무엇처럼 보이나)과 **렌더 방식**(무엇으로 만드나). 구조(layout)는

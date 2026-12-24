@@ -93,7 +93,7 @@
     },
     {
       "name": "generate_gemini_image",
-      "description": "Google Gemini API로 AI 이미지를 생성합니다. 고품질 이미지 생성에 적합하며, 텍스트 렌더링 성능이 뛰어납니다.\n\n환경변수 GEMINI_API_KEY를 설정하거나 api_key 파라미터로 전달하세요.\n\n비율 옵션: 1:1(기본), 16:9, 9:16, 4:3, 3:4",
+      "description": "AI 이미지를 생성·편집합니다. 기본은 ChatGPT 구독의 이미지 생성(Codex 내장 도구 — 그림 품질·그림 속 글자가 좋고 30초~1분, 키 불요), model=gemini 또는 quality 를 주면 Google Gemini API(빠름·장당 과금).\n\nGemini 는 환경변수 GEMINI_API_KEY를 설정하거나 api_key 파라미터로 전달하세요. ChatGPT 연결이 없는 몸에서는 기본 길도 Gemini 로 그립니다.\n\n비율 옵션: 1:1(기본), 16:9, 9:16, 4:3, 3:4",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -116,30 +116,30 @@
           },
           "image_size": {
             "type": "string",
-            "description": "engines:image_gemini 파라미터"
+            "description": "engines:image 파라미터"
           },
           "input_image": {
             "type": [
               "string",
               "array"
             ],
-            "description": "engines:image_gemini 파라미터"
+            "description": "engines:image 파라미터"
           },
           "path": {
             "type": "string",
-            "description": "engines:image_gemini 파라미터"
+            "description": "engines:image 파라미터"
           },
           "style_preset": {
             "type": "string",
-            "description": "engines:image_gemini 파라미터"
+            "description": "engines:image 파라미터"
           },
           "quality": {
             "type": "string",
-            "description": "engines:image_gemini 파라미터"
+            "description": "engines:image 파라미터"
           },
           "model": {
             "type": "string",
-            "description": "engines:image_gemini 파라미터"
+            "description": "engines:image 파라미터"
           }
         },
         "required": [

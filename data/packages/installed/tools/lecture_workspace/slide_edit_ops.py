@@ -107,7 +107,9 @@ def slide_image_edit(tool_input: dict) -> str:
 
     image_quality = (tool_input.get("image_quality") or "pro").strip()
     ti = {"instruction": instruction}
-    if image_quality == "fast":
+    if image_quality == "chatgpt":
+        ti["quality"] = "chatgpt"          # ChatGPT 구독 — 해상도는 ChatGPT 가 정한다
+    elif image_quality == "fast":
         ti["quality"], ti["image_size"] = "fast", "1K"
     else:
         ti["quality"], ti["image_size"] = "pro", "2K"

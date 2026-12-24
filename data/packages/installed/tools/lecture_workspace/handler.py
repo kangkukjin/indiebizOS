@@ -651,7 +651,10 @@ def _generate_native_slide(
     if reference_images:
         tool_input["style_reference_images"] = reference_images
     # 이미지 품질/모델: fast=Nano Banana 2(Gemini 3.1 Flash, 저가·1K) / pro=Nano Banana Pro(Gemini 3 Pro, 고품질·2K)
-    if (image_quality or "pro").strip() == "fast":
+    # / chatgpt=ChatGPT 구독의 이미지 생성(해상도는 ChatGPT 가 정한다)
+    if (image_quality or "pro").strip() == "chatgpt":
+        tool_input["quality"] = "chatgpt"
+    elif (image_quality or "pro").strip() == "fast":
         tool_input["quality"] = "fast"
         tool_input["image_size"] = "1K"
     else:
@@ -720,8 +723,8 @@ def _generate_image_slide(
     parts = ([" / ".join(ctx)] if ctx else []) + ([content] if content else [])
     if parts:
         tool_input["content"] = "\n".join(parts)
-    # 일러스트 품질 — 통짜 경로와 같은 어휘(pro=Nano Banana Pro / fast=Nano Banana 2)
-    tool_input["quality"] = "fast" if (image_quality or "pro").strip() == "fast" else "pro"
+    # 일러스트 품질 — 통짜 경로와 같은 어휘(pro=Nano Banana Pro / fast=Nano Banana 2 / chatgpt=ChatGPT 구독)
+    tool_input["quality"] = _q if (_q := (image_quality or "pro").strip()) in ("fast", "chatgpt") else "pro"
 
     result = json.loads(
         si.create_image_slide(tool_input, str(slides_dir_path), style, slide_id=slide_id)

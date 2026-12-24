@@ -299,7 +299,7 @@ function BatchFromMaterials(props: {
   const [open, setOpen] = useState(false);
   const [countMode, setCountMode] = useState<'auto' | 'fixed'>('auto');
   const [count, setCount] = useState('10');
-  const [imageQuality, setImageQuality] = useState<'pro' | 'fast'>('pro');
+  const [imageQuality, setImageQuality] = useState<'pro' | 'fast' | 'chatgpt'>('pro');
   const [running, setRunning] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -428,7 +428,7 @@ function BatchFromMaterials(props: {
               </div>
 
                 <div>
-                  <label className="block text-sm text-stone-600 mb-1.5">이미지 품질 (전체 장 공통)</label>
+                  <label className="block text-sm text-stone-600 mb-1.5">이미지 모델 (전체 장 공통)</label>
                   <div className="flex gap-2">
                     <button
                       type="button"
@@ -455,6 +455,19 @@ function BatchFromMaterials(props: {
                       }`}
                     >
                       저가 (Fast)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImageQuality('chatgpt')}
+                      disabled={running}
+                      title="ChatGPT 구독의 이미지 생성 · 추가 과금 없음 · 장당 30초~1분"
+                      className={`flex-1 px-3 py-2 text-sm rounded border ${
+                        imageQuality === 'chatgpt'
+                          ? 'bg-emerald-700 text-white border-emerald-700'
+                          : 'bg-white text-stone-700 border-stone-300 hover:border-stone-500'
+                      }`}
+                    >
+                      ChatGPT
                     </button>
                   </div>
                 </div>

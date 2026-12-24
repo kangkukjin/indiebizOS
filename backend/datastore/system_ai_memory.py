@@ -325,7 +325,7 @@ def clear_conversations() -> Dict[str, int]:
 def get_conversation_image_paths(conversation_id: int) -> List[str]:
     """대화 한 건의 첨부 이미지 **절대 경로** 목록. 없으면 빈 목록.
 
-    용도: 채팅 첨부 사진을 편집 핸들러([engines:image_gemini] input_image 등)에 넘기려면
+    용도: 채팅 첨부 사진을 편집 핸들러([engines:image] input_image 등)에 넘기려면
     비전 blob 이 아니라 파일 경로가 필요하다 — save_conversation 이 떨군 파일의 경로를
     진실 소스(DB images 컬럼)에서 읽는다(파일명 규칙 중복 구현 방지)."""
     init_memory_db()

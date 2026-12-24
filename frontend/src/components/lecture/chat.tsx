@@ -5,7 +5,7 @@
  *
  * 2026-08-06: layout 드롭다운 은퇴 — 구조는 AI가 내용을 보고 고른다(바꾸려면 자연어로).
  * 렌더 방식·톤 선택은 **헤더의 DesignSystemPicker 하나**가 담당(채팅엔 중복 두지 않음).
- * 이미지 품질(Pro/Fast) 토글은 항상 노출 — HTML 렌더도 일러스트 layout 이 이미지 모델을
+ * 이미지 모델(Pro/Fast/ChatGPT) 토글은 항상 노출 — HTML 렌더도 일러스트 layout 이 이미지 모델을
  * 부르므로 품질이 의미 있다.
  */
 import { useEffect, useRef, useState } from 'react';
@@ -44,7 +44,7 @@ export function AIChatPanel(props: {
   const { deck, focusSlideId, insertBeforeIndex, clearModes, onChange } = props;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
-  const [imageQuality, setImageQuality] = useState<'pro' | 'fast'>('pro'); // 이미지 품질
+  const [imageQuality, setImageQuality] = useState<'pro' | 'fast' | 'chatgpt'>('pro'); // 이미지 모델
   const [editMode, setEditMode] = useState<'image' | 'regen'>('image'); // 통짜 편집: 부분수정 vs 전체재생성
   // 🅰 글자·사진 얹기 = 곧장 드래그 배치 편집기 (박스별 위치·문구·서체·크기·색 전부 편집기 안에서)
   const [showOverlayEditor, setShowOverlayEditor] = useState(false);
@@ -308,7 +308,7 @@ export function AIChatPanel(props: {
             </div>
           </div>
         )}
-        {/* 이미지 품질 — 항상 노출. HTML 렌더도 일러스트 layout 이면 이미지 모델을 부른다. */}
+        {/* 이미지 모델 — 항상 노출. HTML 렌더도 일러스트 layout 이면 이미지 모델을 부른다. */}
         <div className="flex items-center gap-2">
           <label className="text-[11px] text-stone-500 shrink-0">이미지</label>
           <div className="flex gap-1 flex-1">
@@ -337,6 +337,19 @@ export function AIChatPanel(props: {
               } disabled:opacity-50`}
             >
               저가 (Fast)
+            </button>
+            <button
+              type="button"
+              onClick={() => setImageQuality('chatgpt')}
+              disabled={busy}
+              title="ChatGPT 구독의 이미지 생성 · 추가 과금 없음 · 장당 30초~1분 — 이미지가 든 슬라이드에 적용"
+              className={`flex-1 px-2 py-1 text-xs rounded border ${
+                imageQuality === 'chatgpt'
+                  ? 'bg-emerald-700 text-white border-emerald-700'
+                  : 'bg-white text-stone-700 border-stone-300 hover:border-stone-500'
+              } disabled:opacity-50`}
+            >
+              ChatGPT
             </button>
           </div>
         </div>

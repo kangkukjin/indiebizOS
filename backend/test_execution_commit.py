@@ -137,14 +137,15 @@ def test_complete_marketing_program_preserves_ledger_and_reports_commit(tmp_path
         fixture = defaultdict(deque)
         for receipt in records:
             if 'value' in receipt:
-                fixture[receipt['action']].append(unpack(receipt['value']))
+                # 기록(43회차)은 그림 낱말의 옛 이름으로 남아 있다 — 2026-12-24 engines:image_gemini → engines:image 개명.
+                fixture[receipt['action'].replace('engines:image_gemini', 'engines:image')].append(unpack(receipt['value']))
         registry = load_registry(str(tmp_path))
         registry['self:time'] = Adapter(registry['self:time'].contract, lambda rt, args: '2026-10-09')
-        for key in ['table:ai', 'table:brief', 'sense:search', 'engines:image_gemini', 'table:document']:
+        for key in ['table:ai', 'table:brief', 'sense:search', 'engines:image', 'table:document']:
             def replay(rt, args, action=key):
                 value = copy.deepcopy(fixture[action].popleft())
-                if action in ['engines:image_gemini', 'table:document']:
-                    target = Path(args['output_path'] if action == 'engines:image_gemini' else args['filename'] + '.png')
+                if action in ['engines:image', 'table:document']:
+                    target = Path(args['output_path'] if action == 'engines:image' else args['filename'] + '.png')
                     target.parent.mkdir(parents=True, exist_ok=True)
                     # Existing PNG fixture stands in for media generation; visual quality is not tested here.
                     shutil.copyfile(report / 'artifacts/agent/A2_card.png', target)
@@ -154,7 +155,7 @@ def test_complete_marketing_program_preserves_ledger_and_reports_commit(tmp_path
         registry['table:since'] = Adapter(registry['table:since'].contract, lambda rt, args: since(args['items']['items'] if isinstance(args['items'], dict) else args['items'], by='url'))
         registry['self:ledger'] = Adapter(registry['self:ledger'].contract,
             lambda rt, args: decode_envelope(getattr(ledger, 'op_' + args['op'])(plain_arguments(args)), {})[0])
-        code = (report / 'drafts' / (filename + '.ibl')).read_text()
+        code = (report / 'drafts' / (filename + '.ibl')).read_text().replace('[engines:image_gemini]', '[engines:image]')
         if corrected and stage == 'react':
             code = code.replace('target:"items",key:"asset_id"', 'key:"asset_id"')
         inputs = {'src': str(source), 'out': str(out)}

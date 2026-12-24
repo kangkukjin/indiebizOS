@@ -289,7 +289,7 @@
     }
   },
   "action_owner": {
-    "engines:image_gemini": "media_producer",
+    "engines:image": "media_producer",
     "engines:image_read": "media_producer",
     "engines:render": "media_producer",
     "engines:web": "web-builder",

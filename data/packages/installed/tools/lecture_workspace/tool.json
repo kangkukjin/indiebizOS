@@ -114,7 +114,7 @@
           },
           "image_quality": {
             "type": "string",
-            "description": "create/edit/image_edit 옵션 — 이미지 품질 (pro 기본=고품질·2K / fast=저가·1K)"
+            "description": "create/edit/image_edit 옵션 — 이미지 모델 (pro 기본=Gemini 고품질·2K / fast=Gemini 저가·1K / chatgpt=ChatGPT 구독의 이미지 생성 — 추가 과금 없음·장당 30초~1분)"
           },
           "layout": {
             "type": "string",

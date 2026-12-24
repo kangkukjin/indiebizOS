@@ -244,7 +244,7 @@ class SlideCreateRequest(BaseModel):
     render: Optional[str] = None
     # layout = HTML 구조 강제(프로그래매틱·IBL 용). UI 에는 노출하지 않는다 — 구조는 AI 몫.
     layout: Optional[str] = None
-    image_quality: Optional[str] = None  # 이미지 품질: 'pro'(고품질·비쌈) / 'fast'(저가·빠름)
+    image_quality: Optional[str] = None  # 이미지 모델: 'pro'(고품질·비쌈) / 'fast'(저가·빠름) / 'chatgpt'(ChatGPT 구독)
     image_base64: Optional[str] = None  # 채팅 첨부 이미지 — 이 파일이 '들어간' 슬라이드를 조판 (2026-08-05)
     image_name: Optional[str] = None
 
@@ -638,7 +638,7 @@ async def rerender_slide(lecture_id: str, slide_id: str):
 
 class SlideImageEditRequest(BaseModel):
     instruction: str
-    image_quality: Optional[str] = None  # 'pro' / 'fast'
+    image_quality: Optional[str] = None  # 'pro' / 'fast' / 'chatgpt'
 
 
 @router.post("/{lecture_id}/slides/{slide_id}/image-edit")

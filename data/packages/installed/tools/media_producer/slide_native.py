@@ -300,8 +300,22 @@ def _ref_image_parts(reference_images) -> list:
     return parts
 
 
+def _chatgpt_image(prompt: str, out_path: str, reference_images=None) -> str:
+    """quality:"chatgpt" — ChatGPT 구독의 이미지 생성(chatgpt_image.py, Codex 내장 도구). 16:9, 해상도는 ChatGPT 가 정한다.
+    첨부 그림(앞뒤 슬라이드·편집 원본)의 쓰임은 프롬프트가 이미 말한다."""
+    from common.pkg_utils import load_singleton
+    made = load_singleton(__file__, "chatgpt_image", module_key="mp_chatgpt_image").generate(
+        prompt, out_path, input_images=[p for p in (reference_images or []) if p and os.path.exists(p)],
+        aspect_ratio="16:9", attached="described")
+    if made.get("success") is not True:
+        raise RuntimeError(made.get("error") or "ChatGPT 이미지 생성 실패")
+    return out_path
+
+
 def _gen_image(prompt: str, out_path: str, quality: str = "pro", image_size: str = "2K",
                reference_images=None) -> str:
+    if quality == "chatgpt":
+        return _chatgpt_image(prompt, out_path, reference_images)
     api_key = _gemini_key()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY가 없습니다 (.env 또는 환경변수).")

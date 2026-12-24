@@ -995,8 +995,8 @@ def _generate_one_illustration(
     """
     handler = _load_media_handler()
 
-    # 다른 두 렌더 경로(native·composite)와 같은 품질 어휘: pro=Nano Banana Pro / fast=Nano Banana 2
-    quality = "fast" if (image_quality or "pro").strip() == "fast" else "pro"
+    # 다른 두 렌더 경로(native·composite)와 같은 품질 어휘: pro=Nano Banana Pro / fast=Nano Banana 2 / chatgpt=ChatGPT 구독
+    quality = _q if (_q := (image_quality or "pro").strip()) in ("fast", "chatgpt") else "pro"
 
     from tool_context import ToolContext
     with tempfile.TemporaryDirectory() as tmp:
@@ -1005,8 +1005,8 @@ def _generate_one_illustration(
             "prompt": prompt,
             "style_preset": design_system,
             "aspect_ratio": "16:9",
-            "image_size": "1K",
-            "quality": quality,
+            # chatgpt 는 그림 낱말의 model 자리로 간다(해상도·품질 단계는 ChatGPT 가 정한다)
+            **({"model": "chatgpt"} if quality == "chatgpt" else {"image_size": "1K", "quality": quality}),
             "output_path": output_path.name,  # 파일명만 — ToolContext.output_dir()/{name}에 저장됨
         }
         result = handler.execute(tool_input, ctx)
@@ -1045,7 +1045,7 @@ def generate_slide_illustrations(
         {"left_image_prompt": "A", "right_image_prompt": "B"}
         → {"left_image_path": "...", "right_image_path": "..."}
 
-    여러 이미지가 있으면 ThreadPoolExecutor로 병렬 생성 (image_gemini는 HTTP 호출).
+    여러 이미지가 있으면 ThreadPoolExecutor로 병렬 생성 ([engines:image]는 HTTP 호출).
     """
     if not illustrations:
         return {}

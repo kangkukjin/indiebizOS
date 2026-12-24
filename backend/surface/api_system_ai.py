@@ -323,7 +323,7 @@ def chat_with_system_ai(chat: ChatMessage):
             user_conv_id = save_conversation("user", chat.message, source=conv_source, images=images_data)
 
             # 첨부 사진의 파일 경로를 메시지에 동봉 — 비전(blob)으로는 '보이지만',
-            # 편집·변형 핸들러([engines:image_gemini] input_image 등)에 넘기려면 경로가
+            # 편집·변형 핸들러([engines:image] input_image 등)에 넘기려면 경로가
             # 필요하다. save_conversation 이 방금 떨군 파일 경로를 진실 소스에서 읽는다
             # (강의 창 materials/ 영속 저장 → user_image_path 선례).
             ai_message = chat.message

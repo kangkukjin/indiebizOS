@@ -939,7 +939,7 @@ workflow.steps·schedule.pipeline·manage_events.event_action·delegate.steps �
 | `limbs` | 기기·브라우저와 미디어 대상의 조회·조작 | browser, screen, phone, guestpc, youtube, cctv |
 | `sense` | 외부 정보와 몸별 감각의 획득 | search, crawl, stock, realty, paper, researcher, phone, here, listen, see |
 | `others` | 위임·소통·이웃·공개 표면 | delegate, ask, messages, feed, neighbor, publish |
-| `engines` | 이미지·웹 생성 및 문서 렌더링 | image_gemini, image_read, web, render |
+| `engines` | 이미지·웹 생성 및 문서 렌더링 | image, image_read, web, render |
 | `table` | 값의 변환·집계·반복·출력 | filter, sort, select, groupby, join, each, chart, spreadsheet, document |
 
 **Phase 25 통합 맥락:**
@@ -1013,7 +1013,7 @@ workflow.steps·schedule.pipeline·manage_events.event_action·delegate.steps �
 
 | 노드 | 액션 수 | 설명 | 주요 액션 |
 |--------|---------|------|----------|
-| `engines` | 5 | 이미지 생성·읽기와 평가, 웹사이트 제작, 문서 렌더링 | image_gemini, image_read, web, web_site, render |
+| `engines` | 5 | 이미지 생성·읽기와 평가, 웹사이트 제작, 문서 렌더링 | image, image_read, web, web_site, render |
 
 특징: 복잡한 프로세스를 기동시켜 결과물을 산출하는 엔진 노드.
 

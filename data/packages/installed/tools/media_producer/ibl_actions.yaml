@@ -1,7 +1,7 @@
 nodes:
   engines:
     actions:
-      image_gemini:
+      image:
         # 자원 선언(2026-12-05, 핸들러 확인): 호출당 output_path 한 파일(gemini_image.py). 생략하면 outputs/gemini_image_<무작위>.png — 미정.
         write_resources: {file: output_path}
         # ★B35-3 ①(2026-08-24 #repair): op 하위 param 의 타입 단일 소스.
@@ -19,7 +19,13 @@ nodes:
           input_image: [input_image_path]
         returns: effect
         runs_on: anywhere
-        description: Gemini AI 이미지 생성·편집 (Nano Banana 2 기본). input_image에 원본 파일 경로를 주면 그 사진을 prompt 지시대로 편집(인물 보정·배경 교체 등, 나머지 보존). style_preset으로 슬라이드 design_system과 일관된 일러스트. 옵션·모델은 read_guide(query="Gemini 이미지").
+        # 회원 개방(2026-12-24, 주인 결정 "사용자도 chatgpt 이미지 생성 기능을 쓸 수 있도록"): 그리는 길은 주인과 같고 놓이는 자리만 회원의 것이다 —
+        # 허브는 턴 임시 폴더에 그려 회원 쓰기 봉투로 images/<이름>.png 에 넘긴다(member_image, 논문 내려받기와 같은 길).
+        lands_on: body
+        limb_op: {op: write, path: $output_path}
+        member_transform: member_image:generate
+        path_audited: {at: "2026-12-24", impl: "549f188dbde7cae1"}  # 2026-12-24 재감사(기본 모델을 ChatGPT 로 — 주인 결정): 바뀐 것은 gemini_image 의 모델 고르기와 연결 없을 때 Gemini 로 돌리는 가지, chatgpt_image 의 연결 없음 표시뿐 — 회원 변환기가 넘기는 칸·쓰는 자리·api_key 차단은 그대로. 2026-12-24 회원 개방 감사: 변환기는 prompt·model·quality·aspect_ratio·image_size·style_preset 만 핸들러에 넘긴다(api_key·허브 경로 불가). 출력은 이름 줄기만 받아 턴 임시 폴더에 쓰고 회원 쓰기 봉투로 옮긴 뒤 지운다. input_image 는 회원의 자리에서 읽기 봉투로 받은 그림(png·jpg·webp, 4개·32MB)만. 오류 문구는 허브 경로·주인 키 값을 가린다. chatgpt 길의 Codex 는 빈 임시 폴더·읽기 전용 샌드박스·셸 끔으로 돈다.
+        description: AI 이미지 생성·편집. 기본 ChatGPT 구독(품질·그림 속 글자 좋음, 30초~1분), model:"gemini" 또는 quality=Gemini(빠름·장당 과금). input_image에 원본 경로를 주면 그 사진을 지시대로 편집. style_preset=슬라이드 톤 일러스트.
         target_description: 'prompt (필수). 옵션:
 
           - input_image: 편집할 원본 이미지의 절대 경로(문자열 또는 목록) — 주면 생성이 아니라 그 사진을 지시대로 편집(채팅 첨부 사진 경로 그대로 사용 가능, 원본 비율 보존)
@@ -30,15 +36,17 @@ nodes:
 
           - image_size: 512/1K/2K/4K (기본 1K)
 
-          - quality: fast(3.1 Flash 기본)/pro(Nano Banana Pro)/legacy
+          - quality: fast(3.1 Flash)/pro(Nano Banana Pro)/legacy — Gemini 의 단계. 주면 Gemini 로 그린다
 
-          - output_path, api_key(환경변수 GEMINI_API_KEY 기본)
+          - model: 비우면 ChatGPT 구독으로 그린다(해상도는 ChatGPT 가 정해 image_size 는 듣지 않고 결과 not_applied 로 알린다. 실제 크기는 결과 model 칸). 이 몸에 ChatGPT 연결(Codex CLI·로그인)이 없으면 Gemini 로 그리고 결과 note 에 적는다. "gemini" = Gemini 기본 모델, 그 밖의 값은 Gemini 모델명 직접 지정, "chatgpt" = ChatGPT 로만(연결이 없으면 실패)
+
+          - output_path, api_key(환경변수 GEMINI_API_KEY 기본 — chatgpt 는 키 불요)
 
           '
         group: media_produce
         router: handler
         tool: generate_gemini_image
-        implementation: 'Google Gemini API로 프롬프트 기반 AI 이미지 생성·편집. 기본 모델: gemini-3.1-flash-image-preview (Nano Banana 2, 2026-02 출시, 한국어 텍스트 렌더링 개선, 4K까지). 파라미터: prompt(필수), input_image(원본 이미지 절대 경로 — 주면 편집 모드: inlineData 로 원본 첨부+최소 편집 프레이밍, aspect_ratio 미지정 시 원본 비율 보존, 결과는 image_data 봉투로 채팅 표시), style_preset(vintage_book/blueprint/architect/ink_orange — 슬라이드 design_system과 매칭, 한글 금지+스타일 토큰 자동 결합), aspect_ratio(1:1/16:9/9:16/4:3/3:4/1:4/4:1/1:8/8:1), image_size(512/1K/2K/4K, 기본 1K — 가격 1K $0.045 / 2K 중간 / 4K $0.151), quality(fast=3.1 Flash 기본 / pro=gemini-3-pro-image-preview Pro / legacy=gemini-2.5-flash-image 폴백), model(직접 모델명 지정 시 quality 무시), output_path(선택), api_key(선택, 환경변수 GEMINI_API_KEY 기본). 구현: gemini_image.py (1500줄 규칙 분리)'
+        implementation: '두 길: ①Gemini(gemini_image.py — model=gemini·모델명·quality 로 고른 때, 그리고 기본 길에서 이 몸에 ChatGPT 연결이 없을 때) ②기본·model=chatgpt → chatgpt_image.py 가 codex exec 를 한 번 띄워 Codex 내장 이미지 도구(OpenAI 이미지 모델, ChatGPT 구독·키 불요)를 부르고 $CODEX_HOME/generated_images/<스레드>/ 의 결과를 output_path 로 옮긴다(aspect_ratio·style_preset·input_image 편집은 듣고 image_size·quality 는 not_applied, 실측 30초 안팎·1536x1024 또는 941x1672). 회원 턴은 member_image.py 가 턴 임시 폴더에 그려 회원의 자리 images/<이름>.png 로 넘긴다. Google Gemini API로 프롬프트 기반 AI 이미지 생성·편집. 기본 모델: gemini-3.1-flash-image-preview (Nano Banana 2, 2026-02 출시, 한국어 텍스트 렌더링 개선, 4K까지). 파라미터: prompt(필수), input_image(원본 이미지 절대 경로 — 주면 편집 모드: inlineData 로 원본 첨부+최소 편집 프레이밍, aspect_ratio 미지정 시 원본 비율 보존, 결과는 image_data 봉투로 채팅 표시), style_preset(vintage_book/blueprint/architect/ink_orange — 슬라이드 design_system과 매칭, 한글 금지+스타일 토큰 자동 결합), aspect_ratio(1:1/16:9/9:16/4:3/3:4/1:4/4:1/1:8/8:1), image_size(512/1K/2K/4K, 기본 1K — 가격 1K $0.045 / 2K 중간 / 4K $0.151), quality(fast=3.1 Flash 기본 / pro=gemini-3-pro-image-preview Pro / legacy=gemini-2.5-flash-image 폴백), model(직접 모델명 지정 시 quality 무시), output_path(선택), api_key(선택, 환경변수 GEMINI_API_KEY 기본). 구현: gemini_image.py (1500줄 규칙 분리)'
         target_key: prompt
         keywords:
         - image generation
@@ -54,6 +62,8 @@ nodes:
         - 사진 보정
         - image edit
         - 이미지 편집
+        - chatgpt 이미지
+        - gpt image
       render:
         # 자원 선언(2026-12-05, 핸들러 확인): output_path 는 파일이 아니라 폴더+이름 줄기다 — 그 폴더에 <줄기>.png·<줄기>_<뷰포트>.png·<줄기>_p<n>.png·
         # <줄기>.pdf 와 임시 _lo_*/ 를 쓴다(render_artifact.py). 그래서 폴더 단위다. 생략하면 <프로젝트>/outputs/ 에
@@ -221,10 +231,10 @@ tool_json:
           description: (html, viewports 미지정 시) 뷰포트 세로 (기본 720)
       required: []
   - name: generate_gemini_image
-    description: 'Google Gemini API로 AI 이미지를 생성합니다. 고품질 이미지 생성에 적합하며, 텍스트 렌더링 성능이 뛰어납니다.
+    description: 'AI 이미지를 생성·편집합니다. 기본은 ChatGPT 구독의 이미지 생성(Codex 내장 도구 — 그림 품질·그림 속 글자가 좋고 30초~1분, 키 불요), model=gemini 또는 quality 를 주면 Google Gemini API(빠름·장당 과금).
 
 
-      환경변수 GEMINI_API_KEY를 설정하거나 api_key 파라미터로 전달하세요.
+      Gemini 는 환경변수 GEMINI_API_KEY를 설정하거나 api_key 파라미터로 전달하세요. ChatGPT 연결이 없는 몸에서는 기본 길도 Gemini 로 그립니다.
 
 
       비율 옵션: 1:1(기본), 16:9, 9:16, 4:3, 3:4'

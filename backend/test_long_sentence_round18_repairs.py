@@ -163,9 +163,23 @@ def test_tool_policy_prefers_ibl_and_bridges_script_values():
     from providers.claude_code import ClaudeCodeProvider
     for policy in (CodexProvider.TOOL_POLICY, ClaudeCodeProvider.TOOL_POLICY):
         assert "[self:script]" in policy and "~turn/" in policy
-        # 2026-12-23: 공존(10-14)에서 "IBL로 할 수 있으면 IBL로"로 바뀌었다. 거절 관문은 되살리지 않는다.
-        assert "IBL로 할 수 있는 일은 IBL로 한다" in policy
+        # 2026-12-24: 어느 수단을 고를지는 기본 프롬프트 한 곳에서만 말한다(주인 지시). 정책은 도구 사실만.
+        assert "IBL로 할 수 있는 일은 IBL로" not in policy and "낱말이 없는 명령" not in policy
+        assert "shell_to_ibl.md" in policy and "파이프 의미를 보존" in policy
         assert "{id,args}" in policy and "직접 처리해도 된다" not in policy
+
+
+def test_means_principle_lives_in_the_base_prompt_only():
+    """'IBL로 할 수 있는 일은 IBL로'는 언제나 실리는 기본 프롬프트에 한 번 — 조각·정책이 되풀이하지 않는다.
+
+    2026-12-23에 정책과 조각만 고쳐 기본 프롬프트에 옛 공존 문단이 남았고, 두 지침이 한 요청에 함께 실렸다."""
+    from pathlib import Path
+    prompts = Path(__file__).resolve().parents[1] / "data" / "common_prompts"
+    base = (prompts / "base_prompt_v7.md").read_text(encoding="utf-8")
+    assert base.count("IBL로 할 수 있는 일은 IBL로 하라") == 1
+    assert "단독 조회·명령에는 네이티브 도구·셸" not in base and "낱말이 없는 명령" in base
+    for name in ("12_ibl_only.md", "12_ibl_compact.md"):
+        assert "IBL로 할 수 있는 일은 IBL로" not in (prompts / "fragments" / name).read_text(encoding="utf-8")
 
 
 def test_codex_session_key_follows_tool_policy(monkeypatch):

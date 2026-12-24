@@ -3136,6 +3136,67 @@ web_component:
       값: price
       상태: status
       통화: currency
+야후옥션읽기:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    effects:
+    - read_external
+    enums:
+      op:
+      - 진행
+      - 글
+    integers:
+    - 쪽수
+    - 본문_글자
+    minimum:
+      본문_글자: 200
+      쪽수: 1
+    params:
+      op: Text
+      검색어: Text
+      검색어들: Unknown
+      번호: Unknown
+      본문_글자: Number
+      제외: Text
+      쪽수: Number
+      포함: Text
+    required:
+    - op
+    result:
+      items: List<Record>
+      requests: Number
+      success: Bool
+    version: 1
+  created_at: '2026-12-24T08:14:53.782541+00:00'
+  description: 야후옥션에서 지금 살 수 있는 목록과 글 하나의 본문·조건을 행으로 읽는다(팔린 값은 야후옥션낙찰). op:"진행" =
+    검색어 또는 검색어들(일본어, 10개까지)·쪽수(한 쪽 50행, 기본 1, 상한 4)·포함·제외(제목 정규식, 주면 고른 행만) → items[listing_id·url·title·price·price_kind·buy_now·bids·end·start·cond·ship·fixed·store·seller_id·seller_good·seller_city·watch·init_price·query]와
+    검색별[검색어·전체_건수·받은_행·고른_행]. op:"글" = 번호(글 번호·listing_id·글 주소, 20건까지)·본문_글자(기본 6000)
+    → items[title·status·price(세금 별도)·taxin_price(실제 값)·init_price·bids·bidders·watch·start·end·early_closing·auto_extension·condition·returnable·return_note·worldwide·shipping_payer·seller·seller_good·seller_ratings·seller_location·seller_list_url·category·description·images].
+    목록의 price 는 지금의 입찰가·정가이지 팔린 값이 아니고, 스토어 글은 목록 price 가 세금 포함이다. z 로 시작하는 번호는 플리마켓
+    글이라 제목·값·상태·본문·사진만 온다. 읽지 못한 검색어·글은 errors 에 남고 partial:true 다. 결과의 requests 가
+    보낸 요청 수다(요청 사이 1.2초). 쓰는 조건은 업무 기억 매물찾기(~workspace/data/task_memory/매물찾기)의 장터/야후옥션
+    낱장에 있다 — 부르기 전에 그 낱장을 연다. 결과는 .매물로 바로 읽는다.
+  file: 야후옥션읽기.py
+  interpreter: python
+  origin: user
+  registered_at: '2026-12-24T08:14:53.782535+00:00'
+  registration_updated_at: '2026-12-24T08:14:53.782542+00:00'
+  timeout: 300
+  yields:
+  - noun: 매물
+    roles:
+      매물:
+        id: listing_id
+        label: title
+      자료:
+        id: url
+        kind: 웹문서
+        label: title
+    values:
+      값: price
+      상태: status
+      통화: currency
 에이닷올:
   callable_contract:
     adapter:

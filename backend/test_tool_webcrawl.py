@@ -308,3 +308,89 @@ def test_research_collection_keeps_duplicate_and_partial_source_contract(crawl, 
 
 if __name__ == '__main__':
     raise SystemExit(pytest.main([__file__]))
+
+
+FURNITURE = ['Site tools', 'Bibliographic Explorer (What is the Explorer?)', 'Connected Papers (What is it?)',
+             'Recommenders and Search Tools', 'About the labs: experimental projects with collaborators',
+             'Which authors of this paper are endorsers?']
+
+
+def _page(n, *, dated='[Submitted on 22 Dec 2026]'):
+    body = [f'Title: study number {n}', dated, f'Abstract: finding {n} ' + 'with evidence. ' * 30,
+            'Subjects:', f'Topic {n}']
+    return '\n\n'.join(body + FURNITURE + [f'Reference list for study {n}'])
+
+
+def _crawl_pages(crawl, monkeypatch, tmp_path, pages):
+    monkeypatch.setenv('INDIEBIZ_RUNTIME_STATE_DIR', str(tmp_path))
+    out = {}
+    for path, text in pages:
+        monkeypatch.setattr(crawl, '_crawl_website_impl', lambda *a, text=text, path=path, **k: {
+            'success': True, 'url': path, 'resolved_url': path, 'title': 'T', 'text': text, 'length': len(text),
+            'truncated': False, 'method': 'fixture'})
+        out[path] = crawl.crawl_website(path, refresh=True)
+    return out
+
+
+def test_repeated_site_furniture_is_left_out_after_it_was_seen_on_other_pages(crawl, monkeypatch, tmp_path):
+    """2026-12-24: 논문 초록 쪽의 41%가 그 사이트의 모든 쪽에 똑같이 실린 도구 목록이었다.
+    가져오는 자리에서 거른다 — 사이트 이름도 문구도 코드에 없고, 수집하며 익힌 것만 뺀다."""
+    pages = [(f'https://papers.test/abs/{n}', _page(n)) for n in range(1, 8)]
+    out = _crawl_pages(crawl, monkeypatch, tmp_path, pages)
+    for n in range(1, 6):                       # 다른 주소 다섯 곳에서 보기 전에는 아무것도 빼지 않는다
+        early = out[f'https://papers.test/abs/{n}']
+        assert early['text'] == _page(n) and 'omitted_repeats' not in early
+    late = out['https://papers.test/abs/7']
+    assert all(line not in late['text'] for line in FURNITURE)
+    assert late['omitted_repeats']['paragraphs'] == len(FURNITURE)
+    assert late['omitted_repeats']['chars'] == sum(map(len, FURNITURE))
+    assert 'source_ref' in late['omitted_repeats']['note']
+    # 내용은 남는다: 제목·본문·끝 문단, 그리고 여러 쪽에 똑같지만 본문 사이에 홀로 낀 날짜와 분류 줄.
+    for kept in ('Title: study number 7', '[Submitted on 22 Dec 2026]', 'Abstract: finding 7', 'Subjects:',
+                 'Topic 7', 'Reference list for study 7'):
+        assert kept in late['text']
+    # items 는 본문과 같은 문단만, 원문에서의 자리 번호를 지닌 채.
+    texts = [row['text'] for row in late['items'] if row['type'] == 'paragraph']
+    assert texts == late['text'].split('\n\n')
+    assert [row['paragraph_index'] for row in late['items']][-1] == len(_page(7).split('\n\n')) + 1
+    # 원문 전체는 스냅샷에 그대로다.
+    saved = json.loads(Path(late['source_ref']['path']).read_text())
+    assert saved['text'] == _page(7) and all(line in saved['text'] for line in FURNITURE)
+    assert late['length'] == len(_page(7))
+
+
+def test_repeats_are_not_removed_when_they_are_the_page_or_the_site_differs(crawl, monkeypatch, tmp_path):
+    pages = [(f'https://papers.test/abs/{n}', _page(n)) for n in range(1, 7)]
+    listing = '\n\n'.join(['Tools index'] + FURNITURE)              # 목록 쪽: 되풀이 문단이 곧 내용이다
+    other = _page(99)                                               # 다른 사이트의 같은 문구는 모른다
+    tracked = [(f'https://news.test/story?utm={n}', _page(5)) for n in range(1, 8)]   # 같은 글, 추적 인자만 다름
+    out = _crawl_pages(crawl, monkeypatch, tmp_path, pages + [
+        ('https://papers.test/tools', listing), ('https://elsewhere.test/abs/99', other)] + tracked)
+    assert out['https://papers.test/tools']['text'] == listing
+    assert 'omitted_repeats' not in out['https://papers.test/tools']
+    assert out['https://elsewhere.test/abs/99']['text'] == other
+    assert out['https://news.test/story?utm=7']['text'] == _page(5)   # 본문을 '여러 주소의 되풀이'로 읽지 않는다
+
+
+def test_repeats_ledger_forgets_and_its_failure_never_breaks_a_crawl(crawl, monkeypatch, tmp_path):
+    import sqlite3
+    import time
+    repeats = load_singleton(WEB, 'webcrawl_repeats', module_key='webcrawl_repeats:' + str(WEB.resolve()))
+    pages = [(f'https://papers.test/abs/{n}', _page(n)) for n in range(1, 7)]
+    _crawl_pages(crawl, monkeypatch, tmp_path, pages)
+    result = {'success': True, 'url': 'https://papers.test/abs/50', 'text': _page(50),
+              'items': [{'type': 'heading', 'text': 'T'}] + [{'type': 'paragraph', 'text': p}
+                                                             for p in _page(50).split('\n\n')]}
+    assert repeats.trim(result, learn=False)['omitted_repeats']['paragraphs'] == len(FURNITURE)
+    assert result['text'] == _page(50)                                # 받은 것을 고치지 않는다
+    # 불완전한 본문·문단 수가 안 맞는 items 는 손대지 않는다.
+    assert repeats.trim({**result, 'truncated': True}, learn=False)['text'] == _page(50)
+    assert repeats.trim({**result, 'items': result['items'][:-2]}, learn=False)['text'] == _page(50)
+    # 한동안 다시 보이지 않으면 잊는다.
+    real = time.time
+    monkeypatch.setattr(repeats.time, 'time', lambda: real() + 9 * 86400)
+    repeats.trim({'success': True, 'url': 'https://papers.test/abs/51', 'text': 'fresh page'}, learn=True)
+    assert 'omitted_repeats' not in repeats.trim(result, learn=False)
+    # 장부를 못 열어도 수집 결과는 그대로다.
+    monkeypatch.setattr(repeats, '_connect', lambda: (_ for _ in ()).throw(sqlite3.OperationalError('locked')))
+    assert repeats.trim(result, learn=True) is result

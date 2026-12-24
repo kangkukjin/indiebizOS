@@ -41,6 +41,8 @@ envelope_preview:
   min_chars: 6000      # 직렬화 길이가 이 미만이면 미리보기 없이 전체(왕복을 늘리지 않는다)
   prose_chars: 12000   # 산문·목록 미리보기 하한(창을 모르는 호출은 이 값) — 파일 읽기·brief 대부분은 그대로 통과
   prose_window_divisor: 20  # 창을 아는 호출은 창(토큰)/20 자까지 보여 준다 — 100만 토큰 모델이면 5만 자
+  # 창은 도구를 부른 모델 호출에서 읽는다. CLI 모델의 도구 호출(MCP 재진입)도 그 호출 문맥을 물려받아 같은 창을 쓴다
+  # (2026-12-24 — 그 전에는 CLI 모델이 늘 하한 1.2만 자였다: ep7999 에서 이어 읽기 19건).
   prose_chars_max: 60000    # 위 확대의 상한 = read_result 한 쪽 크기
   metadata_chars: 3000 # items 외 보조 원자료가 이보다 크면 원문 참조로 접음
   step_rows: 40        # 중간 단계 요약 표시 개수(전체는 result_ref)
@@ -54,6 +56,18 @@ envelope_preview:
 # 집행 = 일일 유지보수 번들(world_pulse_health.run_maintenance_bundle → spill.gc).
 webcrawl_cache:
   reuse_seconds: 900   # 명시 refresh=true는 이 기간 안에도 새 스냅샷을 수집
+
+# 크롤 본문에서 빼는 되풀이 구간(2026-12-24, 묶음 web 의 webcrawl_repeats). 한 사이트의 여러 주소에 글자까지
+# 같은 문단이 줄지어 있으면 메뉴·안내문·추천 목록으로 보고 모델에게 가는 본문에서 뺀다(원문은 source_ref 에 그대로).
+# 어느 문단이 되풀이되는지는 수집하며 쌓이는 장부(data/crawl_repeats.db)의 자료다 — 여기에는 기준만 둔다.
+# 실측(크롤 스냅샷 1,083건): 논문 초록 쪽 41%, 뉴스 기사 쪽 29%가 빠지고 본문·날짜·기자 이름·분류는 남는다.
+# min_run 3 이면 논문의 분류 줄(Subjects)까지 빠졌다 — 낮추기 전에 무엇이 빠지는지 볼 것.
+webcrawl_repeats:
+  min_pages: 5          # 같은 사이트의 다른 주소 몇 곳에 똑같이 있어야 되풀이로 보나
+  min_run: 5            # 되풀이 문단이 몇 개 이상 줄지어야 빼나(본문 사이에 홀로 낀 것은 둔다)
+  min_left_ratio: 0.2   # 빼고 남는 글자가 이 비율보다 적으면 하나도 빼지 않는다(목록 쪽은 그 목록이 내용)
+  keep_days: 7          # 이 기간 다시 보이지 않은 문단은 잊는다
+  learn_edge: 250       # 한 쪽에서 익히는 문단 수(앞·뒤 각각) — 뉴스 기사 한 쪽이 320문단쯤이다
 
 # 입양 데몬 (2026-10-11) — 도구가 부수적으로 띄우고 스스로는 끝나지 않는 상주 프로세스. 도구 프로세스
 # 추적(restart_process.wait_tool_process)은 떨어져 나간 자손도 도구의 일로 세어 재기동 drain 을 붙드는데,

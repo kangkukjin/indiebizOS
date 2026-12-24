@@ -533,6 +533,20 @@ class CliSubprocessProvider(BaseProvider):
 
     # ================= 공통 몸통 =================
 
+    def _note_situation_received(self, delivery) -> None:
+        """도구 결과 뒤에 붙은 실행 상황이 이 CLI의 스트림에서 보였다 — 모델의 기록에 실렸다는 관측이다.
+        이 확인이 있어야 MCP 경계가 다음에는 전체가 아니라 변화분만 싣는다(api_supervision.situation_context).
+        의식(감독) 호출은 실행자와 다른 세션이므로 실행자의 수신으로 세지 않는다."""
+        if delivery and getattr(self, "agent_role", "execution") != "consciousness":
+            from situation_delivery import client_received
+            client_received(delivery, self.agent_id, self._current_task_id())
+
+    def _note_situation_history_lost(self) -> None:
+        """압축했거나 새 세션으로 시작한다 — 앞서 확인한 전달이 모델의 기록에 없을 수 있어 전체부터 다시 준다."""
+        if getattr(self, "agent_role", "execution") != "consciousness":
+            from situation_delivery import client_history_lost
+            client_history_lost(self.agent_id, self._current_task_id())
+
     def _note_compaction(self, detail: Optional[Dict] = None) -> None:
         """CLI의 실제 압축 사건. 별도 세션 리셋값을 압축 문턱으로 기록하지 않는다."""
         try:
@@ -550,6 +564,7 @@ class CliSubprocessProvider(BaseProvider):
         self._once_blocks_lost = True
         if not self.disable_session_persistence:
             self._once_blocks("clear_blocks", self._get_session_key())
+        self._note_situation_history_lost()  # 도구 결과에 붙여 보낸 실행 상황도 요약에 묻혔을 수 있다.
         # 압축 뒤 실행자는 방금 쓴 프로그램과 직전 호출의 성패를 잃는다(긴문장 L8-3, ep4213: 자기가 쓴 코드와
         # 입력 머리를 다시 읽었다). 요약은 CLI 것이라 고칠 수 없으니, 감독이 다음 도구 결과에 이 턴의 호출 목록을 붙인다.
         try:
@@ -808,6 +823,7 @@ class CliSubprocessProvider(BaseProvider):
                             pass
                 else:
                     full_prompt = self._build_prompt_with_history(message, history or [])
+                    self._note_situation_history_lost()  # 새 세션에는 앞서 보낸 실행 상황이 없다.
 
                 if image_paths:
                     full_prompt = self._image_prompt_prefix(image_paths) + full_prompt

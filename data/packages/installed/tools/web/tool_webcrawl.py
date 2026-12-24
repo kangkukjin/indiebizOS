@@ -910,6 +910,12 @@ def crawl_website(url: str, max_length: int = 60000, *, refresh: bool = False,
         result = view.project(result, selector=selector, include_images=include_images,
                               image_offset=image_offset, image_limit=image_limit, parse_html=_parse_html)
     else:
+        if op == "content":
+            # 그 사이트의 여러 주소에 똑같이 실리는 구간은 모델에게 가기 전에 여기서 뺀다. 스냅샷은 전체 그대로다.
+            # 새로 가져온 쪽만 장부에 익힌다 — 캐시에서 읽은 쪽은 가져올 때 이미 익혔다.
+            repeats = load_singleton(__file__, "webcrawl_repeats",
+                                     module_key="webcrawl_repeats:" + os.path.realpath(__file__))
+            result = repeats.trim(result, learn=not (result.get("cache") or {}).get("hit", True))
         result = _structure().project(result, op)
     if result.get("success"):
         result["_display"] = {"max_chars": max_length, "mirror_fields": ["text"],

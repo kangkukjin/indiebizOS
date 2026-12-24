@@ -81,11 +81,19 @@ def situation_context(agent_id, task_id, channel='mcp', boundary_id=None, edited
         situation = current()
         if situation is None:
             return {'active': False}
-        # Opaque clients receive a small standalone state, never a guessed delta/ack.
         channel = channel if channel in {'mcp', 'claude_hook'} else 'mcp'
         if channel == 'claude_hook' and isinstance(edited_file, str):
             situation.feedback('file_committed', path=edited_file)
-        payload = situation.prepare(channel + ':' + agent_id, baseline=True, compact=True)
+        consumer = channel + ':' + agent_id
+        if channel == 'mcp':
+            # The CLI provider acknowledges an MCP delivery when its stream shows the tool result that
+            # carried it, and forgets them all when the CLI compacts (situation_delivery.client_received,
+            # client_history_lost). Until the first receipt this is a baseline; after it, only what changed.
+            # Never a guessed ack: an unseen delivery leaves the cursor where it was.
+            payload = situation.prepare(consumer, retained=situation.retained(consumer), compact=True)
+        else:
+            # Hook context has no observable receipt: a small standalone state every time.
+            payload = situation.prepare(consumer, baseline=True, compact=True)
         context = render(payload) if payload else ''
         if payload:
             situation.persist('situation.context_prepared', channel=channel,

@@ -216,3 +216,90 @@ if __name__ == '__main__':
     import sys
     import pytest
     raise SystemExit(pytest.main([__file__, *sys.argv[1:]]))
+
+
+def test_mcp_delivery_becomes_a_delta_only_after_the_client_stream_shows_it(active):
+    """ep7999(2026-12-24): 48 MCP results each carried the whole state again — 168K characters, 82% repeated.
+
+    The CLI provider sees its own tool results in the stream; a delivery seen there is in the model's
+    history, so the next one carries only what changed. Nothing is acknowledged on a guess.
+    """
+    from api_supervision import situation_context
+    from situation_delivery import client_received, client_history_lost, split_result
+    consumer = 'mcp:' + active.agent
+
+    def deliver():
+        context = situation_context(active.agent, active.task).get('context')
+        return (context, split_result('{"success":true}\n' + context)[1]) if context else (None, None)
+
+    fact()
+    text, first = deliver()
+    assert first['mode'] == 'baseline'
+    # Not seen in the stream (a lost result, a parallel call): the whole state again, not a guessed delta.
+    _, again = deliver()
+    assert again['mode'] == 'baseline' and not active.situation.cursors
+    # A delivery the client cut, or an id the harness did not issue last, acknowledges nothing.
+    client_received({}, active.agent, active.task)
+    client_received(first, active.agent, active.task)          # superseded by `again`
+    assert not active.situation.cursors
+    client_received(again, active.agent, active.task)
+    assert active.situation.retained(consumer) == [again['delivery_id']]
+    # Nothing changed: no block at all.
+    assert deliver() == (None, None)
+    # Something changed: only that, far smaller than the baseline.
+    emit({'kind': 'service', 'device': 'other'}, 'health', 'degraded', source='probe')
+    changed_text, changed = deliver()
+    assert changed['mode'] == 'delta' and changed['base_revision'] == again['projection_revision']
+    assert 'degraded' in changed_text and 'unavailable' not in changed_text
+    assert len(changed_text) < len(text)
+    client_received(changed, active.agent, active.task)
+    assert deliver() == (None, None)
+    # Compaction: acknowledged deliveries may be gone from the model's history.
+    client_history_lost(active.agent, active.task)
+    restored_text, restored = deliver()
+    assert restored['mode'] == 'baseline' and 'unavailable' in restored_text and 'degraded' in restored_text
+    # Another turn's or another agent's receipt does not move this cursor.
+    client_received(restored, active.agent, 'other-task')
+    client_received(restored, 'someone-else', active.task)
+    assert not active.situation.cursors
+
+
+def test_hook_context_stays_a_standalone_state(active):
+    from api_supervision import situation_context
+    from situation_delivery import client_received, split_result
+    fact()
+    first = split_result('{}\n' + situation_context(active.agent, active.task)['context'])[1]
+    client_received(first, active.agent, active.task)
+    hook = situation_context(active.agent, active.task, channel='claude_hook')['context']
+    assert split_result('{}\n' + hook)[1]['mode'] == 'baseline'      # no observable receipt on this channel
+
+
+def test_cli_provider_reports_what_its_stream_showed(active):
+    """The provider, not the MCP boundary, is the witness: executor results count, the supervisor's and
+    a subagent's do not, and compaction or a fresh session starts again from a baseline."""
+    from api_supervision import situation_context
+    from providers.claude_code import ClaudeCodeProvider
+    from situation_delivery import split_result
+    consumer = 'mcp:' + active.agent
+
+    def provider(role='execution'):
+        p = ClaudeCodeProvider(api_key='', model='opus', system_prompt='test')
+        p.agent_id, p.agent_role = active.agent, role
+        p._current_task_id = lambda: active.task
+        return p
+
+    def stream(p, parent=None):
+        text = '{"success":true}\n' + situation_context(active.agent, active.task)['context']
+        p._translate_stream_event({'type': 'user', 'parent_tool_use_id': parent, 'message': {'content': [
+            {'type': 'tool_result', 'tool_use_id': 'toolu_1', 'content': [{'type': 'text', 'text': text}]}]}}, '', 0)
+        return split_result(text)[1]
+
+    fact()
+    stream(provider('consciousness'))
+    stream(provider(), parent='toolu_agent')
+    assert not active.situation.cursors
+    executor = provider()
+    seen = stream(executor)
+    assert active.situation.retained(consumer) == [seen['delivery_id']]
+    executor._note_compaction({'trigger': 'auto'})
+    assert not active.situation.cursors

@@ -303,8 +303,16 @@ def test_cli_providers_use_model_capacity_not_early_compaction(monkeypatch):
     inst = object.__new__(ClaudeCodeProvider)
     inst._effective_token = None
     monkeypatch.setattr(inst, "_identity_env", lambda: {})
+    # 압축 창은 자료(model_context_windows.yaml)가 정한다. 바깥 환경값은 따르지 않는다.
+    import model_context
     monkeypatch.setenv("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "300000")
+    assert int(inst._build_env()["CLAUDE_CODE_AUTO_COMPACT_WINDOW"]) == model_context.cli_auto_compact_window("claude_code")
+    # 실제 자료: CLI가 받는 범위(10만 이상) 안이고, CLI의 낮은 auto(35~38만)보다 크다.
+    assert model_context.cli_auto_compact_window("claude_code") >= 900_000
+    # 자료에 항목이 없으면 넘기지 않아 CLI 기본값을 따른다.
+    monkeypatch.setattr(model_context, "_catalog", lambda: {"fallback_tokens": {}, "rules": []})
     assert "CLAUDE_CODE_AUTO_COMPACT_WINDOW" not in inst._build_env()
+    assert model_context.cli_auto_compact_window("codex") == 0
 
 
 def test_cli_launch_environment_carries_no_model_provider_keys(monkeypatch):

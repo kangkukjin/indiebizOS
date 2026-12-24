@@ -104,6 +104,11 @@ def reset_purpose(token):
     _purpose.reset(token)
 
 
+def call_window() -> int:
+    """지금 문맥의 모델 호출이 가진 창(토큰). 호출 밖이거나 모르면 0."""
+    return int((_call.get() or {}).get('_window') or 0)
+
+
 def fields(*, next_round=False):
     value = _call.get()
     if not value:
@@ -164,6 +169,13 @@ def call_scope(provider):
     value['loaded_entry_scope'] = 'provider.process_message_code_only'
     descriptor = getattr(provider, 'distill_descriptor', {}) or {}
     value.update({key: descriptor[key] for key in ('tier', 'source') if key in descriptor})
+    # 이 호출의 모델이 가진 창. CLI 모델의 도구 호출은 MCP를 거쳐 다른 요청으로 돌아오므로, 그 요청이
+    # 물려받는 이 문맥에 적어 두어야 결과를 창 크기에 맞춰 보여 줄 수 있다(call_window).
+    try:
+        from model_context import context_window
+        value['_window'] = int(context_window(provider) or 0)
+    except Exception:
+        value['_window'] = 0
     from thread_context import execution_key
     key = execution_key()
     with _lock:

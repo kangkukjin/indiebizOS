@@ -693,3 +693,26 @@ CLI Read 도구→모델 응답도 확인했다. 연결 포트만 격리 서버�
 - 운영에서 새 자연어 업무의 종단 완료를 추가로 시킨 것은 아니다. 실제 다음 사용자 업무의
   결과와 이 격리된 전달/모델 검증을 구분한다. 네이티브 Codex 도구 사이 자동 전달의 기존
   미지원 범위도 바뀌지 않았다.
+
+## 16 MCP 경로의 변화분 전달 (2026-12-24)
+
+14.4는 "이전 상태에 의존하는 delta 최적화는 세션/압축/전달 확인의 실제 계약을 확보한 경로에만 적용한다"고 하고
+MCP 경로를 매번 독립된 기준 상황으로 두었다. 그 계약을 확보해 MCP 경로도 변화분을 쓴다.
+
+실측(#7999, 12-24 Claude Code): 도구 결과 57건 가운데 48건에 기준 상황이 통째로 붙었다 — 168,462자, 모델이 받은
+도구 결과의 20%. 그 관측 197항목 148,920자 가운데 122,312자(82%)가 앞선 전달과 글자까지 같았다.
+
+- **수신의 증인은 CLI 공급자다.** CLI는 제 도구 결과를 스트림에 다시 싣는다. 공급자가 거기서 결과 뒤에 붙은 전달을
+  보면 그것은 모델의 기록에 실린 것이다(`CliSubprocessProvider._note_situation_received` →
+  `situation_delivery.client_received` → `Situation.acknowledge('mcp:<agent>')`). 추측한 확인이 아니다 — 스트림에
+  안 보인 전달, 잘린 전달, 마지막으로 준비한 것이 아닌 전달은 cursor를 움직이지 않고 다음에도 전체가 간다.
+- **기록이 사라지는 사건도 관측된다.** CLI의 압축 사건(`_note_compaction`)과 새 세션으로 시작하는 호출은
+  `Situation.forget`으로 그 소비자의 cursor를 지운다. 다음 전달은 기준 상황이다.
+- **세지 않는 것.** 의식(감독) 호출이 받은 결과, 부속 에이전트가 받은 결과(`parent_tool_use_id`), 다른 턴·다른
+  에이전트의 수신. Claude 훅 문맥은 수신을 볼 수 없어 매번 기준 상황 그대로다.
+- `api_supervision.situation_context`는 MCP 채널에서 `prepare(consumer, retained=situation.retained(consumer), compact=True)`를
+  쓴다. 확인된 전달이 없으면 기준 상황, 있으면 바뀐 묶음만, 바뀐 것이 없으면 블록을 붙이지 않는다.
+
+시험: `test_situation_delivery.py`의 `test_mcp_delivery_becomes_a_delta_only_after_the_client_stream_shows_it`,
+`test_cli_provider_reports_what_its_stream_showed`, `test_hook_context_stays_a_standalone_state`.
+실제 턴에서 블록이 얼마나 줄었는지는 아직 재지 않았다(다음 실행의 `situation.prepared` 사건의 `mode`와 `serialized_bytes`).

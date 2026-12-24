@@ -1020,6 +1020,7 @@ class CodexProvider(BodyShell, CliSubprocessProvider):
                 if itype == "mcp_tool_call":
                     from situation_delivery import split_result
                     result_text, delivery = split_result(result_text)
+                    self._note_situation_received(delivery)
                 self._log_tool_result(result_text, is_error)
                 out.append((
                     {"type": "tool_result", "id": iid, "name": name,

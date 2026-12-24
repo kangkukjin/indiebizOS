@@ -345,3 +345,29 @@ def test_execution_trace_ignores_transport_wait_when_joining_stream_and_store():
                "input": {"code": "return [self:read]{path:\"a\"}", "origin": "training", "project_path": "/p", "wait": 1}}]
     calls = execution_trace(types.SimpleNamespace(store=store), stream)
     assert len(calls) == 1 and calls[0]["name"] == "execute_ibl"
+
+
+def test_resume_card_keeps_the_result_deliverable():
+    """압축 직후의 결과는 재개 카드가 붙어도 본문째 전달된다(2026-12-24 ep7999).
+
+    옛 모양은 결과를 문자열로 감싸 표시 한도 선언을 가렸고, 전달 단계가 3.5만 자 쪽을 파일 참조로 바꿨다."""
+    import json
+    from conscious_supervisor import with_resume_card
+    from ibl_envelope import display_delivery_budget
+    from ibl_result_transport import fit_tool_result
+    card = {"note": "문맥이 방금 압축됐습니다.", "calls": [{"seq": i, "name": "execute_ibl", "input": "x" * 200}
+                                                    for i in range(12)], "recover": "…"}
+    page = json.dumps({"id": "a" * 64, "offset": 11900, "chars": 46842, "text": "본문 " * 11000,
+                       "_display": {"max_chars": 60000}}, ensure_ascii=False)
+    out = with_resume_card(page, card)
+    data = json.loads(out)
+    assert data["text"] == "본문 " * 11000 and data["context_resume"] == card and data["already_executed"] is True
+    default = 16000
+    budget = display_delivery_budget(out, default)
+    assert budget >= len(out)                                   # 결과가 선언한 한도가 그대로 보인다
+    assert json.loads(fit_tool_result(out, budget))["text"] == "본문 " * 11000
+    # 옛 모양이었다면 기본 한도로 떨어져 본문이 참조로 바뀐다.
+    old = json.dumps({"result": page, "context_resume": card, "already_executed": True}, ensure_ascii=False)
+    assert display_delivery_budget(old, default) == default
+    # 봉투가 아닌 결과(셸 출력 등)는 감싼다.
+    assert json.loads(with_resume_card("plain text", card))["result"] == "plain text"

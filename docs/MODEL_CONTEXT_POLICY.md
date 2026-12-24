@@ -10,8 +10,21 @@
   `effective_context_window_percent`이며 다시 50%로 낮추지 않는다.
   현재 gpt-6-astra 카탈로그 기준 창 872,000, 압축 828,400토큰이다.
   카탈로그를 못 읽으면 임의 한도를 만들지 않고 CLI 기본값을 따른다.
-- Claude Code: `CLAUDE_CODE_AUTO_COMPACT_WINDOW=300000` 강제를 제거한다.
-  CLI의 모델·계정별 기본 문맥 관리에 맡긴다. 압축 자체를 끄지는 않는다.
+- Claude Code: `CLAUDE_CODE_AUTO_COMPACT_WINDOW`에 `data/model_context_windows.yaml`의
+  `cli_auto_compact_window_tokens.claude_code`(현재 1,000,000)를 넘긴다. CLI는 이 값과
+  모델의 최대 창 중 작은 쪽 근처에서 압축하므로 모델 한도를 따르게 된다. 압축 자체를 끄지는 않는다.
+  2026-10-02에는 `300000` 강제를 제거하고 CLI 기본값(`auto`)에 맡겼는데, 당시 `auto`는
+  모델의 창이었다(11월 압축 2건은 96.8만 토큰). 12월의 CLI는 `auto`를 "긴 세션의 비용을 낮추려고
+  1m 대신" 더 작은 크기로 잡아, 100만 창에서 34.9만~38.4만 토큰에 압축이 일어났다
+  (12-10~12-24에 8개 턴, 한 번에 46~72초, 압축 뒤 읽었던 원문을 다시 읽음). 위의 10-01 결정과
+  어긋나므로 2026-12-24 사용자 결정으로 값을 명시해 넘긴다. 자료의 항목을 지우면 CLI 기본값으로 돌아간다.
+- Claude Code의 창은 CLI가 결과에서 밝힌 값을 배워 쓴다(`_learn_context_window`). 배운 값은
+  `data/claude_code_context_windows.json`에 두어 재기동 뒤 첫 호출도 그 창으로 시작한다(2026-12-24).
+- 도구 결과의 첫 표시는 도구를 부른 모델의 창에 맞춘다(`model_result_view.display_policy`: 창/20 자,
+  하한 12,000·상한 60,000 — `data/lifecycle_policy.yaml` `envelope_preview`). 같은 프로세스 안의 공급자는
+  `active_window`로 창을 알리고, CLI 모델의 도구 호출은 MCP를 거쳐 다른 요청으로 돌아오므로 그 요청이
+  물려받는 모델 호출 문맥(`model_call_context.call_scope`가 적는 창)에서 읽는다. 2026-12-24 전에는 이 길에
+  창이 없어 100만 토큰 모델도 12,000자만 받았고, 한 턴에 이어 읽기가 19번 났다(#7999).
 - 두 CLI: 별도의 크기 기반 fresh 세션 리셋을 기본 해제한다. CLI 자체 압축과
   중복해서 기록을 버리지 않는다. 명시적 새 대화·권한 지문 변경·유실 세션 복구는 유지한다.
 - API: `data/model_context_windows.yaml`의 모델별 한도를 사용한다.

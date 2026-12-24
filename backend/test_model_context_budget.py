@@ -183,3 +183,49 @@ def test_tool_result_preview_scales_with_the_calling_models_window():
     with active_window(SimpleNamespace(context_window_tokens=128_000)):
         assert display_policy()["prose_chars"] == 12000                  # 작은 창은 하한 그대로
     assert display_policy()["prose_chars"] == 12000
+
+
+def test_cli_tool_request_reads_the_window_from_the_inherited_model_call():
+    """CLI 모델의 도구 호출은 MCP를 거쳐 다른 요청으로 돌아온다. 그 요청이 물려받는 모델 호출 문맥에
+    창이 없어 100만 토큰 모델도 첫 표시가 1.2만 자였다(2026-12-24 ep7999: 이어 읽기 19건)."""
+    import threading
+    from types import SimpleNamespace
+    from providers.base import ProviderMetrics, adopt_turn_token_ledger
+    from model_call_context import call_scope, call_window
+    from model_result_view import display_policy
+    from thread_context import actor_context
+
+    def provider(window):
+        return SimpleNamespace(metrics=ProviderMetrics(), model='fixture', agent_role='execution',
+                               context_window_tokens=window)
+    seen = {}
+
+    def tool_request(agent, task, key):       # MCP → /ibl/execute 가 하는 것과 같은 물려받기
+        with adopt_turn_token_ledger(agent, task):
+            seen[key] = (call_window(), display_policy()["prose_chars"])
+
+    with actor_context(agent_id='agent-w', task_id='task-w'), call_scope(provider(1_000_000)):
+        for args in (('agent-w', 'task-w', 'same_turn'), ('agent-w', 'other-task', 'other_turn')):
+            worker = threading.Thread(target=tool_request, args=args)
+            worker.start(); worker.join()
+    assert seen['same_turn'] == (1_000_000, 50000)
+    assert seen['other_turn'] == (0, 12000)            # 다른 턴의 요청은 이 호출의 창을 쓰지 않는다
+    with actor_context(agent_id='agent-w', task_id='task-s'), call_scope(provider(128_000)):
+        worker = threading.Thread(target=tool_request, args=('agent-w', 'task-s', 'small'))
+        worker.start(); worker.join()
+    assert seen['small'] == (128_000, 12000)           # 작은 창은 하한 그대로
+    assert call_window() == 0 and display_policy()["prose_chars"] == 12000   # 호출 밖
+
+
+def test_learned_cli_window_survives_a_restart(monkeypatch, tmp_path):
+    """재기동 뒤 첫 실행 호출이 창을 모른 채 시작하지 않도록 배운 값을 상태 폴더에 둔다."""
+    from providers import claude_code
+    monkeypatch.setenv("INDIEBIZ_RUNTIME_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(claude_code, '_CONTEXT_WINDOWS', {})
+    p = claude_code.ClaudeCodeProvider(api_key='', model='opus', system_prompt='test')
+    p._learn_context_window({'claude-opus-5-5[1m]': {'contextWindow': 1000000}})
+    assert claude_code._load_context_windows() == {'opus': 1000000}           # 새 프로세스가 읽을 값
+    (tmp_path / "claude_code_context_windows.json").write_text('{"opus": "big", "x": true, "y": 0, "z": 7}')
+    assert claude_code._load_context_windows() == {'z': 7}                     # 못 믿을 값은 버린다
+    (tmp_path / "claude_code_context_windows.json").write_text('not json')
+    assert claude_code._load_context_windows() == {}

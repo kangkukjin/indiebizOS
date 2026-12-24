@@ -701,6 +701,21 @@ class Situation:
                          projection_revision=delivery['projection_revision'], at=time.time(),
                          meaning='transport_received_response_not_model_understanding')
 
+    def retained(self, consumer):
+        """Deliveries this consumer acknowledged and is taken to still hold (until forget)."""
+        with self.lock:
+            return list(self.cursors.get(consumer, {}).get('chain', []))
+
+    def forget(self, consumer):
+        """The consumer lost its history (context compaction): its next delivery is a baseline."""
+        with self.lock:
+            known = self.cursors.pop(consumer, None)
+            self.pending.pop(consumer, None)
+            self.pending_versions.pop(consumer, None)
+            if known and not self.closed:
+                self.persist('situation.consumer_history_lost', consumer=consumer,
+                             delivery_ids=known.get('chain', []))
+
     def close(self):
         self.feedback('close')
         with self.lock:

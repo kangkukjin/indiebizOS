@@ -46,6 +46,14 @@ def context_window(provider):
     return int(catalog["fallback_tokens"].get(kind, 128000))
 
 
+def cli_auto_compact_window(kind) -> int:
+    """CLI에 넘길 자동 압축 창(토큰). 자료에 없으면 0 — 넘기지 않고 CLI 기본값을 따른다."""
+    try:
+        return max(0, int((_catalog().get("cli_auto_compact_window_tokens") or {}).get(kind) or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
 # 지금 도구를 부른 모델의 문맥 창(토큰). 도구 결과를 모델에 보여 줄 분량을 창 크기에 맞추는 데 쓴다
 # (2026-12-09: 100만 토큰 DeepSeek 에게도 1.2만 자만 보여 줘 식당 30곳 중 11곳만 보이던 일).
 _ACTIVE_WINDOW = ContextVar("active_model_window_tokens", default=0)
@@ -66,7 +74,16 @@ def active_window(provider):
 
 
 def active_window_tokens() -> int:
-    return _ACTIVE_WINDOW.get()
+    """지금 도구를 부른 모델의 창. 같은 프로세스 안의 공급자는 active_window 로 알리고, CLI 모델은
+    도구 호출이 MCP를 거쳐 다른 요청으로 돌아오므로 그 요청이 물려받은 모델 호출 문맥에서 읽는다."""
+    tokens = _ACTIVE_WINDOW.get()
+    if tokens:
+        return tokens
+    try:
+        from model_call_context import call_window
+        return call_window()
+    except Exception:
+        return 0
 
 
 def input_budget(provider, output_tokens=None):

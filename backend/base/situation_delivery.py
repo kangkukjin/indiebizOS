@@ -37,6 +37,34 @@ def split_result(text):
     return head, {}
 
 
+def client_consumer(agent_id):
+    """Cursor name of the CLI model that receives deliveries appended to its MCP tool results."""
+    return 'mcp:' + str(agent_id)
+
+
+@optional_observation
+def client_received(delivery, agent_id, task_id=None):
+    """The CLI's own stream showed a tool result that carries this delivery, so it is in the model's history.
+
+    This is an observed receipt, not a guess: only after it may the MCP boundary send a delta instead of
+    the whole state again (2026-12-24, ep7999: 48 baselines, 168K characters, 82% of them repeated).
+    A delivery cut by the client parses to {} and is never acknowledged.
+    """
+    if not (isinstance(delivery, dict) and delivery.get('delivery_id') and delivery.get('mode') and agent_id):
+        return
+    situation = current(str(agent_id), task_id)
+    if situation:
+        situation.acknowledge(client_consumer(agent_id), delivery)
+
+
+@optional_observation
+def client_history_lost(agent_id, task_id=None):
+    """The CLI compacted its context: acknowledged deliveries may be gone, so start again from a baseline."""
+    situation = current(str(agent_id), task_id) if agent_id else None
+    if situation:
+        situation.forget(client_consumer(agent_id))
+
+
 def compact_delivery(delivery):
     """Share repeated observation metadata inside one message, never across deliveries."""
     import copy

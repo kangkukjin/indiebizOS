@@ -14,8 +14,8 @@ def display_policy():
     policy = {key: configured[key] if type(configured[key]) is int and configured[key] > 0 else value
               for key, value in defaults.items()}
     # 산문·목록 미리보기는 지금 도구를 부른 모델의 창에 맞춘다 — 창/divisor 를 쓰되 정책값 아래로는
-    # 내려가지 않고 read_result 한 쪽(MAX_LIMIT) 위로는 오르지 않는다. 창을 모르는 호출(CLI 모델의
-    # MCP 경로·앱 표면)은 정책값 그대로다.
+    # 내려가지 않고 read_result 한 쪽(MAX_LIMIT) 위로는 오르지 않는다. CLI 모델의 MCP 경로는 요청이
+    # 물려받은 모델 호출 문맥에서 창을 읽는다(2026-12-24). 창을 모르는 호출(앱 표면)은 정책값 그대로다.
     from model_context import active_window_tokens
     window = active_window_tokens()
     if window:

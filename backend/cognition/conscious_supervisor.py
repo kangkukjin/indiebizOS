@@ -37,6 +37,19 @@ def open_supervisor(runner, message, history, cancel_check=None):
     return Supervisor(runner, message, history, agent, task, config, cancel_check)
 
 
+def with_resume_card(result, card):
+    """재개 카드를 결과 봉투의 칸으로 붙인다. 결과를 문자열로 감싸 넣으면 결과가 선언한 표시 한도(_display)가
+    가려져, 전달 단계가 한도를 기본값으로 보고 본문을 파일 참조로 바꾼다(2026-12-24 ep7999: 압축 직후의
+    이어 읽기 3.5만 자가 참조로 바뀌어 실행자가 같은 쪽을 두 번 더 청했다). 봉투가 아닌 결과만 감싼다."""
+    try:
+        data = json.loads(result) if isinstance(result, str) else result
+    except ValueError:
+        data = None
+    if isinstance(data, dict):
+        return json.dumps({**data, "context_resume": card, "already_executed": True}, ensure_ascii=False)
+    return json.dumps({"result": result, "context_resume": card, "already_executed": True}, ensure_ascii=False)
+
+
 class Supervisor:
     def __init__(self, runner, message, history, agent, task, config=None, cancel_check=None, directory=None):
         from thread_context import snapshot
@@ -758,10 +771,7 @@ class Supervisor:
             envelope.update(supervisor_instruction=notice, already_executed=True)
             return json.dumps(envelope, ensure_ascii=False)
         card = self._take_resume_card()
-        if card:
-            return json.dumps({"result": result, "context_resume": card, "already_executed": True},
-                              ensure_ascii=False)
-        return result
+        return with_resume_card(result, card) if card else result
 
     def note_compaction(self):
         """실행자 CLI 가 턴 안에서 문맥을 압축했다 — 다음 도구 결과에 재개 카드를 한 번 붙인다."""

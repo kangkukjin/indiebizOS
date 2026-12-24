@@ -178,8 +178,34 @@ def clear_session_size(session_key: str):
     _STORE.clear_size(session_key)
 
 
-# 선택자(예: 'opus') → CLI 가 지난 결과에서 밝힌 창. 프로세스가 사는 동안만 — 재기동 뒤 첫 결과에서 다시 배운다.
-_CONTEXT_WINDOWS: Dict[str, int] = {}
+def _context_windows_path() -> Path:
+    """배운 창을 두는 실행 상태 파일. 시험은 conftest 가 바꾼 상태 폴더로 간다."""
+    return Path(os.environ.get("INDIEBIZ_RUNTIME_STATE_DIR") or _data_dir()) / "claude_code_context_windows.json"
+
+
+def _load_context_windows() -> Dict[str, int]:
+    try:
+        data = json.loads(_context_windows_path().read_text(encoding="utf-8"))
+        return {str(key): value for key, value in data.items()
+                if isinstance(value, int) and not isinstance(value, bool) and value > 0}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def _save_context_windows(windows: Dict[str, int]) -> None:
+    path = _context_windows_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as f:
+            json.dump(windows, f, ensure_ascii=False)
+        os.replace(f.name, path)
+    except OSError:
+        pass  # 못 적으면 다음 결과에서 다시 배운다.
+
+
+# 선택자(예: 'opus') → CLI 가 지난 결과에서 밝힌 창. 재기동을 넘겨 기억한다 — 안 그러면 재기동 뒤 첫 실행 호출은
+# 창을 모른 채 시작해, 도구 결과의 첫 표시가 가장 좁은 기본값(1.2만 자)으로 돌아간다(2026-12-24).
+_CONTEXT_WINDOWS: Dict[str, int] = _load_context_windows()
 
 
 class ClaudeCodeProvider(BodyShell, CliSubprocessProvider):
@@ -217,9 +243,11 @@ class ClaudeCodeProvider(BodyShell, CliSubprocessProvider):
             return
         if window > 0:
             key = (self.model or "").lower()
-            if _CONTEXT_WINDOWS.get(key) != window:  # 호출마다가 아니라 값이 정해지거나 바뀔 때만 남긴다.
-                self._log(f"문맥 창 확인: {key or '(선택자 없음)'} = {window:,} 토큰 (CLI 보고)")
+            changed = _CONTEXT_WINDOWS.get(key) != window  # 호출마다가 아니라 값이 정해지거나 바뀔 때만 남긴다.
             _CONTEXT_WINDOWS[key] = window
+            if changed:
+                self._log(f"문맥 창 확인: {key or '(선택자 없음)'} = {window:,} 토큰 (CLI 보고)")
+                _save_context_windows(_CONTEXT_WINDOWS)
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -274,8 +302,15 @@ class ClaudeCodeProvider(BodyShell, CliSubprocessProvider):
         #  과금되는 것을 원천 차단한다(토큰 로딩이 실패해 _effective_token 이 None 인 코너 포함).
         #  명시적으로 API 키(sk-ant-api…)를 준 경우에만 API 과금 경로를 연다.
         #  ANTHROPIC_API_KEY 는 os.environ(.env)에 그대로 남아 *다른* 프로바이더에서는 계속 쓰인다.
-        # CLI가 모델/계정별 최대 창에 맞춰 압축한다. 옛 300K 강제 문턱을 전달하지 않는다.
-        env.pop("CLAUDE_CODE_AUTO_COMPACT_WINDOW", None)
+        # 압축은 모델 한도 근처에서만 한다(docs/MODEL_CONTEXT_POLICY.md). CLI의 auto는 2026-12부터 창보다 훨씬
+        # 작은 크기에서 압축하므로(100만 창에서 35~38만) 맡겨 두면 턴 중간에 요약 호출이 끼어들고 읽은 원문을 잃는다.
+        # 자료의 상한을 넘기면 CLI가 그 값과 모델 최대 창 중 작은 쪽을 쓴다. 자료에 없으면 넘기지 않는다.
+        from model_context import cli_auto_compact_window
+        window = cli_auto_compact_window(self.CONTEXT_PROVIDER)
+        if window:
+            env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = str(window)
+        else:
+            env.pop("CLAUDE_CODE_AUTO_COMPACT_WINDOW", None)
         tok = self._effective_token
         if tok and tok.startswith("sk-ant-api"):
             env["ANTHROPIC_API_KEY"] = tok
@@ -793,6 +828,8 @@ class ClaudeCodeProvider(BodyShell, CliSubprocessProvider):
                 # 안 가르면 결과를 JSON으로 읽는 소비자(경험 증류·지도 봉투)가 조용히 전부 놓친다.
                 from situation_delivery import split_result
                 result_text, delivery = split_result(result_text)
+                if not event.get("parent_tool_use_id"):  # 부속 에이전트가 받은 결과는 주 모델의 기록이 아니다.
+                    self._note_situation_received(delivery)
                 self._log_tool_result(result_text, is_error)
                 out.append((
                     {

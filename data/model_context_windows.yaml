@@ -5,6 +5,12 @@
 # 재기동 뒤 첫 결과를 보기 전에만 이 기본값을 쓴다. 200000 = Claude 모델의 표준 창(아래 anthropic 규칙의 출처).
 router_vendors: {openai: openai, anthropic: anthropic, google: gemini, deepseek: deepseek}
 fallback_tokens: {openai: 128000, openrouter: 128000, anthropic: 200000, claude_code: 200000, gemini: 1048576, deepseek: 128000, ollama: 4096}
+# CLI에 넘기는 자동 압축 창(토큰). 모델의 창이 아니라 "이 크기 전에는 압축하지 말라"는 상한이다.
+# claude_code: CLI는 이 값과 모델의 최대 창 중 작은 쪽 근처에서 압축하므로 받는 최대값을 주면 모델 한도를 따른다
+# (2.1.354 실행 파일의 안내문: 최소 100000, `/autocompact 1m`, "or your model's maximum context window if that is smaller").
+# 넘기지 않으면 CLI의 auto가 정하는데, 2026-12의 auto는 "긴 세션의 비용을 낮추려고 1m 대신" 더 작은 크기를 쓴다
+# (실측 34.9만~38.4만 토큰에서 압축, 한 번에 46~72초). 항목을 지우면 CLI 기본값으로 돌아간다.
+cli_auto_compact_window_tokens: {claude_code: 1000000}
 rules:
   - providers: [exaone]
     models: [k-exaone_v2.5]

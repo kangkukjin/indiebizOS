@@ -183,7 +183,7 @@ IBL 노드/액션 정의는 **ibl.md** 참조. 프로바이더는 **technical.md
 
 ### 프롬프트 빌더 (prompt_builder.py)
 문맥 압축은 모델 한도 근처에서만 수행한다. Codex는 카탈로그의 최대 창,
-Claude Code는 CLI 기본 정책, API는 모델별 입력 예산을 사용한다.
+Claude Code는 자료가 정한 압축 창(모델 최대 창이 상한), API는 모델별 입력 예산을 사용한다.
 별도 저수위 CLI 세션 리셋은 기본 해제했다. 세션을 새로 여는 것은 사용자가 대화창의 "새 세션"으로 한다 — 대화창 머리에 그 대화 세션의 실행자 CLI 세션 크기(마지막 라운드의 문맥 토큰)를 숫자로 보인다(2026-11-17 사용자 결정. 문턱·경고·자동 판단 없음. `chat_session_service.context_size` → 세션 스냅숏의 `context`, 크기의 정본은 `data/<공급자>_session_sizes.json`). [정책·한도·검증](../../docs/MODEL_CONTEXT_POLICY.md).
 
 시스템 AI와 프로젝트 에이전트는 같은 빌더로 조립되며, 프롬프트 캐시 prefix 를 지키기 위해 두 층으로 나뉜다:

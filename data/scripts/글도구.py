@@ -13,17 +13,21 @@ args(JSON stdin): op 와 입력 하나. 입력은 text(글) | items(글 목록) 
   int                  base 진법 글 → 수(기본 10)
   chr · ord            code(수) → 글자, 글자 하나 → 수
   yaml                 YAML 한 문서 → 값(날짜는 ISO 글)
+  tokens               토큰 수(tiktoken). encoding: o200k_base(기본) 등 OpenAI 계열 인코딩 — Claude 의 토큰 수와는 다르다
   diff                 a, b 두 글 → value:{lines(unified diff 줄), added, removed, same}. context: 앞뒤 줄 수(기본 3)
 """
 import base64
 import binascii
 import datetime
 import difflib
+import functools
 import hashlib
 import html
+import os
 import sys
 import unicodedata
 import urllib.parse
+from pathlib import Path
 
 from script_text_input import InputError, resolve, run
 
@@ -106,6 +110,32 @@ def _yaml(x, args):
         raise InputError(f"YAML 을 읽을 수 없습니다: {e}") from None
 
 
+@functools.lru_cache(maxsize=None)
+def _encoding(name):
+    try:
+        import tiktoken
+    except ImportError:
+        raise InputError("토큰 수를 세는 tiktoken 이 이 몸의 파이썬에 없습니다(backend/requirements-tools.txt).") from None
+    names = tiktoken.list_encoding_names()
+    if name not in names:
+        raise InputError("encoding 은 " + "·".join(names) + " 중 하나입니다.")
+    # 어휘 파일은 처음 쓸 때 한 번 받아 몸의 캐시에 둔다. 캐시에 못 쓰는 자리에서는 받아서 바로 쓴다.
+    os.environ.setdefault("TIKTOKEN_CACHE_DIR", str(Path(__file__).resolve().parents[1] / "tiktoken_cache"))
+    try:
+        try:
+            return tiktoken.get_encoding(name)
+        except OSError:
+            os.environ["TIKTOKEN_CACHE_DIR"] = ""
+            return tiktoken.get_encoding(name)
+    except Exception as e:  # noqa: BLE001 — 받지 못한 까닭을 거절문으로
+        raise InputError(f"{name} 어휘 파일을 받지 못했습니다: {type(e).__name__}: {e}") from None
+
+
+def _tokens(x, args):
+    # 글 속의 "<|endoftext|>" 같은 표식도 보통 글자로 센다.
+    return len(_encoding(args.get("encoding", "o200k_base")).encode(_text(x), disallowed_special=()))
+
+
 OPS = {
     "sha256": lambda x, a: hashlib.sha256(_raw(x)).hexdigest(),
     "md5": lambda x, a: hashlib.md5(_raw(x)).hexdigest(),
@@ -121,6 +151,7 @@ OPS = {
     "chr": _chr,
     "ord": _ord,
     "yaml": _yaml,
+    "tokens": _tokens,
 }
 
 

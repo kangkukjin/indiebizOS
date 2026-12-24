@@ -47,6 +47,7 @@
 | `cmp a b` | `[self:read]{path:$파일}.text == [self:read]{path:$파일2}.text` |
 | `shasum d/*` (이진 파일도) | `[[r.name, r.sha256] for r in [self:list]{path:$폴더, pattern:"*.md", hash:true}]` |
 | 글의 `sha256`·`md5` | `[self:script]{id:"글도구", args:{op:"sha256", items:[$글, "둘째"]}}.value` |
+| 토큰 수(`tiktoken`) | `[self:script]{id:"글도구", args:{op:"tokens", items:[$글, $글2]}}.value` (OpenAI 계열 `o200k_base` 기준, Claude의 수와는 다르다) |
 | `diff -u a b` | `[self:script]{id:"글도구", args:{op:"diff", a:$글, b:$글2}}.value.lines` |
 
 ## 쓰기·복사
@@ -158,7 +159,7 @@
 
 식은 `re` `math` `statistics` `collections` `itertools` `datetime`까지다. 그 밖은 아래 차례로 고른다.
 
-1. `글도구`: `sha256` `md5` `bytes` `quote` `unquote` `escape` `unescape` `b64encode` `b64decode` `diff` `yaml` `normalize` `int`(진법) `chr` `ord`. 결과는 `.value`다.
+1. `글도구`: `sha256` `md5` `bytes` `quote` `unquote` `escape` `unescape` `b64encode` `b64decode` `diff` `yaml` `normalize` `int`(진법) `chr` `ord` `tokens`(토큰 수). 결과는 `.value`다.
 2. 설치된 라이브러리의 함수 하나: `[self:script]{id:"python_libraries", args:{op:"call", target:"html:unescape", args:["&amp;"]}}`. 객체를 이어 쓰는 법은 [python_libraries.md](python_libraries.md).
 3. 여러 줄 계산: 파일로 써서 부른다. 인자는 stdin의 JSON, 결과는 환경 변수 `INDIEBIZ_SCRIPT_RESULT`가 가리키는 파일에 JSON으로 쓴다.
 
@@ -182,7 +183,6 @@ open(os.environ["INDIEBIZ_SCRIPT_RESULT"], "w").write(json.dumps({"n": args["n"]
 - **재귀**: 함수가 자기를 부를 수 없다. 깊은 자료는 `JSON훑기`나 `while`로 더미를 비우는 꼴로 푼다.
 - **큰 자료의 긴 반복**: 한 프로그램의 걸음 예산은 100만이다(거절문이 비싼 줄을 말한다). 수만 행을 여러 번 돌거나 수 MB를 글자마다 보는 일은 3의 스크립트로 보낸다.
 - **이 저장소 밖의 git**: `[self:body]`는 이 몸의 저장소만 본다. 프로젝트 안의 별도 저장소는 셸로 본다.
-- **정확한 토큰 수**: 스크립트가 도는 이 몸의 파이썬에는 토크나이저가 없다. 글자 수·바이트 수로 어림한다.
 - **이진 파일을 바이트로 뜯기, DB에 쓰기, 최적화·수치 계산 라이브러리**: 스크립트로 한다.
 
 안 된다고 나온 거절문은 대개 대신 쓸 꼴을 말한다. 그 꼴로 한 번 고쳐 보고, 그래도 없으면 스크립트로 넘어간다.

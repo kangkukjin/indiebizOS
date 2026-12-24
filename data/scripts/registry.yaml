@@ -2158,6 +2158,7 @@ web_component:
       - chr
       - ord
       - yaml
+      - tokens
       - diff
     exclusive:
     - - text
@@ -2187,6 +2188,7 @@ web_component:
       base: Number
       code: Number
       context: Number
+      encoding: Text
       form: Text
       head: Number
       items: List
@@ -2209,6 +2211,7 @@ web_component:
       - form
       - base
       - context
+      - encoding
       required_any:
       - - text
         - items
@@ -2224,6 +2227,7 @@ web_component:
       - form
       - base
       - context
+      - encoding
       required_any:
       - - text
         - items
@@ -2238,6 +2242,7 @@ web_component:
       - form
       - base
       - context
+      - encoding
       required_any:
       - - text
         - items
@@ -2252,6 +2257,7 @@ web_component:
       - form
       - base
       - context
+      - encoding
       required_any:
       - - text
         - items
@@ -2267,6 +2273,7 @@ web_component:
       - form
       - base
       - context
+      - encoding
       required_any:
       - - text
         - items
@@ -2282,6 +2289,7 @@ web_component:
       - form
       - base
       - context
+      - encoding
       required_any:
       - - text
         - items
@@ -2297,6 +2305,7 @@ web_component:
       - form
       - base
       - context
+      - encoding
       required_any:
       - - text
         - items
@@ -2312,6 +2321,7 @@ web_component:
       - form
       - base
       - context
+      - encoding
       required_any:
       - - text
         - items
@@ -2327,6 +2337,7 @@ web_component:
       - form
       - base
       - context
+      - encoding
       required_any:
       - - text
         - items
@@ -2341,6 +2352,7 @@ web_component:
       - safe
       - base
       - context
+      - encoding
       required_any:
       - - text
         - items
@@ -2355,6 +2367,7 @@ web_component:
       - safe
       - form
       - context
+      - encoding
       required_any:
       - - text
         - items
@@ -2371,6 +2384,7 @@ web_component:
       - form
       - base
       - context
+      - encoding
       required_any:
       - - code
         - items
@@ -2385,6 +2399,7 @@ web_component:
       - form
       - base
       - context
+      - encoding
       required_any:
       - - text
         - items
@@ -2400,12 +2415,28 @@ web_component:
       - form
       - base
       - context
+      - encoding
       required_any:
       - - text
         - items
         - path
       when:
         op: yaml
+    - forbidden:
+      - code
+      - a
+      - b
+      - head
+      - safe
+      - form
+      - base
+      - context
+      required_any:
+      - - text
+        - items
+        - path
+      when:
+        op: tokens
     - forbidden:
       - text
       - items
@@ -2415,6 +2446,7 @@ web_component:
       - safe
       - form
       - base
+      - encoding
       required:
       - op
       - a
@@ -2430,11 +2462,12 @@ web_component:
     version: 1
   created_at: '2026-12-23T14:41:58.738591+00:00'
   description: '식에 없는 글 처리: 지문(sha256·md5)·UTF-8 바이트 수·주소 인코딩·HTML 문자 참조·base64·유니코드
-    정규화·진법·글자 번호·YAML 읽기·두 글의 diff. text·items(여럿)·path 하나를 받아 value로 준다.'
+    정규화·진법·글자 번호·YAML 읽기·토큰 수(tokens — tiktoken, encoding 기본 o200k_base. OpenAI 계열
+    인코딩이라 Claude 의 토큰 수와는 다르다)·두 글의 diff. text·items(여럿)·path 하나를 받아 value로 준다.'
   file: 글도구.py
   interpreter: python
   registered_at: '2026-12-23T14:41:58.738582+00:00'
-  registration_updated_at: '2026-12-23T14:41:58.738595+00:00'
+  registration_updated_at: '2026-12-24T01:26:59.555797+00:00'
   timeout: 120
 나레이션생성:
   created_at: null

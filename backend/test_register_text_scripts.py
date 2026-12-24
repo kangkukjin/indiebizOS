@@ -178,6 +178,18 @@ def test_text_tools_refusals():
     assert '하나' in call('글도구', ok=False, op='md5', text='a', items=['b'])
 
 
+def test_token_counts_come_from_the_tokenizer():
+    """글자 수 어림이 아니라 토크나이저의 수(2026-12-24). 어휘 파일이 없는 자리(새 복제본)에서는 받지 않고 건너뛴다."""
+    pytest.importorskip('tiktoken')
+    assert 'o200k_base' in call('글도구', ok=False, op='tokens', text='x', encoding='없는것')     # 받기 전에 이름부터 본다
+    cache = SCRIPTS.parent / 'tiktoken_cache'
+    if not cache.is_dir() or not any(cache.iterdir()):
+        pytest.skip('어휘 파일이 아직 없다 — 처음 쓸 때 받는다')
+    assert call('글도구', op='tokens', text='hello world')['value'] == 2
+    many = call('글도구', op='tokens', items=['hello world', '', '<|endoftext|>'])['value']
+    assert many[:2] == [2, 0] and many[2] > 1                # 표식 글자도 보통 글자로 센다
+
+
 # ---------------------------------------------------------------- 등록 계약
 
 @pytest.mark.parametrize('name', NAMES)
@@ -199,6 +211,8 @@ def test_registered_contract(name):
     ('글도구', {'op': 'chr', 'text': '1'}, False),
     ('글도구', {'op': 'diff', 'a': '1'}, False),
     ('글도구', {'text': '1'}, False),
+    ('글도구', {'op': 'tokens', 'text': '1', 'encoding': 'o200k_base'}, True),
+    ('글도구', {'op': 'sha256', 'text': '1', 'encoding': 'o200k_base'}, False),
 ])
 def test_contract_refuses_before_running(name, args, ok):
     from ibl_callable_contract import checked_values

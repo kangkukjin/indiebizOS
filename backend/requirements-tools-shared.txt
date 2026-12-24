@@ -9,6 +9,8 @@ openpyxl
 # DXF 도면 읽기·물량 산출
 ezdxf
 curl_cffi
+# 토큰 수 세기(등록 스크립트 글도구의 tokens)
+tiktoken
 # 도구 개발 및 기본 회귀에도 필요
 pytest
 pytest-xdist==3.8.0

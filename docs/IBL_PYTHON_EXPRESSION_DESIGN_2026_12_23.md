@@ -464,7 +464,7 @@ re.sub("\\s+", " ", $글)
 - `[sense:sqlite]`: SQL 바깥쪽에 적은 `LIMIT`에 기본 200을 덧씌우지 않는다. 상한(10만 행) 초과·`.tables`·없는 열·여러 문장의 거절문이 다음 수(나눠 읽기, `op:"tables"`, 있는 열 이름)를 댄다.
 - `[self:body]`: 덜 읽은 결과의 거절문이 전체 건수와 `limit` 최댓값을 말한다.
 
-남긴 것(2026-12-24 다시 열어 정리): `[sense:http]`는 읽기 전용 그대로 둔다 — POST는 낱말을 바꾸지 않고 등록 스크립트 `웹보내기`(효과 `write_external`, 본문 `json`·`form`·`text` 하나, `headers`·`cookies`, 응답의 `.cookies`를 다음 호출에 넘기면 세션이 이어진다)가 맡는다. `[self:body]{op:"changes"}`의 기본 호출이 자기 상한(200)에 거절되는 것은 72회차 규약(말없이 자르지 않는다) 그대로이고 거절문이 전체 건수·`limit` 최댓값·좁히는 길을 말한다. 정확한 토큰 수는 스크립트가 도는 이 몸의 파이썬에 토크나이저가 없어 못 센다(원래 명령은 시스템 파이썬의 tiktoken을 썼다) — 설치는 주인의 결정.
+남긴 것(2026-12-24 다시 열어 정리): `[sense:http]`는 읽기 전용 그대로 둔다 — POST는 낱말을 바꾸지 않고 등록 스크립트 `웹보내기`(효과 `write_external`, 본문 `json`·`form`·`text` 하나, `headers`·`cookies`, 응답의 `.cookies`를 다음 호출에 넘기면 세션이 이어진다)가 맡는다. `[self:body]{op:"changes"}`의 기본 호출이 자기 상한(200)에 거절되는 것은 72회차 규약(말없이 자르지 않는다) 그대로이고 거절문이 전체 건수·`limit` 최댓값·좁히는 길을 말한다. 토큰 수는 주인 결정으로 `.venv`에 tiktoken을 설치해(`backend/requirements-tools-shared.txt`) `글도구`의 `tokens`가 센다 — `encoding` 기본 `o200k_base`(OpenAI 계열이라 Claude의 수와는 다르다), 어휘 파일은 처음 쓸 때 받아 `data/tiktoken_cache/`(git 제외)에 둔다.
 
 같은 날 고친 것: `[self:download]`가 `headers`(이름→값 레코드)를 받고, 머리말 없이 401·403이면 거절문이 `headers`를 말한다. `프로세스실행`의 `/dev/null` 쓰기 막힘은 쓰기 샌드박스(`coding_process.sandbox_command`)가 `/dev/null` 쓰기를 로컬 서버 모드에서만 열어 둔 탓이었다 — 늘 열고 경계 밖 쓰기 거절은 그대로 둔다. `[sense:sqlite]`는 `sql:`을 `query`의 관습어로 받는다(한 달 기록의 "알 수 없는 인자" 63건 중 에피소드 4개). 마지막으로 연 날짜로 찾기(`mdfind`)·DNS 조회는 스크립트 층에서 되는 것을 확인해 가이드에 적었다. `[catch]`에서 다시 멈추기는 `assert false, "이유"`로 되고 `raise`의 거절문이 그 꼴을 말한다. `[self:read]{lines:…}`는 한 달 기록에 0건이고 거절문이 `start_line`·`end_line`을 댄다.
 

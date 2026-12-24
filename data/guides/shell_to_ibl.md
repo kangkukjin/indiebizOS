@@ -120,10 +120,14 @@
 | `curl -I` | `[sense:http]{url:$주소}.items[0].status` |
 | `curl` (API·원문 그대로) | `[sense:http]{url:$주소, op:"body", headers:{Accept:"application/json"}, max_bytes:5000000, max_preview:5000000}.items[0].body_preview` |
 | `curl -o f` | `[self:download]{url:$주소, path:"~turn/h.json"}.path` |
+| `curl -H "Referer: …" -o f` | `[self:download]{url:$주소, path:"~turn/a.jpg", headers:{Referer:$온곳}}.path` |
+| `curl -d`·`requests.post` | `[self:script]{id:"웹보내기", args:{url:$주소, json:{q:"낱말"}}}.data` (`form`·`text`·`headers`도 받는다) |
+| 쿠키로 이어 가는 요청 | `$a = [self:script]{id:"웹보내기", args:{url:$로그인, form:$폼}}` 뒤에 `cookies:$a.cookies` |
 | 본문 글·로그인된 화면 | `[sense:crawl]{url:$주소}` (여러 주소는 `[fn:주소마다읽기]`) |
 
 `[sense:http]`의 기본 상한은 64KB다. `body_truncated`를 보거나 위처럼 상한을 넉넉히 적는다. JSON은 `from_json(…)`으로 값이 된다.
 403이 나온 페이지도 `[sense:crawl]`로는 열리기도 한다.
+`웹보내기`로 바깥을 바꾸는 요청(글 올리기·주문·삭제)을 보낼 때는 주인의 승인 범위부터 본다.
 
 ## PDF·그림·압축·영상
 
@@ -171,12 +175,14 @@ open(os.environ["INDIEBIZ_SCRIPT_RESULT"], "w").write(json.dumps({"n": args["n"]
 
 되풀이해 쓸 것이면 [script.md](script.md)의 절차로 등록한다.
 
+이 몸에 낱말이 없는 맥 명령도 3의 스크립트 안에서 `subprocess.run`으로 부른다. 마지막으로 연 날짜로 찾기(`mdfind`)와 DNS 조회(`socket.getaddrinfo`)가 그렇다.
+
 ## IBL로 안 되는 것
 
 - **재귀**: 함수가 자기를 부를 수 없다. 깊은 자료는 `JSON훑기`나 `while`로 더미를 비우는 꼴로 푼다.
 - **큰 자료의 긴 반복**: 한 프로그램의 걸음 예산은 100만이다(거절문이 비싼 줄을 말한다). 수만 행을 여러 번 돌거나 수 MB를 글자마다 보는 일은 3의 스크립트로 보낸다.
-- **POST와 쿠키 세션**: `[sense:http]`는 읽기(HEAD·GET)만 한다. 스크립트로 하되, 바깥에 쓰는 요청이면 주인의 승인 범위부터 본다.
 - **이 저장소 밖의 git**: `[self:body]`는 이 몸의 저장소만 본다. 프로젝트 안의 별도 저장소는 셸로 본다.
+- **정확한 토큰 수**: 스크립트가 도는 이 몸의 파이썬에는 토크나이저가 없다. 글자 수·바이트 수로 어림한다.
 - **이진 파일을 바이트로 뜯기, DB에 쓰기, 최적화·수치 계산 라이브러리**: 스크립트로 한다.
 
 안 된다고 나온 거절문은 대개 대신 쓸 꼴을 말한다. 그 꼴로 한 번 고쳐 보고, 그래도 없으면 스크립트로 넘어간다.

@@ -208,3 +208,75 @@ def test_contract_refuses_before_running(name, args, ok):
     else:
         with pytest.raises(ValueError):
             checked_values(contract, args)
+
+
+# ---------------------------------------------------------------- 웹보내기
+
+@pytest.fixture
+def echo():
+    """받은 요청을 JSON 으로 되돌려주는 임시 서버. /fail 은 422."""
+    import http.server
+    import threading
+
+    class Echo(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers.get('Content-Length') or 0)).decode()
+            seen = {'path': self.path, 'type': self.headers.get('Content-Type'), 'cookie': self.headers.get('Cookie'),
+                    'key': self.headers.get('X-Key'), 'body': body}
+            out = json.dumps(seen, ensure_ascii=False).encode() if self.path != '/plain' else ('가' * 50).encode()
+            self.send_response(422 if self.path == '/fail' else 200)
+            self.send_header('Content-Type', 'application/json; charset=utf-8' if self.path != '/plain' else 'text/plain; charset=utf-8')
+            self.send_header('Set-Cookie', 'sid=abc; Path=/')
+            self.send_header('Set-Cookie', 'lang=ko')
+            self.send_header('Content-Length', str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+
+        def log_message(self, *a):
+            pass
+
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Echo)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f'http://127.0.0.1:{server.server_port}'
+    server.shutdown()
+    server.server_close()
+
+
+def test_post_carries_one_body_headers_and_cookies(echo):
+    sent = call('웹보내기', url=echo + '/검색?q=가 나', json={'q': '한글', 'n': [1, 2]}, headers={'X-Key': 'k'})
+    assert sent['status'] == 200 and sent['ok'] and json.loads(sent['data']['body']) == {'q': '한글', 'n': [1, 2]}
+    assert sent['data']['type'] == 'application/json' and sent['data']['key'] == 'k'
+    assert sent['data']['path'] == '/%EA%B2%80%EC%83%89?q=%EA%B0%80%20%EB%82%98'
+    # 같은 이름의 응답 머리말은 모두 남고, 받은 쿠키를 그대로 넘기면 세션이 이어진다.
+    assert sent['cookies'] == {'sid': 'abc', 'lang': 'ko'} and sent['headers']['set-cookie'].count('\n') == 1
+    form = call('웹보내기', url=echo + '/login', form={'id': '가', 'tag': ['a', 'b']}, cookies=sent['cookies'])
+    assert form['data']['body'] == 'id=%EA%B0%80&tag=a&tag=b' and form['data']['cookie'] == 'sid=abc; lang=ko'
+    assert form['data']['type'] == 'application/x-www-form-urlencoded'
+    raw = call('웹보내기', url=echo + '/raw', text='query { a }', headers={'Content-Type': 'application/graphql'})
+    assert raw['data']['body'] == 'query { a }' and raw['data']['type'] == 'application/graphql'
+
+
+def test_post_reports_errors_and_cuts_without_hiding(echo):
+    refused = call('웹보내기', url=echo + '/fail')
+    assert refused['status'] == 422 and refused['ok'] is False                   # 4xx 는 관측이다
+    cut = call('웹보내기', url=echo + '/plain', max_chars=10)
+    assert cut['text'] == '가' * 10 and cut['text_chars'] == 50 and cut['truncated'] is True and cut['data'] is None
+    assert cut['bytes'] == 150
+    assert '하나만' in call('웹보내기', ok=False, url=echo + '/x', json=1, form={})
+    assert 'http' in call('웹보내기', ok=False, url='ftp://x')
+    assert '연결 실패' in call('웹보내기', ok=False, url='http://127.0.0.1:9/', timeout=2)
+    assert '레코드' in call('웹보내기', ok=False, url=echo + '/x', headers='X: 1')
+
+
+def test_post_is_registered_as_an_outward_write():
+    from ibl_callable_contract import checked_values
+    from ibl_v2_adapters import validate_contract
+    entry = yaml.safe_load((SCRIPTS / 'registry.yaml').read_text(encoding='utf-8'))['웹보내기']
+    assert entry['file'] == '웹보내기.py' and 'origin' not in entry
+    contract = entry['callable_contract']
+    validate_contract(contract)
+    assert contract['effects'] == ['write_external']
+    checked_values(contract, {'url': 'https://a.example/', 'json': {'a': 1}})
+    for bad in ({'json': 1}, {'url': 'https://a.example/', 'json': 1, 'text': 'x'}, {'url': 'https://a.example/', 'timeout': 500}):
+        with pytest.raises(ValueError):
+            checked_values(contract, bad)

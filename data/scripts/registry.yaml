@@ -3213,6 +3213,64 @@ web_component:
   interpreter: python
   registered_at: '2026-09-11T00:00:00'
   timeout: 10800
+웹보내기:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    effects:
+    - write_external
+    exclusive:
+    - - json
+      - form
+    - - json
+      - text
+    - - form
+      - text
+    integers:
+    - max_chars
+    maximum:
+      timeout: 120
+    minimum:
+      max_chars: 0
+      timeout: 1
+    nonempty:
+    - url
+    params:
+      cookies: Record
+      form: Record
+      headers: Record
+      json: Unknown
+      max_chars: Number
+      text: Text
+      timeout: Number
+      url: Text
+    required:
+    - url
+    result:
+      bytes: Number
+      content_type: Text
+      cookies: Record
+      data: Unknown
+      final_url: Text
+      headers: Record
+      ok: Bool
+      status: Number
+      text: Text
+      text_chars: Number
+      truncated: Bool
+    version: 1
+  created_at: '2026-12-24T00:09:13.173895+00:00'
+  description: '본문을 실어 보내는 HTTP 요청(POST) 한 번 — [sense:http]는 읽기(HEAD·GET)만 한다. 본문을
+    실어야 답하는 API(검색·GraphQL·로그인 폼)와 바깥에 쓰는 요청에 쓴다(바깥을 바꾸는 요청이면 주인의 승인 범위부터). args:
+    url(필수)·json|form|text(본문 하나: 값을 JSON 으로 / 이름→값 폼 / 글 그대로)·headers(레코드)·cookies(이름→값,
+    앞 응답의 .cookies 를 넘기면 세션이 이어진다)·timeout(초, 기본 20)·max_chars(응답 글 상한, 기본 20000).
+    결과: status·ok·final_url·content_type·headers·cookies·bytes·text·text_chars·truncated·data(응답이
+    JSON 이면 그 값). 4xx·5xx 도 결과(ok:false)로 돌려주고 연결 실패만 실패다.'
+  file: 웹보내기.py
+  interpreter: python
+  registered_at: '2026-12-24T00:09:13.173890+00:00'
+  registration_updated_at: '2026-12-24T00:09:13.173896+00:00'
+  timeout: 150
 웹앱작업:
   description: '웹앱작업준비·웹앱검사하기 관용구의 결정론 부품. args: op(inspect|history|plan|run), project(필수).
     inspect는 README·규칙 경로, package 설정·검사 목록·Git 상태를 읽는다. history는 시간대가 있는 since(ISO

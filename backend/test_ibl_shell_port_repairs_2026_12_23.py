@@ -214,6 +214,48 @@ def test_download_sends_a_korean_address_and_keeps_the_korean_file_name(tmp_path
     assert out['path'].endswith('한글 파일.txt') and (tmp_path / '한글 파일.txt').read_text() == '안녕'
 
 
+def test_download_passes_headers_and_names_them_when_refused(tmp_path):
+    """Referer 를 보고 내주는 그림 서버 — 머리말을 못 실어 셸의 curl -H 로 나갔다(2026-12-24)."""
+    import http.server
+    import threading
+    from ibl_exec_output import _output_download
+
+    class Gate(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            ok = self.headers.get('Referer') == 'https://shop.example/' and 'Mozilla' in self.headers.get('User-Agent', '')
+            body = b'img' if ok else b'no'
+            self.send_response(200 if ok else 403)
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Gate)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f'http://127.0.0.1:{server.server_port}/a.jpg'
+    try:
+        bare = _output_download(url, {'path': str(tmp_path / 'bare.jpg')}, '')
+        sent = _output_download(url, {'path': str(tmp_path / 'a.jpg'), 'headers': {'Referer': 'https://shop.example/'}}, '')
+        wrong = _output_download(url, {'path': str(tmp_path / 'w.jpg'), 'headers': 'Referer: x'}, '')
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert '403' in bare['error'] and 'headers' in bare['error'], bare
+    assert not (tmp_path / 'bare.jpg').exists()
+    assert sent.get('ok') and (tmp_path / 'a.jpg').read_bytes() == b'img', sent
+    assert '레코드' in wrong['error'], wrong
+
+
+def test_download_declares_the_headers_it_reads():
+    from ibl_v2_adapters import load_registry
+    from ibl_v2_compile import compile_program
+    source = 'return [self:download]{url:"https://a.example/a.jpg", path:"~turn/a.jpg", headers:{Referer:"https://a.example/"}}'
+    issues = compile_program(source, load_registry()).report()['issues']
+    assert not [i for i in issues if i['code'] == 'UNKNOWN_ARGUMENT'], issues
+
+
 def test_sendable_url_leaves_an_encoded_address_alone():
     from runtime_utils import sendable_url
     assert sendable_url('https://a.example/x%20y?q=%EA%B0%80') == 'https://a.example/x%20y?q=%EA%B0%80'

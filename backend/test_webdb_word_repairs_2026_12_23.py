@@ -166,3 +166,14 @@ def test_body_partial_refusals_tell_total_and_ceiling(body):
 def test_commit_without_message_points_to_diff(body):
     out = body.op_commit({"commit": "abc1234"})
     assert out["success"] is False and 'op: "diff", commit: "abc1234"' in out["message"]
+
+
+def test_sqlite_takes_sql_as_the_query():
+    """질의문을 `sql:` 로 적어 '알 수 없는 인자'로 거절되던 턴(한 달 기록 에피소드 4개, 2026-12-24)."""
+    from ibl_v2_adapters import load_registry
+    from ibl_v2_compile import compile_program
+    registry = load_registry()
+    issues = compile_program('return [sense:sqlite]{path:"~workspace/data/x.db", sql:"select 1"}', registry).report()['issues']
+    assert not [i for i in issues if i['code'] == 'UNKNOWN_ARGUMENT'], issues
+    wrong = compile_program('return [sense:sqlite]{path:"~workspace/data/x.db", statement:"select 1"}', registry).report()['issues']
+    assert any(i['code'] == 'UNKNOWN_ARGUMENT' for i in wrong)

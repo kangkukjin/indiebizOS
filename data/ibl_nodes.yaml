@@ -2782,6 +2782,9 @@ nodes:
           params: array
           limit: integer
           table: string
+        aliases:
+          query:
+          - sql
         shell_shadow:
           heads:
           - sqlite3
@@ -3872,11 +3875,12 @@ nodes:
           path: string
           filename: string
           save_dir: string
+          headers: object
         returns: effect
         write_resources:
           file: path
         description: URL에서 파일 다운로드해 로컬 저장. HTML 페이지 텍스트 추출은 sense:crawl.
-        target_description: url=다운로드 URL. path=저장 전체 경로(상대면 프로젝트 기준, 최우선) 또는 filename(파일 이름)+save_dir(폴더, 생략 시 저장소 outputs/).
+        target_description: url=다운로드 URL. path=저장 전체 경로(상대면 프로젝트 기준, 최우선) 또는 filename(파일 이름)+save_dir(폴더, 생략 시 저장소 outputs/). headers=추가 요청 머리말 레코드(Referer·User-Agent 를 보고 내주는 곳).
         group: output
         target_key: url
         router: system

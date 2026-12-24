@@ -1190,6 +1190,10 @@ nodes:
           params: array
           limit: integer
           table: string
+        aliases:
+          # 질의문을 `sql:` 로 적는 관습어(2026-12-24). 한 달 실행 기록에서 '알 수 없는 인자: sql' 거절이 에피소드 4개
+          # (11-30 셋·12-16 하나). 뜻이 같은 이름이라 query 에 묶는다.
+          query: [sql]
         shell_shadow:
           heads: [sqlite3]
           argmap:

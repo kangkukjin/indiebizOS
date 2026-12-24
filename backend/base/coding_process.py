@@ -38,6 +38,9 @@ def sandbox_command(command, workspace, runtime, *, local_network=False, externa
     for scope in write_scopes:
         choices = " ".join(f"(subpath {quote(path)})" for path in scope)
         policy.append(f"(deny file-write* (require-not (require-any {choices})))")
+    # 버리는 자리(/dev/null)는 쓰기 경계 밖이어도 쓴다 — `2>/dev/null` 이 든 명령이 "Operation not permitted"로
+    # 깨졌다(2026-12-24). 앞의 거절 규칙 뒤에 둬야 듣는다(Seatbelt 는 뒤 규칙이 이긴다).
+    policy.append('(allow file-write-data (literal "/dev/null"))')
     if not external_network:
         policy.append("(deny network*)")
     if ipc_path:
@@ -45,7 +48,7 @@ def sandbox_command(command, workspace, runtime, *, local_network=False, externa
         policy.append(f'(allow network* (local unix-socket (literal {quote(ipc_path)})) (remote unix-socket (literal {quote(ipc_path)})))')
     if local_network:
         # 사본의 임시 서버·문서 엔진 연결. 운영 API 적용은 호스트 제어자가 소유한다.
-        policy += ['(allow file-write-data (literal "/dev/null"))', '(deny appleevent-send)', '(deny signal)', '(allow signal (target self) (target children) (target same-sandbox))',
+        policy += ['(deny appleevent-send)', '(deny signal)', '(allow signal (target self) (target children) (target same-sandbox))',
                    '(allow network-bind (local ip "*:*"))', '(allow network-inbound (local ip "*:*"))',
                    f'(allow network* (local unix-socket (subpath {quote(runtime)})) (remote unix-socket (subpath {quote(runtime)})))',
                    '(allow network-outbound (remote ip "localhost:*"))',

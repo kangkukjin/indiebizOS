@@ -511,14 +511,14 @@
         thing_args: {url: {kind: 웹문서, menu: {label: 내려받기}}}   # 사물을 받는다 — 종류가 다르면 실행 전 거절(설계서 §7.1)
         # 닫힌 인자 계약(2026-09-29 78회차 F78-2 census) — 구현이 실제로 읽는 키. 밖의 인자는 check·실행이 UNKNOWN_ARGUMENT.
         open_params: false
-        params: {url: string, path: string, filename: string, save_dir: string}
+        params: {url: string, path: string, filename: string, save_dir: string, headers: object}
         returns: effect
         # 쓰기 자원 선언(2026-12-05): path 가 있으면 구현은 정확히 그 파일 하나만 쓴다(output_download). 선언이 없어
         # 서로 다른 path 로 받는 `[self:download] & [self:download]` 가 "자원 미상"으로 병렬 입장에서 거절됐다
         # (실행 기록 11-24 이후 5건). path 없이 filename·save_dir 로 받는 호출은 값이 없어 미상으로 남는다(보수).
         write_resources: {file: path}
         description: URL에서 파일 다운로드해 로컬 저장. HTML 페이지 텍스트 추출은 sense:crawl.
-        target_description: 'url=다운로드 URL. path=저장 전체 경로(상대면 프로젝트 기준, 최우선) 또는 filename(파일 이름)+save_dir(폴더, 생략 시 저장소 outputs/).'
+        target_description: 'url=다운로드 URL. path=저장 전체 경로(상대면 프로젝트 기준, 최우선) 또는 filename(파일 이름)+save_dir(폴더, 생략 시 저장소 outputs/). headers=추가 요청 머리말 레코드(Referer·User-Agent 를 보고 내주는 곳).'
         group: output
         target_key: url
         router: system

@@ -253,13 +253,19 @@ def _output_download(url: str, params: dict, project_path: str) -> Any:
 
         save_path = os.path.join(save_dir, filename)
 
+    # headers(2026-12-24): Referer·User-Agent 를 봐야 내주는 곳(그림 서버 등)은 머리말 없이는 403 이라 셸의 curl -H 로
+    # 나갔다. [sense:http] 의 headers 와 같은 꼴(이름→값 레코드)로 받아 기본 UA 위에 덮는다.
+    extra = params.get("headers")
+    if extra is not None and not isinstance(extra, dict):
+        return {"error": 'headers 는 {"Referer": "https://…"} 같은 이름→값 레코드입니다.'}
+    headers = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+                             "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"}
+    headers.update({str(k): str(v) for k, v in (extra or {}).items()})
     try:
         # UA 없는 urlretrieve 는 다수 사이트(한겨레 등)가 403 (2026-08-16 6회차 실측) —
         # crawl 과 같은 부류의 평범한 브라우저 UA 로 요청한다.
         from runtime_utils import sendable_url
-        req = urllib.request.Request(sendable_url(url), headers={
-            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-                          "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"})
+        req = urllib.request.Request(sendable_url(url), headers=headers)
         with urllib.request.urlopen(req, timeout=60) as resp, open(save_path, "wb") as f:
             while True:
                 chunk = resp.read(1 << 16)
@@ -268,7 +274,10 @@ def _output_download(url: str, params: dict, project_path: str) -> Any:
                 f.write(chunk)
         return {"ok": True, "path": save_path, "size": os.path.getsize(save_path)}
     except Exception as e:
-        return {"error": f"다운로드 실패: {str(e)}"}
+        hint = ""
+        if getattr(e, "code", None) in (401, 403) and not extra:
+            hint = ' 머리말을 보고 내주는 곳이면 headers:{"Referer": "…"} 로 보내세요.'
+        return {"error": f"다운로드 실패: {str(e)}.{hint}" if hint else f"다운로드 실패: {str(e)}"}
 
 
 # (2026-08-05) _execute_output_node 삭제 — 유일 호출자가 위의 죽은 _execute_node 였다.

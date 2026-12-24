@@ -346,3 +346,27 @@ def test_held_commands_do_not_pile_up_records(tmp_path, monkeypatch):
         assert [row['id'] for row in db.list('process_session')] == [live['task_ref']['task_id']]
     finally:
         _cancel(live['task_ref']['task_id'], db)
+
+
+def test_sandboxed_command_may_discard_to_dev_null_but_not_write_outside(tmp_path):
+    """`2>/dev/null` 이 든 명령이 쓰기 경계에 걸려 깨졌다(2026-12-24). 버리는 자리는 열고 경계는 그대로 둔다."""
+    from coding_process import available
+    if not available():
+        pytest.skip('쓰기 샌드박스는 macOS 에서만 돈다')
+    db = CodingStore(tmp_path / 'store')
+    work, outside = tmp_path / 'work', tmp_path / 'outside.txt'
+    work.mkdir()
+    r = start(f'ls /없는곳 2>/dev/null; echo 버림 > /dev/null; echo 안 > in.txt; '
+              f'echo 밖 > {shlex.quote(str(outside))}; echo 끝', work, db=db, yield_ms=4000)
+    tid = r['task_ref']['task_id']
+    try:
+        deadline = time.time() + 8
+        while r['state'] == 'running' and time.time() < deadline:
+            r = query(tid, db=db, wait_ms=200)
+        text = ''.join(v['text'] for v in r['output'])
+        assert '끝' in text and '/dev/null' not in text, text
+        assert (work / 'in.txt').read_text().strip() == '안'
+        assert not outside.exists() and 'outside.txt' in text, text
+    finally:
+        try: query(tid, db=db, op='control', action='cancel', request_id='cleanup')
+        except ValueError: pass

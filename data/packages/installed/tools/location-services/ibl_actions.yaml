@@ -63,6 +63,8 @@ nodes:
         read_resources: {restaurant: []}
         returns: items
         fixture: '[sense:restaurant]{query: "강남 파스타"}'
+        # 짧은 사용법(2026-12-24): 목록 줄에 인자 이름이 없어 회원 턴이 describe 왕복부터 했다(운영 기록에서 조회 많은 여섯 낱말).
+        execution_hint: '(query, x?:경도, y?:위도, radius?:m, limit?:30(최대 45), enrich?:false) → items'
         description: 맛집/음식점 검색 (카카오+네이버 Local API, 최대 45건) — 상호·주소·전화·place 링크 + 네이버 블로그 후기 근거(blog_count·reason), 언급 많은 순. 별점 숫자는 공개 API 미제공. 커뮤니티 후기 원문은 [sense:search] 의 naver 소스(블로그·카페).
         group: places
         target_description: 검색어 (강남 파스타 등). x(경도)/y(위도)/radius로 좌표 주변 검색, limit(기본 30, 최대 45), enrich:false면 블로그 근거 생략(빠름).
@@ -113,6 +115,10 @@ nodes:
         returns: items
         side_effect: false    # 전 op 읽기 전용
         fixture: '[sense:place]{query: "강남역 카페", limit: 5}'
+        # 짧은 사용법(2026-12-24): 목록 줄에 인자 이름이 없어 회원 턴이 describe 왕복부터 했다(운영 기록에서 조회 많은 여섯 낱말).
+        execution_hint:
+          search: '(query 또는 category, lat?, lng?, radius?:m, sort?:"accuracy"·"distance", limit?:15(최대 45), source?:"naver") → items'
+          detail: '(name, id?, lat?, lng?)'
         description: 장소 검색·상세 (source=kakao 기본/네이버 naver). search는 키워드·카테고리 검색, detail은 한 곳 상세. 맛집 후기는 restaurant, 길찾기는 navigate_route.
         group: places
         target_description: search의 source=naver는 query 필수, limit 최대 5, sort=random(정확도)/comment(리뷰순)만 지원하며 좌표·반경·category 필터는 거절. 기본 source=kakao의 search — query(검색어) 또는 category(카페·편의점·주차장·병원·약국·은행·마트·숙박·관광명소·지하철·주유소·음식점·학교·학원·문화시설·공공기관·부동산 한글 라벨 또는 카카오 코드), lat·lng 중심 + radius(m, 최대 20000), sort accuracy|distance, limit 최대 45. detail — name(+id·lat·lng 로 동명 판별).
@@ -319,6 +325,8 @@ nodes:
           mode=transit: items
         side_effect: false
         exempt: '출발/도착 좌표 쌍 필요'
+        # 짧은 사용법(2026-12-24): 목록 줄에 인자 이름이 없어 회원 턴이 describe 왕복부터 했다(운영 기록에서 조회 많은 여섯 낱말).
+        execution_hint: '(origin, destination — 장소명 또는 "경도,위도", mode?:"driving"(기본)·"transit") → items'
         description: 길찾기 — mode=driving(기본 카카오 자동차)/transit(ODsay 도시내 대중교통). 환승·도보·시간 비교는 transit items를 table로.
         target_description: "origin/destination=장소명 또는 '경도,위도'. mode=driving 기존 자동차 경로 / transit 대중교통 items(duration_min,walking_distance_m,fare_krw,transfer_count,segments). 도시간은 기차·버스 구간에 터미널 연결을 이어 붙인 완전 경로(kind:intercity, legs). ODSAY_API_KEY 필요, 장소명 해소에는 KAKAO_REST_API_KEY도 필요. transit은 실시간 도착·시각 지정·출발 대기 미포함. 자동차 옵션 waypoints/avoid/priority는 transit에서 거절."
         params:

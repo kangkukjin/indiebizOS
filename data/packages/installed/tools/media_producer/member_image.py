@@ -97,7 +97,12 @@ def generate(params, command, exchange, workspace):
     out = {"success": True, "path": path, "bytes": size, "saved": True, "model": result.get("model"),
            "files": [{"path": path, "bytes": size, "on": "body"}],
            "message": f"그림을 회원 폴더의 {path} 에 저장했습니다. 답변에 ![그림]({path}) 을 적으면 대화창에 그림이 보입니다."}
-    for key in ("not_applied", "note", "seconds"):
+    for key in ("format", "width", "height", "not_applied", "note", "seconds"):
         if result.get(key):
             out[key] = result[key]
+    # 그린 그림은 주인 턴처럼 결과와 함께 모델의 눈에 간다 — 없으면 그림을 보려고 파일 읽기를 또 부른다.
+    # 봉투의 허브 경로는 넘기지 않는다.
+    seen = result.get("image_data")
+    if isinstance(seen, dict) and isinstance(seen.get("b64"), str) and seen["b64"]:
+        out["image_data"] = {"b64": seen["b64"], "media_type": seen.get("media_type", "image/png")}
     return out

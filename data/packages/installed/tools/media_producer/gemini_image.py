@@ -96,6 +96,19 @@ def _image_envelope(path: str, max_bytes: int = 1_400_000):
         return None
 
 
+def _picture_facts(path: str) -> dict:
+    """놓인 파일을 잰 값 {format, width, height} — 이름의 확장자가 아니라 내용이다. 못 재면 빈 dict.
+
+    결과에 없으면 부른 쪽이 형식·크기를 확인하려고 다른 낱말을 또 부른다(2026-12-24, 회원 턴 세 건 중 두 건이
+    그림을 그린 뒤 이미지 정보 조회에 모델 왕복 1~5번을 썼다)."""
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            return {"format": im.format, "width": im.width, "height": im.height}
+    except Exception:
+        return {}
+
+
 def _generate_with_chatgpt(tool_input, prompt, input_images, output_path):
     """model:"chatgpt" — 같은 낱말·같은 결과 봉투, 그리는 쪽만 ChatGPT 구독(Codex 내장 이미지 도구)이다."""
     from common.pkg_utils import load_singleton
@@ -111,12 +124,13 @@ def _generate_with_chatgpt(tool_input, prompt, input_images, output_path):
         "model": "chatgpt (ChatGPT 구독의 이미지 생성)" + (f" / {made['size']}" if made.get("size") else ""),
         "prompt": prompt,
         "seconds": made.get("seconds"),
+        **_picture_facts(made["path"]),
     }
     # 해상도·품질 단계는 ChatGPT 쪽이 정한다 — 준 값이 듣지 않았음을 말없이 넘기지 않는다.
     unheard = [k for k in ("image_size", "quality") if tool_input.get(k)]
     if unheard:
         out["not_applied"] = unheard
-        out["note"] = "model:\"chatgpt\" 에서는 " + "·".join(unheard) + " 를 정할 수 없습니다(실제 크기는 model 칸)."
+        out["note"] = "model:\"chatgpt\" 에서는 " + "·".join(unheard) + " 를 정할 수 없습니다(실제 크기는 width·height 칸)."
     env = _image_envelope(output_path)
     if env:
         out["image_data"] = env
@@ -271,6 +285,7 @@ def generate_gemini_image(tool_input, output_base):
             "path": os.path.abspath(output_path),
             "model": f"{model}{size_note}" + (f" (aspect {aspect_ratio})" if aspect_ratio else ""),
             "prompt": prompt,
+            **_picture_facts(output_path),
         }
         if description:
             out["description"] = description

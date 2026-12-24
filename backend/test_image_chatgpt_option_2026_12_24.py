@@ -200,7 +200,8 @@ def test_member_picture_goes_to_the_member_folder(tmp_path, monkeypatch):
         path = Path(output_base) / tool_input["output_path"]
         path.write_bytes(PNG)
         return json.dumps({"success": True, "path": str(path), "model": "chatgpt / 1536x1024",
-                           "not_applied": ["quality"], "image_data": {"b64": "…"}})
+                           "format": "PNG", "width": 1536, "height": 1024, "not_applied": ["quality"],
+                           "image_data": {"b64": "QUJD", "media_type": "image/jpeg", "path": str(path)}})
     monkeypatch.setattr(member, "load_singleton", lambda *a, **k: SimpleNamespace(generate_gemini_image=handler_generate))
 
     def exchange(command):
@@ -212,7 +213,10 @@ def test_member_picture_goes_to_the_member_folder(tmp_path, monkeypatch):
                            "output_path": "/etc/../사과.jpg", "input_image": "uploads/사과.jpg"}, {}, exchange, tmp_path)
     assert out["success"] and out["path"] == "images/사과.png" and out["files"] == [
         {"path": "images/사과.png", "bytes": len(PNG), "on": "body"}]
-    assert out["not_applied"] == ["quality"] and "image_data" not in out and "![그림](images/사과.png)" in out["message"]
+    assert out["not_applied"] == ["quality"] and "![그림](images/사과.png)" in out["message"]
+    # 잰 값과 그림은 주인 턴처럼 결과에 실린다(형식·크기를 확인하거나 그림을 보려는 뒤 호출이 없도록). 허브 경로는 빠진다.
+    assert (out["format"], out["width"], out["height"]) == ("PNG", 1536, 1024)
+    assert out["image_data"] == {"b64": "QUJD", "media_type": "image/jpeg"} and str(tmp_path) not in json.dumps(out)
     assert "api_key" not in got and got["output_path"] == "사과.png" and got["base"] == str(tmp_path)
     assert [Path(p).parent for p in got["input_image"]] == [tmp_path]  # 원본은 회원의 자리에서 받아 임시 자리에만
     assert sent[0] == {"op": "read", "path": "uploads/사과.jpg", "encoding": "base64"}
@@ -333,3 +337,50 @@ def test_lecture_slides_hand_chatgpt_to_the_picture_modules(tmp_path, monkeypatc
             assert seen[kind]["quality"] == expected, (kind, quality, seen[kind])
         if quality == "chatgpt":
             assert "image_size" not in seen["native"]      # 해상도는 ChatGPT 가 정한다
+
+
+# ── 준비·마무리 왕복 줄이기(2026-12-24): 그림 한 장에 모델 왕복이 4~9번 붙던 세 자리 ──
+
+def test_result_says_what_the_file_is(tmp_path):
+    """형식·크기는 이름이 아니라 놓인 파일을 잰 값이다 — .png 이름에 JPEG 내용이면 JPEG 라고 말한다."""
+    from PIL import Image
+    gemini = _module("gemini_image")
+    Image.new("RGB", (30, 20)).save(tmp_path / "a.png")
+    Image.new("RGB", (8, 12)).save(tmp_path / "b.png", format="JPEG")
+    assert gemini._picture_facts(str(tmp_path / "a.png")) == {"format": "PNG", "width": 30, "height": 20}
+    assert gemini._picture_facts(str(tmp_path / "b.png")) == {"format": "JPEG", "width": 8, "height": 12}
+    assert gemini._picture_facts(str(tmp_path / "없음.png")) == {}
+
+
+def test_chatgpt_result_carries_measured_facts(tmp_path, monkeypatch):
+    from PIL import Image
+    gemini = _module("gemini_image")
+
+    def generate(picture, output_path, **kwargs):
+        Image.new("RGB", (48, 32)).save(output_path)
+        return {"success": True, "path": output_path, "size": "48x32", "seconds": 1}
+    monkeypatch.setattr("common.pkg_utils.load_singleton", lambda *a, **k: SimpleNamespace(generate=generate))
+    out = json.loads(gemini.generate_gemini_image({"prompt": "사과"}, str(tmp_path)))
+    assert (out["format"], out["width"], out["height"]) == ("PNG", 48, 32) and out["image_data"]["b64"]
+
+
+def test_member_turn_sends_word_pictures_as_image_blocks():
+    """회원 턴의 낱말 결과에 든 그림은 base64 글이 아니라 이미지 블록으로 간다(주인 턴의 수확과 같은 추출)."""
+    from member_runner import _image_blocks
+    plain = json.dumps({"success": True, "value": {"path": "images/a.png"}})
+    assert _image_blocks(plain) == plain                               # 그림 없는 결과는 받은 그대로
+    shown = json.dumps({"success": True, "value": {"path": "images/a.png"},
+                        "images": [{"media_type": "image/jpeg", "base64": "QUJD"}]})
+    out = _image_blocks(shown)
+    assert out["images"] == [{"base64": "QUJD", "media_type": "image/jpeg"}]
+    assert "QUJD" not in out["content"] and json.loads(out["content"])["value"]["path"] == "images/a.png"
+    assert _image_blocks(plain, always=True) == {"content": plain, "images": []}
+
+
+def test_catalogue_line_names_the_arguments():
+    """간략판 목록 줄이 인자 이름을 말한다 — 없으면 그림 턴마다 describe 왕복이 먼저 붙는다."""
+    from ibl_access import render_action_brief
+    line = render_action_brief("engines", "image", _cfg())
+    for name in ("prompt", "aspect_ratio", "output_path", "input_image", "width"):
+        assert name in line
+

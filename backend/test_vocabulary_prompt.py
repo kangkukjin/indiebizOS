@@ -206,3 +206,19 @@ def test_member_catalog_omits_owner_only_operations(prompt_box, monkeypatch):
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__]))
+
+
+def test_often_described_words_name_their_arguments_in_the_brief_line():
+    """간략판 목록 줄이 인자 이름을 말한다(2026-12-24).
+
+    줄에 인자가 없으면 실행자가 describe 왕복부터 한다 — 운영 기록의 회원 턴에서 조회가 많던 낱말들이다.
+    """
+    from ibl_access import render_action_brief
+    from ibl_registry import load_nodes_installed
+    actions = load_nodes_installed()["nodes"]["sense"]["actions"]
+    for word, names in {"used": ("query", "source", "region"), "search": ("queries", "days"),
+                        "crawl": ("content(url", "links(url", "selector"), "restaurant": ("query", "radius"),
+                        "place": ("search(query", "detail(name"), "navigate_route": ("origin", "destination")}.items():
+        line = render_action_brief("sense", word, actions[word])
+        for name in names:
+            assert name in line, (word, name)

@@ -4,6 +4,18 @@ import json
 from agent_runner import AgentRunner
 
 
+def _image_blocks(raw, always=False):
+    """도구 결과의 그림 봉투를 {content, images} 로 — 회원 도구 다리가 이것을 이미지 블록으로 보낸다.
+
+    주인 턴의 수확 관문(system_tools)과 같은 추출이다. 그림이 없으면 받은 그대로 돌려준다."""
+    from image_envelopes import harvest_images
+    text, images = harvest_images(raw)
+    if not images and not always:
+        return raw
+    return {'content': text,
+            'images': [{'base64': i['b64'], 'media_type': i.get('media_type', 'image/png')} for i in images]}
+
+
 class MemberRunner(AgentRunner):
     def _sync_execution_gear(self):
         # 세션은 턴마다 폐기된다. 초기화 때 중앙 실행 기어를 이미 해소했다.
@@ -136,12 +148,9 @@ class MemberRunner(AgentRunner):
         if tool_name in NAMES:
             result = execute(tool_name, tool_input)
             if tool_name == 'computer':
-                from image_envelopes import harvest_images
                 if result.get('b64'):
                     result['image_data'] = {'b64': result.pop('b64'), 'media_type': result.get('media_type', 'image/png')}
-                text, images = harvest_images(json.dumps(result, ensure_ascii=False))
-                return {'content': text,
-                        'images': [{'base64': i['b64'], 'media_type': i.get('media_type', 'image/png')} for i in images]}
+                return _image_blocks(json.dumps(result, ensure_ascii=False), always=True)
             return json.dumps(result, ensure_ascii=False)
         from executor_self_tools import EXECUTOR_SELF_TOOLS, execute as execute_self_tool
         if tool_name in EXECUTOR_SELF_TOOLS:
@@ -222,8 +231,10 @@ class MemberRunner(AgentRunner):
             return json.dumps({"success": False, "error": "입력은 합계 4MB 이하여야 합니다"}, ensure_ascii=False)
         with library(self._libraries()):
             project = member_runtime.current().get("program_project") or self.project_path
-            return _execute_ibl_unified(request, str(project),
-                agent_id=principal.current().key(), cancel_check=member_runtime.current()["cancel"].is_set)
+            # 낱말이 낸 그림(그린 그림·수집한 사진)은 주인 턴과 같이 진짜 이미지 블록으로 간다.
+            # 수확하지 않으면 base64 원문이 글로 모델에 들어간다.
+            return _image_blocks(_execute_ibl_unified(request, str(project),
+                agent_id=principal.current().key(), cancel_check=member_runtime.current()["cancel"].is_set))
 
     def _classify_request(self, user_message, execution_memory=""):
         """주인 턴과 같은 분류 기준을 쓴다(조회·소개·추천은 EXECUTE, 여러 단계·위험은 THINK).

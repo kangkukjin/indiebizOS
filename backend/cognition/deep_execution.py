@@ -704,9 +704,7 @@ def _round(controller, state, *, note, by, stated="", records=None):
                 reading = _reading(controller, note, by, since) + unnamed_text
             if budget and not budget.selective:
                 # 다시 생각하는 동안에도 실행자는 일한다. 그 사이의 걸음까지 놓고 대조한다.
-                state["compared_at"] = deep_budget.chart_mark(controller)
-                extra += deep_budget.progress_since(controller, state["before_review"],
-                                                    "다시 생각하는 동안 실행자가 적은 걸음")
+                extra += deep_budget.hand_over(controller, state)
             text = template.format(message=controller.message, r1=independent, k=k, errors=errors, changes=changes,
                                    reading=reading,
                                    source_failures=_source_failures(controller),

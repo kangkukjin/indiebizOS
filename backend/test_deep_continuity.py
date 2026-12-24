@@ -66,8 +66,14 @@ def test_steps_during_judgment_do_not_discard_it(controller, monkeypatch, stage,
     text = c.boundary()["instruction"]
     assert ("도는 동안 얻은 결과" in text) == (stage == "comparison")
     assert "첫 결과" not in text.split("이 판단 뒤에 적힌 걸음")[-1] or stage == "independent"
-    # 새 근거는 사라지지 않고 자기 차례의 판단을 받는다.
-    assert de.tick(c) and "도는 동안 얻은 결과" in seen[2][1]
+    if stage == "comparison":
+        # 대조가 보지 못한 걸음은 사라지지 않고 자기 차례의 판단을 받는다.
+        assert de.tick(c) and "도는 동안 얻은 결과" in seen[2][1]
+    else:
+        # 대조가 통째로 본 걸음은 그 판단이 본 것이다(에피소드 8000). 같은 길에 새 근거가 적히면 그때 판단한다.
+        assert not de.tick(c) and len(seen) == 2
+        step(c, "그 뒤에 얻은 결과", branch, "change")
+        assert de.tick(c) and "그 뒤에 얻은 결과" in seen[2][1]
 
 
 def test_steps_before_delivery_travel_with_the_advice(controller, monkeypatch):

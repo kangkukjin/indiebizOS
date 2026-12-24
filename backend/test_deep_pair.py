@@ -37,7 +37,7 @@ def test_trials_are_local(level):
             if name == "paired_full" and level == 3:
                 assert a == dict(seconds=240, input=450000, output=7000, reads=21)
             else:
-                unit = 70000 if name in ("time", "paired_time", "paired_full") else 140000
+                unit = 70000 if name in ("time", "paired_time", "paired_full") else 175000
                 assert a["input"] == (unit * (level + 2) if level else 0)
     assert pair.variant_for(pair.V1) == "current"
 

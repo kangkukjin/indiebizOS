@@ -136,6 +136,32 @@ def test_cli_door_gets_an_envelope_and_the_bridge_unfolds_it_into_shell_text(she
     assert mcp_server._command_text('plain text') is None
 
 
+def test_bridge_keeps_the_supervisor_notice_attached_to_a_command(shell):
+    """감독은 조언을 직전에 끝난 도구의 결과 봉투에 붙여 전달한다. 다리가 출력만 펴면 조언은 '전달됨'으로 적히고도
+    실행자에게 닿지 않는다(에피소드 7996: 조언 둘 모두 셸 명령 뒤에 전달돼 실행자의 요청 기록에 없었다)."""
+    import mcp_server
+    done = json.loads(shell('echo out', _door='cli'))
+    assert mcp_server._command_notice(json.dumps(done)) == ''
+    notice = {'id': 'n1', 'source': 'supervisor', 'advisory_only': True, 'instruction': '[감독 조언] 첫 줄\n둘째 줄'}
+    attached = json.dumps({**done, 'supervisor_instruction': notice, 'already_executed': True}, ensure_ascii=False)
+    assert mcp_server._command_text(attached) == ('out', False)
+    assert mcp_server._command_notice(attached) == '\n\n[supervisor_instruction · 위 명령은 이미 실행됨]\n[감독 조언] 첫 줄\n둘째 줄'
+    # 글로 된 통지(종료·중단)와 본문 없는 통지도 떨어지지 않는다
+    assert mcp_server._command_notice(json.dumps({**done, 'supervisor_instruction': '중단됐습니다'},
+                                                 ensure_ascii=False)).endswith('[supervisor_instruction]\n중단됐습니다')
+    assert '"id": "n2"' in mcp_server._command_notice(json.dumps({**done, 'supervisor_instruction': {'id': 'n2'}}))
+    assert mcp_server._command_notice('plain text') == '' and mcp_server._command_notice('[1]') == ''
+    # 출력이 전달 한도를 넘어 접혀도 통지는 그대로 남는다
+    import anyio
+    long = json.dumps({**done, 'output': 'x' * 200000, 'supervisor_instruction': notice, 'already_executed': True},
+                      ensure_ascii=False)
+    import unittest.mock as mock
+    with mock.patch.object(mcp_server, '_post_backend', return_value=long), \
+            mock.patch.object(mcp_server, '_http_identity', return_value=('a', None, 't', None)):
+        shown = anyio.run(lambda: mcp_server.run_command('echo out')).content[0].text
+    assert shown.endswith('[감독 조언] 첫 줄\n둘째 줄') and len(shown) < 100000
+
+
 def test_both_doors_say_which_children_ended_with_the_command(shell):
     """명령이 백그라운드로 띄워 둔 하위 프로세스는 명령과 함께 끝난다. 두 문 모두 결과에 그 사실을 적는다
     (에피소드 6192: `( 평가 & ); 다른 명령` 뒤 결과가 평범한 성공이라 실행자가 죽은 평가를 280초 기다렸다)."""

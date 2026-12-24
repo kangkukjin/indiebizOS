@@ -70,11 +70,11 @@ def test_budget_limits_and_level_change(tmp_path, monkeypatch, scope):
         _, c = make(tmp_path, monkeypatch, scope, framing={"deep_execution": 2})
         b = c.deep_budget
         b.used.update(input=170000, output=2000, seconds=70, reads=4)
-        assert b.snapshot()["remaining"] == dict(input=390000, output=34000, seconds=250, reads=36)
+        assert b.snapshot()["remaining"] == dict(input=530000, output=34000, seconds=250, reads=36)
         steer_inbox.post("worker", "1단계로 낮춰", c.task)
         steer_inbox.post("worker", "5단계로 올려", c.task, source="agent")
         b.update(c, de._state(c))
-        assert b.snapshot()["remaining"] == dict(input=250000, output=25000, seconds=170, reads=26)
+        assert b.snapshot()["remaining"] == dict(input=355000, output=25000, seconds=170, reads=26)
         steer_inbox.clear("worker", c.task)
 
 
@@ -259,3 +259,58 @@ def test_watcher_and_explicit_checkpoint_share_chart_evidence(tmp_path, monkeypa
         result = json.loads(c.reframe(dict(kind="checkpoint", evidence="실측 1", progress="확인")))
         assert result["status"] == "decided"
         assert not de.tick(c) and len(seen) == 2 and not c.boundary()
+
+
+def test_step_handed_to_comparison_is_not_judged_again(tmp_path, monkeypatch, scope):
+    """에피소드 8000: 다시 생각하는 동안 적힌 걸음이 대조에 놓여 판정까지 받았는데, 판단이 끝나자 그 걸음만으로 한 번 더 돌았다.
+    대조가 통째로 본 걸음은 따로 다시 판단하지 않는다. 같은 길에 새 근거가 적히면 그때 판단한다."""
+    from reframe import chart_step
+    _, c = make(tmp_path, monkeypatch, scope)
+    seen, replies = [], ["대안", SWITCH, "대안", KEEP]
+
+    def step(branch, fact, **fields):
+        chart_step(c._framing_channel, dict(chart=dict(branch=branch, judgment="대조", review="result", **fields),
+                                          evidence=fact, progress="확인"), controller=c)
+
+    def fake(controller, prompt, **kw):
+        seen.append(prompt)
+        if len(seen) == 1:   # 감독이 다시 생각하는 동안 실행자가 다른 길을 닫는다
+            step("B", "B는 값이 맞는 매물 0건 " + "가" * 400, state="closed", reopen="25만원 아래로 나오면")
+        return replies.pop(0)
+
+    monkeypatch.setattr("supervisor_runtime.invoke", fake)
+    with c.review_lock:
+        step("A", "A 첫 결과")
+        assert de.tick(c)
+        handed = seen[1].split("[다시 생각하는 동안 실행자가 적은 걸음]")[1]
+        assert "가" * 400 in handed and "길을 닫음(다시 열 조건: 25만원 아래로 나오면)" in handed
+        assert not de.tick(c) and len(seen) == 2
+        merged = [e for path in (tmp_path / "store").rglob("events.jsonl")
+                  for e in map(json.loads, path.read_text(encoding="utf-8").splitlines()) if e["kind"] == "deep.merged"]
+        assert len(merged) == 1 and merged[0]["step"] == 2
+        step("B", "B 본문 9건 중 5건은 부품이 없다")
+        assert de.tick(c) and len(seen) == 4
+        assert [m["learned"] for m in c._deep["memo"]] == ["A 첫 결과", "B 본문 9건 중 5건은 부품이 없다"]
+
+
+def test_failed_judgment_hands_nothing_over(tmp_path, monkeypatch, scope):
+    """판단이 성립하지 않았으면 그 대조에 놓였던 걸음은 본 것이 아니다. 제 몫의 판단이 남는다."""
+    from reframe import chart_step
+    _, c = make(tmp_path, monkeypatch, scope)
+    seen, replies = [], ["대안", "", "대안", KEEP]
+
+    def step(branch, fact):
+        chart_step(c._framing_channel, dict(chart=dict(branch=branch, judgment="대조", review="result"),
+                                          evidence=fact, progress="확인"), controller=c)
+
+    def fake(controller, prompt, **kw):
+        seen.append(prompt)
+        if len(seen) == 1:
+            step("B", "B 첫 결과")
+        return replies.pop(0)
+
+    monkeypatch.setattr("supervisor_runtime.invoke", fake)
+    with c.review_lock:
+        step("A", "A 첫 결과")
+        assert not de.tick(c) and len(seen) == 2
+        assert de.tick(c) and c._deep["memo"][-1]["learned"] == "B 첫 결과"

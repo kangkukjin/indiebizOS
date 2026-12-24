@@ -449,7 +449,9 @@ async def run_command(command: str, timeout: Annotated[int, Field(ge=1, le=300)]
     from mcp.types import CallToolResult, TextContent
     shown = _command_text(raw)
     if shown is not None:
-        return CallToolResult(isError=shown[1], content=[TextContent(type="text", text=_trim_for_agent(shown[0]))])
+        # 통지는 줄인 출력 뒤에 붙인다. 출력이 길어 접혀도 통지는 남는다.
+        return CallToolResult(isError=shown[1], content=[
+            TextContent(type="text", text=_trim_for_agent(shown[0]) + _command_notice(raw))])
     return CallToolResult(isError=tool_result_is_error(raw), content=[
         TextContent(type="text", text=_trim_for_agent(raw))])
 
@@ -477,6 +479,27 @@ def _command_text(raw):
         text = (text or "(명령어가 출력 없이 완료됨)") + (f"\n[{note}]" if note else "")
         return text, not value.get("success")
     return json.dumps({k: v for k, v in value.items() if k != "shape"}, ensure_ascii=False), True
+
+
+def _command_notice(raw):
+    """명령 봉투에 감독이 붙인 통지(supervisor_instruction)를 셸 글자 뒤에 놓을 글로 편다. 없으면 빈 글.
+
+    _command_text 는 출력만 편다. 통지를 따로 놓지 않으면 명령 뒤에 전달된 감독 조언은 '전달됨'으로 적히고도
+    실행자에게 닿지 않는다(2026-12-24: 에피소드 7996 의 조언 둘과 8000 의 조언 셋 중 둘이 셸 명령 뒤에 전달돼
+    실행자의 요청 기록 어디에도 없었다. execute_ibl 뒤에 전달된 하나만 닿았다).
+    """
+    try:
+        value = json.loads(raw)
+    except (ValueError, TypeError):
+        return ""
+    notice = value.get("supervisor_instruction") if isinstance(value, dict) else None
+    if not notice:
+        return ""
+    body = notice.get("instruction") if isinstance(notice, dict) else notice
+    if not isinstance(body, str) or not body.strip():
+        body = json.dumps(notice, ensure_ascii=False)
+    head = "supervisor_instruction" + (" · 위 명령은 이미 실행됨" if value.get("already_executed") else "")
+    return f"\n\n[{head}]\n{body}"
 
 
 @mcp.tool()

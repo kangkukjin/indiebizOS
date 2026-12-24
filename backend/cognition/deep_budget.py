@@ -196,15 +196,21 @@ def chart_mark(c):
         return len(channel.chart.records)
 
 
-def progress_since(c, mark, title, limit=6):
-    """mark 뒤에 실행자가 적은 걸음과 저장한 연구 판단. 없으면 빈 문자열이다."""
-    end = chart_mark(c)
+def _since(c, mark, end=None):
+    end = chart_mark(c) if end is None else end
     chart = c._framing_channel.chart
     with chart.lock:
-        rows = [r for r in chart.records[mark:end] if r["kind"] in ("step", "receipt")]
+        return [r for r in chart.records[mark:end] if r["kind"] in ("step", "receipt")]
+
+
+def _lines(rows, title, limit, whole=False):
     if not rows:
         return ""
-    lines = [f"- 걸음 {r['n']} · 길{r['branch']} · 본 것: {r['evidence'][:300]} / 판단: {r['judgment'][:200]} / 다음: {r['next'][:200]}"
+    cut = (None, None, None) if whole else (300, 200, 200)
+    # 통째로 놓는 걸음에는 길을 닫았는지도 싣는다. 닫는 걸음의 근거는 대조가 원문으로 확인할 대상이다.
+    closed = lambda r: (" / 길을 닫음" + (f"(다시 열 조건: {r['reopen']})" if r.get("reopen") else "")
+                        if whole and r.get("state") == "closed" else "")
+    lines = [f"- 걸음 {r['n']} · 길{r['branch']} · 본 것: {r['evidence'][:cut[0]]} / 판단: {r['judgment'][:cut[1]]} / 다음: {r['next'][:cut[2]]}{closed(r)}"
              if r["kind"] == "step" else f"- 연구 질문 판단 저장: {str(r.get('answer_excerpt') or '')[:300]}"
              for r in rows[-limit:]]
     if len(rows) > limit:
@@ -212,14 +218,40 @@ def progress_since(c, mark, title, limit=6):
     return f"\n\n[{title}]\n" + "\n".join(lines)
 
 
+def progress_since(c, mark, title, limit=6):
+    """mark 뒤에 실행자가 적은 걸음과 저장한 연구 판단. 없으면 빈 문자열이다."""
+    return _lines(_since(c, mark), title, limit)
+
+
+def hand_over(c, state, limit=6):
+    """다시 생각하는 동안 실행자가 적은 걸음을 대조에 줄이지 않고 놓는다. 놓은 걸음의 번호는 state["handing"]에 남는다.
+
+    판단이 성립하면 decide 가 그 번호를 state["handed"]로 옮기고, _observe 는 그 걸음만으로 판단을 다시 열지 않는다.
+    (2026-12-24, 에피소드 8000: 두 번째 판단이 도는 4초 뒤 실행자가 길1을 닫는 걸음을 적었다. 그 걸음은 이 구획으로
+    대조에 놓여 "절반만 닫는다"는 판정까지 받았는데, 판단이 끝나자 곧바로 같은 걸음이 제 몫의 판단을 한 번 더 열었다.
+    그 판단은 같은 쟁점을 되풀이하며 직전 판단이 읽은 원문 둘을 다시 읽었고, 남은 입력 8.6만 가운데 7.1만을 썼다.
+    뒤에 실행자가 추천할 거래를 들고 낸 점검 둘은 "예산 보류"로 시작하지 못했다.)
+    """
+    state["compared_at"] = chart_mark(c)
+    rows = _since(c, state["before_review"], state["compared_at"])
+    state["handing"] = [r["n"] for r in rows[-limit:] if r["kind"] == "step"]
+    return _lines(rows, "다시 생각하는 동안 실행자가 적은 걸음", limit, whole=True)
+
+
 def _observe(c, state, chart):
     """깨우기가 합쳐져도 새 근거가 있는 각 길을 한 번씩 맡긴다. 점검에 붙인 걸음은 요청이 소유한다."""
     with chart.lock:
         if chart.steps == state["observed"]:
             return
-        changes = sorted((r, step) for r, step, riding in chart.review_steps.values()
-                         if r > state["observed"] and not riding)
+        fresh = sorted((r, step) for r, step, riding in chart.review_steps.values()
+                       if r > state["observed"] and not riding)
         state["observed"] = chart.steps
+    # 성립한 판단의 대조에 이미 통째로 놓였던 걸음은 그 판단이 본 것이다. 같은 길에 새 근거가 적히면 그때 다시 맡긴다.
+    handed = state.get("handed", ())
+    changes = [(r, step) for r, step in fresh if step["n"] not in handed]
+    for _, step in fresh:
+        if step["n"] in handed:
+            c.log("deep.merged", role="harness", step=step["n"], branch=step["branch"])
     for revision, step in changes:
         job = _job(c, revision, step, step["evidence"], step["next"])
         state["queued"][job["issue"]] = job
@@ -274,6 +306,7 @@ def decide(c, state, *, sync=False, requested=None):
             c.log("deep.deferred", role="harness", issue=key, status=status, detail=reason)
         return dict(checkpoint=False, status=status, reason=reason, budget=b.snapshot())
     state.setdefault("deferred", set()).discard(key)
+    state.pop("handing", None)
     try:
         valid(c, state)
         b.number += 1
@@ -320,4 +353,5 @@ def decide(c, state, *, sync=False, requested=None):
                 c._language_advice.pop(key, None)
                 return dict(checkpoint=False, status="invalid", reason="판정 후 전달 조건 변경")
             b.results[key] = (result, cond)
+            state.setdefault("handed", set()).update(state.pop("handing", ()))
     return result

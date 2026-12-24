@@ -49,8 +49,9 @@ class MemberRoute(APIRoute):
                         public.verify(base64.b64decode(signature, validate=True), message)
                     else:
                         # 브라우저 기기 등록(member_web_enrollment) — 기기 안의 P-256 열쇠 서명.
-                        from member_web_enrollment import verify
-                        verify(web['public_key'], signature, message)
+                        # 한 PC 의 앱들(대화앱·청탁 앱)은 한 회원 자격에 묶인 서로 다른 열쇠로 서명한다.
+                        from member_web_enrollment import verify_record
+                        verify_record(rec, signature, message)
                     with _lock:
                         now = time.time()
                         for item, until in list(_nonces.items()):

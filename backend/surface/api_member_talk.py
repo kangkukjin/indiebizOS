@@ -35,6 +35,13 @@ MEMBER_INSTRUCTIONS = (
 )
 _ID = r"^[A-Za-z0-9_-]{1,80}$"
 
+# 청탁 앱(ask-app) — 회원 PC에서 도는 AI 에이전트가 이 대화창의 계약(등록·서명·턴)을 그대로 쓰는 실행 파일이다.
+# 자기를 User-Agent 로 밝히고, 허브는 그 등록에 표식(env.app)을 남겨 턴에 사실 한 줄을 붙인다.
+ASK_APP_AGENT = "IndieBizAsk/"
+ASK_APP_LABEL = "[AI 에이전트의 부탁] "
+ASK_APP_FACT = ("\n\n[요청한 쪽] 이 회원의 PC에서 도는 AI 에이전트가 청탁 앱으로 보낸 요청이다. 답은 그 에이전트가 글로 읽고, "
+                "이 턴이 회원 폴더에 놓은 파일은 턴이 끝나면 그 PC로 내려간다.")
+
 
 class Keyed(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -58,12 +65,27 @@ def _trace(rec, text):
     print(f"[회원대화] {rec.get('alias') or rec.get('device_id')}({rec.get('device_id')}) {text}")
 
 
+def _shown(text):
+    """사람 화면에 내놓는 글 — 실행자에게만 붙인 '요청한 쪽' 사실은 걷고, 에이전트의 부탁임을 짧게 표시한다.
+    한 PC 의 대화앱과 청탁 앱은 같은 회원이라, 에이전트가 맡긴 일도 대화앱의 지난 대화에 보인다."""
+    text = str(text or "")
+    return ASK_APP_LABEL + text.replace(ASK_APP_FACT, "") if ASK_APP_FACT in text else text
+
+
+def _shown_title(title):
+    """지난 대화의 제목(첫 질문을 한 줄로 펴서 80자로 자른 것)에서 같은 사실을 걷는다 — 잘려 끝만 남은 것까지.
+    사실 문장은 언제나 글의 맨 끝에 붙으므로, 제목의 꼬리가 그 문장의 앞머리와 같으면 거기서 끊는다."""
+    fact = " ".join(ASK_APP_FACT.split())
+    at = next((i for i, ch in enumerate(title) if ch == fact[0] and len(title) - i > 1 and fact.startswith(title[i:])), -1)
+    return title if at < 0 else ASK_APP_LABEL + title[:at].rstrip()
+
+
 def _device_hint(agent: str) -> str:
     """주인이 요청을 알아보도록 User-Agent 에서 기기·브라우저 종류만 뽑는다."""
     system = next((label for mark, label in (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"),
                                              ("Windows", "Windows"), ("Macintosh", "Mac"), ("Linux", "Linux"))
                    if mark in agent), "")
-    browser = next((label for mark, label in (("Edg/", "Edge"), ("SamsungBrowser", "Samsung Internet"),
+    browser = next((label for mark, label in ((ASK_APP_AGENT, "AI 에이전트 앱"), ("Edg/", "Edge"), ("SamsungBrowser", "Samsung Internet"),
                                               ("Whale", "Whale"), ("Firefox", "Firefox"), ("CriOS", "Chrome"),
                                               ("Chrome", "Chrome"), ("Safari", "Safari")) if mark in agent), "")
     return " · ".join(part for part in (system, browser) if part)
@@ -136,6 +158,8 @@ class Enroll(BaseModel):
     request_id: str = Field(max_length=36)
     public_key: str = Field(max_length=100)
     name: str = Field(default="", max_length=40)
+    # 누가 받아 줄 요청인가 — owner: 주인의 허락(새 회원), link: 이 PC 에서 먼저 등록된 앱(같은 회원에 잇기).
+    kind: Literal["owner", "link"] = "owner"
 
 
 async def _proved(req, request: Request):
@@ -157,10 +181,12 @@ async def enroll(req: Enroll, request: Request):
     await _proved(req, request)
     device = _device_hint(request.headers.get("user-agent", ""))
     try:
-        result = await asyncio.to_thread(enrollment.request, req.request_id, req.public_key, req.name, device)
+        result = await asyncio.to_thread(enrollment.request, req.request_id, req.public_key, req.name, device,
+                                         req.kind)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    if result.pop("fresh"):
+    # 잇기 요청은 주인에게 가지 않는다 — 그 PC 에서 이미 허락받은 앱이 번호를 확인해 받는다.
+    if result.pop("fresh") and req.kind == "owner":
         try:
             from notification_manager import get_notification_manager
             get_notification_manager().create(
@@ -179,6 +205,39 @@ async def enroll_status(req: Enroll, request: Request):
     return await asyncio.to_thread(enrollment.status, req.request_id, req.public_key)
 
 
+class Link(Keyed):
+    code: str = Field(pattern=r"^\d{6}$")
+    confirm: bool = False
+
+
+_LINK_MISSES = {}          # device_id → 틀린 잇기 번호를 낸 시각들 (남의 요청을 번호 맞히기로 끌어오지 못하게)
+_LINK_MISS_LIMIT = 5
+
+
+@router.post("/m/talk/link")
+def link(req: Link):
+    """이 PC 의 다른 앱 잇기 — 등록된 앱이 잇기 번호를 확인하고, 그 앱의 서명 열쇠를 자기 회원 자격에 더한다.
+    주인의 허락은 이 PC 가 등록될 때 이미 받았다. confirm 없이 부르면 무엇을 잇는지만 보여 준다."""
+    import member_web_enrollment as enrollment
+    rec, _, _ = _member(req.key)
+    now = time.time()
+    misses = [at for at in _LINK_MISSES.get(rec["device_id"], []) if now - at < enrollment.LINK_TTL]
+    if len(misses) >= _LINK_MISS_LIMIT:
+        raise HTTPException(429, "잇기 번호를 여러 번 틀렸습니다. 15분 뒤에 다시 해 주세요.")
+    try:
+        if not req.confirm:
+            found = enrollment.link_preview(req.code)
+            if not found:
+                raise ValueError("잇기 번호를 찾지 못했습니다. 15분이 지났으면 그 앱에서 다시 요청해 주세요")
+            return found
+        result = enrollment.link_approve(req.code, req.key)
+    except ValueError as exc:
+        _LINK_MISSES[rec["device_id"]] = misses + [now]
+        raise HTTPException(404, str(exc)) from exc
+    _trace(rec, f"앱 잇기 — '{result['name']}' ({result['device'] or '종류 모름'})")
+    return {"name": result["name"], "device": result["device"]}
+
+
 # ── 대화 ──
 
 @router.post("/m/talk/hello")
@@ -186,9 +245,11 @@ def hello(req: Keyed, request: Request):
     import limb_keys
     from member_session import load_policy
     rec, _, _ = _member(req.key)
-    limb_keys.touch(req.key, host=_device_hint(request.headers.get("user-agent", "")),
-                    env={"client": "talk"})
-    _trace(rec, "접속")
+    agent = request.headers.get("user-agent", "")
+    # 자리는 대화창 회원과 같다(허브의 회원 폴더 — env.client). 한 PC 의 대화앱과 청탁 앱은 같은 회원이므로
+    # 어느 앱이 보낸 요청인지는 자격에 적지 않고 요청마다 본다(_attached).
+    limb_keys.touch(req.key, host=_device_hint(agent), env={"client": "talk"})
+    _trace(rec, "접속" + (" (청탁 앱)" if agent.startswith(ASK_APP_AGENT) else ""))
     return {"continuity": 1, "alias": rec.get("alias", ""), "notice": load_policy().get("notice", ""), "now": int(time.time())}
 
 
@@ -228,7 +289,7 @@ def _quota():
     return load_policy().get("home_quota_bytes")
 
 
-def _attached(rec, member_id, req, created):
+def _attached(rec, member_id, req, created, from_agent=False):
     """사진·파일을 회원 폴더에 두고(사진도 — 나중에 다시 볼 수 있게) 에이전트에게 경로를 알린다.
     사진은 실행자가 read_attached_image 로 직접 본다(member_cli)."""
     import base64 as b64
@@ -268,14 +329,17 @@ def _attached(rec, member_id, req, created):
     if lines:
         _trace(rec, "첨부 " + ", ".join(lines))
     note = ("\n\n[첨부 — 회원 폴더 안 경로]\n" + "\n".join(lines)) if lines else ""
+    if from_agent:
+        note += ASK_APP_FACT
     return {"message": req.message + note, "count": len(files), "files": files,
             "memory": req.memory if not files else None}
 
 
 @router.post("/m/talk/messages")
-def messages(req: Message):
+def messages(req: Message, request: Request):
     import member_talk
     rec, member_id, level = _member(req.key)
+    from_agent = request.headers.get("user-agent", "").startswith(ASK_APP_AGENT)
     from turn_followups import fingerprint
     excluded = {"key", "request_id", "after_turn_id"}
     if not req.folder_id:
@@ -293,7 +357,7 @@ def messages(req: Message):
     try:
         with member_receipts.preparing(member_id) as created:
             def prepare():
-                payload = _attached(rec, member_id, req, created)
+                payload = _attached(rec, member_id, req, created, from_agent)
                 if req.folder_id:
                     payload["folder_id"] = req.folder_id
                 return payload
@@ -346,6 +410,8 @@ def _read_state(req: TurnRef):
     rec, _, _ = _member(req.key)
     result = member_talk.state(rec, req.turn_id, req.conversation, req.restore,
                                "" if req.restore or req.observe else req.folder_id)
+    if result.get("question"):
+        result["question"] = _shown(result["question"])
     import principal
     if (result.get("state") == "waiting_input" and result.get("conversation")
             and principal.current().kind == principal.KIND_MEMBER):
@@ -543,6 +609,8 @@ def history(req: Keyed):
     import member_receipts
     rec, member_id, _ = _member(req.key)
     result = member_home.conversations(member_id)
+    for item in result["conversations"]:
+        item["title"] = _shown_title(item["title"])
     active = member_receipts.active_chat(rec)
     if active and all(item["id"] != active["id"] for item in result["conversations"]):
         result["conversations"].insert(0, active)
@@ -554,6 +622,8 @@ def history_open(req: ConversationRef):
     import member_receipts
     rec, member_id, _ = _member(req.key)
     result = member_receipts.history(member_id, req.conversation)
+    for turn in result["turns"]:
+        turn["user"] = _shown(turn["user"])
     _trace(rec, f"지난 대화 열기 {req.conversation} 질문 {len(result['turns'])}개")
     return result
 
@@ -663,3 +733,90 @@ async def voice_intent(req: Intent):
     _trace(rec, f"음성 분류 {decision['kind']} ({time.monotonic() - began:.1f}초, 진행 중 턴={req.turn_id or '-'}) — "
                 f"말={req.utterance[:80]!r} 요청={decision['message'][:80]!r}")
     return decision
+
+
+# ── 청탁 앱 (AI 에이전트용) — 안내와 내려받기 ──
+# 회원 PC에서 도는 AI 에이전트(Claude Code 등)가 이 대화창의 계약을 그대로 쓰는 실행 파일(ask-app/).
+# 안내 글과 실행 파일은 등록보다 먼저 읽히므로 공개 경로다 — 정적 자산이라 새는 정보가 없다.
+_ASK_TARGETS = {"darwin-arm64": "mac-arm64", "darwin-x86_64": "mac-amd64", "darwin-amd64": "mac-amd64",
+                "linux-x86_64": "linux-amd64", "linux-amd64": "linux-amd64",
+                "linux-aarch64": "linux-arm64", "linux-arm64": "linux-arm64",
+                "windows-amd64": "win-amd64.exe", "windows-x86_64": "win-amd64.exe"}
+
+
+def _origin(request: Request) -> str:
+    """이 요청이 들어온 공개 주소(터널 뒤에서는 넘겨받은 머리) — 안내 글의 명령에 그대로 적는다."""
+    scheme = request.headers.get("x-forwarded-proto", request.url.scheme).split(",")[0].strip()
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip()
+    if scheme not in ("http", "https") or not re.fullmatch(r"[A-Za-z0-9.\-]{1,253}(:\d{1,5})?", host):
+        raise HTTPException(400, "접속 주소를 확인하지 못했습니다.")
+    return f"{scheme}://{host}"
+
+
+@router.get("/m/ask")
+def ask_guide(request: Request):
+    """청탁 앱 안내 — 사람도 AI 에이전트도 읽는 글 한 장(이 주소로 맞춘 설치 명령)."""
+    origin = _origin(request)
+    text = f"""# IndieBiz OS 청탁 앱 (indiebiz-ask)
+
+이 PC에서 도는 AI 에이전트(Claude Code 등)가 {origin} 의 IndieBiz OS 에 일을 부탁하는 앱이다.
+그림 그리기·사진 고치기, 자료 조사, 시세·날씨·장소 조회, 문서 읽기 같은 일을 그쪽 AI 가 자기 도구로 처리하고
+답과 결과 파일을 이 PC로 돌려준다. 실행 파일 하나이고 따로 깔 것은 없다.
+
+## 1. 받기
+
+macOS · Linux:
+
+    mkdir -p ~/.local/bin && curl -fsSL "{origin}/m/ask/app/$(uname -s | tr A-Z a-z)-$(uname -m)" -o ~/.local/bin/indiebiz-ask && chmod +x ~/.local/bin/indiebiz-ask
+
+Windows (PowerShell):
+
+    $d="$env:LOCALAPPDATA\\indiebiz-ask"; New-Item -ItemType Directory -Force $d | Out-Null; Invoke-WebRequest "{origin}/m/ask/app/windows-amd64" -OutFile "$d\\indiebiz-ask.exe"
+
+## 2. 등록 (한 번)
+
+회원은 PC 하나에 하나다. 이 PC에 IndieBiz 대화앱이 이미 등록되어 있으면 그 회원에 잇는다:
+
+    ~/.local/bin/indiebiz-ask join {origin}
+
+잇기 번호 여섯 자리가 나온다. 이 PC의 대화앱({origin}/m/talk)에서 '앱 잇기'를 눌러 그 번호를 넣으면
+명령이 스스로 끝난다. 중앙 PC의 주인을 다시 거치지 않고, 대화앱과 같은 폴더·기억을 쓴다.
+
+이 PC에 등록된 대화앱이 없으면 중앙 PC 주인의 허락을 받는다:
+
+    ~/.local/bin/indiebiz-ask enroll {origin} --name "이 PC를 알아볼 이름"
+
+확인 번호 네 자리가 나온다. 주인이 '회원 PC 관리 → 기기 등록 요청'에서 같은 번호를 보고 허락하면 명령이
+스스로 끝난다. 나중에 이 PC에서 대화앱을 열면 '이 PC에 이미 등록된 앱이 있습니다'를 눌러 나온 번호를
+`indiebiz-ask link <번호>` 로 받아 준다. 어느 쪽이든 비밀번호나 키를 옮겨 적는 일은 없다 — 이 설치가 만든
+서명 열쇠가 신원이다.
+
+## 3. AI 에이전트에 붙이기
+
+Claude Code:
+
+    claude mcp add --scope user indiebiz -- ~/.local/bin/indiebiz-ask mcp
+
+그 밖의 MCP 클라이언트는 명령 `indiebiz-ask`, 인자 `mcp` 의 stdio 서버로 등록한다. 도구는 셋이다 —
+`ask`(부탁), `result`(오래 걸린 부탁을 이어 받기), `cancel`(중단).
+셸만 쓰는 에이전트는 `indiebiz-ask ask "부탁할 말" --file 붙일파일` 로 부른다(`indiebiz-ask help`).
+
+## 알아 둘 것
+
+- 부탁은 이 PC의 회원 자격으로 처리된다. 그쪽 주인의 설정·파일·기억에는 닿지 않는다.
+- 이 PC의 회원은 한 번에 한 가지 일을 한다. 대화앱에서 맡긴 일이 도는 동안의 부탁은 그 일이 끝난 뒤 접수된다.
+- 그쪽이 만든 파일은 턴이 끝나면 이 PC의 `indiebiz-files/` (또는 지정한 폴더)로 내려온다.
+- 오래 걸리는 일은 '진행 중'으로 돌아온다. 같은 부탁을 다시 보내지 말고 `result` 로 이어 받는다.
+"""
+    return Response(content=text, media_type="text/markdown; charset=utf-8", headers={"Cache-Control": "no-store"})
+
+
+@router.get("/m/ask/app/{target}")
+def ask_app(target: str):
+    from runtime_utils import get_base_path
+    name = _ASK_TARGETS.get(target.lower())
+    path = os.path.join(get_base_path(), "ask-app", "dist", "indiebiz-ask-" + name) if name else ""
+    if not name or not os.path.isfile(path):
+        raise HTTPException(404, "이 기기에 맞는 청탁 앱이 없습니다. 지원: macOS(arm64·x86_64), Linux(x86_64·arm64), Windows(amd64).")
+    return FileResponse(path, media_type="application/octet-stream", filename="indiebiz-ask" + (".exe" if name.endswith(".exe") else ""),
+                        headers={"Cache-Control": "no-cache"})

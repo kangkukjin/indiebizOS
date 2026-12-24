@@ -62,6 +62,9 @@ ANONYMOUS_ALLOW = {
     ("GET",  "/m/talk"):                         "회원 대화창 화면 — 정적 HTML과 서버 시각만 반환하며 데이터 API는 회원 열쇠 + 등록한 기기의 서명 필요",
     ("POST", "/m/talk/enroll"):                  "회원 대화창 기기 등록 요청 — 본문 공개키(P-256)의 서명으로 스스로를 증명하고, 주인이 허락하기 전에는 아무 권한이 없다. 대기 요청 상한·만료는 member_web_enrollment 가 집행한다",
     ("POST", "/m/talk/enroll/status"):           "회원 대화창 등록 상태 확인 — 요청한 공개키의 서명이 있어야 그 요청의 상태만 답한다(member_web_enrollment.status)",
+    # 청탁 앱(2026-12-24): 안내와 실행 파일은 그 PC에 열쇠가 생기기 전에 받아야 한다 — 대화창 화면과 같은 단계다.
+    ("GET",  "/m/ask"):                          "청탁 앱 안내 글 — 고정 글과 이 허브의 주소만 반환한다. 부탁·파일은 회원 열쇠 + 등록한 기기의 서명 필요",
+    ("GET",  "/m/ask/app/{target}"):             "청탁 앱 실행 파일 — 정해진 다섯 이름(_ASK_TARGETS)에 맞는 ask-app/dist 의 빌드 산출물만 내준다. 실행 파일에 자격은 없고, 등록(주인 허락)이나 잇기(등록된 앱의 서명) 전에는 아무 권한이 없다",
     ("GET",  "/m/talk/manifest.webmanifest"):    "PWA 설치 매니페스트 — 설치 판단이 등록보다 먼저",
     ("GET",  "/m/talk/sw.js"):                   "PWA 서비스워커 — 정적 자산",
     ("GET",  "/m/talk/apple-touch-icon.png"):    "PWA 아이콘 — 정적 자산",

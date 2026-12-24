@@ -160,6 +160,7 @@ def _public(rec: Dict, now: Optional[float] = None) -> Dict:
         "registration": rec.get("registration"),
         "invitation": bool(rec.get("invitation")),
         "web": bool(rec.get("web")),
+        "web_apps": (1 + len(rec["web"].get("more") or [])) if rec.get("web") else 0,   # 이 자격에 묶인 앱(서명 열쇠) 수
     }
 
 
@@ -200,7 +201,8 @@ def mint(alias: str = "", ttl_days: float = DEFAULT_TTL_DAYS, neighbor_id=None,
         # 브라우저가 기기 안에서 만든 서명 열쇠의 공개키 — 이 자격은 그 서명 없이는 쓰이지 않는다.
         if member_pc is None:
             raise ValueError("브라우저 기기 결합은 회원 등록에만 붙습니다")
-        rec["web"] = {"public_key": str(web["public_key"])}
+        rec["web"] = {"public_key": str(web["public_key"]), "name": str(web.get("name", "")),
+                      "device": str(web.get("device", ""))}
     with _lock:
         data = _load()
         data["keys"][key] = rec

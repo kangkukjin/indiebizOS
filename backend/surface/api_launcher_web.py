@@ -665,7 +665,11 @@ def is_public_remote_path(method: str, path: str) -> bool:
                            ("POST", "/m/talk/voice-intent"), ("POST", "/m/talk/voice-said"), ("POST", "/m/talk/voice-ready"), ("POST", "/m/talk/files"), ("POST", "/m/talk/file"),
                            ("POST", "/m/talk/upload"), ("POST", "/m/talk/history"), ("POST", "/m/talk/history/open"),
                            ("POST", "/m/talk/media-result"), ("POST", "/m/talk/location-result"),
-                           ("POST", "/m/talk/folder-result"), ("POST", "/m/talk/folder-close")}:
+                           ("POST", "/m/talk/folder-result"), ("POST", "/m/talk/folder-close"),
+                           ("POST", "/m/talk/link")}:
+        return True
+    # 청탁 앱(AI 에이전트용, ask-app) 안내 글과 실행 파일 — 등록보다 먼저 읽히는 정적 자산이다.
+    if method == "GET" and (path == "/m/ask" or path.startswith("/m/ask/app/")):
         return True
     # 대화창이 듣는 유튜브 한 곡 — 턴이 준 시한부 열쇠가 곧 인증이다(member_player.grant). <audio> 는 서명을 못 붙인다.
     if method == "GET" and path.startswith("/m/talk/play/"):

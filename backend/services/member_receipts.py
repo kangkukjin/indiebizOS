@@ -22,6 +22,9 @@ def journal(member):
             turn TEXT UNIQUE, task TEXT, state TEXT, process TEXT, created REAL, payload TEXT,
             attachments INTEGER, image_read INTEGER DEFAULT 0, notice TEXT DEFAULT '',
             UNIQUE(device,chat,request))""")
+        if 'files' not in {column[1] for column in db.execute("PRAGMA table_info(talk_receipts)")}:
+            # 턴이 회원 폴더에 놓은 파일(경로·지문) — 요청한 쪽이 그 턴의 결과물만 골라 받는다(2026-12-24).
+            db.execute("ALTER TABLE talk_receipts ADD COLUMN files TEXT DEFAULT ''")
         db.execute("CREATE INDEX IF NOT EXISTS talk_recent ON talk_receipts(device,chat,seq)")
         db.execute("CREATE INDEX IF NOT EXISTS talk_execution ON talk_receipts(chat,task)")
         db.execute("BEGIN IMMEDIATE")
@@ -107,8 +110,8 @@ def finish(row, result, allowed):
         # 원래 요청과 첨부는 비우고, 응답을 기다리는 동안 공개 질문만 보관한다.
         panel = (json.dumps({"questions": result["questions"]}, ensure_ascii=False)
                  if row['state'] == 'waiting_input' and result.get("questions") else '')
-        db.execute("UPDATE talk_receipts SET state=?,task=coalesce(?,task),notice=?,payload=? WHERE turn=?",
-                   (row['state'], task, notice, panel, row['id']))
+        db.execute("UPDATE talk_receipts SET state=?,task=coalesce(?,task),notice=?,payload=?,files=? WHERE turn=?",
+                   (row['state'], task, notice, panel, delivered(result), row['id']))
         if row.get('stop_requested'):
             return  # 보류 처리는 취소 접수 때 끝났다. 새 턴의 대기열을 건드리지 않는다.
         if row['state'] != 'completed' or not allowed or result.get('memory_saved') is False:
@@ -121,6 +124,16 @@ def finish(row, result, allowed):
             turn = uuid.uuid4().hex
             db.execute("UPDATE talk_receipts SET turn=?,state='running' WHERE seq=?", (turn, item['seq']))
             return turn, item['request'], json.loads(item['payload'])
+
+
+def delivered(result):
+    """턴 결과의 전달 기록에서 회원 폴더에 실제로 놓인 파일만 — 같은 경로는 마지막 판본 하나."""
+    files = {}
+    for item in result.get('files') or []:
+        if (isinstance(item, dict) and item.get('on') == 'hub_home' and item.get('saved')
+                and isinstance(item.get('path'), str)):
+            files[item['path']] = {"path": item['path'], "sha256": item.get('sha256') or ''}
+    return json.dumps(list(files.values()), ensure_ascii=False) if files else ''
 
 
 def history(member, chat, limit=200):
@@ -164,6 +177,7 @@ def status(rec, turn, chat, restore=False):
                 "interim": interim.get(row['turn'], []),
                 "next_turn_id": following[0] if following else "",
                 "response": full, "attachments": row['attachments'], "image_read": bool(row['image_read']),
+                "files": json.loads(row['files']) if row['files'] else [],
                 "pending": pending(db, device, row['chat']), "continuity": 1,
                 **({"questions": payload['questions']} if row['state'] == 'waiting_input'
                    and not following and payload.get('questions') else {}),

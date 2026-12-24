@@ -63,6 +63,7 @@ function gate(title, text, options = {}) {
   $('enrollForm').hidden = !options.form;
   $('gateCode').hidden = !options.code; $('gateCode').textContent = options.code || '';
   retry = options.retry || null; $('gateRetry').hidden = !retry;
+  $('gateBack').hidden = !options.back;
 }
 const FORM_TEXT = '비밀번호는 없습니다.\n이름을 적어 요청하면 관리자가 허락한 뒤 이 기기에서 바로 열립니다.';
 
@@ -91,27 +92,38 @@ async function watch() {
     return boot();
   }
   if (result.state === 'pending') {
-    gate('관리자의 허락을 기다립니다', '관리자에게 아래 확인 번호를 알려 주세요.\n허락되면 이 화면이 바로 열립니다.', {code:result.code});
+    // 이 PC 에 먼저 등록된 앱(AI 에이전트 앱)이 받아 주는 요청 — 관리자를 다시 거치지 않고 그 앱의 회원에 이어진다.
+    if (device.linking) gate('이 PC의 등록된 앱에서 이어 주세요', '이 PC의 AI 에이전트 앱에서 아래 번호로 이어 주세요.\nindiebiz-ask link ' + result.code
+      + '\n이어지면 이 화면이 바로 열립니다. 번호는 15분 동안 씁니다.', {code:result.code, back:true});
+    else gate('관리자의 허락을 기다립니다', '관리자에게 아래 확인 번호를 알려 주세요.\n허락되면 이 화면이 바로 열립니다.', {code:result.code});
     watchTimer = setTimeout(watch, 3000);
     return;
   }
-  device.requestId = ''; await saveDevice();
+  const expired = device.linking && result.state === 'unknown';
+  device.requestId = ''; device.linking = false; await saveDevice();
   gate('이 기기를 등록합니다', (result.state === 'rejected' ? '관리자가 앞의 요청을 받지 않았습니다.\n'
-    : result.state === 'revoked' ? '이 기기의 등록이 해제되었습니다. 다시 요청할 수 있습니다.\n' : '') + FORM_TEXT, {form:true});
+    : result.state === 'revoked' ? '이 기기의 등록이 해제되었습니다. 다시 요청할 수 있습니다.\n'
+    : expired ? '잇기 번호의 시간이 지났습니다. 다시 요청해 주세요.\n' : '') + FORM_TEXT, {form:true});
 }
-$('enrollForm').addEventListener('submit', async event => {
-  event.preventDefault();
-  const name = $('enrollName').value.trim();
-  if (!name) return;
-  $('enrollButton').disabled = true;
+async function requestEnroll(kind) {
+  const name = $('enrollName').value.trim() || (kind === 'link' ? '대화앱' : '');
+  if (!name) return $('enrollName').reportValidity();
+  $('enrollButton').disabled = $('enrollLink').disabled = true;
   try {
-    const result = await call('/m/talk/enroll', {request_id:crypto.randomUUID(), public_key:device.publicKey, name});
-    device.requestId = result.request_id; device.name = name;
+    const result = await call('/m/talk/enroll', {request_id:crypto.randomUUID(), public_key:device.publicKey, name, kind});
+    device.requestId = result.request_id; device.name = name; device.linking = kind === 'link';
     await saveDevice();
     await watch();
   } catch (error) { gate('이 기기를 등록합니다', error.message + '\n' + FORM_TEXT, {form:true}); }
-  finally { $('enrollButton').disabled = false; }
+  finally { $('enrollButton').disabled = $('enrollLink').disabled = false; }
+}
+$('enrollLink').addEventListener('click', () => requestEnroll('link'));
+$('gateBack').addEventListener('click', async () => {
+  clearTimeout(watchTimer);
+  device.requestId = ''; device.linking = false; await saveDevice();
+  gate('이 기기를 등록합니다', FORM_TEXT, {form:true});
 });
+$('enrollForm').addEventListener('submit', event => { event.preventDefault(); void requestEnroll('owner'); });
 $('gateRetry').addEventListener('click', () => { const again = retry; if (again) again(); });
 
 /* ---- 대화 ---- */
@@ -1035,6 +1047,37 @@ $('newTalk').addEventListener('click', () => { stopVoice(); freshConversation();
 $('myFiles').addEventListener('click', showFiles);
 $('pastTalks').addEventListener('click', showPast);
 $('pastClose').addEventListener('click', () => $('past').close());
+
+/* ---- 이 PC의 다른 앱 잇기 (나중에 깐 AI 에이전트 앱을 이 회원에) ---- */
+let linkFound = '';
+$('linkApp').addEventListener('click', () => {
+  linkFound = ''; $('linkCode').value = ''; $('linkCode').disabled = false;
+  $('linkNote').textContent = ''; $('linkGo').textContent = '확인'; $('linkGo').hidden = false;
+  $('linkDialog').showModal();
+});
+$('linkClose').addEventListener('click', () => $('linkDialog').close());
+$('linkCode').addEventListener('input', () => {
+  if (!linkFound) return;
+  linkFound = ''; $('linkGo').textContent = '확인'; $('linkNote').textContent = '';
+});
+$('linkGo').addEventListener('click', async () => {
+  const code = $('linkCode').value.trim();
+  if (!/^\d{6}$/.test(code)) { $('linkNote').textContent = '잇기 번호는 숫자 6자리입니다.'; return; }
+  const confirm = linkFound === code;
+  $('linkGo').disabled = true;
+  try {
+    const found = await call('/m/talk/link', {key:device.key, code, confirm});
+    const what = '‘' + found.name + '’' + (found.device ? ' (' + found.device + ')' : '');
+    if (confirm) {
+      $('linkNote').textContent = what + ' — 이었습니다. 그 앱이 곧 열립니다.';
+      $('linkGo').hidden = true; $('linkCode').disabled = true;
+    } else {
+      linkFound = code; $('linkGo').textContent = '잇기';
+      $('linkNote').textContent = what + ' — 이 회원에 잇습니다. 이 PC에서 방금 요청한 앱이 맞으면 잇기를 누르세요.';
+    }
+  } catch (e) { if (!lost(e)) $('linkNote').textContent = e.message; }
+  finally { $('linkGo').disabled = false; }
+});
 $('filesClose').addEventListener('click', () => $('files').close());
 
 /* ---- 음성 ---- */

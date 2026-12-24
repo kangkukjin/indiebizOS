@@ -167,6 +167,7 @@ indiebizOS/
 │   └── test_*.py        # 회귀 배터리 (★파이프 실험 전 test_pipe_currency_failures.py 권장)
 │
 ├── helper/              # USB 손발 헬퍼 (Go 단일파일, win/mac/linux 크로스컴파일)
+├── ask-app/             # 청탁 앱 — 회원 PC의 AI 에이전트가 회원 대화창 계약(/m/talk)으로 부탁 (Go 단일파일, 명령줄+MCP)
 │
 ├── frontend/            # Electron + React (TypeScript)
 │   ├── electron/        # 메인/프리로드

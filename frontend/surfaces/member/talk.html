@@ -13,12 +13,13 @@
 <main id="gate" hidden><small>INDIEBIZ · 대화</small>
 <h1 id="gateTitle"></h1><p id="gateText"></p>
 <div class="talk-install"><p hidden data-apple>아이폰·아이패드에서는 먼저 홈 화면에 추가하고, 설치한 앱을 열어 기기를 등록하세요. 브라우저에서 한 등록은 앱으로 넘어가지 않습니다.</p></div>
-<form id="enrollForm" hidden><label>이름<input id="enrollName" maxlength="40" required autocomplete="name" placeholder="관리자가 알아볼 이름"></label><button id="enrollButton">등록 요청</button></form>
+<form id="enrollForm" hidden><label>이름<input id="enrollName" maxlength="40" required autocomplete="name" placeholder="관리자가 알아볼 이름"></label><button id="enrollButton">등록 요청</button><button id="enrollLink" type="button">이 PC에 이미 등록된 앱이 있습니다</button></form>
 <p id="gateCode" hidden aria-label="확인 번호"></p>
 <button id="gateRetry" type="button" hidden>다시 시도</button>
+<button id="gateBack" type="button" hidden>관리자에게 등록 요청하기</button>
 </main>
 <main id="talk" hidden>
-<header><h1>IndieBiz 대화</h1><span id="who"></span><div class="talk-install"><span hidden data-apple>설치한 앱에서는 기기 등록을 다시 요청해야 합니다.</span></div><button type="button" id="pcFolder" aria-haspopup="dialog" aria-controls="folderSettings" hidden>작업 폴더 연결</button><nav id="tools"><button id="pastTalks" type="button">지난 대화</button><button id="myFiles" type="button">내 파일</button><button id="newTalk" type="button">새 대화</button></nav></header>
+<header><h1>IndieBiz 대화</h1><span id="who"></span><div class="talk-install"><span hidden data-apple>설치한 앱에서는 기기 등록을 다시 요청해야 합니다.</span></div><button type="button" id="pcFolder" aria-haspopup="dialog" aria-controls="folderSettings" hidden>작업 폴더 연결</button><button type="button" id="linkApp" aria-haspopup="dialog" aria-controls="linkDialog">앱 잇기</button><nav id="tools"><button id="pastTalks" type="button">지난 대화</button><button id="myFiles" type="button">내 파일</button><button id="newTalk" type="button">새 대화</button></nav></header>
 <section id="log" aria-live="polite"><div id="empty"><h2>무엇이든 물어보세요</h2><p>대화 시작을 누르고 말하거나, 아래에 글로 써 주세요.</p><p id="notice"></p></div></section>
 <footer><div id="player" hidden><span id="playerName"></span><audio id="playerAudio" controls preload="none"></audio><button id="playerStop" type="button">끄기</button></div>
 <p id="voiceStatus" role="status"></p>
@@ -42,6 +43,13 @@
 <h2 id="folderAction"></h2>
 <p id="folderPath" dir="ltr"></p><p id="folderSummary"></p><pre id="folderPreview" hidden></pre>
 <div><button type="button" id="folderDeny" autofocus>거절</button><button type="button" id="folderAllow">허용</button></div>
+</dialog>
+<dialog id="linkDialog" class="folderDialog" aria-labelledby="linkTitle">
+<h2 id="linkTitle">이 PC의 다른 앱 잇기</h2>
+<p>이 PC에 깐 AI 에이전트 앱이 보여 주는 잇기 번호 6자리를 넣으세요. 이어진 앱은 이 대화앱과 같은 회원으로, 같은 폴더와 기억을 씁니다.</p>
+<input id="linkCode" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="잇기 번호" aria-label="잇기 번호">
+<p id="linkNote" role="status"></p>
+<div><button type="button" id="linkClose">닫기</button><button type="button" id="linkGo">확인</button></div>
 </dialog>
 <dialog id="attachMenu" aria-labelledby="attachTitle">
 <h2 id="attachTitle">사진·파일 첨부</h2>

@@ -610,7 +610,7 @@ member_policy.json의 일일·레벨별·전역 한도와 턴 토큰/모델 호�
 정책·사용량·_member_tmp·member_imports는 개인 런타임 데이터로 Git에서 제외한다. 새 회원 키나 실제 공개 선택은
 배포와 별도로 사용자가 발급/선택한다. 가입 UI·공개 Worker 라우팅은 이번 변경에 추가하지 않았다.
 회원 대화창 `/m/talk`(2026-12-10)는 base/member_web_enrollment(기기 서명 열쇠 등록 요청·허락), surface/{api_member_talk,member_talk_page,member_device_auth},
-services/member_talk(턴 접수·상태, RAM)와 frontend/surfaces/member/talk.*다. 등록 요청은 limb 원장의 `web_requests`, 허락된 기기는 `member_pc`+`web.public_key`다.
+services/member_talk(턴 접수·상태, RAM)와 frontend/surfaces/member/talk.*다. 같은 계약을 쓰는 AI 에이전트용 실행 파일이 ask-app/(Go, `indiebiz-ask` — 빌드 `ask-app/build.sh` → `ask-app/dist/`, 안내 `GET /m/ask`·내려받기 `GET /m/ask/app/<기기>`)이고, 턴이 회원 폴더에 놓은 파일은 접수 원장 `talk_receipts.files` 를 거쳐 상태 응답의 `files` 로 나간다. 등록 요청은 limb 원장의 `web_requests`(`kind`: `owner`=주인의 허락·`link`=같은 PC의 등록된 앱이 받는 잇기), 허락된 기기는 `member_pc`+`web.public_key`이고 그 뒤 이은 앱의 서명 열쇠는 같은 자격의 `web.more` 에 놓인다(`POST /m/talk/link`, 서명 확인 = `member_web_enrollment.verify_record`).
 대화창 회원의 스크립트·Python 실행(2026-12-14)은 ibl/member_script(`script_ops.member_script` 에서만 진입 — `member_home.execute` 에 직접 보낸 script·shell 봉투는 거절)와
 base/member_sandbox(호출마다 새 Linux 컨테이너, 이 Mac 은 `colima-indiebiz-office` 엔진 재사용)다. 공용 검토본 등록부는
 `data/packages/installed/tools/system_essentials/member_scripts.json`(ID·파일명·본문/계약 SHA-256·허용 인자), 이미지 빌드는

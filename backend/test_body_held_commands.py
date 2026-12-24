@@ -162,6 +162,32 @@ def test_bridge_keeps_the_supervisor_notice_attached_to_a_command(shell):
     assert shown.endswith('[감독 조언] 첫 줄\n둘째 줄') and len(shown) < 100000
 
 
+def test_bridge_shows_command_output_up_to_the_display_window(shell):
+    """셸 출력도 IBL 결과처럼 모델의 창에 맞춘 첫 표시까지 그대로 간다(2026-12-24).
+
+    경계는 다른 프로세스라 창을 모른다. 몸이 명령 봉투에 한도를 적지 않으면 셸 출력만 16,000자에서 파일 참조로
+    바뀌고, 실행자는 같은 글을 다른 도구로 다시 읽는다(한 턴의 셸 38건 가운데 9건)."""
+    import mcp_server
+    from types import SimpleNamespace
+    from api_supervision import _with_display_window
+    from model_context import active_window
+    done = json.loads(shell('echo out', _door='cli'))
+    text = '가' * 45000
+    unknown = json.dumps({**done, 'output': text}, ensure_ascii=False)
+    assert '_trimmed' in mcp_server._trim_command(text, unknown)                 # 한도를 모르면 액션 하나의 예산
+    with active_window(SimpleNamespace(context_window_tokens=1_000_000)):
+        stamped = _with_display_window(done)
+    assert stamped['_display'] == {'max_chars': 50000}                           # IBL 산문 표시와 같은 값
+    windowed = json.dumps({**stamped, 'output': text}, ensure_ascii=False)
+    assert mcp_server._trim_command(text, windowed) == text
+    assert '_trimmed' in mcp_server._trim_command('가' * 60000, windowed)         # 한도 위는 여전히 접힌다
+    assert mcp_server._command_text(windowed) == (text, False)                   # 한도 칸은 출력에 섞이지 않는다
+    # 창을 모르는 호출은 정책 하한을 적고, 경계는 제 예산보다 작은 한도로 줄이지 않는다
+    assert _with_display_window(done)['_display'] == {'max_chars': 12000}
+    assert mcp_server._trim_command('가' * 15000, json.dumps(_with_display_window(done))) == '가' * 15000
+    assert '_display' not in _with_display_window({'success': False, 'error': 'x'})
+
+
 def test_both_doors_say_which_children_ended_with_the_command(shell):
     """명령이 백그라운드로 띄워 둔 하위 프로세스는 명령과 함께 끝난다. 두 문 모두 결과에 그 사실을 적는다
     (에피소드 6192: `( 평가 & ); 다른 명령` 뒤 결과가 평범한 성공이라 실행자가 죽은 평가를 280초 기다렸다)."""
@@ -195,8 +221,9 @@ def test_ordinary_executor_reaches_a_real_process_through_the_workbench(supervis
     monkeypatch.setattr('research_context.library_only', lambda: False)
     done = api_supervision.dispatch('worker', supervisor.task, {'command': 'echo through', 'timeout': 10},
                                     command=True)
+    # 창을 모르는 호출이라 표시 한도는 정책 하한이다 — 경계는 이 칸을 예산으로만 읽고 출력에 섞지 않는다.
     assert done == {'shape': 'command', 'success': True, 'executed': True, 'state': 'succeeded',
-                    'exit_code': 0, 'output': 'through'}, done
+                    'exit_code': 0, 'output': 'through', '_display': {'max_chars': 12000}}, done
     failed = api_supervision.dispatch('worker', supervisor.task, {'command': 'exit 9', 'timeout': 10},
                                       command=True)
     assert failed['success'] is False and failed['exit_code'] == 9

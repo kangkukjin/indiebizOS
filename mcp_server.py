@@ -117,6 +117,17 @@ _HOST_MCP_TOKENS_DEFAULT = 25_000   # claude CLI MAX_MCP_OUTPUT_TOKENS 기본값
 _CHARS_PER_TOKEN = 1.6              # 한글·JSON 혼합 실봉투 실측
 
 
+# 호스트(Claude Code)가 결과를 파일로 떨구는 문턱. 선언이 없는 도구는 결과가 50,000자를 넘으면 본문 대신
+# 앞 2KB와 파일 경로만 모델에 준다(<persisted-output>). MAX_MCP_OUTPUT_TOKENS 와는 따로 도는 검사라 그 값을
+# 올려도 바뀌지 않는다. 도구 정의의 _meta["anthropic/maxResultSizeChars"] 로 도구마다 올린다(상한 500,000).
+# 2026-12-24: 첫 표시를 창에 맞춰 50,000자로 올린 날부터 꽉 찬 결과(봉투·실행 상황·이스케이프를 더해
+# 52,000~59,000자)가 모두 파일로 떨어졌고, 실행자는 그 파일을 셸로 읽었다(그날 세 턴에서 10건).
+# 호스트는 직렬화한 결과로 재므로 이 경계가 내보내는 최대 글자(AUTO_SPILL_THRESHOLD)의 두 배를 선언한다.
+from common.spill import AUTO_SPILL_THRESHOLD as _DELIVERY_MAX_CHARS  # noqa: E402
+_HOST_RESULT_CHARS = 2 * _DELIVERY_MAX_CHARS
+_RESULT_META = {"anthropic/maxResultSizeChars": _HOST_RESULT_CHARS}
+
+
 def _host_cap_chars(default_tokens: int = _HOST_MCP_TOKENS_DEFAULT) -> int:
     """호스트 CLI 의 MCP 결과 한도(토큰)를 문자로 — env 로 올리면 여기도 따라 올라간다."""
     try:
@@ -266,7 +277,7 @@ def _execute_until_complete(payload, ticket, cancel_check, *, path="/ibl/execute
         return json.dumps({**exc.result, 'ticket': ticket}, ensure_ascii=False)
 
 
-@mcp.tool()
+@mcp.tool(meta=_RESULT_META)
 async def execute_ibl(code: str, project_path: str = "",
                       resume: Optional[dict] = None,
                       reuse: Optional[dict] = None,
@@ -422,7 +433,7 @@ async def execute_ibl(code: str, project_path: str = "",
     return blocks if len(blocks) > 1 else text
 
 
-@mcp.tool()
+@mcp.tool(meta=_RESULT_META)
 async def run_command(command: str, timeout: Annotated[int, Field(ge=1, le=300)] = 60,
                       approved: bool = False, ctx: Context = None, cwd: str = None,
                       mode: str = None, io: str = None, yield_ms: int = None,
@@ -451,7 +462,7 @@ async def run_command(command: str, timeout: Annotated[int, Field(ge=1, le=300)]
     if shown is not None:
         # 통지는 줄인 출력 뒤에 붙인다. 출력이 길어 접혀도 통지는 남는다.
         return CallToolResult(isError=shown[1], content=[
-            TextContent(type="text", text=_trim_for_agent(shown[0]) + _command_notice(raw))])
+            TextContent(type="text", text=_trim_command(shown[0], raw) + _command_notice(raw))])
     return CallToolResult(isError=tool_result_is_error(raw), content=[
         TextContent(type="text", text=_trim_for_agent(raw))])
 
@@ -481,6 +492,25 @@ def _command_text(raw):
     return json.dumps({k: v for k, v in value.items() if k != "shape"}, ensure_ascii=False), True
 
 
+def _trim_command(text, raw):
+    """셸이 낸 글자를 전달 예산에 맞춘다. 봉투가 표시 한도(_display.max_chars)를 말하면 그것이 예산이다.
+
+    몸이 지금 도구를 부른 모델의 창에 맞춰 한도를 적는다(IBL 결과의 첫 표시와 같은 값). 한도를 모르면
+    액션 하나의 예산(16,000자)이다 — 2026-12-24: 45,000자 파일을 cat 한 결과 셋이 파일 참조로 바뀌어
+    같은 파일을 읽기 도구로 다시 읽었다(한 턴의 셸 38건 가운데 9건이 넘쳤다).
+    """
+    budget = _agent_budget_chars(1)
+    try:
+        display = json.loads(raw).get("_display")
+    except (ValueError, TypeError, AttributeError):
+        display = None
+    cap = display.get("max_chars") if isinstance(display, dict) else None
+    if isinstance(cap, int) and not isinstance(cap, bool) and cap > budget:
+        budget = min(cap, _DELIVERY_MAX_CHARS)
+    from ibl_result_transport import fit_tool_result
+    return fit_tool_result(text, budget)
+
+
 def _command_notice(raw):
     """명령 봉투에 감독이 붙인 통지(supervisor_instruction)를 셸 글자 뒤에 놓을 글로 편다. 없으면 빈 글.
 
@@ -502,7 +532,7 @@ def _command_notice(raw):
     return f"\n\n[{head}]\n{body}"
 
 
-@mcp.tool()
+@mcp.tool(meta=_RESULT_META)
 async def read_guide(query: str, read: bool = True, ctx: Context = None,
                      if_hash: str = None, section: str = None):
     """작업 가이드(워크플로우·레시피)를 가이드 DB에서 검색해 읽습니다.
@@ -534,7 +564,7 @@ async def read_guide(query: str, read: bool = True, ctx: Context = None,
     return raw
 
 
-@mcp.tool(description=clue_schema()["description"],
+@mcp.tool(meta=_RESULT_META, description=clue_schema()["description"],
           annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False))
 async def clue_memory(op: Literal["search", "read", "expand"], query: str = "", id: str = "",
                       event_key: str = "", cursor: str = "", ctx: Context = None):
@@ -544,7 +574,7 @@ async def clue_memory(op: Literal["search", "read", "expand"], query: str = "", 
     return await anyio.to_thread.run_sync(lambda: _post_backend("/ibl/clue_memory", payload, 10))
 
 
-@mcp.tool()
+@mcp.tool(meta=_RESULT_META)
 async def todo_write(todos: List[dict], ctx: Context = None):
     """현재 대화의 할일 목록을 전체 교체합니다. 진행에 따라 같은 목록의 상태를 갱신하세요.
 
@@ -576,7 +606,7 @@ def _chart_call_id(ctx):
     return hashlib.sha256(identity.encode()).hexdigest()
 
 
-@mcp.tool()
+@mcp.tool(meta=_RESULT_META)
 async def reframe(evidence: str = "", broken_assumption: str = "", progress: str = "",
                   kind: str = "other", ctx: Context = None, chart: ChartDelta | None = None,
                   unchanged_reason: str = "", wait: bool = True, closing: bool = False) -> str:
@@ -651,7 +681,7 @@ async def reframe(evidence: str = "", broken_assumption: str = "", progress: str
         pulse(channel, ticket, active=False)
 
 
-@mcp.tool()
+@mcp.tool(meta=_RESULT_META)
 async def supervision(op: str, id: str = "", offset: Annotated[int, Field(ge=0)] = 0,
                       limit: Annotated[int, Field(ge=1, le=24000)] = 12000,
                       name: str = "", input: Optional[dict] = None, version: Optional[int] = None,

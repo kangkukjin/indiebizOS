@@ -14,6 +14,18 @@ class Request(BaseModel):
     payload: dict = {}
 
 
+def _with_display_window(result):
+    """명령 봉투에 이 모델의 첫 표시 한도를 적는다 — MCP 경계가 셸 출력을 그 한도까지 그대로 보낸다.
+
+    IBL 결과의 산문 표시와 같은 값이다(창/20 자, model_result_view.display_policy). 경계는 다른 프로세스라
+    창을 모르고, 적지 않으면 셸 출력만 16,000자에서 파일 참조로 바뀐다.
+    """
+    if isinstance(result, dict) and result.get("shape") == "command":
+        from model_result_view import display_policy
+        result = {**result, "_display": {"max_chars": display_policy()["prose_chars"]}}
+    return result
+
+
 def dispatch(agent_id, task_id, payload, boundary=False, command=False):
     from supervision_bus import current
     from thread_context import snapshot, restore, set_current_agent_id
@@ -53,10 +65,10 @@ def dispatch(agent_id, task_id, payload, boundary=False, command=False):
                         agent_id=agent_id, cancel_check=supervisor.cancelled))
                 if isinstance(result, str):
                     try:
-                        return json.loads(result)
+                        result = json.loads(result)
                     except ValueError:
                         return {"success": False, "error": result}
-                return result
+                return _with_display_window(result)
             return json.loads(supervisor.tool(payload))
     finally:
         restore(previous)

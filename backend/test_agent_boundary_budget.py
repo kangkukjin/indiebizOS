@@ -278,3 +278,28 @@ def test_plain_text_overflow_is_recoverable_and_body_action_count_is_not_metadat
     assert len(text) <= 16000
     out = json.loads(text)
     assert spill.read_ref(out["ref"])[0] == raw
+
+# ---------------------------------------------------------------- B6 호스트가 결과를 파일로 떨구는 문턱
+def test_bridge_tools_declare_the_host_result_limit():
+    """Claude Code 는 선언이 없는 MCP 도구의 결과가 50,000자를 넘으면 본문 대신 앞 2KB와 파일 경로만 준다.
+
+    MAX_MCP_OUTPUT_TOKENS 와 따로 도는 검사다. 2026-12-24 에 첫 표시를 창에 맞춰 50,000자로 올리자 꽉 찬 결과가
+    전부 파일로 떨어졌고(직렬화 52,000~59,000자), 실행자는 그 파일을 셸로 읽었다. 도구 정의가 한도를 선언한다.
+    """
+    import anyio
+    import mcp_server
+    from common.spill import AUTO_SPILL_THRESHOLD
+    from result_read_contract import MAX_LIMIT
+    tools = anyio.run(mcp_server.mcp.list_tools)
+    assert {t.name for t in tools} >= {"execute_ibl", "run_command", "read_guide", "supervision"}
+    for tool in tools:
+        wire = tool.model_dump(by_alias=True, exclude_none=True)      # tools/list 응답에 실리는 꼴
+        limit = wire.get("_meta", {}).get("anthropic/maxResultSizeChars")
+        assert isinstance(limit, int) and 2 * AUTO_SPILL_THRESHOLD <= limit <= 500_000, tool.name
+    # 창에 맞춘 첫 표시 한 쪽은 그대로 나가고, 호스트가 재는 꼴(직렬화)로도 선언 안이다
+    page = json.dumps({"success": True, "value": '가"\n' * (MAX_LIMIT // 3), "_display": {"max_chars": MAX_LIMIT}},
+                      ensure_ascii=False)
+    shown = mcp_server._trim_for_agent(page)
+    assert shown == page and len(page) > 50_000
+    wire = json.dumps([{"type": "text", "text": shown}, {"type": "text", "text": "x" * 6000}], ensure_ascii=False)
+    assert len(wire) < mcp_server._HOST_RESULT_CHARS

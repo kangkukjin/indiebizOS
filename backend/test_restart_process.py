@@ -446,8 +446,12 @@ def test_native_cmdline_error_never_adopts_an_owned_process(monkeypatch):
     # gradlew 클라이언트(빌드 그 자체)는 도구의 일이다 — 끝날 때까지 센다.
     (['/opt/jdk/bin/java', '-classpath', 'gradle-wrapper.jar', 'org.gradle.wrapper.GradleWrapperMain',
       ':app:assembleArm64Debug'], False),
+    # 2026-12-25: 에이전트 턴이 켠 Colima 가상머신이 세대 교체를 붙들던 부류. 켜는 명령 자체는 센다.
+    (['/opt/lima/bin/limactl', 'hostagent', '--pidfile', 'ha.pid', 'colima-indiebiz-office'], True),
+    (['/opt/lima/bin/limactl', 'usernet', '-p', 'usernet_user-v2.pid'], True),
+    (['/opt/lima/bin/limactl', 'start', '--tty=false', 'colima-indiebiz-office'], False),
 ])
-def test_policy_adopts_gradle_build_daemons_but_not_the_build(monkeypatch, argv, adopted):
+def test_policy_adopts_resident_daemons_but_not_the_work(monkeypatch, argv, adopted):
     """2026-12-09: 폰 앱 빌드가 남긴 Gradle·Kotlin 데몬이 몇 시간 재기동을 붙들던 부류."""
     import restart_process as module
     class Process:

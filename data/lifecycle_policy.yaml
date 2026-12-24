@@ -91,3 +91,9 @@ adopted_daemons:
     argv: [org.gradle.launcher.daemon.bootstrap.GradleDaemon]
   - name: java
     argv: [org.jetbrains.kotlin.daemon.KotlinCompileDaemon]
+  # Colima 가상머신(문서 편집 서버·회원 Python 격리 실행)을 붙드는 Lima 상주 둘(2026-12-25). 가상머신은 일부러
+  # 켜 두므로 끝나지 않는다. `colima start`·`limactl start` 자체는 도구의 일이라 넣지 않는다.
+  - name: limactl
+    argv: [hostagent]
+  - name: limactl
+    argv: [usernet]

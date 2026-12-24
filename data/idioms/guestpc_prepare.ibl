@@ -4,7 +4,7 @@
   $목록 = [self:limb]{op:"list"}
   $대상 = $목록.items >> [table:filter]{where:($행)=>$행.device_id==$PC}
   [if:len($대상)==0] {
-    $대상 = $목록.items >> [table:filter]{where:($행)=>$행.alias==$PC and get($행,"revoked",false)==false and get($행,"expired",false)==false and (get($행,"registration",null)==null or get($행.registration,"state","active")!="removed")}
+    $대상 = $목록.items >> [table:filter]{where:($행)=>$행.alias==$PC and get($행,"member_id",null)==null and get($행,"revoked",false)==false and get($행,"expired",false)==false and (get($행,"registration",null)==null or get($행.registration,"state","active")!="removed")}
   }
   [if:len($대상)!=1] { return {ok:false,status:"target_not_unique",reason:"대상이 없거나 중복됩니다",items:$대상} }
   $손발 = $대상[0]

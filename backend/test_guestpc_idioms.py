@@ -34,7 +34,7 @@ def remote(monkeypatch, tmp_path):
             assert p['op'] == 'list'
             return {'success': True, 'items': [
                 {'device_id': job['limb'], 'alias': job['limb_name'], 'connected': state['connected'], 'registration': state.get('registration')},
-                {'device_id': 'other', 'alias': '다른PC', 'connected': True}]}
+                {'device_id': 'other', 'alias': '다른PC', 'connected': True}, *state.get('more', [])]}
         if action == 'limbs:guestpc':
             assert p['limb'] in (job['limb'], job['limb_name'])
             if p['op'] == 'info':
@@ -82,6 +82,18 @@ def test_prepare_never_falls_back_to_another_pc(remote, pc, connected, status):
     remote.state['connected'] = connected
     assert remote('[fn:외부PC준비]{PC:$pc}', pc=pc)['status'] == status
     assert not any(a == 'limbs:guestpc' for a, _ in remote.calls)
+
+
+def test_prepare_name_skips_member_registration_of_same_name(remote):
+    """회원 등록이 하드웨어와 같은 이름을 써도 이름은 하드웨어를 가리킨다(2026-12-24, KHJoffice).
+
+    회원 등록은 사람의 자격이지 작업 대상이 아니다 — `[limbs:guestpc]` 의 이름 풀이와 같은 답이어야 한다."""
+    remote.state['more'] = [{'device_id': 'memberpc-fixture', 'alias': '사무실PC', 'member_id': 'm1',
+                             'member_pc': {'user_label': '사무실PC'}, 'registration': None}]
+    out = remote('[fn:외부PC준비]{PC:"사무실PC"}')
+    assert out['ok'] and out['limb'] == 'guest-fixture'
+    named = remote('[fn:외부PC준비]{PC:"memberpc-fixture",환경조회:false}')
+    assert named['limb'] == 'memberpc-fixture' and named['status'] == 'offline'
 
 
 def test_submit_once_and_resume_after_failed_observation(remote):

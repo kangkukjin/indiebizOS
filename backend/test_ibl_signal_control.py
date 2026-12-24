@@ -319,3 +319,35 @@ def test_os_replacement_while_branch_is_open(tmp_path, monkeypatch):
         assert view().get('reason') == 'source_changed' and not output
     assert output[0]['diagnostic']['code'] == 'PART_PENDING'
     assert str(tmp_path) not in control._directories
+
+
+def test_world_snapshot_is_never_seen_half_written(tmp_path, monkeypatch):
+    """저장 도중의 빈 파일을 읽은 감시가 '읽을 수 없음'으로 무효가 됐다(전체 시험에서 드물게, 2026-12-24)."""
+    import json
+    import world_pulse
+    import world_pulse_collectors as pulse
+    path = tmp_path / 'world.json'
+    monkeypatch.setattr(world_pulse, 'PULSE_DB_PATH', path)
+    day = date.today().isoformat()
+    pulse.save_snapshot({'date': day, 'economy': {'value': 0}, 'pad': 'x' * 2_000_000})   # 쓰는 데 시간이 드는 크기
+    broken, stop = [], threading.Event()
+
+    def read():
+        while not stop.is_set():
+            try:
+                json.loads(path.read_text(encoding='utf-8'))['snapshots'][day]
+            except Exception as error:           # 빈 파일·반쪽 파일
+                broken.append(repr(error)[:80])
+                return
+
+    reader = threading.Thread(target=read)
+    reader.start()
+    try:
+        for value in range(1, 40):
+            pulse.save_snapshot({'date': day, 'economy': {'value': value}, 'pad': 'x' * 2_000_000})
+    finally:
+        stop.set()
+        reader.join(10)
+    assert not broken, broken
+    assert json.loads(path.read_text(encoding='utf-8'))['snapshots'][day]['economy'] == {'value': 39}
+    assert [p.name for p in tmp_path.iterdir() if p.name.endswith('.tmp')] == []          # 임시 파일을 남기지 않는다

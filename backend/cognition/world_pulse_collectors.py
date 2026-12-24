@@ -69,10 +69,11 @@ def _save_db(db: Dict):
     """world_pulse_db.json 저장"""
     from world_pulse import PULSE_DB_PATH
     PULSE_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    PULSE_DB_PATH.write_text(
-        json.dumps(db, ensure_ascii=False, indent=2),
-        encoding="utf-8"
-    )
+    # 통째로 바꿔 넣는다. write_text 는 파일을 비운 뒤 쓰므로 그 사이에 읽는 쪽(실행 중인 문장의 원천 감시,
+    # 다른 스레드의 _load_db)이 빈 파일을 본다 — 감시는 '읽을 수 없음'으로 무효가 되고 _load_db 는 빈 DB 를 돌려준다
+    # (2026-12-24, 전체 시험에서 드물게 나던 실패의 원인).
+    from distill_receipts import atomic_text
+    atomic_text(PULSE_DB_PATH, json.dumps(db, ensure_ascii=False, indent=2))
 
 
 # ============================================================

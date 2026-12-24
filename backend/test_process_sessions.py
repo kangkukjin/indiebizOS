@@ -107,15 +107,19 @@ from process_sessions import start
 from coding_store import CodingStore
 with runtime_work.scope('test-start'):
  r=start('cat',sys.argv[2],db=CodingStore(sys.argv[3]),lifetime='session',yield_ms=0)
-with open(sys.argv[4],'w') as f:json.dump(r,f)
+# 세션 워커는 요청의 자식으로 세지 않는다. 사전 검사에 쓴 자식의 임대는 거두는 스레드가 조금 뒤에 푼다 —
+# 시작 직후에 바로 단정하면 부하에서 그 한 박자에 걸린다(2026-12-24).
+deadline=time.time()+10
+while runtime_work.registry().snapshot()['active_children'] and time.time()<deadline:time.sleep(.02)
 assert not runtime_work.registry().snapshot()['active_children']
+with open(sys.argv[4],'w') as f:json.dump(r,f)
 time.sleep(60)
 '''
     host = subprocess.Popen([sys.executable,'-c',code,str(root/'backend'),str(tmp_path),str(db.root),str(ready)],
                             env={**os.environ,'INDIEBIZ_BASE_PATH':str(root)})
     ref = None
     try:
-        deadline=time.time()+15
+        deadline=time.time()+25
         while time.time()<deadline and not ready.exists():
             assert host.poll() is None
             time.sleep(.05)

@@ -264,7 +264,7 @@ def _search_33m2(tool_input: dict) -> dict:
         "success": True, "source": "33m2", "count": len(items_out), "total": total,
         "truncated": isinstance(total, int) and total > len(items_out),  # truncation-scope: bounded — bounded_selection에서 원 요청·실효 상한·반환 건수를 대조; 기본값·미충족은 source
         **bounded_selection(tool_input.get("limit"), limit, len(items_out),
-                            isinstance(total, int) and total > len(items_out)),
+                            isinstance(total, int) and total > len(items_out), declared_default=True),
         "message": f"삼삼엠투 '{region}' 한 달 살기 — {len(items_out)}건 (전체 {total}건, 주간요금 기준, 상세는 items)",
         "items": items_out,
     }
@@ -336,7 +336,7 @@ def _search_tourapi(tool_input: dict) -> dict:
         "success": True, "source": "tourapi", "count": len(items_out), "total": total,
         "truncated": isinstance(total, int) and total > len(items_out),  # truncation-scope: bounded — bounded_selection에서 원 요청·실효 상한·반환 건수를 대조; 기본값·미충족은 source
         **bounded_selection(tool_input.get("limit"), limit, len(items_out),
-                            isinstance(total, int) and total > len(items_out)),
+                            isinstance(total, int) and total > len(items_out), declared_default=True),
         "message": f"관광공사 숙박 디렉토리 '{region}' — {len(items_out)}건 (전체 {total}건, 가격 없음·공식 목록, 상세는 items)",
         "items": items_out,
     }

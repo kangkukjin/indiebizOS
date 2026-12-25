@@ -120,7 +120,7 @@ def _search_gigs(query: str, limit: int, sort: str, max_price, requested=None):
     return {"source": "kmong", "type": "gigs", "total": total,
             "truncated": isinstance(total, int) and total > len(items_out),  # truncation-scope: bounded — bounded_selection에서 원 요청·실효 상한·반환 건수를 대조; 기본값·미충족은 source
             **bounded_selection(requested, limit, len(items_out),
-                                isinstance(total, int) and total > len(items_out)),
+                                isinstance(total, int) and total > len(items_out), declared_default=True),
             "items": items_out}
 
 
@@ -195,7 +195,7 @@ def _search_experts(query: str, limit: int, sort: str, requested=None):
     return {"source": "kmong", "type": "experts", "total": total,
             "truncated": isinstance(total, int) and total > len(items_out),  # truncation-scope: bounded — bounded_selection에서 원 요청·실효 상한·반환 건수를 대조; 기본값·미충족은 source
             **bounded_selection(requested, limit, len(items_out),
-                                isinstance(total, int) and total > len(items_out)),
+                                isinstance(total, int) and total > len(items_out), declared_default=True),
             "items": items_out}
 
 

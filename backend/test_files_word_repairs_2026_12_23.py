@@ -82,13 +82,14 @@ def test_time_budget_is_an_honest_refusal_even_with_no_match(tmp_path, monkeypat
     assert '시간 예산' in refusal(out) and 'path 를 더 깊은 폴더로' in refusal(out)
 
 
-def test_explicit_limit_is_a_selection_and_default_cap_names_limit(tmp_path):
+def test_explicit_limit_is_a_selection_and_no_limit_is_every_match(tmp_path):
     tree(tmp_path, *(f'f{i:03}.md' for i in range(201)))
     chosen = find(tmp_path, '*.md', limit=5)
     rows, evidence = decode_envelope(chosen, LIST_ADAPTER)
     assert len(rows) == 5 and evidence['bounded'][0]['reason'] == 'limit'
     assert find(tmp_path, '*.md', limit=201)['truncated'] is False   # 딱 맞으면 잘린 것이 아니다
-    assert '`limit`(상한 200)' in refusal(find(tmp_path, '*.md')) and '`limit` 를 명시하면' in refusal(find(tmp_path, '*.md'))
+    whole = find(tmp_path, '*.md')      # 적지 않으면 맞는 것 전부다 — 옛 기본 200 은 여기서 거절했다(2026-12-24)
+    assert len(whole['items']) == 201 and whole['truncated'] is False and whole['truncations'] == []
 
 
 def test_pruned_folder_is_reported_and_opens_when_named(tmp_path):
@@ -103,13 +104,14 @@ def test_pruned_folder_is_reported_and_opens_when_named(tmp_path):
 
 @pytest.mark.parametrize('use_rg', [True, False])
 @pytest.mark.parametrize('pattern', ['TODO', '할일'])
-def test_grep_count_cap_is_named_limit_and_exact_fit_is_complete(tmp_path, monkeypatch, use_rg, pattern):
+def test_grep_default_count_is_a_selection_and_exact_fit_is_complete(tmp_path, monkeypatch, use_rg, pattern):
     if not use_rg:
         monkeypatch.setattr(GREP, '_RG_BIN', None)
     (tmp_path / 'a.txt').write_text((pattern + '\n') * 101)
     default = grep(tmp_path, pattern)
-    assert default['truncations'][0]['scope'] == 'source' and default['truncations'][0]['reason'] == 'limit'
-    assert '`limit` 를 명시하면' in _partial_message(default, default)
+    # 적지 않았을 때의 100건은 이 낱말이 약속한 표본이다. 더 있다는 것은 truncated 가 말한다(2026-12-24).
+    assert default['truncations'][0]['scope'] == 'selection' and default['truncations'][0]['reason'] == 'limit'
+    assert len(default['items']) == 100 and default['truncated'] is True
     assert grep(tmp_path, pattern, limit=100)['truncations'][0]['scope'] == 'selection'
     assert grep(tmp_path, pattern, limit=101)['truncated'] is False
     count = grep(tmp_path, pattern, output_mode='count')

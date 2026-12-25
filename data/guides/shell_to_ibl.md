@@ -11,6 +11,24 @@
 - 스크립트는 한 번 부르는 데 1~2초 든다. 항목마다 부르지 말고 목록을 한 번에 넘긴다(`글도구`의 `items`, `HTML뽑기`의 `selector:"h1,h2,a"`).
 - 스크립트에 넘길 경로는 `~turn/…` 글자가 아니라 `[self:write]`·`[self:list]`가 돌려준 `.path`다.
 
+## 먼저 보는 열 가지
+
+셸 도구(`run_command`)의 설명에도 이 구간이 그대로 실린다. 꼴을 고치면 거기도 바뀐다.
+
+<!-- SHELL_TOOL_SHAPES:START -->
+아래 일은 셸로 나가지 않고 execute_ibl 의 한 프로그램에 이어 쓴다(전체 표: read_guide "shell_to_ibl.md").
+- cat·head·tail·sed -n: `[self:read]{path:$f}.text` · `{path:$f, limit:40}` · `{path:$f, tail:40}` · `{path:$f, start_line:5, end_line:20}`
+- grep -rn: `[self:grep]{path:$d, pattern:"a|b", file_pattern:"*.py"}.items`
+- find -name: `[self:file_find]{path:$d, pattern:"*.md"}.items`
+- sqlite3: `[sense:sqlite]{path:$db, query:"select … where x = ?", params:[$v]}.items` (표·열은 `[fn:DB살펴보기]{path:$db}`)
+- 여러 파일·DB에 같은 일: `$목록 >> [table:each]{parallel:4}{ return {이름:$it.name, 값:[…]{path:$it.path}…} }`
+- 정규식·세기·정렬: `re.findall(…)` `collections.Counter(…).most_common(5)` `sorted($행, "칸", true)` 를 식에 그대로
+- sed -i·문자열 치환: `[self:edit]{path:$f, old_string:"…", new_string:"…"}`
+- cat > f: `[self:write]{path:"~turn/a.md", content:$글}`
+- python3 임시 스크립트: `$s = [self:write]{path:"~turn/x.py", content:$코드}; [self:script]{path:$s.path, args:{n:1}}` — 인자는 stdin 의 JSON, 결과는 환경 변수 INDIEBIZ_SCRIPT_RESULT 가 가리키는 파일에 JSON 으로 쓴다
+- 이 몸에 낱말이 없는 명령(pmset·mdfind 등)과 이 저장소 밖의 git 은 셸이 맞다
+<!-- SHELL_TOOL_SHAPES:END -->
+
 ## 읽기
 
 | 습관 | IBL |
@@ -29,16 +47,16 @@
 | `grep -rn 말 d --include=*.py` | `[self:grep]{path:$폴더, pattern:"import", file_pattern:"*.py", limit:200}.items` → 행의 `파일`·`줄번호`·`내용` |
 | `grep -l` · `grep -c` | `[self:grep]{path:$폴더, pattern:"import", output_mode:"files_with_matches"}.items` · `[self:grep]{path:$폴더, pattern:"import", output_mode:"count"}.total_matches` |
 | `grep -C3` · `grep -F` · `grep -i` | `[self:grep]{path:$파일, pattern:"(", regex:false, ignore_case:true, context:3, limit:5}.items` → 행의 `문맥` |
-| `find d -name '*.md'` | `[self:file_find]{path:$폴더, pattern:"*.md", limit:2000}.items` |
+| `find d -name '*.md'` | `[self:file_find]{path:$폴더, pattern:"*.md"}.items` |
 | `ls -t d` (고친 때 순 앞 3개) | `sorted([self:list]{path:$폴더}, "mtime", true)[:3]` |
-| `find -newer`·`-size` | `[r.path for r in [self:file_find]{path:$폴더, pattern:"*", limit:20000}.items if not r.is_dir and r.mtime >= "2026-12-01" and r.size > 1000]` |
+| `find -newer`·`-size` | `[r.path for r in [self:file_find]{path:$폴더, pattern:"*"}.items if not r.is_dir and r.mtime >= "2026-12-01" and r.size > 1000]` |
 | `wc -l f` · `wc -m f` | `len([self:read]{path:$파일}.text.splitlines())` · `len([self:read]{path:$파일}.text)` |
-| `du -s d` | `sum([r.size for r in [self:file_find]{path:$폴더, pattern:"*", limit:20000}.items if not r.is_dir])` |
+| `du -s d` | `sum([r.size for r in [self:file_find]{path:$폴더, pattern:"*"}.items if not r.is_dir])` |
 | `test -e f` · `stat f` | `[fn:파일정보]{path:$파일}` → `exists`·`is_dir`·`size`·`mtime`. 없어도 실패가 아니다 |
 
 `[self:grep]`은 로그·백업·spill과 `.gitignore` 대상·숨김 폴더를 기본으로 빼고 `excluded`로 알린다. 로그는 `include_logs:true`, 무시 대상은 `include_ignored:true`나 그 폴더를 `path`로 준다.
 `[self:file_find]`의 `/`가 든 패턴은 적은 단계만 본다. 하위 전체는 `**/이름`이고, `**`는 링크·숨김·캐시 폴더에 들어가지 않는다(들어가지 않은 곳은 `excluded`).
-찾는 폴더는 좁힌다. 작업공간 전체를 이름으로 훑으면 오래 걸린다.
+`limit`을 적지 않으면 맞는 것 전부를 준다. 찾는 폴더는 좁힌다. 작업공간 전체를 이름으로 훑으면 오래 걸려 시간 예산(25초)에서 거절된다.
 
 ## 견주기와 지문
 
@@ -112,7 +130,7 @@
 | `.tables`·`.schema`를 한 번에 | `[fn:DB살펴보기]{path:$db}` → 표마다 `name`·`rows`·`columns` |
 | `SELECT` | `[sense:sqlite]{path:$db, query:"select id, title from notify_log where title like ? limit 5", params:["%보고서%"]}.items` |
 
-읽기 전용이고 한 번에 한 문장이다.
+읽기 전용이고 한 번에 한 문장이다. `limit`을 적지 않으면 SQL이 말한 행 전부를 준다(한 번에 10만 행까지).
 
 ## 웹
 

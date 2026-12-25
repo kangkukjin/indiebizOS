@@ -463,7 +463,7 @@ def get_gallery(root_path: str, page: int = 1, limit: int = 50,
         "total": total,
         "truncated": isinstance(total, int) and total > len(items),  # truncation-scope: bounded — bounded_selection에서 원 요청·실효 상한·반환 건수를 대조; 기본값·미충족은 source
         **bounded_selection(requested_limit, limit, len(items),
-                            isinstance(total, int) and total > len(items)),
+                            isinstance(total, int) and total > len(items), declared_default=True),
         "page": page,
         "limit": limit,
         "items": items

@@ -562,19 +562,20 @@ def _execute(tool_input: dict, context) -> str:
             # - 미지정: project_path
             root = _fs_find.resolve_root(tool_input, project_path)
 
+            # 적지 않으면 패턴에 맞는 것 전부다(셸의 find 와 같다, 0=개수 제한 없음). 남는 경계는 시간 예산뿐이다 —
+            # 옛 기본 200 은 limit 없는 찾기를 모두 '덜 읽음'으로 거절하게 했다(2026-12-24).
             asked = tool_input.get("limit", tool_input.get("max_results"))
             try:
                 max_results = int(asked)
             except (TypeError, ValueError):
-                asked, max_results = None, 200
+                asked, max_results = None, 0
 
             absolute_paths, cut, skips = _fs_find.find(root, pattern, max_results)
             total = len(absolute_paths)
-            # 잘림의 두 갈래: 호출자가 적은 limit 은 고른 일부(selection), 기본 상한·시간 예산은 못 읽은 원천(source).
+            # 잘림의 두 갈래: 호출자가 적은 limit 은 고른 일부(selection), 시간 예산은 못 읽은 원천(source).
             truncations, warning = [], None
             if cut == "limit":
-                truncations.append({"scope": "selection" if asked is not None else "source",
-                                    "reason": "limit", "selected": total, "limit": max_results})
+                truncations.append({"scope": "selection", "reason": "limit", "selected": total, "limit": max_results})
             elif cut == "time":
                 budget = int(_fs_find.FIND_DEADLINE_S)
                 truncations.append({"scope": "source", "reason": f"시간 예산 {budget}초", "selected": total})

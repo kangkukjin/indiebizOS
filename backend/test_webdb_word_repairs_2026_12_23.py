@@ -98,11 +98,11 @@ def test_outer_sql_limit_is_the_authors_choice(db):
     assert ask("SELECT id FROM logs LIMIT 300") == (300, ["selection"])
     assert ask("SELECT id FROM logs LIMIT ? OFFSET 10", params=[250]) == (250, ["selection"])
     assert ask("SELECT id FROM logs LIMIT 900") == (500, [])
-    # 바깥에 적지 않은 LIMIT 는 결과 행 수를 고른 것이 아니다 — 기본 상한은 그대로 불완전이다.
-    for query in ("SELECT id FROM logs", "SELECT id FROM logs WHERE id IN (SELECT id FROM logs WHERE (id > 0) LIMIT 400)",
-                  "SELECT id, 'limit 5' AS t FROM logs", "SELECT id FROM logs -- limit 5"):
-        count, scopes = ask(query)
-        assert count == 200 and "source" in scopes, query
+    # LIMIT 를 적지 않은 조회는 행 전부다(2026-12-24 — 옛 기본 200 은 이것을 모두 거절했다).
+    for query in ("SELECT id FROM logs", "SELECT id, 'limit 5' AS t FROM logs", "SELECT id FROM logs -- limit 5"):
+        assert ask(query) == (500, []), query
+    # 부속 질의의 LIMIT 는 그 안에서 고른 것이라고만 말한다.
+    assert ask("SELECT id FROM logs WHERE id IN (SELECT id FROM logs WHERE (id > 0) LIMIT 400)") == (400, ["selection"])
 
 
 def test_ceiling_refusal_names_a_way_that_works(db, monkeypatch):

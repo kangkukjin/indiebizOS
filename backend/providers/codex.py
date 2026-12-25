@@ -549,7 +549,7 @@ class CodexProvider(BodyShell, CliSubprocessProvider):
 
     TOOL_POLICY = TOOL_NAMES + (
         # 어느 수단을 고를지(IBL 먼저)는 기본 프롬프트 means 가 말한다. 여기는 이 실행자의 도구 사실만 적는다.
-        "셸·Python으로 하던 일의 IBL 꼴과 등록 스크립트·관용구 이름은 가이드 `shell_to_ibl.md`에 있다. "
+        "셸·Python으로 하던 일의 IBL 꼴은 셸 도구(run_command)의 설명에 열 가지가 실려 있고, 나머지 꼴과 등록 스크립트·관용구 이름은 가이드 `shell_to_ibl.md`에 있다. "
         "셸을 쓸 때는 인용·필터·종료 코드·파이프 의미를 보존하고 결과를 확인한다. "
         "대상 권한·위험 명령 승인과 작업별 완료 조건은 실행 수단과 무관하게 지킨다. "
     ) + IBL_USAGE

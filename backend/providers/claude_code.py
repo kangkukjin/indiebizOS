@@ -487,7 +487,7 @@ class ClaudeCodeProvider(BodyShell, CliSubprocessProvider):
         "pending/in_progress/completed 상태를 실제 진행과 맞추며 막힌 일은 pending과 이유로 남긴다.\n"
         "이 MCP 도구들은 세션 시작부터 로드돼 있다 — 스키마를 따로 찾거나 불러올 필요 없이 곧장 호출하라.\n"
         # 어느 수단을 고를지(IBL 먼저)는 기본 프롬프트 means 가 말한다. 여기는 이 실행자의 도구 사실만 적는다.
-        "셸·Python으로 하던 일의 IBL 꼴과 등록 스크립트·관용구 이름은 가이드 `shell_to_ibl.md`에 있다. "
+        "셸·Python으로 하던 일의 IBL 꼴은 셸 도구(run_command)의 설명에 열 가지가 실려 있고, 나머지 꼴과 등록 스크립트·관용구 이름은 가이드 `shell_to_ibl.md`에 있다. "
         "셸을 쓸 때는 인용·필터·종료 코드·파이프 의미를 보존하고 결과를 확인한다. "
         "대상 권한·위험 명령 승인과 작업별 완료 조건은 실행 수단과 무관하게 지킨다. "
         "Python 계산이 필요하면 `~turn/`에 작업 스크립트를 두고 `[self:script]{path,args}`로 잇고, 등록 스크립트는 파일 경로로 실행하지 않고 `[self:script]{id,args}`로 부른다.\n"

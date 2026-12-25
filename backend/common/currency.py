@@ -60,18 +60,25 @@ def is_plain_failure(text: Any, prefixes=PLAIN_FAILURE_PREFIXES) -> bool:
     return plain_body(text).lstrip().startswith(tuple(prefixes))
 
 
-def bounded_selection(requested, boundary, retained, truncated, *, reason="limit"):
-    """Distinguish an explicit, fulfilled selection from a default/resource cap.
+def bounded_selection(requested, boundary, retained, truncated, *, reason="limit", declared_default=False):
+    """Distinguish a fulfilled selection from a resource cap.
 
     Call at the producer with the raw author argument, effective boundary and
     retained count. Underfilled results and clamped requests remain incomplete.
     Other failures must keep their own source markers.
+
+    declared_default: the boundary is the count this word declares for a search or a
+    recent/paged listing when the author states none. Filling it is the selection the
+    word promises, as much as filling a stated count. Leave it off where the author
+    asked for the whole thing (a query's rows, a document, a named author's papers) and
+    where the boundary is a resource cap.
     """
     from common.value_semantics import integer_value
     if not truncated:
         return {}
     chosen = integer_value(requested)
-    selected = chosen is not None and chosen > 0 and chosen == boundary and retained >= boundary
+    stated = chosen is not None and chosen > 0 and chosen == boundary
+    selected = (stated or (declared_default and requested is None)) and retained >= boundary
     return {"truncations": [{"scope": "selection" if selected else "source",
                              "reason": reason, "limit": boundary, "retained": retained}]}
 

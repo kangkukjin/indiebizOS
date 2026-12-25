@@ -494,9 +494,9 @@ def search_danggeun(query, limit=20, region=None, requested_limit=None):
                     "nearby=true 는 그 동이 검색 동네의 인근 동 목록(nearby_regions)에 든다는 뜻이다(동 이름 대조라 "
                     "다른 시의 같은 이름 동이 섞일 수 있다). 인근 매물을 앞에 두었다. nearby_total=0 은 이 표본에 "
                     "인근 매물이 없다는 뜻이지 그 동네에 매물이 없다는 뜻이 아니다."),
-           # truncation-scope: bounded — 명시 limit 과 실효 상한이 같고 충족한 선택만 selection
+           # truncation-scope: bounded — 적은 limit 이나 선언한 기본 개수를 채운 것은 selection, 깎인 요청·미충족은 source
            **({"truncated": True} if truncated else {}),
-           **bounded_selection(requested_limit, limit, len(records), truncated)}
+           **bounded_selection(requested_limit, limit, len(records), truncated, declared_default=True)}
     if not articles:
         res["empty_notes"] = [
             f"당근 검색이 0건을 돌려줬습니다(재시도 {retried}회 포함). 당근 검색이 같은 요청에 간헐적으로 빈 목록을 "

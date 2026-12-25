@@ -433,7 +433,29 @@ async def execute_ibl(code: str, project_path: str = "",
     return blocks if len(blocks) > 1 else text
 
 
-@mcp.tool(meta=_RESULT_META)
+def _shell_shapes():
+    """셸 도구 설명 뒤에 붙는 'IBL 로 쓰는 꼴' — 가이드 shell_to_ibl.md 의 표시 구간이 정본이다(2026-12-24).
+
+    그 가이드는 이름만 적어 두었을 때 한 번도 열리지 않았다(그날 세션들의 셸 141건, 가이드 읽기 17번 중 0번).
+    셸로 하는 법을 아는 일에는 가이드를 찾을 까닭이 생기지 않는다. 그래서 꼴을 셸을 고르는 자리에 직접 보인다.
+    낱말 이름은 이 몸의 데이터라 코드에 적지 않고 읽어 온다. 가이드가 없는 몸에서는 아무것도 붙지 않는다."""
+    try:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "guides", "shell_to_ibl.md")
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        return text.split("<!-- SHELL_TOOL_SHAPES:START -->", 1)[1].split("<!-- SHELL_TOOL_SHAPES:END -->", 1)[0].strip()
+    except (OSError, IndexError):
+        return ""
+
+
+def _tool_with_shapes(fn):
+    import inspect
+    shapes = _shell_shapes()
+    description = inspect.cleandoc(fn.__doc__) + (f"\n\n{shapes}" if shapes else "")
+    return mcp.tool(meta=_RESULT_META, description=description)(fn)
+
+
+@_tool_with_shapes
 async def run_command(command: str, timeout: Annotated[int, Field(ge=1, le=300)] = 60,
                       approved: bool = False, ctx: Context = None, cwd: str = None,
                       mode: str = None, io: str = None, yield_ms: int = None,

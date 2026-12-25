@@ -187,7 +187,7 @@ def place_search(tool_input: dict) -> dict:
         "total_estimate": getattr(_paged, "estimate", 0),
         "truncated": isinstance(total, int) and total > len(items),  # truncation-scope: bounded — 명시 limit과 실효 상한이 같고 충족한 선택만 selection
         **bounded_selection(tool_input.get("limit"), limit, len(items),
-                            isinstance(total, int) and total > len(items)),
+                            isinstance(total, int) and total > len(items), declared_default=True),
         "query": query,
         "category": code,
         "message": f"'{label}' 장소 {len(items)}곳 (전체 {total})" + (f" · 반경 {params['radius']}m" if "radius" in params else ""),

@@ -211,7 +211,8 @@ def test_sqlite_limit_and_blob_are_json_safe(tmp_path):
     explicit = sql.op_query({**args, 'limit': 3})
     assert explicit['success'] and len(explicit['items']) == 3
     assert explicit['truncations'][0]['scope'] == 'selection'
-    assert sql.op_query(args)['truncations'][0]['scope'] == 'source'
+    whole = sql.op_query(args)          # 적지 않으면 SQL 이 말한 행 전부다(2026-12-24)
+    assert len(whole['items']) == 220 and 'truncations' not in whole
     first = json.loads(json.dumps(explicit))['items'][0]
     assert first == {'n': 0, 'b': {'$blob': {'bytes': 2, 'hex': '00ff'}}, 'empty': None, 'text': '한글', 'real': 1.25}
     assert explicit['markers']['blob_columns'] == ['b']
@@ -247,8 +248,8 @@ def test_freelance_explicit_limit_and_unfilled_filter(monkeypatch):
         {'gigId': 1, 'title': 'A', 'price': 100}, {'gigId': 2, 'title': 'B', 'price': 200}]})
     selected = mod._search_gigs('q', 2, 'ranking', None, requested=2)
     assert selected['truncations'][0]['scope'] == 'selection'
-    default = mod._search_gigs('q', 2, 'ranking', None)
-    assert default['truncations'][0]['scope'] == 'source'
+    default = mod._search_gigs('q', 2, 'ranking', None)   # 검색의 기본 개수를 채운 것도 선택이다(2026-12-24)
+    assert default['truncations'][0]['scope'] == 'selection'
     short = mod._search_gigs('q', 4, 'ranking', 150, requested=4)
     assert short['truncations'][0]['scope'] == 'source'
 

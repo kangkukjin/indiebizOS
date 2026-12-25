@@ -303,3 +303,25 @@ def test_bridge_tools_declare_the_host_result_limit():
     assert shown == page and len(page) > 50_000
     wire = json.dumps([{"type": "text", "text": shown}, {"type": "text", "text": "x" * 6000}], ensure_ascii=False)
     assert len(wire) < mcp_server._HOST_RESULT_CHARS
+
+
+def test_shell_tool_shows_the_ibl_shapes_within_the_host_description_limit(monkeypatch):
+    """셸로 하던 일의 IBL 꼴은 셸을 고르는 자리(도구 설명)에 실린다 (2026-12-24).
+
+    가이드 이름만 댔을 때는 한 번도 열리지 않았다. 글의 정본은 가이드의 표시 구간이고 다리는 그것을 읽어 붙인다.
+    Claude Code 는 처음부터 싣는 도구의 설명을 4,096자에서 자른다(공식 문서 MCP 편) — 넘으면 뒤가 조용히 사라진다.
+    """
+    import anyio
+    import mcp_server
+    guide = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                              "data", "guides", "shell_to_ibl.md"), encoding="utf-8").read()
+    shapes = guide.split("<!-- SHELL_TOOL_SHAPES:START -->", 1)[1].split("<!-- SHELL_TOOL_SHAPES:END -->", 1)[0].strip()
+    tools = {t.name: t for t in anyio.run(mcp_server.mcp.list_tools)}
+    description = tools["run_command"].description
+    assert description.startswith("셸 명령을 실행합니다") and description.endswith(shapes)
+    assert "[self:read]" in shapes and "INDIEBIZ_SCRIPT_RESULT" in shapes and "~turn/" in shapes
+    for tool in tools.values():
+        assert len(tool.description or "") <= 4096, tool.name
+    # 가이드가 없는 몸에서는 셸 도구의 제 설명만 남는다.
+    monkeypatch.setattr(mcp_server.os.path, "abspath", lambda path: "/nonexistent/mcp_server.py")
+    assert mcp_server._shell_shapes() == ""

@@ -129,12 +129,12 @@ def _op_posts(tool_input: dict, context) -> str:
     # 레코드 통화 부착(비파괴) — posts 목록을 records로.
     if isinstance(result, dict) and isinstance(result.get("posts"), list):
         result["items"] = _posts_to_records(result["posts"])
-    # 명시한 쪽 크기면 선택, 기본 20·상한 100 에 걸린 것이면 원천 절단 — 원 인자를 아는 이 층에서 가른다.
+    # 적은 쪽 크기나 선언한 기본 20 을 채운 것은 선택, 상한 100 으로 깎인 요청은 원천 절단 — 원 인자를 아는 이 층에서 가른다.
     if isinstance(result, dict) and result.get("truncated"):
         from common.currency import bounded_selection
         requested = tool_input.get("limit", tool_input.get("count"))
         boundary = min(int(requested or 20), 100)  # clamp-ok: 저장소와 같은 쪽 상한 — 깎이면 저장소가 clamped/requested 로 신고
-        result.update(bounded_selection(requested, boundary, result.get("count", 0), True))
+        result.update(bounded_selection(requested, boundary, result.get("count", 0), True, declared_default=True))
     return format_json(result)
 
 

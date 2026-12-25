@@ -404,7 +404,7 @@ def _read_trajectory_view(params, root):
                     for row in rows[:limit]]
             from common.currency import bounded_selection
             return {"success": True, "items": rows, "count": len(rows), "has_more": more,
-                    **bounded_selection(params.get("limit"), limit, len(rows), more),
+                    **bounded_selection(params.get("limit"), limit, len(rows), more, declared_default=True),
                     "text": "최근 시작 순서의 종료된 실사용 실행. 종료와 목표 달성은 별개이며 평가값을 확인하세요."}
         if episode_id is None:
             latest = get_episode_journal(1, completed_only=True)

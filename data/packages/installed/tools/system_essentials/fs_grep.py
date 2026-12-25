@@ -588,7 +588,8 @@ def run(tool_input: dict, project_path: str) -> str:
         elif len(raw_rows) < max_results:
             marker = {**_TIME_CUT, "selected": len(items)}
             warning = _TIME_NOTE
-        elif requested == max_results:
+        elif requested is None or requested == max_results:
+            # 적은 개수도, 적지 않았을 때의 선언된 기본 개수도 이 낱말이 약속한 표본이다(전체 수는 total 이 말한다).
             marker["scope"] = "selection"
         elif requested is not None:
             marker["reason"] = "limit 최댓값"

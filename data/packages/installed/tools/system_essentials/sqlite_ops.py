@@ -23,7 +23,6 @@ from runtime_utils import expand_body_path  # 경로 펼침 단일 해소점 (~w
 
 _ROOT = Path(__file__).resolve().parents[5]  # indiebizOS/
 _READ_HEAD = re.compile(r"^\s*(select|with|pragma|explain)\b", re.IGNORECASE)
-LIMIT_DEFAULT = 200
 LIMIT_MAX = 100_000   # 명사의 본문은 원천 전체를 읽는다(2026-12-22 — 옛 2,000 이면 만 행짜리 기록이 늘 덜 읽은 것이 됐다)
 _QUOTED = re.compile(r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"|--[^\n]*|/\*.*?\*/", re.DOTALL)
 
@@ -37,14 +36,6 @@ def _inner_limit(query, returned):
     if value.isdigit() and not rest.strip() and returned < int(value):
         return []
     return [{"scope": "selection", "reason": "query_limit", "retained": returned}]
-
-
-def _states_limit(query):
-    """가장 바깥 문장에 LIMIT 가 적혀 있는가 — 부속 질의의 LIMIT 는 결과 행 수를 정하지 않는다."""
-    text, before = _QUOTED.sub(" ", query), None
-    while text != before:
-        before, text = text, re.sub(r"\([^()]*\)", " ? ", text)
-    return re.search(r"\blimit\s", text, re.IGNORECASE) is not None
 
 
 def _db_path(tool_input):
@@ -95,10 +86,12 @@ def _connect(p: Path):
 
 
 def _limit(tool_input):
+    """적은 limit 은 앞에서 그만큼 고른다. 적지 않으면 SQL 이 말한 행 전부다(셸의 sqlite3 와 같다) —
+    옛 기본 200 은 LIMIT 없는 조회를 모두 '덜 읽음'으로 거절하게 했다(2026-12-24)."""
     try:
-        n = int(tool_input.get("limit") or LIMIT_DEFAULT)
+        n = int(tool_input.get("limit") or LIMIT_MAX)
     except (TypeError, ValueError):
-        n = LIMIT_DEFAULT
+        n = LIMIT_MAX
     return max(1, min(n, LIMIT_MAX))  # clamp-ok: 표본 상한 — 초과는 truncated 로 신고
 
 
@@ -160,7 +153,7 @@ def op_query(tool_input):
     if not isinstance(params, (list, tuple)):
         return {"success": False, "items": [], "error": "params 는 목록이어야 합니다 — query 의 ? 자리에 순서대로 들어갑니다."}
     requested = tool_input.get("limit")
-    limit = LIMIT_MAX if requested is None and _states_limit(q) else _limit(tool_input)
+    limit = _limit(tool_input)
     try:
         conn = _connect(p)
         try:

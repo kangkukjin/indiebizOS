@@ -49,7 +49,7 @@
 - 포트폴리오 추천: `GET /gig/v1/gigs/search/recommend/portfolios?keyword=`
 - 카테고리 트리: `GET /category/v1/global-navigation-bar`
 
-표본 조회는 `limit`을 명시한다. 생략한 기본 상한에 잘리면 원천 불완전으로 거절되므로 후속 조회도 중단된다. `total`은 원천 검색 총건수이며 표본에서 시장 전체를 추정하지 않는다. 리뷰 수의 실제 필드는 `reviews`다.
+`limit`을 적지 않으면 기본 20건을 받는다. 검색의 앞부분을 고른 것이고 더 있다는 것은 `truncated`와 `total`이 말한다. `total`은 원천 검색 총건수이며 표본에서 시장 전체를 추정하지 않는다. 리뷰 수의 실제 필드는 `reviews`다.
 
 ## 자주 하는 실수
 1. **rootCategoryId 등을 빼고 호출** — 400 "요청한 값이 올바르지 않습니다". 문자열 `"null"` 로라도 채워야 한다.

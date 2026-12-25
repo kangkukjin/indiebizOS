@@ -121,7 +121,13 @@ export function SpreadsheetEditor({detail,onChange,captureRef,onSaved}:{detail:S
       <label>사본 이름<input value={filename} onChange={e=>setFilename(e.target.value)}/></label><button disabled={busy} onClick={()=>void run(async()=>{const s=await capture();const r=await sheetCommand<{path:string}>(detail.document.id,'export',{...sessionArgs(s),operation_id:crypto.randomUUID(),filename});setMessage('사본 저장됨: '+r.path);})}>사본 저장</button>
       <span>인쇄·PDF·피벗·차트는 편집기 메뉴에서 사용할 수 있습니다.</span>
     </div>
-    {error&&<p role="alert">{error}</p>}
+    {error&&<p role="alert">{error} {/편집 서버/.test(error)&&<button disabled={busy} onClick={()=>void run(async()=>{
+      setMessage('편집 서버를 시작하는 중… (1~3분)');
+      const r=await fetch(`${BACKEND_ORIGIN}/documents/engine/start`,{method:'POST',credentials:'include'});
+      if(!r.ok)throw new Error(String((await r.json()).detail));
+      await new Promise(done=>setTimeout(done,12000)); // 서버가 응답하기까지 약 9초(2026-12-24 실측)
+      setGeneration(g=>g+1);
+    })}>편집 서버 시작</button>}</p>}
     {versions.length>0&&<div className="sheet-versions">{versions.map(v=><button key={v.id} disabled={busy} onClick={()=>void run(async()=>{const s=await capture();await sheetCommand(detail.document.id,'restore',{...sessionArgs(s),revision_id:v.id,operation_id:crypto.randomUUID()});publish(await sheetRequest<SheetDetail>('/'+detail.document.id));setVersions([]);setGeneration(g=>g+1);})}>{new Date(v.created_at*1000).toLocaleString()} {v.label||'저장 버전'} 복구</button>)}</div>}
     <div className="sheet-content"><div className="sheet-engine"><div id={slot.current}/></div>
       <aside className="sheet-review"><h2>AI와 변경 검토</h2><label>대상 시트<select value={sheetId} onChange={e=>{setSheetId(e.target.value);setProposal(null);}}>{detail.workbook.sheets?.map(s=><option key={s.sheet_id} value={s.sheet_id}>{s.name}</option>)}</select></label>

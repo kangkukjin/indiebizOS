@@ -255,6 +255,7 @@
           "!scripts/야후옥션낙찰.py",
           "!scripts/야후옥션읽기.py",
           "!scripts/이베이리서치행.py",
+          "!scripts/이베이완료행.py",
           "!scripts/한달장사.py",
           "!__GEN_END__"
         ]

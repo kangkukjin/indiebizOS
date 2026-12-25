@@ -2611,6 +2611,15 @@ web_component:
   registered_at: '2026-12-20T09:15:54.799109+00:00'
   registration_updated_at: '2026-12-20T09:15:54.799255+00:00'
   timeout: 300
+문서서버정리:
+  created_at: '2026-12-24T11:15:44.255442+00:00'
+  description: 문서 편집 서버(ONLYOFFICE)를 안 쓸 때 끈다. op=status 상태, stop_if_idle(idle_minutes
+    기본 30)은 연결이 없고 그 시간이 지났을 때만 끄고 가상머신을 다시 시작해 메모리를 돌려준다. 회원 Python 실행은 유지한다.
+  file: document_engine_idle.py
+  interpreter: python
+  registered_at: '2026-12-24T11:15:44.255433+00:00'
+  registration_updated_at: '2026-12-24T11:15:44.255445+00:00'
+  timeout: 400
 미디어세션:
   description: '미디어 세션 제어(docs/MEDIA_SESSION_CONTRACT.md) — args: op(capabilities|create|status|accept|reject|end|update|list|history|health)·
     target(장치 이름·device_id 또는 통화 상대 이름/npub)·kind(call|extension)·purpose(voice_call|video_call|camera|microphone|speaker|playback)·
@@ -3771,6 +3780,34 @@ web_component:
       통화: currency
       판수: sold
       팔린때: last_sold
+이베이완료행:
+  callable_contract:
+    adapter:
+      protocol: registered-json/1
+    effects:
+    - read_external
+    params:
+      path: Text
+      text: Text
+      유사포함: Bool
+      제외: Text
+      포함: Text
+    required: []
+    result:
+      items: List<Record>
+      success: Bool
+    version: 1
+  created_at: '2026-12-24T15:51:59.309086+00:00'
+  description: 'eBay 판매완료 검색 화면(한국어 판)의 본문 글에서 행을 뽑는다. args: text(본문 글) 또는 path(저장한
+    본문 파일)·포함·제외(제목 정규식)·유사포함(기본 false). items[title·date·price·list_price·ship·total(구매자가
+    낸 값)·from·feedback·offer·bids]와 요약[건수·중앙·p25·p75·처음·끝]·결과수. 화면을 열지 않는다. [sense:crawl]로
+    받은 글을 준다. 읽는 법과 허락은 업무 기억 매물찾기의 장터/eBay_미국 낱장에 있다.'
+  file: 이베이완료행.py
+  interpreter: python
+  origin: user
+  registered_at: '2026-12-24T15:51:59.309081+00:00'
+  registration_updated_at: '2026-12-24T15:51:59.309087+00:00'
+  timeout: 300
 이음큐브:
   callable_contract:
     adapter:
@@ -3968,6 +4005,16 @@ web_component:
   interpreter: python
   registered_at: '2026-08-15T14:02:43'
   timeout: 300
+잠판정:
+  created_at: '2026-12-24T10:16:37.332965+00:00'
+  description: '폰의 5분 통신량과 사람이 말한 시각 두 증인으로 잠든 구간과 지금 잠들었는지를 추정한다. args: polls·samples·said·now(초),
+    use(both|phone|words), hold(분, 기본 45). 보통은 [fn:잠일지]·[fn:잠들었으면끄기]로 부른다. 발화 내용은
+    받지 않는다. 의료 측정이 아니다.'
+  file: 잠판정.py
+  interpreter: python
+  registered_at: '2026-12-24T10:16:37.332957+00:00'
+  registration_updated_at: '2026-12-24T10:16:37.332966+00:00'
+  timeout: 60
 전화걸기:
   callable_contract:
     adapter:

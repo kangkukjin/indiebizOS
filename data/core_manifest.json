@@ -108,6 +108,7 @@
       "dev_prepare.py",
       "development_checks.py",
       "disk_manage.py",
+      "document_engine_idle.py",
       "drug_approval.py",
       "eeum_chat.py",
       "episode_vocab_mix.py",
@@ -177,6 +178,7 @@
       "이미지변환.py",
       "인사말붙이기.py",
       "잔여추정.py",
+      "잠판정.py",
       "전화걸기.py",
       "폴더변화.py"
     ],

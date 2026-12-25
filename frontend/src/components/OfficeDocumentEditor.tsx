@@ -160,7 +160,9 @@ export function OfficeDocumentEditor({ tabs, detail, onChange, captureRef, onSel
     </div>}
     {error && <p role="alert">{error} {/엔진|편집 서버/.test(error) && <button disabled={busy} onClick={() => void run(async () => {
       const result = await documentRequest<{ message: string }>('/engine/start', 'POST');
-      setError(''); setMessage(result.message); setGeneration(v => v + 1);
+      setError(''); setMessage(result.message);
+      await new Promise(done => setTimeout(done, 12000)); // 서버가 응답하기까지 약 9초(2026-12-24 실측)
+      setGeneration(v => v + 1);
     })}>편집 서버 시작</button>}</p>}
     {tools && <div className="office-tools">
       {tabs}

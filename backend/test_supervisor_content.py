@@ -61,10 +61,58 @@ def test_paths_preserve_unicode_spaces_and_project_boundary(supervisor, tmp_path
     outside.write_text('프로젝트 밖')
     response = f'[코드]({quote(str(path))}#L1) [중복](<{path}>) [외부]({outside})'
     found = discover(supervisor, response)
-    assert len(found) == 1 and found[0]['path'] == str(path)
+    assert found[0]['path'] == str(path) and 'evidence_id' in found[0]
+    # 경계 밖은 본문을 읽지 않되 말없이 빼지도 않는다.
+    assert [(a['path'], 'evidence_id' in a) for a in found[1:]] == [(str(outside), False)]
     link = tmp_path / 'escape.md'
     link.symlink_to(outside)
-    assert discover(supervisor, '[링크](escape.md)') == []
+    escaped = discover(supervisor, '[링크](escape.md)')
+    assert [a['path'] for a in escaped] == [str(link)] and '밖이라' in escaped[0]['error']
+    assert discover(supervisor, '[홈](/index.html) [없음](/none/x.md)') == []
+
+
+@pytest.fixture
+def warehouse(tmp_path, monkeypatch):
+    """프로젝트(tmp_path) 바깥에 선 창고."""
+    base = tmp_path.parent / (tmp_path.name + '-body')
+    monkeypatch.setattr('warehouse_paths.get_base_path', lambda: base)
+    folder = base / '공유창고' / '4'
+    folder.mkdir(parents=True)
+    return folder
+
+
+@pytest.mark.parametrize('mention', ['[보고서 열기](<{}>)', '[보고서 열기]({})', '`{}`'])
+def test_warehouse_report_reaches_evaluator(supervisor, warehouse, monkeypatch, mention):
+    """ep8018: 공유창고에만 놓은 보고서가 프로젝트 밖이라 말없이 빠져 제출물 0자로 달성이 났다."""
+    report = warehouse / '비즈니스모델_찾기.html'
+    report.write_text('<h1>빈 원룸 운영 대행</h1>')
+    supervisor.store.put_response(mention.format(report))
+    packet = prepare(supervisor)
+    assert packet['context']['artifact_errors'] == []
+    seen = []
+    monkeypatch.setattr('consciousness_agent.system_ai_call', lambda prompt, **k: seen.append(prompt) or 'ACHIEVED')
+    assert snapshot_error(supervisor) is None
+    invoke(supervisor)
+    assert '빈 원룸 운영 대행' in seen[0]
+    report.write_text('다른 판본')
+    assert snapshot_error(supervisor)
+
+
+def test_warehouse_link_out_of_the_warehouse_is_not_read(supervisor, warehouse):
+    secret = warehouse.parent.parent / 'secret.md'
+    secret.write_text('창고 밖')
+    (warehouse / 'escape.md').symlink_to(secret)
+    found = discover(supervisor, f"[a]({warehouse / 'escape.md'}) [b]({warehouse}/../../secret.md)")
+    assert len(found) == 2 and all('evidence_id' not in a and '밖이라' in a['error'] for a in found)
+
+
+def test_other_principals_cannot_read_owner_warehouse(supervisor, warehouse):
+    import principal
+    report = warehouse / 'private.md'
+    report.write_text('주인 자료')
+    for who in (principal.member('7'), principal.body('7'), principal.ANONYMOUS):
+        with principal.narrow(who, 'test'):
+            assert discover(supervisor, f'[x]({report}) `{report}`') == []
 
 
 def test_staged_publication_uses_current_draft(supervisor, tmp_path, monkeypatch):
@@ -133,3 +181,57 @@ def test_several_large_submissions_share_budget_and_keep_short_files():
     assert partial and len(shown) <= SUBMISSION_CHARS
     assert "작은 결론" in shown and "전달\n알림" in shown and shown.count("발췌 밖") == 8
     assert all(f"열{i}\n" in shown and f"합계{i}" in shown for i in range(8))
+
+
+def _pdf(path, *pages):
+    import fitz
+    doc = fitz.open()
+    for text in pages:
+        page = doc.new_page()
+        if text:
+            page.insert_text((72, 72), text)
+    path.write_bytes(doc.tobytes())
+    doc.close()
+
+
+@pytest.mark.parametrize('mention', ['[paper](<{}>)', '`{}`'])
+def test_pdf_submission_reaches_evaluator_as_text(supervisor, tmp_path, monkeypatch, mention):
+    """ep8017: 논문 PDF 두 편이 말없이 빠져 평가자가 실행자의 설명만 보고 달성으로 판정했다."""
+    paper = tmp_path / 'paper.pdf'
+    _pdf(paper, 'Theorem 1.1 graceful', 'Appendix B threads')
+    supervisor.store.put_response(mention.format(paper))
+    packet = prepare(supervisor)
+    assert packet['context']['artifact_errors'] == []
+    seen = []
+    monkeypatch.setattr('consciousness_agent.system_ai_call', lambda prompt, **k: seen.append(prompt) or 'ACHIEVED')
+    assert snapshot_error(supervisor) is None  # 지문은 뽑은 글자가 아니라 파일 바이트의 것
+    invoke(supervisor)
+    assert 'Theorem 1.1 graceful' in seen[0] and 'Appendix B threads' in seen[0]
+    assert '검토 범위 밖' in seen[0]
+    _pdf(paper, 'another edition')
+    assert snapshot_error(supervisor)
+
+
+def test_unreadable_submissions_are_named_not_dropped(supervisor, tmp_path):
+    scan, broken, sheet = tmp_path / 'scan.pdf', tmp_path / 'broken.pdf', tmp_path / 'data.xlsx'
+    _pdf(scan, '', '')
+    broken.write_bytes(b'not a pdf')
+    sheet.write_bytes(b'PK')
+    folder, image = tmp_path / 'paper.d', tmp_path / 'figure.png'
+    folder.mkdir()
+    image.write_bytes(b'x')
+    supervisor.store.put_response(''.join(f'[f]({p}) ' for p in (scan, broken, sheet, folder, image)))
+    packet = prepare(supervisor)
+    errors = {e['path']: e['error'] for e in packet['context']['artifact_errors']}
+    # 폴더는 제출물 본문이 아니고 그림은 시각 증거의 몫이다.
+    assert set(errors) == {str(scan), str(broken), str(sheet)}
+    assert '뽑을 글자가 없습니다' in errors[str(scan)]
+    assert all('파일은 있으나' in e for e in errors.values())
+    assert all(p.name in packet['files'] for p in (scan, broken, sheet))
+
+
+def test_goal_document_may_be_a_pdf(supervisor, tmp_path):
+    from final_evaluator import capture_goal_documents, goal_document_sections
+    _pdf(tmp_path / 'design.pdf', 'first experiment only')
+    capture_goal_documents(supervisor, {'goal_documents': ['design.pdf']})
+    assert 'first experiment only' in goal_document_sections(supervisor)[0]['text']

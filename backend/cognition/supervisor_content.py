@@ -1,12 +1,35 @@
 """Content approval is bound to actual artifact bytes and observed source passages."""
+import hashlib
 import json
 from pathlib import Path
-from supervision_store import digest
 
 SUBMISSION_ROLES = ("submission", "supporting_evidence")
 #: 평가자에게 본문을 글자로 실을 수 있는 형식 — 제출물과 사용자가 가리킨 문서가 같은 목록을 쓴다.
 TEXT_SUFFIXES = frozenset({".md", ".txt", ".html", ".json", ".csv", ".tsv", ".py", ".js", ".ts", ".tsx", ".jsx",
                            ".css", ".yaml", ".yml", ".sh", ".sql", ".toml", ".xml", ".svg", ".log"})
+
+
+def read_body(path):
+    """평가자에게 실을 본문과 파일 바이트의 지문. 싣지 못하면 까닭을 ValueError·OSError 로 말한다.
+
+    PDF·워드 같은 문서는 글자를 뽑아 싣는다(ep8017: 논문 PDF 두 편이 말없이 빠져, 평가자가 실행자의 설명만
+    보고 달성으로 판정했다). 지문은 뽑은 글자가 아니라 파일 바이트의 것이다 — 검수 중 변경은 파일로 가린다.
+    """
+    from document_converter import DOCUMENT_SUFFIXES, convert_document
+    raw = path.read_bytes()
+    suffix = path.suffix.lower()
+    if suffix in TEXT_SUFFIXES:
+        content = raw.decode("utf-8")
+    elif suffix in DOCUMENT_SUFFIXES:
+        converted = convert_document(str(path), max_chars=None)
+        if converted.get("error"):
+            raise ValueError(f"파일은 있으나({len(raw):,}바이트) 글자를 뽑지 못했습니다: {converted['error']}")
+        content = converted.get("text") or ""
+        if not content.replace("-", "").strip():  # 쪽 사이 구분선만 남은 PDF 도 빈 것이다
+            raise ValueError(f"파일은 있으나({len(raw):,}바이트) 뽑을 글자가 없습니다(스캔 이미지일 수 있음)")
+    else:
+        raise ValueError(f"파일은 있으나({len(raw):,}바이트) 본문을 글자로 실을 수 있는 형식이 아닙니다")
+    return content, hashlib.sha256(raw).hexdigest()
 
 
 def _result_value(value):
@@ -94,24 +117,36 @@ def discover(controller, response, tool_calls=None, *, submitted=()):
 
     A referenced existing file is a final result too. Creation provenance and
     links inside the delivered document do not participate in this comparison.
+
+    주인 턴은 프로젝트와 공유창고를 함께 연다(ep8018: 보고서가 공유창고에만 있어 제출물 0자로 달성이 났다).
+    회원 등 다른 신원의 답에 적힌 경로로 주인 창고를 읽지 않는다. 경계 밖 링크는 읽지 않은 까닭을 남긴다.
     """
-    from research_review import local_link_paths, submission_paths
+    import principal
+    from cognitive_eval import CognitiveEvalMixin
+    from research_review import local_link_paths, outside_links, submission_paths
+    from warehouse_paths import root as warehouse_root
     root = Path(controller.project_path).resolve()
-    paths = set(submitted) | submission_paths(response, root) | local_link_paths(response, root)
+    owner = principal.is_owner()
+    shared = (warehouse_root(),) if owner else ()
+    paths = set(submitted) | submission_paths(response, root, *shared) | local_link_paths(response, root, *shared)
     artifacts, seen = [], set()
     for name in sorted(paths):
         path = (root / name).resolve()
         if path in seen:
             continue
         seen.add(path)
-        if path.suffix.lower() not in TEXT_SUFFIXES:
+        # 폴더 링크는 제출물 본문이 아니고, 그림은 시각 증거로 따로 간다(그쪽이 오류도 적는다).
+        if path.is_dir() or path.suffix.lower() in CognitiveEvalMixin._VISUAL_EXTS:
             continue
         try:
-            content = path.read_bytes().decode('utf-8')
-        except (OSError, UnicodeError) as exc:
+            content, fingerprint = read_body(path)
+        except (OSError, UnicodeError, ValueError) as exc:
             artifacts.append({"path": str(path), "error": str(exc)})
             continue
         ref = controller.store.evidence(content)
-        artifacts.append({"path": str(path), "hash": digest(content),
+        artifacts.append({"path": str(path), "hash": fingerprint,
                           "evidence_id": ref["id"], "chars": len(content), "role": "submission"})
+    for name in sorted(outside_links(response, root, *shared)) if owner else ():
+        if Path(name).resolve() not in seen and Path(name).suffix.lower() not in CognitiveEvalMixin._VISUAL_EXTS:
+            artifacts.append({"path": name, "error": "파일은 있으나 프로젝트와 공유창고 밖이라 본문을 싣지 않았습니다"})
     return artifacts

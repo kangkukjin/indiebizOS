@@ -4,6 +4,9 @@ import subprocess
 from pathlib import Path
 
 MAX_CHARS = 100_000  # ~25k 토큰
+#: 글자를 뽑아 읽을 수 있는 문서 형식. 아래 convert_document 의 분기와 같은 목록이다.
+TEXTUTIL_SUFFIXES = ('.pages', '.docx', '.doc', '.rtf')
+DOCUMENT_SUFFIXES = frozenset({*TEXTUTIL_SUFFIXES, '.pdf'})
 
 
 def convert_document(file_path: str, max_chars=MAX_CHARS) -> dict:
@@ -18,7 +21,7 @@ def convert_document(file_path: str, max_chars=MAX_CHARS) -> dict:
 
     ext = path.suffix.lower()
 
-    if ext in ('.pages', '.docx', '.doc', '.rtf'):
+    if ext in TEXTUTIL_SUFFIXES:
         result = _convert_with_textutil(file_path)
     elif ext == '.pdf':
         result = _convert_pdf(file_path)

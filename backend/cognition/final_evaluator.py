@@ -49,7 +49,7 @@ def capture_goal_documents(controller, framing=None):
     """
     import unicodedata
     from runtime_utils import get_base_path
-    from supervisor_content import TEXT_SUFFIXES
+    from supervisor_content import read_body
     kept = getattr(controller, "_goal_documents", None)
     if kept is None:
         kept = controller._goal_documents = {}
@@ -71,11 +71,9 @@ def capture_goal_documents(controller, framing=None):
         if key in kept:
             continue
         try:
-            if path.suffix.lower() not in TEXT_SUFFIXES:
-                raise ValueError("본문을 글자로 실을 수 있는 형식이 아닙니다")
-            content = path.read_bytes().decode("utf-8")
+            content, fingerprint = read_body(path)
             ref = controller.store.evidence(content)
-            kept[key] = {"path": key, "evidence_id": ref["id"], "hash": digest(content), "chars": len(content)}
+            kept[key] = {"path": key, "evidence_id": ref["id"], "hash": fingerprint, "chars": len(content)}
         except (OSError, UnicodeError, ValueError) as exc:
             kept[key] = {"path": key, "error": str(exc)}
     return kept
@@ -285,13 +283,16 @@ def assertion_evidence(store, calls, criteria):
 
 # 최종 검수에 들어갈 파일·알림 본문 전체의 글자 예산. 원본과 지문은 별도로 보존한다.
 SUBMISSION_CHARS = 2 * EVALUATION_FILE_CHARS
+DOCUMENT_NOTE = "[문서에서 뽑은 글자. 쪽 배치·그림·수식과 표의 모양은 검토 범위 밖]\n"
 
 
 def submission_preview(attachments, notifications, errors):
     """파일마다 몫을 배분하고 작은 제출물의 남는 몫은 큰 제출물에 돌린다."""
+    from document_converter import DOCUMENT_SUFFIXES
     from research_review import allocate
     sections = [("최종 전달 알림", n.get("title", "") + "\n" + n.get("body", "")) for n in notifications]
-    files = {a["subject"]: a["text"] for a in attachments}
+    files = {a["subject"]: (DOCUMENT_NOTE if Path(a["subject"]).suffix.lower() in DOCUMENT_SUFFIXES else "")
+             + a["text"] for a in attachments}
     files.update({a["path"]: f"최종 제출물을 읽지 못했습니다: {a['error']}" for a in errors})
     sections.extend(sorted(files.items()))
     lengths = {i: len(body) for i, (_, body) in enumerate(sections)}

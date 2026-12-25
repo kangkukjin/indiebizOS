@@ -4,39 +4,54 @@ import re
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from document_converter import DOCUMENT_SUFFIXES
+
 MARKER = re.compile(r'\[자료:([^:\]]+):([^\]]+)\]')
-PATH = re.compile(r"(?<![\w:])((?:/|outputs/)[^\n`\"'<>]*?\.(?:md|txt|html|json|csv|tsv|py|js|ts|tsx|jsx|css|yaml|yml|sh|sql|toml|xml|svg|log))(?=[\s)`\"'<>]|$)")
+PATH = re.compile(r"(?<![\w:])((?:/|outputs/)[^\n`\"'<>]*?\.(?:md|txt|html|json|csv|tsv|py|js|ts|tsx|jsx|css|yaml|yml|sh|sql|toml|xml|svg|log"
+                  + "".join("|" + s[1:] for s in sorted(DOCUMENT_SUFFIXES)) + r"))(?=[\s)`\"'<>]|$)")
 
 
-def submission_paths(text, root):
+def _within(path, roots):
+    return any(path.is_relative_to(Path(root).resolve()) for root in roots)
+
+
+def submission_paths(text, root, *shared):
+    """답에 적힌 파일 경로 가운데 프로젝트(root)와 함께 여는 폴더(shared) 안의 것."""
     paths = set()
     root = Path(root).resolve()
     for value in PATH.findall(text or ''):
-        path = Path(value)
-        path = (root / path).resolve() if not path.is_absolute() else path.resolve()
-        if path.is_relative_to(root):
+        path = (root / value).resolve()
+        if _within(path, (root, *shared)):
             paths.add(str(path))
     return paths
 
 
-def local_link_paths(text, root):
-    """Explicit Markdown file references within the project; no network or directory walk.
-
-    Reading a referenced file is not proof that this turn created it. Resolve
-    answer links, retaining the project boundary after symlinks.
-    """
-    root = Path(root).resolve()
-    paths = set()
+def _link_targets(text, root):
     for target in re.findall(r'\]\(\s*(<[^>]+>|[^\s)]+)(?:\s+"[^"\n]*")?\s*\)', text or ''):
         target = re.sub(r':\d+(?::\d+)?$', '', target.strip('<>'))
         url = urlsplit(target)
         if url.scheme or url.netloc or not url.path or url.query:
             continue
-        name = re.sub(r':\d+(?::\d+)?$', '', unquote(url.path))
-        path = (root / name).resolve()
-        if path.is_relative_to(root) and path.suffix:
-            paths.add(str(path))
-    return paths
+        path = root / re.sub(r':\d+(?::\d+)?$', '', unquote(url.path))
+        if path.suffix:
+            yield path
+
+
+def local_link_paths(text, root, *shared):
+    """Explicit Markdown file references within the project; no network or directory walk.
+
+    Reading a referenced file is not proof that this turn created it. Resolve
+    answer links, retaining the boundary (project and shared roots) after symlinks.
+    """
+    root = Path(root).resolve()
+    return {str(path.resolve()) for path in _link_targets(text, root) if _within(path.resolve(), (root, *shared))}
+
+
+def outside_links(text, root, *shared):
+    """경계 밖이라 본문을 읽지 않는 링크. 실제로 있는 파일만, 답에 적힌 경로 그대로 돌려준다."""
+    root = Path(root).resolve()
+    return {str(path) for path in _link_targets(text, root)
+            if path.is_file() and not _within(path.resolve(), (root, *shared))}
 
 
 def review_text(response, artifacts):

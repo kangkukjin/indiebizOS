@@ -43,7 +43,7 @@ logger = logging.getLogger(__name__)
 _NO_KEY_PROVIDERS = {
     "claude_code", "claude-code", "claudecode",
     "codex", "codex_cli", "codex-cli",
-    "ollama",
+    "ollama", "local",
 }
 
 
@@ -739,6 +739,13 @@ def image_input_support(descriptor: dict) -> Optional[bool]:
     modalities = descriptor.get("input_modalities")
     if isinstance(modalities, list):
         return "image" in modalities
+    if provider == "local":     # 로컬 모델의 입력 종류는 그 등록부가 선언한다.
+        import local_models
+        try:
+            declared = local_models.find(descriptor.get("model")).get("input_modalities")
+        except local_models.LocalModelError:
+            return None
+        return "image" in declared if isinstance(declared, list) else None
     model = str(descriptor.get("model") or "").lower()
     if provider in {"codex", "codex_cli", "codex-cli"}:
         # Codex 구독 모델의 입력 종류는 Codex 카탈로그가 공시한다 — 계열 별칭이 새 판으로

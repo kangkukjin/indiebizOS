@@ -97,3 +97,7 @@ adopted_daemons:
     argv: [hostagent]
   - name: limactl
     argv: [usernet]
+  # 로컬 모델 서버(2026-12-25, data/local_models.json). 백엔드가 켜지만 여러 세대가 함께 쓴다. 유휴 때 스스로
+  # 메모리를 비우는 상주 꼴(--sleep-idle-seconds)만 뺀다 — 시험 삼아 띄운 서버는 도구의 일로 센다.
+  - name: llama-server
+    argv: [--sleep-idle-seconds]

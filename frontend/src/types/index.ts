@@ -12,6 +12,9 @@ export function isCliProvider(provider?: string | null): boolean {
   return !!provider && (CLI_PROVIDERS as readonly string[]).includes(provider);
 }
 
+// 이 컴퓨터에서 도는 모델. 이름을 직접 적지 않고 등록부 목록(LocalModelPicker)에서 고르며 API 키가 없다.
+export const LOCAL_PROVIDER = 'local';
+
 // 모델 칸의 예시 문구. CLI 프로바이더는 full 모델 ID 가 아니라 **그 CLI 의 모델 선택자**를
 // 받는다 — claude_code 는 별칭(`opus`), codex 는 계열 별칭 또는 슬러그(+선택적 `:추론강도`).
 // ★모델 목록을 여기 나열하지 않는다(은퇴하면 낡는다) — 예시 하나만, 그것도 버전 없는 별칭으로 둔다.
@@ -93,7 +96,7 @@ export interface Agent {
   email?: string;
   active: boolean;
   ai: {
-    provider: 'anthropic' | 'openai' | 'google' | 'openrouter' | 'deepseek' | 'exaone' | 'claude_code' | 'codex' | 'ollama';
+    provider: 'anthropic' | 'openai' | 'google' | 'openrouter' | 'deepseek' | 'exaone' | 'claude_code' | 'codex' | 'ollama' | 'local';
     api_key?: string;
     model: string;
   };

@@ -21,6 +21,7 @@ const providerColors: Record<string, string> = {
   exaone: 'bg-rose-600',
   claude_code: 'bg-amber-600',
   codex: 'bg-slate-600',
+  local: 'bg-teal-600',
 };
 
 export function AgentCard({

@@ -51,6 +51,7 @@
     "base/limb_keys",
     "base/live_cli",
     "base/live_input",
+    "base/local_models",
     "base/local_playback",
     "base/logging_utils",
     "base/lsp_positions",
@@ -704,8 +705,8 @@
     "test_*"
   ],
   "counts": {
-    "total": 693,
-    "engine": 667,
+    "total": 694,
+    "engine": 668,
     "blocklist": 26
   }
 }

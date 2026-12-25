@@ -10,6 +10,7 @@ IndieBiz OS Core
 - DeepSeek (V4 Pro/Flash, OpenAI 호환)
 - EXAONE (OpenAI 호환)
 - Ollama (로컬 LLM)
+- Local (data/local_models.json 에 등록한 OpenAI 호환 로컬 서버)
 - Claude Code (CLI subprocess, Max 플랜 사용)
 - Codex (CLI subprocess, ChatGPT 구독 사용)
 
@@ -26,6 +27,7 @@ from .openrouter import OpenRouterProvider
 from .deepseek import DeepSeekProvider
 from .exaone import ExaoneProvider
 from .ollama import OllamaProvider
+from .local import LocalProvider
 from .claude_code import ClaudeCodeProvider
 from .codex import CodexProvider
 from .gemini_http import GeminiHTTPProvider  # SDK 없는 Gemini REST (폰 네이티브)
@@ -43,6 +45,7 @@ __all__ = [
     'DeepSeekProvider',
     'ExaoneProvider',
     'OllamaProvider',
+    'LocalProvider',
     'ClaudeCodeProvider',
     'CodexProvider',
     'GeminiHTTPProvider',
@@ -62,6 +65,7 @@ def get_provider(provider_name: str, **kwargs):
         'deepseek': DeepSeekProvider,
         'exaone': ExaoneProvider,
         'ollama': OllamaProvider,
+        'local': LocalProvider,
         'claude_code': ClaudeCodeProvider,
         'claude-code': ClaudeCodeProvider,
         'claudecode': ClaudeCodeProvider,

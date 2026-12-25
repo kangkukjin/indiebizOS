@@ -1,7 +1,8 @@
 import { Eye, EyeOff } from 'lucide-react';
 import { CodexModelPicker } from './CodexModelPicker';
+import { LocalModelPicker } from './LocalModelPicker';
 import type { SystemAISettings } from './launcher-components/types';
-import { isCliProvider, modelPlaceholder, modelFieldHint } from '../types';
+import { LOCAL_PROVIDER, isCliProvider, modelPlaceholder, modelFieldHint } from '../types';
 
 export function ModelTierSettings({ title, description, settings, showApiKey, onSettingsChange, onToggleApiKey }: {
   title: string; description: string; settings: SystemAISettings; showApiKey: boolean;
@@ -48,19 +49,23 @@ export function ModelTierSettings({ title, description, settings, showApiKey, on
                     <option value="exaone">EXAONE</option>
                     <option value="claude_code">Claude Code (Max 플랜, CLI 호출)</option>
                     <option value="codex">Codex (ChatGPT 구독, CLI 호출)</option>
+                    <option value={LOCAL_PROVIDER}>로컬 모델 (이 컴퓨터에서 실행)</option>
                   </select>
                 </div>
 
                 {/* 모델 */}
                 <div>
                   <label className="block text-sm font-semibold text-gray-900 mb-1">모델</label>
-                  <input
+                  {settings.provider === LOCAL_PROVIDER
+                    ? <LocalModelPicker value={settings.model}
+                        onChange={(model) => onSettingsChange(changeModel(settings, model))} />
+                    : <input
                     type="text"
                     value={settings.model}
                     onChange={(e) => onSettingsChange(changeModel(settings, e.target.value))}
                     placeholder={modelPlaceholder(settings.provider, 'gemini-2.0-flash-exp')}
                     className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg focus:border-[#D97706] focus:outline-none text-gray-900 placeholder:text-gray-500"
-                  />
+                  />}
                   <CodexModelPicker provider={settings.provider} value={settings.model}
                     onChange={(model) => onSettingsChange(changeModel(settings, model))} />
                   {modelFieldHint(settings.provider) && (
@@ -68,8 +73,8 @@ export function ModelTierSettings({ title, description, settings, showApiKey, on
                   )}
                 </div>
 
-                {/* API 키 */}
-                <div>
+                {/* API 키 — 로컬 모델에는 없다 */}
+                {settings.provider !== LOCAL_PROVIDER && <div>
                   <label className="block text-sm font-semibold text-gray-900 mb-1">API 키</label>
                   <div className="flex gap-2">
                     <input
@@ -87,7 +92,7 @@ export function ModelTierSettings({ title, description, settings, showApiKey, on
                       {showApiKey ? <EyeOff size={18} /> : <Eye size={18} />}
                     </button>
                   </div>
-                </div>
+                </div>}
               </div>
   </section>;
 }

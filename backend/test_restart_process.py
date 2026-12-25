@@ -450,6 +450,9 @@ def test_native_cmdline_error_never_adopts_an_owned_process(monkeypatch):
     (['/opt/lima/bin/limactl', 'hostagent', '--pidfile', 'ha.pid', 'colima-indiebiz-office'], True),
     (['/opt/lima/bin/limactl', 'usernet', '-p', 'usernet_user-v2.pid'], True),
     (['/opt/lima/bin/limactl', 'start', '--tty=false', 'colima-indiebiz-office'], False),
+    # 로컬 모델 서버: 상주 꼴만 뺀다.
+    (['./llama.cpp/llama-server', '-m', 'x.gguf', '--sleep-idle-seconds', '1800'], True),
+    (['./llama.cpp/llama-server', '-m', 'x.gguf'], False),
 ])
 def test_policy_adopts_resident_daemons_but_not_the_work(monkeypatch, argv, adopted):
     """2026-12-09: 폰 앱 빌드가 남긴 Gradle·Kotlin 데몬이 몇 시간 재기동을 붙들던 부류."""

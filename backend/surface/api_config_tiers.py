@@ -38,6 +38,16 @@ async def get_codex_models():
     return {"items": list_available_models(), "families": list_model_families()}
 
 
+@router.get("/local-models")
+def get_local_models():  # 동기 def=스레드풀: 서버 상태 확인이 이벤트 루프를 막지 않게
+    """이 컴퓨터에 등록된 로컬 모델(data/local_models.json)과 서버가 켜져 있는지."""
+    import local_models
+    try:
+        return {"items": local_models.listing()}
+    except local_models.LocalModelError as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 def _with_provider_memory(config: dict) -> dict:
     """비밀은 숨기고, provider별 모델 기억과 키 존재 여부만 UI에 투영한다."""
     out = dict(config)

@@ -1,6 +1,7 @@
 """부품의 호출처와 설치·제거 영향을 선언 원문에서 계산한다."""
 import json
 import re
+import unicodedata
 from functools import lru_cache
 from pathlib import Path
 
@@ -260,7 +261,37 @@ def source_availability(source):
     return refs, unavailable(refs)
 
 
+def project_absence(owner):
+    """예약·트리거의 소유 프로젝트가 지금 없으면 그 이유, 있거나 알 수 없으면 None.
+
+    삭제 통로마다 예약을 지우지 않고 볼 때마다 계산한다 — 앱 밖에서 폴더가 사라져도 걸리고,
+    휴지통에서 되돌리거나 같은 이름으로 다시 만들면 예약도 되살아난다.
+    """
+    if not owner or owner == "__system_ai__":
+        return None
+    root = runtime_utils.get_base_path() / "projects"
+    if not root.is_dir():
+        return None
+    if not (root / owner).is_dir():
+        return f"프로젝트 '{owner}'이(가) 없습니다"
+    try:
+        rows = json.loads(source_file(root / "projects.json"))
+        items = {unicodedata.normalize("NFC", row["id"]): row for row in rows}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    current, seen = unicodedata.normalize("NFC", owner), set()
+    while current in items and current not in seen:   # 폴더째 버리면 표시는 폴더에만 붙는다
+        seen.add(current)
+        if items[current].get("in_trash"):
+            return f"프로젝트 '{owner}'이(가) 휴지통에 있습니다"
+        current = unicodedata.normalize("NFC", items[current].get("parent_folder") or "")
+    return None
+
+
 def schedule_view(task):
+    absence = project_absence(task.get("owner_project_id")) if task.get("action") else None
+    if absence:
+        return {**task, "paused": True, "missing_project": absence}
     code = (task.get("action_params") or {}).get("pipeline")
     if code and task.get("action") == "run_pipeline":
         _, missing = source_availability(code)

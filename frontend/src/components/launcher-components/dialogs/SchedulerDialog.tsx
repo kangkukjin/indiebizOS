@@ -197,7 +197,7 @@ export function SchedulerDialog({
                             {!task.paused && task.enabled !== false ? <ToggleRight size={24} /> : <ToggleLeft size={24} />}
                           </span>
 
-                          {task.paused && <span className="text-xs text-amber-700" title={task.missing_actions?.join(', ')}>필요한 어휘가 없어 멈춤</span>}
+                          {task.paused && <span className="text-xs text-amber-700" title={task.missing_project ?? task.missing_actions?.join(', ')}>{task.missing_project ? '프로젝트가 없어 멈춤' : '필요한 어휘가 없어 멈춤'}</span>}
 
                           {/* 시간 */}
                           <span className="font-bold text-lg text-gray-800 w-14 shrink-0">{task.time || '--:--'}</span>

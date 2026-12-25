@@ -176,6 +176,7 @@ export interface Tool {
 export interface SchedulerTask {
   paused?: boolean;
   missing_actions?: string[];
+  missing_project?: string;
   id: string;
   title?: string;        // 통합 이벤트 제목
   name?: string;         // 하위 호환 (title과 동일)

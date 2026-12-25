@@ -807,7 +807,10 @@ class CalendarManagerBase:
             if evt["id"] != task_id:
                 continue
             from part_references import schedule_view
-            missing = schedule_view(evt).get("missing_actions")
+            view = schedule_view(evt)
+            if view.get("missing_project"):
+                return "예약이 멈춰 있습니다: " + view["missing_project"]
+            missing = view.get("missing_actions")
             if missing:
                 return "사용할 수 없는 예약 어휘: " + ", ".join(missing)
             action = evt.get("action")

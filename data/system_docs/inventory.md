@@ -34,4 +34,4 @@
 이 몸이 실제로 소개·실행하는 묶음은 활성 원장 `data/vocabulary/activation.json`이 정하며, 런처 안경 메뉴 → **내 어휘**에서 깨우고 잠재운다(필수 공급자는 `data/vocabulary_policy.yaml`이 보호). 선반(`data/packages/not_installed/`)에서 들인 부품은 `data/parts/` 에 산다. → packages.md '기본판과 몸에 들인 부품'
 
 ---
-*마지막 업데이트: 2026-12-05*
+*마지막 업데이트: 2026-12-25*

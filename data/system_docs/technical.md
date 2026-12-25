@@ -2,7 +2,7 @@
 title: 기술 참조
 scope: API 엔드포인트, 설정 파일 위치, AI 프로바이더, 프롬프트 XML 구조, 감각 전처리
 owner_code: api_*.py, providers/, ibl_engine.py
-last_updated: 2026-12-16
+last_updated: 2026-12-25
 see_also: [architecture.md, ibl.md]
 ---
 
@@ -266,7 +266,7 @@ IBL 쪽은 `self:document`·`self:sheet` 의 세션 op 가 같은 서비스를 �
 - `conscious_supervisor`는 의식이 활성인 턴의 계획·중간 감독과 선택된 독립평가를 연결한다. 기준의 존재만으로 별도 검토를 켜지 않으며, 의식 없는 EXECUTE는 도구 실패·쓰기·장시간 실행에도 감독·최종평가로 승격하지 않는다. 실패 기록만으로 종료한 실행자를 다시 호출하지 않는다. `execution_turn.claim_followup`이 능력 교정의 추가 실행 소유권을 확인한다.
 - 현재 문제 규정은 `reframe.TurnChannel.current`가 소유하고 감독자가 같은 채널을 참조한다. 최초 인계·실행자의 reframe·중간감사의 REWORK가 같은 명령 표현과 규정 채택 경로를 사용한다. 의식의 전문가 접근은 `capability_focus.hint`로 전달하고, 심층연구 최초·중요 개정은 `research_planning.prepare`에서 가이드 기반 계획 본문을 한 번 작성·저장한다. 기존 계획이 유효하면 추가 작성 없이 현재 본문을 인계한다. 중간감사는 방향 수정만 전달하며 keep/patch/revise 프로토콜이나 계획 재심사는 없다. 규정 변경 시 평가 기준 캐시를 무효화하며 보완 인계와 다음 턴 기억도 현재 규정을 읽는다.
 - 연구계획 출력의 정정은 같은 후보에 변경 필드만 병합하며 생략한 계획·규정을 보존한다. 본문 부분 수정은 기존 `research_plan_patch`를 쓴다. 가이드 이름의 산문 언급은 거절하지 않고 교재 전달은 `guide_files`가 담당한다. 출력 검증과 파일 게시를 분리해 취소·판본 충돌·저장 실패가 계획 재생성을 유발하지 않는다.
-- `supervision_bus`는 agent+task로 구분한 실제 도구 경계다. 의식의 직접 실행은 실행자가 멈춘 경계에서 동일한 기존 도구·권한으로 수행한다. MCP 연결은 `/ibl/supervision`, Claude Code 네이티브는 `supervision_hook.py`를 사용한다. Codex 네이티브의 개입은 다음 MCP IBL 경계까지 지연될 수 있다.
+- `supervision_bus`는 agent+task로 구분한 실제 도구 경계다. 의식의 직접 실행은 실행자가 멈춘 경계에서 동일한 기존 도구·권한으로 수행한다. MCP 연결은 `/ibl/supervision`, Claude Code 네이티브는 `supervision_hook.py`를 사용한다. 판본을 확인한 Codex·Claude Code 주 실행에는 사용자 지시와 감독 조언을 열린 연결로 보낸다(`base/live_cli.py`, 끄기는 `INDIEBIZ_LIVE_CLI=0`). 그 밖의 Codex 실행은 다음 MCP 경계까지 지연될 수 있다. [실시간 입력](../../docs/LIVE_EXECUTION_INPUT_DESIGN_2026_12_21.md)
 - 중간 관찰의 모델 잠금은 실행을 막지 않는다. 시작 예고는 진척이 아니며, 확정된 지시만 실행 경계에서 전달한다. Claude Code의 응답 ID별 중간 usage로 예산을 갱신한다. `state`는 변경분, `evidence id=ibl:node:action`은 현재 액션 계약이다. 턴 전체 비용은 작업대 `cost.json`, 응답 이후 기억 후처리는 `postprocess.json`이다.
 - 검토할 응답·제출물·공개 대기 초안은 `data/spill/supervision/<turn-id>/`의 작업대에서 판본과 지문을 확인한다. 입력 초과·읽기 실패·평가 중 변경은 미완료로 기록한다.
 - `episode_summary.evaluation_result`: 승인 `ACHIEVED`, 검토 미달 `NOT_ACHIEVED`, 검수 불명 `UNKNOWN`, 검수 미실행 `NULL`. 2026-10-26부터 검수 승인(`review_status`)과 원 목표 달성(`goal_status`, 같은 평가 호출의 `GOAL_OUTCOME`)을 따로 보존하며 `ACHIEVED` 표시는 검수 승인이다. 실제 행동·근거·판정은 `supervision.*`와 `validation.completed` 사건으로 연결한다.
@@ -275,7 +275,7 @@ IBL 쪽은 `self:document`·`self:sheet` 의 세션 op 가 같은 서비스를 �
 - 감독은 대상 오류·목표·작업의 유효 조건으로 지시 신선도를 판단한다. 무관한 크롤링 진척은 기존 지시를 무효화하지 않는다. 반복은 최근 24회 안의 최대 8호출 순환 비교와 실행 수명 안의 동일 입력·실제 결과 관측으로 세며, 실제 진행·새 결과가 이슈 세대를 닫는다(2026-10-24·26). `supervision_checkpoint`를 반환한 제작 사전 검사에서는 실행 경계가 잠시 멈추고 읽기 검수가 가능하다. 재사용 검수는 파일·의존 입력·명시한 검사기 파일·기준 지문과 범위를 대조하며 최종 승인을 대신하지 않는다.
 - 감독 없는 GoalEval 경로도 의식이 선택한 독립 검토에 같은 평가 입력을 사용한다.
 
-`final_evaluator.prepare`는 사용자 목표·명시 정정과 최종 답변, 답변이 가리키는 로컬 제출물 및 공개 대기 초안·알림을 고정한다. `supervisor_content.discover`는 셸·IBL·네이티브 편집기 등 어떤 경로로 만들었든 답변에 명시된 파일을 직접 읽는다. 실행 기록과 인용 원문의 검증은 작업 중 실행자가 맡는다. 평가자는 최종 응답과 예산 안에서 제공한 제출물을 한 번 비교하며, 판정과 그 사유를 남긴다. [최종 목표·결과 비교 계약](../../docs/FINAL_GOAL_RESULT_COMPARISON_2026_11_07.md)
+`final_evaluator.prepare`는 사용자 목표·명시 정정과 최종 답변, 답변이 가리키는 로컬 제출물 및 공개 대기 초안·알림을 고정한다. `supervisor_content.discover`는 셸·IBL·네이티브 편집기 등 어떤 경로로 만들었든 답변에 명시된 파일을 직접 읽는다. PDF·워드 등은 `document_converter`로 글자를 뽑고, 주인 턴은 공유창고의 파일도 읽는다. 읽지 못한 파일은 빼지 않고 `error`로 적는다(2026-12-25). 실행 기록과 인용 원문의 검증은 작업 중 실행자가 맡는다. 평가자는 최종 응답과 예산 안에서 제공한 제출물을 한 번 비교하며, 판정과 그 사유를 남긴다. [최종 목표·결과 비교 계약](../../docs/FINAL_GOAL_RESULT_COMPARISON_2026_11_07.md)
 
 ## IBL 도구 — execute_ibl
 
@@ -411,10 +411,11 @@ PYTHONPATH=backend .venv/bin/python3 scripts/migrate_forage_evidence.py --backup
 [답변 언어 추적](../../docs/ANSWER_LANGUAGE_TRACE_2026_10_20.md)을 따른다.
 
 ### Tool Result 절삭
-- **기본 한도**: 16KB — tool result가 이 크기를 초과하면 절삭
-- **파이프라인 시**: `_action_count × 16KB` 허용 (다중 액션 실행 시 비례 확장)
+- **첫 표시**: 도구를 부른 모델의 창/20자(하한=정책값, 상한 60,000자). 창은 `model_context.active_window_tokens`가 읽고 `model_result_view.display_policy`가 정한다. 셸 출력도 같은 한도다(2026-12-24)
+- **선언이 없는 결과**: 액션당 16,000자(`ibl_result_transport.PER_ACTION_CHARS × _action_count`). 넘친 본문은 `result_ref`로 이어 읽는다
+- **Claude Code의 별도 문턱**: MCP 결과가 50,000자를 넘으면 파일로 떨어진다. `mcp_server.py`가 도구마다 `_meta["anthropic/maxResultSizeChars"]`=400,000을 선언해 피한다. [모델 입력 수리](../../docs/MODEL_INPUT_REPAIR_2026_12_24.md)
 - **계기: 결과천자**(2026-08-28) — 등록 스크립트 `에피소드통계` 가 에피소드별로 **모델이 도구 결과로 읽은 문자수**를 낸다. `tool_result` 줄의 보이는 몫 + 절단 표식 `(+N자)` 의 숨긴 글자수 = 정확값(로그 절단은 기록을 자른 것이지 모델이 받은 결과를 자른 게 아니다). 옛 `...` 행은 하한 표지 동반, 결과 줄이 없는 in-process 방언은 `None`(0 과 구분).
-- **왜 재는가**: 15일 실측에서 도구 실행은 총 시간의 한 자릿수 %이고 거의 전부가 모델 왕복인데, **왕복당 모델 시간이 읽는 양에 따라 20~28초로 움직였다** — 속도의 지렛대는 왕복 수가 아니라 읽은 문자수다. 처방은 목록·후보를 표 꼬리로 얇게 흘리고 원문 정독은 선별 통과분에만 하는 **읽기-접기**(내용 판단에 필요한 정독까지 접는 것은 아니다).
+- **왜 재는가**(8월의 값이다. 2026-12-24 사용자 판정은 읽을 것을 한 번에 주고 AI 호출을 줄이는 쪽이다): 15일 실측에서 도구 실행은 총 시간의 한 자릿수 %이고 거의 전부가 모델 왕복인데, **왕복당 모델 시간이 읽는 양에 따라 20~28초로 움직였다** — 속도의 지렛대는 왕복 수가 아니라 읽은 문자수다. 처방은 목록·후보를 표 꼬리로 얇게 흘리고 원문 정독은 선별 통과분에만 하는 **읽기-접기**(내용 판단에 필요한 정독까지 접는 것은 아니다).
 
 ### 감각 전처리 (Sensory Preprocessing)
 - 액션 출력을 경량 AI로 압축해 컨텍스트 폭발을 막는 층. 코어 src 또는 패키지 `ibl_actions.yaml`의 `postprocess` 블록으로 액션별 선언
@@ -453,10 +454,10 @@ PYTHONPATH=backend .venv/bin/python3 scripts/migrate_forage_evidence.py --backup
 
 <!-- IBL_STATS:START -->
 - `backend/`: 서버 소스 코드 — **층=디렉토리**(2026-08-05 물리 이동). 의존은 아래→위 한 방향:
-  `base`(125) → `datastore`(99) → `ibl`(134) → `cognition`(102) → `services`(119) → `surface`(107). `.py` 총 759개(test 제외).
+  `base`(126) → `datastore`(99) → `ibl`(134) → `cognition`(102) → `services`(119) → `surface`(107). `.py` 총 761개(test 제외).
   - ★**모듈 이름은 평면**(`import ibl_engine`) — `backend/boot_paths.py` 가 층 경로를 `sys.path` 에 얹는다.
   - 새 backend 모듈 = 층 폴더 바로 아래에 둔다. `scripts/check_backend_layers.py`가 실제 경로에서 소속을 파생하며 동명·중첩·잘못된 위치를 거절한다. 독립 스크립트는 맨 위에 `import boot_paths`.
-  - 층 밖 공용: `backend/common/`(38) · `backend/providers/`(17, AI 프로바이더 스트리밍) · `backend/channels/`(4) · `backend/drivers/`(3)
+  - 층 밖 공용: `backend/common/`(38) · `backend/providers/`(18, AI 프로바이더 스트리밍) · `backend/channels/`(4) · `backend/drivers/`(3)
 - `data/`: 시스템 설정 및 데이터
 - `data/packages/installed/tools/`: 기본 도구 패키지 (**45개** — op 분기 **28개**가 `_OP_DISPATCHERS` 표준)
 - `data/packages/installed/extensions/`: 백엔드 코어 모듈 (**5개**)
@@ -529,7 +530,7 @@ AnyIO는 각 함수 제출을 실제 종료까지 추적하고, 다른 루프로
 finalizer로 보호한다. [상주 수명 분리와 검증](../../docs/RUNTIME_SERVICE_LIFETIME_2026_09_12.md).
 도구 프로세스는 부모가 끝나도 발견한 자손이 살아 있는 동안 미완료로 센다. 예외는
 `data/lifecycle_policy.yaml` 의 `adopted_daemons`(실행 파일 이름 + 연속 인자열)에 선언된 상주 데몬뿐이다 —
-adb 서버·Gradle/Kotlin 빌드 데몬(2026-12-09)처럼 도구가 부수적으로 띄우고 끝나지 않는 프로세스는 영수증(`processes/*.json`)의 `adopted` 로
+adb 서버·Gradle/Kotlin 빌드 데몬(2026-12-09)·Colima 가상머신의 Lima 상주(2026-12-25)처럼 도구가 부수적으로 띄우고 끝나지 않는 프로세스는 영수증(`processes/*.json`)의 `adopted` 로
 옮겨 적혀 drain 대기와 재기동 정지 대상에서 빠진다(2026-10-11, 선언 밖 자손은 그대로 센다).
 도구 프로세스 환경에는 `INDIEBIZ_TOOL_PROCESS` 표식이 실린다 — 부모가 관측 주기(0.2초) 안에 자식을 띄우고 끝나
 트리에서 사라진 자손을 구성원 사망 때마다 이 표식으로 다시 찾는다(환경을 지운 자손은 찾지 못한다).

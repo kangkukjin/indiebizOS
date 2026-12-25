@@ -2,7 +2,7 @@
 title: 스케줄러 가이드
 scope: 정기 작업 스케줄, 트리거 엔진, 워크플로우, 캘린더 연동
 owner_code: scheduler.py, trigger_engine.py, workflow_engine.py, workflow_contract.py, calendar_actions.py, calendar_manager.py
-last_updated: 2026-12-16
+last_updated: 2026-12-25
 see_also: [architecture.md, communication.md, memory.md]
 ---
 
@@ -157,7 +157,7 @@ action_params:
 }
 ```
 
-**인자(params)**: 스케줄러 액션은 `action_params.params`를 저장 함수의 입력으로 그대로 넘긴다(`calendar_actions._action_run_workflow` → `execute_workflow(..., params=…)`). 새 `edition:2` 함수의 정의 머리와 직접 호출에서 쓰는 인자 이름을 그대로 사용한다. 옛 workflow의 `params_required`·`params_default`도 호환 어댑터가 유지한다.
+**인자(params)**: 스케줄러 액션은 `action_params.params`를 저장 함수의 입력으로 그대로 넘긴다(`calendar_actions._action_run_workflow` → `execute_workflow(..., params=…)`). 새 `edition:2` 함수의 정의 머리와 직접 호출에서 쓰는 인자 이름을 그대로 사용한다. 판본 1의 호환 어댑터는 2026-10-25에 없앴으므로 저장 함수는 모두 이 계약을 따른다.
 
 - 새 함수의 인자 유무·기본값은 `describe:["fn:이름"]`으로 본다. 옛 저장본은 `[self:workflow]{op:"list"}`의 `params_required`·`params_default`를 본다.
 - 필수 인자를 비워 두면 실행 시각에 **인자 누락으로 정직 거절**된다. 예약 시각에는 물어볼 사람이 없으므로 스케줄을 만들 때 값을 확정한다.

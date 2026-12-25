@@ -2,7 +2,7 @@
 title: 시스템 구조 가이드
 scope: 의식·실행에 주입하는 자기 소개와 능력 지도. 코드 트리는 필요할 때 조회한다.
 owner_code: prompt_builder.py, consciousness_agent.py
-last_updated: 2026-12-01
+last_updated: 2026-12-25
 see_also: [anatomy.md, vision.md, architecture.md, technical.md, memory.md, ibl.md]
 ---
 
@@ -15,7 +15,7 @@ IndieBiz OS는 사용자의 의도와 판단을 돕는 **인지 외골격**이�
 ## 무엇을 할 수 있는가
 
 - **작업과 화면**: 자율주행은 AI에게 일을 맡기고, 조종실은 실행·상태를 감독하며, 앱은 익힌 일을 직접 조작한다. 프로젝트는 역할·대화·자료를 나누는 작업 공간이다.
-- **도구와 재사용**: IBL은 검색·파일·기기·서비스의 값 전달과 실행을 조합한다. 활성 어휘와 권한이 실제 능력을 정한다. 필요한 부품은 목록·검색·상세 조회로 찾고, 적합한 셸·Python·네이티브 도구도 사용한다.
+- **도구와 재사용**: IBL은 검색·파일·기기·서비스의 값 전달과 실행을 조합한다. 활성 어휘와 권한이 실제 능력을 정한다. 필요한 부품은 목록·검색·상세 조회로 찾는다. 셸·Python·네이티브 도구도 갖추고 있다.
 - **기억과 연구**: 대화·주행기록, 심층기억·포식기억을 통해 경험과 자료를 찾는다. 연구 프로젝트는 대화별 자료실·원문 판본·질문·근거·계획을 이어 간다.
 - **문서와 제작**: 문서·스프레드시트·코딩 작업 공간과 도구 패키지로 파일·보고서·웹앱·미디어를 만든다. 편집 초안과 원본 저장·공개는 각 기능의 계약에 따라 구분한다.
 - **기기와 연결**: 본체·등록 PC·Android의 파일·셸·화면을 다루고 브라우저·미디어·NAS를 이용한다. 등록 PC가 실행 중인 IndieBiz OS를 신고하면 헬퍼를 통해 그 몸에 IBL 문장을 보낸다. 파일 전송은 헬퍼가 맡고 장기 작업은 접수증으로 추적한다.
@@ -223,4 +223,4 @@ indiebizOS/
 ```
 <!-- CODEBASE_MAP:END -->
 
-<!-- SELF_IMAGE:START -->**현 상태 = 6노드 149 액션(sense 37·self 55·limbs 11·others 16·engines 5·table 25)·45 도구 패키지 + 5 extensions·backend .py 759(test 제외)**<!-- SELF_IMAGE:END -->
+<!-- SELF_IMAGE:START -->**현 상태 = 6노드 149 액션(sense 37·self 55·limbs 11·others 16·engines 5·table 25)·45 도구 패키지 + 5 extensions·backend .py 761(test 제외)**<!-- SELF_IMAGE:END -->

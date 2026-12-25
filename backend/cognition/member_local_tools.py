@@ -17,6 +17,64 @@ PC_ACTIONS = {
 NAMES = set(FILES) | {'computer', 'pc_folder'}
 
 
+SEEN_AS_PICTURE = ' 사진(JPEG·PNG·WebP·GIF)은 그림으로 보여 준다. 지난 대화에 첨부된 사진도 그 경로로 다시 본다.'
+_PICTURE_LIMIT = 32 * 1024 * 1024
+_PICTURE_SEND = 3_500_000      # 이보다 크면 줄여서 보낸다 — 모델이 받는 그림 한 장의 상한 안쪽
+
+
+def _picture_type(head):
+    if head.startswith(b'\xff\xd8\xff'):
+        return 'image/jpeg'
+    if head.startswith(b'\x89PNG\r\n\x1a\n'):
+        return 'image/png'
+    if head[:4] == b'RIFF' and head[8:12] == b'WEBP':
+        return 'image/webp'
+    return 'image/gif' if head[:6] in (b'GIF87a', b'GIF89a') else ''
+
+
+def _picture(raw, state):
+    """허브의 회원 폴더에 있는 사진을 그림으로 읽는다. 사진이 아니면 None — 글자 읽기가 맡는다.
+
+    첨부 이미지 도구는 사진을 올린 그 턴에만 있다. 다음 턴이 앞 사진을 다시 보는 길은 파일 읽기다(2026-12-25)."""
+    import base64
+    import hashlib
+    import member_home
+    import principal
+    from member_bridge import claim_home_job, home_served
+    p = principal.current()
+    if p.kind != principal.KIND_MEMBER or not home_served(p.device_id):
+        return None
+    try:
+        path = member_home.file_path(p.id, raw, state.get('audit_base'))
+        with path.open('rb') as file:
+            media = _picture_type(file.read(12))
+    except (ValueError, OSError):
+        return None      # 없는 파일·폴더 밖 경로의 사유는 글자 읽기가 말한다
+    if not media:
+        return None
+    key = claim_home_job(p, state)
+    if isinstance(key, dict):
+        return key
+    if path.stat().st_size > _PICTURE_LIMIT:
+        return {'success': False, 'error_type': 'size_limit', 'error': '사진이 32MB를 넘습니다'}
+    data = path.read_bytes()
+    digest, sent = hashlib.sha256(data).hexdigest(), data
+    if len(data) > _PICTURE_SEND:
+        import io
+        from PIL import Image, ImageOps
+        try:
+            with Image.open(io.BytesIO(data)) as original:
+                image = ImageOps.exif_transpose(original).convert('RGB')
+        except (OSError, ValueError, Image.DecompressionBombError):
+            return {'success': False, 'error_type': 'read_failed', 'error': '사진을 열지 못했습니다'}
+        image.thumbnail((2560, 2560))
+        shrunk = io.BytesIO()
+        image.save(shrunk, 'JPEG', quality=85)
+        sent, media = shrunk.getvalue(), 'image/jpeg'
+    return {'success': True, 'path': raw, 'sha256': digest, **({'resized': True} if sent is not data else {}),
+            'image_data': {'b64': base64.b64encode(sent).decode('ascii'), 'media_type': media}}
+
+
 def _pc_tool():
     fields = {field: {"type": "string"} for group in PC_ACTIONS.values() for field in group}
     fields.update(action={"type": "string", "enum": list(PC_ACTIONS)},
@@ -77,7 +135,11 @@ def definitions(state):
     if getattr(state.get('on_event'), 'pc_folder', False) and state.get('files_available'):
         tools.append(_pc_tool())
     if state.get('files_available'):
+        from member_bridge import home_served
+        on_hub = home_served(state.get('device_id'))
         for name, (_, description) in FILES.items():
+            if name == 'read_file' and on_hub:
+                description += SEEN_AS_PICTURE
             properties = {'path': {'type': 'string'}}
             required = ['path']
             if name in ('find_files', 'search_files'):
@@ -117,6 +179,10 @@ def execute(name, args):
             return {'success': False, 'error': 'unsupported_action'}
         command = {k: v for k, v in args.items() if k in {'x', 'y', 'x2', 'y2', 'amount', 'text', 'key', 'direction', 'button'}}
     else:
+        if name == 'read_file':
+            seen = _picture(args.get('path'), state)
+            if seen is not None:
+                return seen
         op = FILES[name][0]
         command = {k: v for k, v in args.items() if k in {'path', 'pattern', 'content', 'expected_hash', 'old_string', 'new_string', 'replace_all'}}
     return request({'op': op, **command}, timeout=250)

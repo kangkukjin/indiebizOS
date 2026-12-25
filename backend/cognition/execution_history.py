@@ -33,14 +33,18 @@ class PendingExecutionHistory:
                          or runner.config.get('name') or 'system_ai')
         self.binding = current()
         self.sent = self.final = self.failed = False
-        self.late = []
+        from late_results import pending
+        # 둘은 따로 읽는다 — 한쪽을 못 읽어도 다른 쪽은 전한다.
+        self.late = self._read(lambda: pending(self.binding), 'Late results unavailable')
+        self.receipts = self._read(lambda: pending_receipts(self.actor), 'Historical execution results unavailable')
+
+    @staticmethod
+    def _read(source, failure):
         try:
-            from late_results import pending
-            self.late = pending(self.binding)
-            self.receipts = pending_receipts(self.actor)
+            return source()
         except (sqlite3.Error, ValueError):
-            logger.exception('Historical execution results unavailable')
-            self.receipts = []
+            logger.exception(failure)
+            return []
 
     def message(self, message):
         if self.late:

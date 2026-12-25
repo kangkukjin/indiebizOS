@@ -7,7 +7,7 @@ const code = fs.readFileSync(new URL('../surfaces/shared/chat-voice.js', import.
   .split('/* --- ESM export')[0] + '\nthis.createChatVoice = createChatVoice;';
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-function setup({config, mic, media, intent = utterance => ({kind:'new', message:utterance})} = {}) {
+function setup({config, mic, media, intent = utterance => ({kind:'new', message:utterance}), running = false} = {}) {
   let time = 0, serial = 0, socket, completed = false, rejectModule = true;
   let traceFails = false;
   const timers = new Map(), requests = [], sent = [], phases = [], played = [], tracks = [];
@@ -45,7 +45,8 @@ function setup({config, mic, media, intent = utterance => ({kind:'new', message:
     if (path === '/voice-token') return {provider:'gemini', url:'wss://live.example/ws', token:'auth_tokens/one', model:'gemini-4-live'};
     if (path === '/voice-intent') return intent(body.utterance);
     if (path === '/messages') return {turn_id:'clock'};
-    if (path === '/voice-state') return body.turn_id ? {state:completed ? 'completed' : 'running', detail:'오후 세 시'} : {state:'idle'};
+    if (path === '/cancel') { running = false; return {cancelled:true}; }
+    if (path === '/voice-state') return body.turn_id ? {state:completed ? 'completed' : 'running', detail:'오후 세 시'} : running ? {state:'running', turn_id:'busy'} : {state:'idle'};
     return {};
   };
   const call = context.createChatVoice(request, (phase, message) => phases.push([phase, message]), {media});
@@ -222,4 +223,34 @@ test('remote music control leaves the voice channel and ambiguous players alone'
   players.pop();
   assert.match(await invoke('stop'),/멈췄/);
   assert.equal(voice.paused,false);
+});
+
+async function whileRunning(decision) {
+  const env = setup({intent:() => decision, running:true});
+  await connected(env);
+  env.server({serverContent:{inputTranscription:{text:'뭘 쳐다보고 있어'}}});
+  env.server({toolCall:{functionCalls:[{id:'call-1', name:'delegate', args:{request:'작업 중단'}}]}});
+  for (let i = 0; i < 12; i++) await env.advance(100);
+  return env;
+}
+
+test('words meant for someone else neither submit, steer nor stop the running task', async () => {
+  const env = await whileRunning({kind:'ignore', message:'뭘 쳐다보고 있어'});
+  assert.ok(env.requests.some(r => r.path === '/voice-intent'));
+  assert.ok(!env.requests.some(r => ['/messages', '/steer', '/cancel'].includes(r.path)));
+  const answers = env.sent.filter(m => m.toolResponse);
+  assert.equal(answers.length, 1);
+  assert.equal(answers[0].toolResponse.functionResponses[0].scheduling ??
+    answers[0].toolResponse.functionResponses[0].response.scheduling, 'SILENT');
+});
+
+test('a stop is sent at once and its next job follows when the task has stopped', async () => {
+  const stop = await whileRunning({kind:'cancel', message:'그만해'});
+  assert.deepEqual(stop.requests.filter(r => ['/messages', '/cancel'].includes(r.path)).map(r => r.path), ['/cancel']);
+  const env = await whileRunning({kind:'cancel', message:'그만하고 날씨 알려줘', next:true});
+  for (let i = 0; i < 40; i++) await env.advance(100);
+  const sent = env.requests.filter(r => ['/messages', '/cancel'].includes(r.path));
+  assert.deepEqual(sent.map(r => r.path), ['/cancel', '/messages']);
+  assert.equal(sent[1].body.message, '그만하고 날씨 알려줘');
+  assert.ok(!sent[1].body.after_turn_id);
 });

@@ -244,6 +244,12 @@ function createChatVoice(request, changed, observer = {}) {
       tellResult(id,status); return;
     }
     if (decision.kind === 'clarify') { say(id, Array.from(decision.message).slice(0,100).join('')); return; }
+    if (decision.kind === 'ignore') {
+      // 에이전트에게 한 말이 아니다. 접수하지도 멈추지도 않고, 소리 내어 끼어들지도 않는다.
+      data(id,'사용자가 에이전트에게 맡긴 말이 아니다. 접수하거나 취소한 것은 없다.' +
+        (turn ? ' 진행 중인 작업은 그대로 계속된다.' : ''));
+      return;
+    }
     // 첨부는 원래 질문과 함께 독립 접수한다. 상태 확인·취소는 대기 중인 첨부를 쓰지 않는다.
     if (attachmentDraft && ['new','followup','steer'].includes(decision.kind)) {
       await submit(id, utterance, undefined, {attachmentDraft,
@@ -267,6 +273,11 @@ function createChatVoice(request, changed, observer = {}) {
       else say(id,receipt.reason || '추가 지시를 접수하지 못했습니다.');
     } else if (decision.kind === 'cancel') {
       const result = await request('/cancel','POST',{turn_id:turn,...ref});
+      if (decision.next) {
+        // 대신 할 일까지 말했다. 앞 작업이 멈추면 바로 이어서 맡긴다.
+        if (attachmentDraft) await submit(id, utterance, undefined, {attachmentDraft});
+        else enqueue(id, decision.message);
+      }
       say(id,result.cancelled ? '작업에 중단을 요청했습니다.' : '대상 작업이 이미 끝났습니다.');
     }
   }
@@ -599,7 +610,14 @@ async function routeTaskText(request, text, attached, key, steer, notify) {
   if (decision.kind === 'cancel') {
     const result = await request('/cancel','POST',ref);
     notify(result.cancelled ? '중단을 요청했습니다.' : '이미 끝난 작업입니다.');
-    return {handled:true};
+    if (!decision.next) return {handled:true};
+    // 대신 할 일까지 적었다. 앞 작업이 실제로 멈춘 뒤 보통 요청으로 보낸다.
+    for (let left = 120; left > 0; left--) {
+      const now = await request('/voice-state','GET',{});
+      if (now.state !== 'running') return {session_id:state.session_id,revision:now.revision ?? state.revision};
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    throw Error('앞 작업을 멈추고 있습니다. 잠시 뒤 다시 보내 주세요.');
   }
   if (decision.kind === 'steer' && steer && !attached) {
     const result = await request('/steer','POST',{...ref,request_id:key,message:text});
@@ -608,6 +626,7 @@ async function routeTaskText(request, text, attached, key, steer, notify) {
     return {handled:true};
   }
   if (decision.kind === 'clarify') throw Error(decision.message);
+  // 직접 써서 보낸 글은 언제나 에이전트에게 한 말이다 — ignore 도 다음 요청으로 접수한다.
   return {session_id:state.session_id,revision:state.revision,after_turn_id:state.turn_id};
 }
 

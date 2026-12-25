@@ -382,7 +382,7 @@ def test_a_correction_after_the_task_ended_is_a_new_request(monkeypatch):
     import consciousness_agent
     monkeypatch.setattr(consciousness_agent, 'oneshot_ai_call',
                         lambda *a, **k: '{"kind":"steer","message":"오송 중국집을 알려줘"}')
-    assert asyncio.run(live.classify('아니 오송이라니까', '', '')) == {'kind': 'new', 'message': '오송 중국집을 알려줘'}
+    assert asyncio.run(live.classify('아니 오송이라니까', '', '')) == {'kind': 'new', 'message': '아니 오송이라니까'}
     assert asyncio.run(live.classify('아니 오송이라니까', '', 'turn-1'))['kind'] == 'steer'
 
 

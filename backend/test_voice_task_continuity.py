@@ -216,6 +216,8 @@ def test_member_voice_correction_replaces_only_the_named_turn(turns, monkeypatch
     code, decision = post('/m/talk/voice-intent', turn_id=first, utterance='아니야, 백화야 백화',
                           context='사용자 액화란 노래를 틀어줘', voice_correction=True)
     assert code == 200 and decision['kind'] == 'replace' and not stopped.is_set()
+    # 새 요청은 분류기가 쓴 문장이 아니라 앞 대화와 이번 발화 그대로다.
+    assert decision['message'].endswith('아니야, 백화야 백화') and '액화란 노래를 틀어줘' in decision['message']
     code, receipt = send(decision['message'], '4', replace_turn_id=first)
     assert code == 200 and receipt['replaced_turn_id'] == first and stopped.is_set()
     second = receipt['turn_id']
@@ -226,7 +228,7 @@ def test_member_voice_correction_replaces_only_the_named_turn(turns, monkeypatch
     assert _until(post, second, 'running')['pending'][0]['state'] == 'held'
     release.set()
     assert _until(post, second, 'completed')['response'] == '정정한 곡'
-    assert calls == ['액화란 노래를 틀어줘', '백화라는 노래를 틀어줘']
+    assert calls == ['액화란 노래를 틀어줘', decision['message']]
 
 
 def test_member_correction_compares_only_the_running_voice_question(turns, monkeypatch):
@@ -431,7 +433,7 @@ def test_phone_voice_correction_replaces_the_running_turn(phone, monkeypatch):
     assert started.wait(2)
     assert client.get(root+'/voice-state').json()['voice_request'] is True
     monkeypatch.setattr(consciousness_agent, 'oneshot_ai_call',
-                        lambda payload, **kwargs: '{"kind":"replace","message":"next"}' if 'active_request' in payload
+                        lambda payload, **kwargs: '{"kind":"replace","before":"wait","after":"next"}' if 'active_request' in payload
                         else '{"kind":"new"}')
     decision = client.post(root+'/voice-intent', json={'utterance':'아니 next', 'turn_id':first,
                                                         'voice_correction':True}).json()

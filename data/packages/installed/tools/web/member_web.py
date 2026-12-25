@@ -20,6 +20,33 @@ def squeeze(chunk: bytes) -> bytes:
     return _SPACE_RUN.sub(b' ', _BLANK_RUN.sub(b'\n', chunk))
 
 
+class PageRefused(ValueError):
+    """서버가 페이지를 내주지 않았다. 상태와 주소는 회원에게 보여도 되는 사실이다."""
+    def __init__(self, status, url):
+        super().__init__(f'공개 페이지 응답: HTTP {status}')
+        self.status, self.url = status, url
+
+
+_UNREAD = {'login_required': '로그인 화면이 나와', 'bot_blocked': '사이트가 자동 접속을 받지 않아'}
+
+
+def unread(asked, status, final, title='', text=''):
+    """본문이 아닌 화면(로그인·차단·오류)이면 읽지 못했다는 결과를, 본문이면 None 을 돌려준다.
+
+    판정은 주인 크롤과 같은 판정기다. 본문이 짧다는 것만으로는 거절하지 않는다 — 회원 길에는 더 해 볼
+    수집 방법이 없으므로 짧은 페이지도 읽은 그대로 준다."""
+    from common.pkg_utils import load_sibling
+    reason = load_sibling(__file__, 'tool_webcrawl')._diagnose(status, final, asked, text, title)
+    if reason in (None, 'insufficient_content'):
+        if status == 200:
+            return None
+        reason = 'http_error'
+    why = _UNREAD.get(reason, f'HTTP {status} 응답이라')
+    return {'success': False, 'error_type': reason, 'reason': reason, 'http_status': status, 'url': asked,
+            **({'title': title.strip()[:200]} if title.strip() else {}),
+            'error': f'{why} 내용을 읽지 못했습니다(확인한 정보 없음). 회원은 이 주소를 자기 브라우저에서 직접 열 수 있습니다: {asked}'}
+
+
 def public_address(url):
     parsed = urlsplit(url)
     if parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username or parsed.password:
@@ -56,7 +83,7 @@ def fetch_public(url):
                 url = urljoin(url, location)
                 continue
             if response.status != 200:
-                raise ValueError(f'공개 페이지 응답: HTTP {response.status}')
+                raise PageRefused(response.status, url)
             mime = response.getheader('Content-Type', '')
             if not any(t in mime.lower() for t in ('text/', 'application/xhtml', 'application/json', 'application/xml')):  # vj-ok: HTTP Content-Type 프로토콜 이름 비교
                 raise ValueError('공개 텍스트 페이지만 지원합니다')
@@ -154,13 +181,21 @@ def execute(name, args):
             limit = args.get('max_length', 60000)
             if type(limit) is not int or limit < 1:
                 raise ValueError('max_length는 양의 정수(모델 표시량)여야 합니다.')
-            url, data, mime = fetch_public(str(args.get('url') or ''))
+            asked = str(args.get('url') or '')
+            try:
+                url, data, mime = fetch_public(asked)
+            except PageRefused as exc:
+                return unread(asked, exc.status, exc.url)
             from bs4 import BeautifulSoup
             page = BeautifulSoup(data, 'html.parser')
             for element in page(['script', 'style', 'nav', 'footer', 'noscript']):
                 element.decompose()
             content = page.get_text('\n', strip=True)
-            return {'success': True, 'url': url, 'title': page.title.get_text() if page.title else '',
+            title = page.title.get_text() if page.title else ''
+            refused = unread(asked, 200, url, title, content)
+            if refused:
+                return refused
+            return {'success': True, 'url': url, 'title': title,
                     # 원문은 회원 실행의 결과 저장/참조에 보존하고 표시만 줄인다.
                     'text': content,
                     'items': [{'type': 'paragraph', 'text': content}],

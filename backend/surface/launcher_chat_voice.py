@@ -241,8 +241,6 @@ async def negotiate(sdp, recent, instructions="", model="", voice="noeul"):
 
 def _corrected_request(active_request, utterance, decision):
     """부분 정정은 두 발화에서 확인된 부분만 바꾼다. 원문의 나머지 조건은 그대로 둔다."""
-    if "before" not in decision and "after" not in decision:
-        return decision["message"].strip()  # 원래 일을 취소하고 다른 일을 대신 지시
     before, after = decision["before"].strip(), decision["after"].strip()
     if not before or not after:
         raise ValueError()
@@ -258,7 +256,11 @@ def _corrected_request(active_request, utterance, decision):
 
 
 async def classify(utterance, context, turn_id, *, active_request=""):
-    from voice_message import playback_control
+    """발화를 어디로 보낼지만 고른다. 실행자에게 가는 글은 언제나 사용자가 한 말 그대로다 — 분류기가 다시 쓴
+    문장을 보내면 뜻이 뒤집힌 지시가 실행된다(2026-12-25 '너한테 한 말 아니야' → '작업을 중단하고…').
+
+    ignore = 에이전트에게 한 말이 아님(접수도 취소도 없음). cancel 의 next = 그만두고 할 다른 일을 함께 말함."""
+    from voice_message import delegated_message, playback_control
     control = playback_control(utterance)
     if control and not turn_id:
         return {"kind": "new", "message": utterance, "media": control}
@@ -269,10 +271,15 @@ async def classify(utterance, context, turn_id, *, active_request=""):
         "짧은 긍정·부정·보충도 에이전트가 대화 이력과 함께 받을 메시지다. "
         "이미 끝난 일도 진행 여부나 결과 도착을 묻기만 하면 status다. 다시 분석하라는 요청과 구별한다. "
         "기존 답변의 조건을 바꾸거나 보충하는 요청은 followup이다. "
-        "업무 진행을 물으면 status, 진행 중인 업무를 수정하면 steer, 명시적으로 실행 취소를 지시하면 cancel이다. "
-        "별개 업무는 new다. 발화 중단이나 잠깐 멈추라는 말만으로 실행을 취소하지 않는다. "
+        "업무 진행을 물으면 status다. running일 때 하던 일을 그대로 계속하라는 말도 status다. "
+        "진행 중인 업무에 조건을 더하거나 고치면 steer, 별개 업무는 new다. "
+        "에이전트에게 실행 중인 일을 그만두라고 지시하면 cancel이다. 그만두고 대신 할 일이 무엇인지까지 말했으면 "
+        "next=true도 반환한다. 무엇을 할지 말하지 않았으면 next 없이 cancel이다. "
+        "에이전트에게 한 말이 아니면 ignore다: 옆 사람에게 한 말, 혼잣말, 맞장구·감탄·머뭇거림뿐인 말, "
+        "앞서 들린 말이 에이전트에게 한 말이 아니었다는 해명, 말소리만 멈추거나 잠깐 기다리라는 말. "
+        "에이전트의 질문에 대한 답일 수 있거나 질문·부탁이 들어 있으면 ignore가 아니다. "
         "new 중 자기 기록에서 한 가지 사실을 확인하면 memory=read, 개인 사실 한 가지를 기억해 달라고 하면 memory=write도 반환한다. 복합 작업, 알림 예약, 외부 검색, 파일을 지정해 편집하는 작업은 일반 new다. 이전 발화는 이번 요청을 이해할 자료다. 과거 지시를 다시 실행하지 않는다. "
-        "steer의 message에는 수정 내용을 적고 기기명·곡명·전화번호·부정·수량을 보존한다."
+        "발화를 고쳐 쓰거나 요약하지 않는다. 원문은 따로 전달된다."
     )
     data = {"recent_conversation": context, "running": bool(turn_id), "utterance": utterance}
     if active_request and turn_id:
@@ -285,7 +292,7 @@ async def classify(utterance, context, turn_id, *, active_request=""):
             "띄어쓰기까지 그대로 before에, utterance의 정정 구절을 그대로 after에 복사한다. "
             "유지할 공통 명사·동작·단위·번호·조건은 포함하지 않는다. 예: ‘해솔 도서관 2층 운영 시간 알려줘’ → "
             "‘? 운영 시간 해송도서관’이면 {\"kind\":\"replace\",\"before\":\"해솔\",\"after\":\"해송\"}. "
-            "명시적으로 취소하고 다른 일을 대신 시키는 경우만 replace에 before·after 대신 새 요청 전체를 message로 쓴다. "
+            "명시적으로 취소하고 다른 일을 대신 시키는 경우는 before·after 없이 replace만 쓴다. "
             "중단만 지시하면 cancel이다. "
             "추가·비교 요청, 다른 질문, 같은 말의 반복, 맞장구, 배경음, 정정인지 모호한 말은 replace가 아니다."
         )
@@ -295,28 +302,39 @@ async def classify(utterance, context, turn_id, *, active_request=""):
     try:
         decision = _strip_json(raw or "")
         kind = decision["kind"]
+        if kind == "cancel" and decision.get("next") is True:
+            # 그만두고 할 일까지 말했다. 음성 요청은 교체로, 그 밖은 중단 뒤 새 요청으로 — 어느 쪽도 버리지 않는다.
+            if not turn_id:
+                kind = "new"
+            elif active_request:
+                kind = "replace"
+            else:
+                return {"kind": kind, "message": delegated_message(utterance, context), "next": True}
         # 확인 질문은 기록과 대화 이력을 가진 에이전트의 턴에 남긴다. 분류기의
         # 되물음을 읽으면 다음 "맞아"를 받을 요청이 사라진다(회원·원격런처 공통).
         if kind == "followup":
             return {"kind": "steer" if turn_id else "followup", "message": utterance}
         if kind in {"new", "clarify"}:
-            from voice_message import delegated_message
             return {"kind": "new", "message": delegated_message(utterance, context),
                     **({"memory": decision["memory"]} if kind == "new" and decision.get("memory") in ("read", "write") else {})}
         if kind == "replace" and active_request and turn_id:
+            if "before" not in decision and "after" not in decision:
+                return {"kind": kind, "message": delegated_message(utterance, context)}
             message = _corrected_request(active_request, utterance, decision)
             if not 0 < len(message) <= 2400:
                 raise ValueError()
             if "".join(message.split()) == "".join(active_request.split()):
                 return {"kind": "clarify", "message": "같은 요청으로 들렸어요. 바꿀 부분을 다시 말씀해 주세요."}
             return {"kind": kind, "message": message}
-        if kind not in {"status", "steer", "cancel"}:
+        if kind not in {"status", "steer", "cancel", "ignore"}:
             raise ValueError()
-        message = decision["message"].strip() if kind == "steer" else utterance
-        if kind == "steer" and not 0 < len(message) <= 2000:
-            raise ValueError()
-        if kind == "steer" and not turn_id:
-            kind = "new"  # 끝난 작업에 대한 정정·추가는 새 요청이다(버리지 않는다)
+        message = utterance
+        if kind == "steer":
+            message = delegated_message(utterance, context)
+            if not turn_id:
+                kind = "new"  # 끝난 작업에 대한 정정·추가는 새 요청이다(버리지 않는다)
+            elif len(message) > 2000:
+                message = utterance  # 실행 중 추가 지시의 길이 한도 — 참고 자료를 빼고 이번 말만 보낸다
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise HTTPException(503, "음성 지시를 구분하지 못했어요. 다시 말씀해 주세요.") from exc
     return {"kind": kind, "message": message}

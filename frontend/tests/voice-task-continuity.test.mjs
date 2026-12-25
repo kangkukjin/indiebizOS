@@ -77,3 +77,22 @@ test('an unavailable reference is not silently substituted by a new execution',a
   const request=chatTasks.bind('C',async()=>({state:'idle'}));
   await assert.rejects(routeTaskText(request,'어떻게 됐어?',false,'key',true,()=>{}),/확인하지 못/);
 });
+test('typed words are always for the agent, and a stop with a next job is sent after the old task stops',async()=>{
+  const flow=async decision=>{
+    const paths=[];let left=2;
+    const request=async path=>{
+      paths.push(path);
+      if(path==='/voice-state')return {continuity:1,session_id:'A',turn_id:'T',revision:3,
+        state:paths.includes('/cancel')&&!--left?'cancelled':'running'};
+      if(path==='/voice-intent')return decision;
+      if(path==='/cancel')return {cancelled:true};
+      assert.fail(path);
+    };
+    return [await routeTaskText(request,'글',0,'key',true,()=>{}),paths];
+  };
+  assert.deepEqual((await flow({kind:'ignore'}))[0],{session_id:'A',revision:3,after_turn_id:'T'});
+  assert.deepEqual((await flow({kind:'cancel'}))[0],{handled:true});
+  const [route,paths]=await flow({kind:'cancel',next:true});
+  assert.deepEqual(route,{session_id:'A',revision:3});   // 앞 작업 뒤에 세우지 않는다
+  assert.deepEqual(paths.slice(-3),['/cancel','/voice-state','/voice-state']);
+});

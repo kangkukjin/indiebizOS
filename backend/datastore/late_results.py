@@ -10,6 +10,16 @@ def schema(conn):
         message_id INTEGER NOT NULL, kind TEXT NOT NULL, consumed_by TEXT)""")
 
 
+def _source_table(conn, owner):
+    """원문 줄을 두는 표. 원문을 제 표에 따로 두는 저장소(회원 대화창)는 None — 결과는 턴 원장의 사건으로만 남는다.
+
+    회원 기억의 conversations 는 이름만 같고 모양이 다르다(conversation_sessions.ensure_schema 의 table=None)."""
+    if owner.startswith('pair:'):
+        return 'messages'
+    columns = {r[1] for r in conn.execute('PRAGMA table_info(conversations)')}
+    return 'conversations' if {'content', 'session_id'} <= columns else None
+
+
 def deliver(target, key, content, *, kind, metadata=None):
     with connection(target['db_path']) as conn:
         conn.execute('BEGIN IMMEDIATE')
@@ -25,7 +35,7 @@ def deliver(target, key, content, *, kind, metadata=None):
 
 def write(conn, target, key, content, *, kind, metadata=None):
     schema(conn)
-    table = 'messages' if target['owner'].startswith('pair:') else 'conversations'
+    table = _source_table(conn, target['owner'])
     old = conn.execute('SELECT * FROM conversation_late_results WHERE key=?', (key,)).fetchone()
     if old:
         if any(old[k] != target[k] for k in ('owner', 'session_id', 'turn_id')):
@@ -47,7 +57,7 @@ def write(conn, target, key, content, *, kind, metadata=None):
             fields['importance'] = 0
         done = conn.execute(f"INSERT INTO conversations({','.join(fields)}) VALUES ({','.join('?' * len(fields))})",
                             tuple(fields.values()))
-    else:
+    elif table == 'messages':
         _, a, b = target['owner'].split(':')
         human = conn.execute("SELECT id FROM agents WHERE name='user'").fetchone()
         if not human or str(human[0]) not in (a, b):
@@ -56,17 +66,19 @@ def write(conn, target, key, content, *, kind, metadata=None):
         agent = b if user == a else a
         done = conn.execute('''INSERT INTO messages(from_agent_id,to_agent_id,content,contact_type,session_id,request_turn_id)
             VALUES (?,?,?,?,?,?)''', (int(agent), int(user), content, 'gui', target['session_id'], target['turn_id']))
-    message_id = done.lastrowid
-    hidden = conn.execute(f'''SELECT 1 FROM conversation_hidden_messages h JOIN {table} m
+    message_id = done.lastrowid if table else None
+    hidden = table and conn.execute(f'''SELECT 1 FROM conversation_hidden_messages h JOIN {table} m
         ON m.id=h.message_id AND m.session_id=h.session_id WHERE h.session_id=? AND m.request_turn_id=? LIMIT 1''',
                           (target['session_id'], target['turn_id'])).fetchone()
     if hidden:
         conn.execute('INSERT INTO conversation_hidden_messages VALUES (?,?)', (target['session_id'], message_id))
     payload = {'type': 'response', 'content': content, 'message_id': message_id, 'late': True, 'kind': kind, **(metadata or {}),
-               'agent': 'system_ai' if table == 'conversations' else 'agent',
+               'agent': 'agent' if table == 'messages' else 'system_ai',
                'session_id': target['session_id'], 'turn_id': target['turn_id']}
-    conn.execute('INSERT INTO conversation_events(session_id,turn_id,created_at,payload) VALUES (?,?,?,?)',
-                 (target['session_id'], target['turn_id'], now(), json.dumps(payload, ensure_ascii=False)))
+    event = conn.execute('INSERT INTO conversation_events(session_id,turn_id,created_at,payload) VALUES (?,?,?,?)',
+                         (target['session_id'], target['turn_id'], now(), json.dumps(payload, ensure_ascii=False)))
+    if not table:
+        message_id = payload['message_id'] = event.lastrowid   # 원문이 사건에만 있다 — 영수증은 그 사건을 가리킨다
     conn.execute('UPDATE conversation_sessions SET updated_at=? WHERE id=?', (now(), target['session_id']))
     receipt = {'message_id': message_id, 'hidden': bool(hidden), 'content': content}
     conn.execute("""INSERT INTO conversation_late_results(key,owner,session_id,turn_id,message_id,kind)
@@ -80,9 +92,16 @@ def pending(binding):
     if not binding or not binding.turn_id:
         return []
     from turn_checkpoints import visible
-    table = 'messages' if binding.owner.startswith('pair:') else 'conversations'
     with connection(binding.db_path) as conn:
         schema(conn)
+        table = _source_table(conn, binding.owner)
+        if not table:
+            rows = conn.execute("""SELECT l.key,l.kind,json_extract(e.payload,'$.content') AS content
+                FROM conversation_late_results l JOIN conversation_events e
+                ON e.id=l.message_id AND e.session_id=l.session_id
+                WHERE l.owner=? AND l.session_id=? AND l.turn_id!=? AND l.consumed_by IS NULL
+                ORDER BY l.rowid""", (binding.owner, binding.session_id, binding.turn_id))
+            return [dict(r) for r in rows]
         rows = conn.execute(f"""SELECT l.key,l.kind,{table}.content FROM conversation_late_results l
             JOIN {table} ON {table}.id=l.message_id AND {table}.session_id=l.session_id
             WHERE l.owner=? AND l.session_id=? AND l.turn_id!=? AND l.consumed_by IS NULL

@@ -151,7 +151,7 @@ class MemberRunner(AgentRunner):
                 if result.get('b64'):
                     result['image_data'] = {'b64': result.pop('b64'), 'media_type': result.get('media_type', 'image/png')}
                 return _image_blocks(json.dumps(result, ensure_ascii=False), always=True)
-            return json.dumps(result, ensure_ascii=False)
+            return _image_blocks(json.dumps(result, ensure_ascii=False)) if result.get('image_data') else json.dumps(result, ensure_ascii=False)
         from executor_self_tools import EXECUTOR_SELF_TOOLS, execute as execute_self_tool
         if tool_name in EXECUTOR_SELF_TOOLS:
             # 이번 턴의 차트·의식 통로·할일에만 닿는다. 키는 공급자 agent_id(=회원 principal 키)와 같다.
